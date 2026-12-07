@@ -1,0 +1,87 @@
+"""Auto-discovering N-engine plugin registry for Voice Eval Lab."""
+
+from __future__ import annotations
+
+import importlib
+import inspect
+import pkgutil
+from typing import Dict, List, Optional, Tuple
+
+from .base import BaseEnginePlugin, EngineSpec, EvalStageContext, LANGUAGE_LABELS, LANGUAGE_PROFILES, ScoreColumn
+
+_PLUGINS_CACHE: Optional[List[BaseEnginePlugin]] = None
+
+
+def get_all_plugins(force_reload: bool = False) -> List[BaseEnginePlugin]:
+    """Auto-discover every `BaseEnginePlugin` subclass in `vc_eval/engines/p*.py`, sorted by `spec.order`."""
+    global _PLUGINS_CACHE
+    if _PLUGINS_CACHE is not None and not force_reload:
+        return list(_PLUGINS_CACHE)
+
+    found: List[BaseEnginePlugin] = []
+    pkg = importlib.import_module(__name__)
+    for modinfo in pkgutil.iter_modules(pkg.__path__):
+        if modinfo.name in ("base", "__init__") or modinfo.name.startswith("_"):
+            continue
+        mod = importlib.import_module(f"{__name__}.{modinfo.name}")
+        for _, obj in inspect.getmembers(mod, inspect.isclass):
+            if issubclass(obj, BaseEnginePlugin) and obj is not BaseEnginePlugin and hasattr(obj, "spec"):
+                found.append(obj())
+
+    found.sort(key=lambda p: (p.spec.order, p.spec.key))
+    _PLUGINS_CACHE = found
+    return list(found)
+
+
+def get_plugin(key: str) -> Optional[BaseEnginePlugin]:
+    for p in get_all_plugins():
+        if p.spec.key == key:
+            return p
+    return None
+
+
+def get_engine_catalog() -> List[Tuple[str, str, str, bool]]:
+    """Backward-compatible catalog tuples `(key, name, desc, default_enabled)`."""
+    return [(p.spec.key, p.spec.name, p.spec.desc, p.spec.default_enabled) for p in get_all_plugins()]
+
+
+def get_score_columns() -> List[ScoreColumn]:
+    """Flatten all normalized [1, 5] engine score columns in display order."""
+    cols: List[ScoreColumn] = []
+    for p in get_all_plugins():
+        cols.extend(p.spec.score_columns)
+    return cols
+
+
+def get_default_engines_for_language(language: str, preset: str = "all") -> Dict[str, bool]:
+    """Compute recommended engine checkboxes for a given Language Profile + Preset."""
+    lang = (language or "zh").lower()
+    out: Dict[str, bool] = {}
+    for p in get_all_plugins():
+        in_preset = (preset == "all") or (preset in p.spec.presets)
+        # Language-specific ASR routing:
+        # - zh uses FunASR Paraformer-zh by default (whisper optional / off by default to avoid double ASR)
+        # - non-zh (en/ja/ko/global) disables Chinese-only Paraformer-zh and enables Whisper multilingual ASR!
+        if p.spec.key == "asr":
+            lang_ok = lang == "zh"
+        elif p.spec.key == "whisper":
+            lang_ok = lang != "zh"
+        else:
+            lang_ok = p.spec.supports_language(lang)
+        out[p.spec.key] = bool(in_preset and lang_ok)
+    return out
+
+
+__all__ = [
+    "BaseEnginePlugin",
+    "EngineSpec",
+    "EvalStageContext",
+    "LANGUAGE_LABELS",
+    "LANGUAGE_PROFILES",
+    "ScoreColumn",
+    "get_all_plugins",
+    "get_default_engines_for_language",
+    "get_engine_catalog",
+    "get_plugin",
+    "get_score_columns",
+]

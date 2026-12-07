@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..engine import ROOT_DIR
+from ..net_env import open_in_file_manager
 from ..report import export_artifacts
 from ..scoring import SampleEvalResult
 from .widgets import AUDIO_EXTS
@@ -137,11 +138,12 @@ class FolderDropList(QFrame):
 class BatchTab(QWidget):
     results_updated = Signal(list)
 
-    def __init__(self, cfg: dict, get_engines_fn, get_weights_fn, parent=None) -> None:
+    def __init__(self, cfg: dict, get_engines_fn, get_weights_fn, get_language_fn=None, parent=None) -> None:
         super().__init__(parent)
         self.cfg = cfg
         self.get_engines_fn = get_engines_fn
         self.get_weights_fn = get_weights_fn
+        self.get_language_fn = get_language_fn or (lambda: "zh")
         self.worker: Optional[EvalWorker] = None
         self.results: List[SampleEvalResult] = []
         self._build_ui()
@@ -291,18 +293,21 @@ class BatchTab(QWidget):
             QMessageBox.warning(self, "提示", "所选目录中未找到音频文件！")
             return
 
+        lang = self.get_language_fn()
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
+        run_cfg.setdefault("runtime", {})["language"] = lang
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.progress.setValue(2)
-        self.lbl_status.setText(f"共加载 {len(items)} 条音频，开始批量串行评测...")
+        self.lbl_status.setText(f"共加载 {len(items)} 条音频（语种: {lang}），开始批量串行评测...")
 
         self.worker = EvalWorker(
             run_cfg,
             items,
             selected_engines=self.get_engines_fn(),
             include_source_baseline=False,
+            language=lang,
             parent=self,
         )
         self.worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_status.setText(m)))
@@ -369,9 +374,4 @@ class BatchTab(QWidget):
             QMessageBox.critical(self, "批量评测失败", err)
 
     def _open_dir(self) -> None:
-        d = ROOT_DIR / "results"
-        d.mkdir(exist_ok=True)
-        try:
-            os.startfile(str(d))
-        except Exception:
-            pass
+        open_in_file_manager(ROOT_DIR / "results")

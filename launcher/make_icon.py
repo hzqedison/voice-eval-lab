@@ -60,6 +60,7 @@ def main() -> None:
     base = render_icon(512)
     png_path = ASSETS / "voice_eval_lab.png"
     ico_path = ASSETS / "voice_eval_lab.ico"
+    icns_path = ASSETS / "voice_eval_lab.icns"
     base.save(png_path, format="PNG")
     # Build explicit crisp downscaled frames for every standard Windows ICO size
     ico_sizes = [16, 24, 32, 48, 64, 128, 256]
@@ -69,7 +70,12 @@ def main() -> None:
         format="ICO",
         append_images=frames[:-1],
     )
-    print(f"Generated {ico_path} ({ico_path.stat().st_size} bytes) and {png_path}")
+    # Build native macOS .icns (Retina 512x512 + scaled iconset)
+    base.save(icns_path, format="ICNS", sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512)])
+    mac_res = ROOT / "VoiceEvalLab.app" / "Contents" / "Resources"
+    mac_res.mkdir(parents=True, exist_ok=True)
+    (mac_res / "VoiceEvalLab.icns").write_bytes(icns_path.read_bytes())
+    print(f"Generated {ico_path} ({ico_path.stat().st_size} B), {icns_path} ({icns_path.stat().st_size} B), and {png_path}")
 
 
 if __name__ == "__main__":

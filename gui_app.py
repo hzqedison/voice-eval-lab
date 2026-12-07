@@ -35,7 +35,11 @@ def _setup_windowless_streams() -> Path:
 
 
 def _launch_fast_splash() -> subprocess.Popen | None:
-    if os.environ.get("QT_QPA_PLATFORM") == "offscreen" or os.environ.get("VC_EVAL_NO_SPLASH") == "1":
+    if (
+        sys.platform == "darwin"
+        or os.environ.get("QT_QPA_PLATFORM") == "offscreen"
+        or os.environ.get("VC_EVAL_NO_SPLASH") == "1"
+    ):
         return None
     try:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -203,6 +207,7 @@ class VCEvalMainWindow(QMainWindow):
             self.cfg,
             get_engines_fn=self.tab_compare.get_selected_engines,
             get_weights_fn=self.tab_compare.get_current_weights,
+            get_language_fn=self.tab_compare.get_language,
         )
         self.tab_blind = BlindCalibrationTab(
             self.cfg,
@@ -300,7 +305,12 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setStyleSheet(APP_QSS)
 
-    ico_path = ROOT_DIR / "assets" / "voice_eval_lab.ico"
+    icon_candidates = (
+        [ROOT_DIR / "assets" / "voice_eval_lab.icns", ROOT_DIR / "assets" / "voice_eval_lab.png"]
+        if sys.platform == "darwin"
+        else [ROOT_DIR / "assets" / "voice_eval_lab.ico", ROOT_DIR / "assets" / "voice_eval_lab.png"]
+    )
+    ico_path = next((p for p in icon_candidates if p.exists()), icon_candidates[0])
     if ico_path.exists():
         app.setWindowIcon(QIcon(str(ico_path)))
 

@@ -1,0 +1,59 @@
+"""Plugin 05 (NEW Engine #9): SCOREQ (NeurIPS contrastive regression MOS via local ONNX)."""
+
+from __future__ import annotations
+
+from typing import Dict, Optional
+
+import numpy as np
+
+from ..scoring import SampleEvalResult
+from .base import BaseEnginePlugin, EngineSpec, EvalStageContext, ScoreColumn
+
+
+class SCOREQPlugin(BaseEnginePlugin):
+    spec = EngineSpec(
+        key="scoreq",
+        name="SCOREQ (ONNX)",
+        desc="NeurIPS 对比学习泛化 MOS（跨语种/跨域极稳）",
+        org="Sony / Univ. of Surrey (NeurIPS)",
+        upstream_repo="santi-pdp/scoreq (HF: vkuzgn/SCOREQ)",
+        order=45,
+        default_enabled=True,
+        languages=("all",),
+        language_badge="全球通用",
+        source_type="huggingface",
+        source_label="对比学习 MOS（HuggingFace ONNX）",
+        repo_id="vkuzgn/SCOREQ",
+        cache_spec={"hf_dir_name": "models--vkuzgn--SCOREQ", "glob": "*.onnx", "key_file": "scoreq_synthetic_nr.onnx"},
+        score_columns=(
+            ScoreColumn(
+                key="scoreq",
+                header="SCOREQ",
+                group="naturalness",
+                sub_weight_key="g1_scoreq",
+                default_sub_weight=0.24,
+                tooltip="NeurIPS 对比学习音质评估模型（纯 ONNX 本地推理），面对未见过的变声伪影与海外语种泛化能力强。",
+            ),
+        ),
+        presets=("all",),
+        supports_cuda=False,
+        supports_mps=False,
+    )
+
+    def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..metrics_scoreq import SCOREQMetric
+
+        m = SCOREQMetric()
+        try:
+            for a, r in zip(ctx.audios, ctx.results):
+                ctx.check_cancel()
+                out = m.evaluate(a.waveform_16k)
+                tl = out.pop("_timeline", [])
+                r.raw_metrics.update(out)
+                r.timelines["scoreq"] = list(tl)
+        finally:
+            del m
+
+    def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
+        v = result.raw_metrics.get("scoreq_mos")
+        return {"scoreq": round(float(np.clip(float(v), 1.0, 5.0)), 4) if v is not None else None}

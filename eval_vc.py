@@ -56,7 +56,7 @@ def run_compare(args: argparse.Namespace, cfg: dict) -> None:
         for f, n in zip(args.files, names)
     ]
 
-    evaluator = SerialMultiEngineEvaluator(cfg)
+    evaluator = SerialMultiEngineEvaluator(cfg, language=cfg.get("runtime", {}).get("language", "zh"))
     results = evaluator.evaluate_items(items, include_source_baseline=bool(args.source))
     print_console_summary(results, cfg)
 
@@ -115,7 +115,7 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
     if not items:
         raise SystemExit("未在指定目录中找到任何音频文件。")
 
-    evaluator = SerialMultiEngineEvaluator(cfg)
+    evaluator = SerialMultiEngineEvaluator(cfg, language=cfg.get("runtime", {}).get("language", "zh"))
     results = evaluator.evaluate_items(items, include_source_baseline=False)
     out_files = export_artifacts(results, cfg, out_dir=args.out_dir, prefix=args.prefix)
 
@@ -151,9 +151,10 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="实时变声 8 引擎客观标准化评测工具 (vc-eval)")
+    parser = argparse.ArgumentParser(description="多引擎跨语种语音客观标准化评测工具 (Voice Eval Lab)")
     parser.add_argument("--config", default=str(ROOT_DIR / "config.yaml"), help="配置文件路径")
-    parser.add_argument("--device", default=None, help="覆盖设备设置 (auto | cuda:0 | cpu)")
+    parser.add_argument("--device", default=None, help="覆盖设备设置 (auto | cuda:0 | mps | cpu)")
+    parser.add_argument("--lang", default=None, choices=["zh", "en", "ja", "ko", "global"], help="测评语种（zh 中文 / en 英语 / ja 日语 / ko 韩语 / global 海外多语）")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_cmp = sub.add_parser("compare", help="模式一（原声 vs 多变声）或模式二（多变声 PK）")
@@ -179,6 +180,8 @@ def main() -> None:
         cfg = yaml.safe_load(f)
     if args.device:
         cfg.setdefault("runtime", {})["device"] = args.device
+    if args.lang:
+        cfg.setdefault("runtime", {})["language"] = args.lang
 
     if args.cmd == "compare":
         run_compare(args, cfg)

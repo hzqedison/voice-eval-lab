@@ -165,7 +165,34 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertGreaterEqual(out["after_acc"], 99.0)
 
     def test_model_manifest_and_exe_launcher(self) -> None:
+        from vc_eval.engines import get_all_plugins, get_default_engines_for_language, get_score_columns
+        from vc_eval.metrics_whisper import compute_wer_or_cer_diff
         from vc_eval.model_updater import MODEL_REGISTRY, get_local_model_manifest
+
+        plugins = get_all_plugins()
+        self.assertGreaterEqual(len(plugins), 11)
+        self.assertGreaterEqual(len(get_score_columns()), 12)
+
+        # Language routing safety: zh uses Paraformer; overseas (en/ja/ko/global) disables Chinese ASR & enables Whisper
+        zh_eng = get_default_engines_for_language("zh", preset="all")
+        en_eng = get_default_engines_for_language("en", preset="all")
+        self.assertTrue(zh_eng["asr"])
+        self.assertFalse(zh_eng["whisper"])
+        self.assertFalse(en_eng["asr"])
+        self.assertTrue(en_eng["whisper"])
+        self.assertTrue(en_eng["scoreq"])
+        self.assertTrue(en_eng["emotion"])
+
+        # Overseas WER (English) vs CJK CER (Japanese)
+        wer, en_diffs, en_kind = compute_wer_or_cer_diff("hello world voice lab", "hello word voice", language="en")
+        self.assertEqual(en_kind, "WER")
+        self.assertGreater(wer, 0.25)
+        self.assertTrue(any("漏词[lab]" in d for d in en_diffs))
+
+        cer, ja_diffs, ja_kind = compute_wer_or_cer_diff("こんにちは世界", "こんにち世界", language="ja")
+        self.assertEqual(ja_kind, "CER")
+        self.assertGreater(cer, 0.1)
+        self.assertTrue(any("吞字[は]" in d for d in ja_diffs))
 
         manifest = get_local_model_manifest()
         self.assertEqual(set(manifest.keys()), set(MODEL_REGISTRY.keys()))
@@ -173,8 +200,14 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertIn("local_version", entry)
             self.assertIn("ready", entry)
 
+        # Cross-platform Windows + macOS launchers and icons exist
         self.assertTrue((ROOT / "VoiceEvalLab.exe").is_file())
         self.assertTrue((ROOT / "assets" / "voice_eval_lab.ico").is_file())
+        self.assertTrue((ROOT / "assets" / "voice_eval_lab.icns").is_file())
+        self.assertTrue((ROOT / "setup_mac.sh").is_file())
+        self.assertTrue((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").is_file())
+        self.assertTrue((ROOT / "VoiceEvalLab.app" / "Contents" / "MacOS" / "VoiceEvalLab").is_file())
+        self.assertTrue((ROOT / "VoiceEvalLab.app" / "Contents" / "Resources" / "VoiceEvalLab.icns").is_file())
 
 
 if __name__ == "__main__":

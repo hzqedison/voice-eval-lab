@@ -99,6 +99,10 @@ def build_cross_version_diff_md(old_run: Dict[str, Any], new_run: Dict[str, Any]
         f"- **基线旧版**：`{old_run.get('run_id')}` ({old_run.get('generated_at')}) — 最佳 `{old_b['name'] if old_b else '-'}` (`{old_b['total_score'] if old_b else 0}`)",
         f"- **当前新版**：`{new_run.get('run_id')}` ({new_run.get('generated_at')}) — 最佳 `{new_b['name'] if new_b else '-'}` (`{new_b['total_score'] if new_b else 0}`)",
     ]
+    old_lang = old_run.get("language")
+    new_lang = new_run.get("language")
+    if old_lang and new_lang and old_lang != new_lang:
+        lines.append(f"- **注意（测评语种不同）**：旧版 `{old_lang}` vs 新版 `{new_lang}`（跨语种分数仅供参考）")
     old_mv = old_run.get("model_versions") or {}
     new_mv = new_run.get("model_versions") or {}
     if old_mv and new_mv and old_mv != new_mv:

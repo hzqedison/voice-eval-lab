@@ -39,6 +39,7 @@ from ..net_env import (
     configure_local_model_cache,
     get_hardware_summary,
     inspect_models_status,
+    open_in_file_manager,
 )
 
 
@@ -173,7 +174,7 @@ class EnvModelsTab(QWidget):
         # Model Status Table Toolbar
         act = QHBoxLayout()
         act.setSpacing(8)
-        lbl_m = QLabel("8 大开源引擎本地缓存与版本状态（默认锁版本保复现，支持手动检更同步）")
+        lbl_m = QLabel("已注册开源引擎本地缓存与版本状态（默认锁版本保复现，支持手动检更与多语种切换）")
         lbl_m.setObjectName("SectionTitle")
 
         btn_open_cache = QPushButton("打开缓存目录")
@@ -207,24 +208,23 @@ class EnvModelsTab(QWidget):
         lay.addWidget(self.progress)
         lay.addWidget(self.lbl_prog)
 
-        self.table = QTableWidget(0, 7)
+        self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
-            ["引擎名称", "来源", "本地状态", "本地版本", "远端更新状态", "占用体积", "缓存目录"]
+            ["引擎名称", "适用语种", "来源", "本地状态", "本地版本", "远端更新状态", "占用体积", "缓存目录"]
         )
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setAlternatingRowColors(True)
-        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
-        for c, w in [(0, 168), (1, 195), (2, 70), (3, 128), (4, 152), (5, 92)]:
+        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
+        for c, w in [(0, 148), (1, 124), (2, 168), (3, 64), (4, 122), (5, 142), (6, 94)]:
             self.table.setColumnWidth(c, w)
         lay.addWidget(self.table, 1)
 
     def refresh(self) -> None:
         hw = get_hardware_summary()
-        gpu_txt = f"{hw['gpu']} ({hw['vram_gb']} GB)" if hw["cuda_available"] else hw["gpu"]
         self.lbl_hw.setText(
             f"系统 {hw['os']}  ·  Python {hw['python']}  ·  PyTorch {hw['torch']}  ·  "
-            f"加速设备 {gpu_txt}\n统一模型目录：{hw['cache_root']}  ·  HF 源：{hw['hf_endpoint']}"
+            f"加速设备 {hw['accel_label']}\n统一模型目录：{hw['cache_root']}  ·  HF 源：{hw['hf_endpoint']}"
         )
 
         items = inspect_models_status()
@@ -241,6 +241,7 @@ class EnvModelsTab(QWidget):
                 ready_cnt += 1
             st_txt = "已就绪" if it["ready"] else "待下载"
             loc_ver = manifest.get(key, {}).get("local_version", "-")
+            lang_badge = it.get("language_badge", "全球通用")
 
             chk = checked_eng.get(key)
             if chk:
@@ -253,15 +254,17 @@ class EnvModelsTab(QWidget):
                 upd_st = "idle"
 
             sz_txt = f"{it['size_mb']:.1f} MB" if it["size_mb"] > 0 else "-"
-            vals = [it["name"], it["source"], st_txt, loc_ver, upd_txt, sz_txt, it["path"]]
+            vals = [it["name"], lang_badge, it["source"], st_txt, loc_ver, upd_txt, sz_txt, it["path"]]
             for c, val in enumerate(vals):
                 cell = QTableWidgetItem(val)
                 cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
-                if c in (2, 3, 4, 5):
+                if c in (1, 3, 4, 5, 6):
                     cell.setTextAlignment(Qt.AlignCenter)
-                if c == 2:
+                if c == 1:
+                    cell.setForeground(QColor("#B06000" if "仅中文" in lang_badge else "#1A73E8"))
+                elif c == 3:
                     cell.setForeground(QColor("#137333" if it["ready"] else "#B06000"))
-                elif c == 4:
+                elif c == 5:
                     if upd_st == "up_to_date":
                         cell.setForeground(QColor("#137333"))
                     elif upd_st in ("update_available", "not_installed"):
@@ -281,11 +284,7 @@ class EnvModelsTab(QWidget):
         self.models_changed.emit()
 
     def _open_cache_dir(self) -> None:
-        MODELS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        try:
-            os.startfile(str(MODELS_CACHE_DIR))
-        except Exception:
-            pass
+        open_in_file_manager(MODELS_CACHE_DIR)
 
     def _save_mirror(self) -> None:
         mode = str(self.cmb_mirror.currentData())

@@ -85,19 +85,23 @@ def build_markdown_report(
     source_path: str | None = None,
     title: str = "实时变声 8 引擎客观标准化测评报告",
 ) -> str:
+    from .engines import get_all_plugins, get_score_columns
+
     src_rows = [r for r in results if r.is_source]
     vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
     summary = generate_plain_summary(results, cfg)
     w = cfg.get("weights", {})
+    lang = str(cfg.get("runtime", {}).get("language", "zh"))
     mode_str = "模式一：原声基准 vs 多变声对比" if (source_path or src_rows) else "模式二：多变声直接 PK"
+    eng_names = " + ".join(p.spec.name for p in get_all_plugins())
 
     lines: List[str] = [
         f"# {title}",
         "",
         f"- **生成时间**：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        f"- **对比模式**：{mode_str}",
-        f"- **评测引擎**：UTMOSv2 + NISQA v2 + NISQA-TTS + Meta Audiobox + 微软 DNSMOS + TorchAudio SQUIM + FunASR + CAM++/F0 韵律",
-        f"- **参考文本**：{'已提供（精确 CER 吞字模式）' if ref_text else '未提供（信号清晰度模式 + 自动转写对照）'}",
+        f"- **对比模式**：{mode_str} · **测评语种**：`{lang}`",
+        f"- **已注册评测引擎**：{eng_names}",
+        f"- **参考文本**：{'已提供（精确 CER/WER 吞字漏词模式）' if ref_text else '未提供（信号清晰度模式 + 自动转写对照）'}",
         "",
         "## 一、一句话结论（易懂摘要）",
         "",
@@ -140,20 +144,17 @@ def build_markdown_report(
             diff_str = f"{row['diff']:+.4f}" if row["diff"] is not None else "N/A"
             lines.append(f"| {row['dim']} | {_fmt(row['a'])} | {_fmt(row['b'])} | {diff_str} | **{row['winner']}** |")
 
+    cols = get_score_columns()
     lines += [
         "",
-        "## 四、8 大开源项目归一化得分全景（各自折算 1~5 分）",
+        f"## 四、{len(get_all_plugins())} 大开源引擎归一化得分全景（各自折算 1~5 分）",
         "",
-        "| 样本 | UTMOSv2 | NISQA-TTS | Meta Audiobox | NISQA v2 | 微软 DNSMOS | SQUIM | FunASR CER | CAM++ 声纹 | F0/能量韵律 |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| 样本 | " + " | ".join(c.header for c in cols) + " |",
+        "| :--- | " + " | ".join(":---:" for _ in cols) + " |",
     ]
     for r in src_rows + vc_ranked:
         e = r.engine_scores
-        lines.append(
-            f"| {r.name} | {_fmt(e.get('utmos'))} | {_fmt(e.get('nisqa_tts'))} | {_fmt(e.get('audiobox'))} | "
-            f"{_fmt(e.get('nisqa'))} | {_fmt(e.get('dnsmos'))} | {_fmt(e.get('squim'))} | "
-            f"{_fmt(e.get('asr'))} | {_fmt(e.get('campp'))} | {_fmt(e.get('prosody'))} |"
-        )
+        lines.append(f"| {r.name} | " + " | ".join(_fmt(e.get(c.key)) for c in cols) + " |")
 
     lines += [
         "",

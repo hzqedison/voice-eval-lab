@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QCheckBox,
+    QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -36,8 +37,15 @@ from PySide6.QtWidgets import (
 )
 
 from ..diagnostics_ai import build_ai_debug_markdown, detect_timeline_anomalies
-from ..engine import ENGINE_CATALOG, ROOT_DIR
+from ..engine import ROOT_DIR
+from ..engines import (
+    LANGUAGE_PROFILES,
+    get_all_plugins,
+    get_default_engines_for_language,
+    get_score_columns,
+)
 from ..history import save_run_to_history
+from ..net_env import open_in_file_manager
 from ..report import export_artifacts
 from ..scoring import (
     GROUP_META,
@@ -140,6 +148,25 @@ class CompareTab(QWidget):
         seg_lay.addWidget(self.btn_mode2, 1)
         ctrl_lay.addWidget(seg_wrap)
 
+        # 1b. Compact Language Profile Selector (Chinese vs Overseas EN/JA/KO/Global)
+        lang_row = QHBoxLayout()
+        lang_row.setSpacing(8)
+        lbl_lang = QLabel("测评语种")
+        lbl_lang.setStyleSheet("font-weight: 600; color: #3C4043;")
+        self.cmb_lang = QComboBox()
+        for code, label, tip in LANGUAGE_PROFILES:
+            self.cmb_lang.addItem(label, code)
+            self.cmb_lang.setItemData(self.cmb_lang.count() - 1, tip, Qt.ToolTipRole)
+        init_lang = str(self.cfg.get("runtime", {}).get("language", "zh")).lower()
+        for i in range(self.cmb_lang.count()):
+            if self.cmb_lang.itemData(i) == init_lang:
+                self.cmb_lang.setCurrentIndex(i)
+                break
+        self.cmb_lang.currentIndexChanged.connect(self._on_language_changed)
+        lang_row.addWidget(lbl_lang)
+        lang_row.addWidget(self.cmb_lang, 1)
+        ctrl_lay.addLayout(lang_row)
+
         # 2. Compact Source Audio Drop Slot (Mode 1 only)
         self.source_card = SingleAudioDropCard()
         self.source_card.play_requested.connect(self.play_requested.emit)
@@ -161,16 +188,22 @@ class CompareTab(QWidget):
         self.sec_text.body_layout.addWidget(self.inp_hotwords)
         ctrl_lay.addWidget(self.sec_text)
 
-        # 5. Collapsible Drawer: 8 Open-Source Engines (collapsed by default, live count on header)
-        self.sec_engines = CollapsibleSection("评测引擎 · 已选 8/8", expanded=False)
+        # 5. Collapsible Drawer: Dynamically discovered N Open-Source Engines
+        plugins = get_all_plugins()
+        self.sec_engines = CollapsibleSection(f"评测引擎 · 已选 0/{len(plugins)}", expanded=False)
         preset_row = QHBoxLayout()
-        btn_all = QPushButton("全选 8 项")
+        preset_row.setSpacing(6)
+        btn_all = QPushButton("当前语种全选")
         btn_all.setObjectName("MiniBtn")
         btn_all.clicked.connect(lambda: self._select_preset("all"))
+        btn_std = QPushButton("经典 8 项")
+        btn_std.setObjectName("MiniBtn")
+        btn_std.clicked.connect(lambda: self._select_preset("standard"))
         btn_fast = QPushButton("极速 4 项")
         btn_fast.setObjectName("MiniBtn")
         btn_fast.clicked.connect(lambda: self._select_preset("fast"))
         preset_row.addWidget(btn_all)
+        preset_row.addWidget(btn_std)
         preset_row.addWidget(btn_fast)
         preset_row.addStretch(1)
         self.sec_engines.body_layout.addLayout(preset_row)
@@ -178,13 +211,14 @@ class CompareTab(QWidget):
         grid = QGridLayout()
         grid.setSpacing(6)
         self.engine_checks: Dict[str, QCheckBox] = {}
-        cfg_eng = self.cfg.get("runtime", {}).get("engines", {})
-        for idx, (key, name, desc, default_on) in enumerate(ENGINE_CATALOG):
-            cb = QCheckBox(name)
-            cb.setToolTip(desc)
-            cb.setChecked(bool(cfg_eng.get(key, default_on)))
+        init_defaults = get_default_engines_for_language(init_lang, preset="all")
+        for idx, plugin in enumerate(plugins):
+            s = plugin.spec
+            cb = QCheckBox(s.name)
+            cb.setToolTip(f"[{s.language_badge}] {s.desc}\n上游：{s.upstream_repo}")
+            cb.setChecked(bool(init_defaults.get(s.key, s.default_enabled)))
             cb.stateChanged.connect(self._sync_engine_count_label)
-            self.engine_checks[key] = cb
+            self.engine_checks[s.key] = cb
             grid.addWidget(cb, idx // 2, idx % 2)
         self.sec_engines.body_layout.addLayout(grid)
         self._sync_engine_count_label()
@@ -320,24 +354,27 @@ class CompareTab(QWidget):
         self.tbl_ab.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_ab.setMaximumHeight(185)
 
-        lbl_eng = QLabel("8 大开源引擎独立得分（统一折算 1~5 分，悬停表头看说明）")
+        self._score_columns = get_score_columns()
+        lbl_eng = QLabel(f"{len(get_all_plugins())} 大开源引擎独立得分（统一折算 1~5 分，悬停表头看说明）")
         lbl_eng.setObjectName("SectionTitle")
-        self.tbl_eng = QTableWidget(0, 10)
-        self.tbl_eng.setHorizontalHeaderLabels(
-            ["样本", "UTMOSv2", "NISQA-TTS", "Audiobox", "NISQA v2", "DNSMOS", "SQUIM", "ASR CER", "CAM++", "F0韵律"]
-        )
-        _apply_header_tooltips(self.tbl_eng)
+        self.tbl_eng = QTableWidget(0, 1 + len(self._score_columns))
+        self.tbl_eng.setHorizontalHeaderLabels(["样本"] + [c.header for c in self._score_columns])
+        for idx, col in enumerate(self._score_columns, 1):
+            hi = self.tbl_eng.horizontalHeaderItem(idx)
+            if hi:
+                hi.setToolTip(col.tooltip)
         self.tbl_eng.verticalHeader().setVisible(False)
         self.tbl_eng.setAlternatingRowColors(True)
-        self.tbl_eng.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        for c in range(1, 10):
+        self.tbl_eng.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
+        self.tbl_eng.setColumnWidth(0, 130)
+        for c in range(1, 1 + len(self._score_columns)):
             self.tbl_eng.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeToContents)
 
         det_lay.addWidget(lbl_ab)
         det_lay.addWidget(self.tbl_ab)
         det_lay.addWidget(lbl_eng)
         det_lay.addWidget(self.tbl_eng, 1)
-        self.res_tabs.addTab(tab_det, "8 引擎明细")
+        self.res_tabs.addTab(tab_det, "引擎明细")
 
         # --- Sub-tab 3: R&D Timeline Curves ---
         self.timeline_widget = TimelineChartWidget()
@@ -420,10 +457,25 @@ class CompareTab(QWidget):
             self.btn_mode2.setChecked(True)
             self.source_card.setVisible(False)
 
+    def get_language(self) -> str:
+        return str(self.cmb_lang.currentData() or "zh")
+
+    def _on_language_changed(self) -> None:
+        lang = self.get_language()
+        self.cfg.setdefault("runtime", {})["language"] = lang
+        self._select_preset("all")
+        # Update reference text placeholder hint
+        if lang == "zh":
+            self.txt_ref.setPlaceholderText("粘贴中文原文案可精确检测吞字与错音 (CER)...")
+        elif lang == "en":
+            self.txt_ref.setPlaceholderText("Paste English reference transcript for exact word error rate (WER)...")
+        else:
+            self.txt_ref.setPlaceholderText("可选：粘贴对应语种参考文本，自动启用 Whisper 词/字错率核查...")
+
     def _select_preset(self, mode: str) -> None:
-        fast_set = {"utmos", "nisqa", "dnsmos", "asr"}
+        defaults = get_default_engines_for_language(self.get_language(), preset=mode)
         for key, cb in self.engine_checks.items():
-            cb.setChecked(True if mode == "all" else (key in fast_set))
+            cb.setChecked(bool(defaults.get(key, False)))
         self._sync_engine_count_label()
 
     def get_current_weights(self) -> Dict[str, float]:
@@ -513,19 +565,21 @@ class CompareTab(QWidget):
 
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_current_weights()
+        run_cfg.setdefault("runtime", {})["language"] = self.get_language()
 
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.btn_export.setEnabled(False)
         self.btn_copy_ai.setEnabled(False)
         self.progress.setValue(4)
-        self.lbl_status.setText("正在初始化串行多引擎流水线...")
+        self.lbl_status.setText(f"正在初始化多引擎流水线（语种: {self.get_language()}）...")
 
         self.worker = EvalWorker(
             run_cfg,
             items,
             selected_engines=selected,
             include_source_baseline=bool(src_path),
+            language=self.get_language(),
             parent=self,
         )
         self.worker.progress.connect(self._on_progress)
@@ -652,7 +706,7 @@ class CompareTab(QWidget):
                         it.setFont(f)
                     self.tbl_ab.setItem(i, c, it)
 
-        eng_keys = ["utmos", "nisqa_tts", "audiobox", "nisqa", "dnsmos", "squim", "asr", "campp", "prosody"]
+        eng_keys = [c.key for c in self._score_columns]
         self.tbl_eng.setRowCount(len(display_rows))
         for i, r in enumerate(display_rows):
             it0 = QTableWidgetItem(r.name)
@@ -674,13 +728,16 @@ class CompareTab(QWidget):
             dsp = r.dsp
             src_sim_txt = f" · 原声相似度 <b>{m['src_speaker_sim']:.3f}</b>" if m.get("src_speaker_sim") is not None else ""
             f0_txt = f" · F0 韵律 <b>{m['prosody_f0_corr']:.3f}</b>" if m.get("prosody_f0_corr") is not None else ""
+            emo_txt = f" · 情感 <b>{m['emotion_label']}</b>" if m.get("emotion_label") else ""
+            if m.get("emotion_src_sim") is not None:
+                emo_txt += f"(原声保真 {m['emotion_src_sim']:.3f})"
             band_txt = (
                 f" · 频段低/中/高 <b>{dsp.get('band_low_60_300_pct')}% / {dsp.get('band_mid_300_3k_pct')}% / {dsp.get('band_high_3k_7k5_pct')}%</b>"
                 if dsp.get("band_low_60_300_pct") is not None
                 else ""
             )
             html_parts.append(
-                f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>时长 {dsp.get('duration_sec')}s · 底噪 {dsp.get('noise_floor_db')} dBFS{src_sim_txt}{f0_txt}{band_txt}</p>"
+                f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>时长 {dsp.get('duration_sec')}s · 底噪 {dsp.get('noise_floor_db')} dBFS{src_sim_txt}{f0_txt}{emo_txt}{band_txt}</p>"
             )
             if r.asr_text:
                 html_parts.append(f"<p><b>ASR 转写：</b><code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{r.asr_text}</code></p>")
@@ -746,9 +803,4 @@ class CompareTab(QWidget):
         )
 
     def _open_results_dir(self) -> None:
-        res_dir = ROOT_DIR / "results"
-        res_dir.mkdir(exist_ok=True)
-        try:
-            os.startfile(str(res_dir))
-        except Exception:
-            pass
+        open_in_file_manager(ROOT_DIR / "results")

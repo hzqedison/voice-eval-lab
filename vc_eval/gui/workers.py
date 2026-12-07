@@ -22,6 +22,7 @@ class EvalWorker(QThread):
         items: List[Dict[str, Optional[str]]],
         selected_engines: Dict[str, bool],
         include_source_baseline: bool = True,
+        language: str = "zh",
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -29,6 +30,7 @@ class EvalWorker(QThread):
         self.items = items
         self.selected_engines = selected_engines
         self.include_source_baseline = include_source_baseline
+        self.language = language
         self.cancel_event = threading.Event()
 
     def request_cancel(self) -> None:
@@ -36,7 +38,11 @@ class EvalWorker(QThread):
 
     def run(self) -> None:
         try:
-            evaluator = SerialMultiEngineEvaluator(self.cfg, selected_engines=self.selected_engines)
+            evaluator = SerialMultiEngineEvaluator(
+                self.cfg,
+                selected_engines=self.selected_engines,
+                language=self.language,
+            )
             results = evaluator.evaluate_items(
                 self.items,
                 progress_cb=lambda pct, msg: self.progress.emit(pct, msg),

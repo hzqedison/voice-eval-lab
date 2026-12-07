@@ -1,17 +1,24 @@
-# Third-Party Open-Source Licenses & Acknowledgements
+# Third-Party Open-Source Projects & Licenses
 
-`Voice Eval Lab` integrates and orchestrates the following open-source projects and pre-trained models (installed locally at setup time; weights are not bundled in this repository):
+Voice Eval Lab integrates **11 independent open-source models from 8 organizations** (no third-party model weights are redistributed inside this Git repository; all weights are downloaded locally into `models_cache/` at runtime or setup).
 
-| Project / Model | Upstream Repository | License | Role in VC-Eval |
-| :--- | :--- | :--- | :--- |
-| **UTMOSv2** | https://github.com/sarulab-speech/UTMOSv2 | Apache-2.0 | Naturalness MOS prediction & timeline scoring |
-| **NISQA v2 & NISQA-TTS** | https://github.com/gabrielmittag/NISQA | MIT | Multi-dimensional speech quality (`MOS/NOI/COL/DIS/LOUD`) & synthetic naturalness |
-| **Meta Audiobox-Aesthetics** | https://github.com/facebookresearch/audiobox-aesthetics | CC-BY-NC-4.0 / Meta License | Production Quality (`PQ`) & Content Enjoyment (`CE`) aesthetic scoring (check upstream license for commercial redistribution) |
-| **Microsoft DNSMOS P.835** | https://github.com/microsoft/DNS-Challenge | CC-BY-4.0 / MIT | Real-time speech (`SIG`), background (`BAK`) & overall (`OVR`) quality |
-| **TorchAudio SQUIM** | https://github.com/pytorch/audio | BSD-2-Clause | Reference-free `PESQ`, `STOI`, and `SI-SDR` estimation |
-| **FunASR (Paraformer-zh & CAM++)** | https://github.com/modelscope/FunASR | MIT | Chinese ASR intelligibility (`CER`), phoneme diff, and speaker verification embeddings |
-| **PySide6 (Qt for Python)** | https://www.qt.io/qt-for-python | LGPL-3.0 | Native cross-platform desktop GUI |
-| **PyAV / FFmpeg** | https://github.com/PyAV-Org/PyAV | BSD-3-Clause / LGPL | Full-fidelity deterministic audio decoding (avoids VBR MP3 truncation) |
-| **librosa / SciPy / Matplotlib** | PyPI ecosystem | ISC / BSD | F0 pitch prosody correlation, Mel-spectrogram rendering, and weight calibration |
+| # | Engine | Organization / Upstream Project | License | Language Scope |
+| :---: | :--- | :--- | :--- | :--- |
+| 1 | **UTMOSv2** | University of Tokyo Sarulab — `https://github.com/sarulab-speech/UTMOSv2` | Apache-2.0 | Multilingual (EN/ZH/JA strong) |
+| 2 | **NISQA v2** | TU Berlin — `https://github.com/gabrielmittag/NISQA` | MIT | Language-independent |
+| 3 | **NISQA-TTS** | TU Berlin — `https://github.com/gabrielmittag/NISQA` | MIT | Multilingual (EN strong) |
+| 4 | **Meta Audiobox-Aesthetics** | Meta Research — `https://github.com/facebookresearch/audiobox-aesthetics` | CC-BY-NC-4.0 / Research License (check upstream for commercial use) | Global |
+| 5 | **SCOREQ** | Sony / Univ. of Surrey (NeurIPS) — `https://github.com/santi-pdp/scoreq` (ONNX mirror: `vkuzgn/SCOREQ`) | MIT | Global |
+| 6 | **DNSMOS P.835** | Microsoft Research — `https://github.com/microsoft/DNS-Challenge` | CC-BY-4.0 / MIT | Language-independent |
+| 7 | **TorchAudio SQUIM** | PyTorch / Meta — `https://github.com/pytorch/audio` | BSD-2-Clause | Language-independent |
+| 8 | **FunASR SeACo-Paraformer-zh** | Alibaba DAMO Academy — `https://github.com/modelscope/FunASR` | MIT | Chinese (`zh`) |
+| 9 | **OpenAI Whisper (`whisper-small`)** | OpenAI — `https://github.com/openai/whisper` / `openai/whisper-small` | MIT | 99 languages (Global / Overseas) |
+| 10 | **FunASR CAM++ (3D-Speaker)** | Alibaba DAMO Academy — `https://github.com/modelscope/3D-Speaker` | Apache-2.0 | General (Chinese-weighted speaker corpus) |
+| 11 | **emotion2vec+** | USTC / Alibaba DAMO — `https://github.com/ddlBoJack/emotion2vec` | MIT | Multilingual emotion (9 classes) |
 
-> **Note for commercial redistribution**: Model weights are downloaded locally by each user via `setup.ps1` / runtime caches and are NOT redistributed inside this repository. If you package weights into an offline distribution, please review each upstream model's license terms (especially Meta Audiobox-Aesthetics).
+## Core Runtime Libraries
+- **PySide6 (Qt for Python)**: LGPL-3.0
+- **PyAV (FFmpeg bindings)**: BSD-3-Clause
+- **librosa / numpy / scipy / pandas / matplotlib / onnxruntime / transformers**: Permissive OSI licenses (ISC / BSD / MIT / Apache-2.0)
+
+> Please verify upstream model licenses (in particular Meta Audiobox-Aesthetics) before deploying weights inside commercial SaaS or redistribution pipelines.

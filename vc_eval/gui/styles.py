@@ -13,7 +13,7 @@ APP_QSS = """
 QMainWindow, QWidget {
     background-color: #FFFFFF;
     color: #202124;
-    font-family: "Microsoft YaHei UI", "Segoe UI", "Roboto", sans-serif;
+    font-family: "PingFang SC", "SF Pro Text", "Microsoft YaHei UI", "Segoe UI", "Roboto", sans-serif;
     font-size: 13px;
 }
 

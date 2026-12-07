@@ -165,6 +165,7 @@ def build_ai_debug_payload(
         "schema_version": "vc-eval-ai-debug-v1",
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "mode": "source_vs_vcs" if (source_path or src_rows) else "vc_vs_vc",
+        "language": str(cfg.get("runtime", {}).get("language", "zh")),
         "weights": cfg.get("weights", {}),
         "model_versions": model_versions,
         "reference_text": ref_text,
@@ -189,7 +190,7 @@ def build_ai_debug_markdown(
         "请基于下方 100% 确定性 8 引擎客观评测数据、秒级时间轴低谷定位、频带能量剖面与 ASR 吞错 Diff，对比各样本差异并指出最可能出问题的模块（前端 VAD/降噪、音素内容编码器、基频 F0 预测、声码器重建或后处理门限），给出优先级排序的调优建议。",
         "",
         f"- **评测时间**：`{payload['generated_at']}`",
-        f"- **对比模式**：`{payload['mode']}`",
+        f"- **对比模式**：`{payload['mode']}` · **测评语种**：`{payload.get('language', 'zh')}`",
         f"- **引擎版本指纹**：`{json.dumps(payload.get('model_versions', {}), ensure_ascii=False)}`",
         f"- **综合结论**：**{payload['summary']['headline']}**",
     ]

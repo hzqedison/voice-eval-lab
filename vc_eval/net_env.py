@@ -1,12 +1,16 @@
-"""Local project-directory model cache routing, China mirror fallback, and 8-engine cache inspection.
+"""Cross-platform local model cache routing (Windows + macOS), China mirror fallback, and dynamic cache inspection.
 
-All 8 open-source engines are strictly stored inside `<project_root>/models_cache/`
-so the user's C: drive is never polluted and the entire models folder can be copied offline.
+All N open-source engine plugins are strictly stored inside `<project_root>/models_cache/`
+so the user's system drive (C: on Windows / ~/ on macOS) is never polluted and the entire
+`models_cache/` folder can be copied offline between teammates.
 """
 
 from __future__ import annotations
 
 import os
+import platform
+import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List
@@ -34,6 +38,21 @@ def configure_local_model_cache() -> Path:
     os.environ["TORCH_HOME"] = str(torch_dir)
     os.environ["TIMM_CACHE_DIR"] = str(hf_hub)
     return MODELS_CACHE_DIR
+
+
+def open_in_file_manager(path: str | Path) -> None:
+    """Cross-platform helper to reveal/open a directory in Explorer (Win) / Finder (macOS) / xdg-open (Linux)."""
+    p = Path(path)
+    p.mkdir(parents=True, exist_ok=True)
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(p))  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(p)])
+        else:
+            subprocess.Popen(["xdg-open", str(p)])
+    except Exception:
+        pass
 
 
 def get_dnsmos_weight_path() -> Path:
@@ -92,65 +111,99 @@ def _dir_size_mb(path: Path | None) -> float:
     return round(total / (1024 * 1024), 1)
 
 
+def _find_first(base: Path, pattern: str) -> Path | None:
+    if not base.exists():
+        return None
+    matches = list(base.rglob(pattern))
+    return matches[0] if matches else None
+
+
 def inspect_models_status() -> List[Dict[str, Any]]:
-    """Inspect readiness of all 8 open-source engines strictly inside `<project_root>/models_cache/`."""
+    """Dynamically inspect readiness of ALL registered engine plugins inside `<project_root>/models_cache/`."""
+    from .engines import get_all_plugins
+
     configure_local_model_cache()
     hf_hub = MODELS_CACHE_DIR / "huggingface" / "hub"
     ms_dir = MODELS_CACHE_DIR / "modelscope"
     torch_dir = MODELS_CACHE_DIR / "torch"
 
-    def _find(base: Path, pattern: str) -> Path | None:
-        if not base.exists():
-            return None
-        matches = list(base.rglob(pattern))
-        return matches[0] if matches else None
+    out: List[Dict[str, Any]] = []
+    for plugin in get_all_plugins():
+        spec = plugin.spec
+        cs = spec.cache_spec
+        stype = spec.source_type
+        ready = False
+        target_path: Path | None = None
+        fallback_path: Path = MODELS_CACHE_DIR
 
-    utmos_dir = _find(hf_hub, "models--sarulab-speech--UTMOSv2")
-    aes_dir = _find(hf_hub, "models--facebook--audiobox-aesthetics")
-    nisqa_w = get_nisqa_weight_path("nisqa.tar")
-    nisqa_tts_w = get_nisqa_weight_path("nisqa_tts.tar")
-    dnsmos_w = get_dnsmos_weight_path()
-    squim_w = _find(torch_dir, "*squim*.pth") or _find(torch_dir, "*squim*.pt")
-    asr_dir = _find(ms_dir, "*paraformer*")
-    campp_dir = _find(ms_dir, "*campplus*")
+        if stype == "huggingface":
+            fallback_path = hf_hub
+            d = _find_first(hf_hub, cs.get("hf_dir_name", "")) if cs.get("hf_dir_name") else None
+            target_path = d
+            if d is not None:
+                g1 = cs.get("glob", "*")
+                g2 = cs.get("alt_glob")
+                ready = any(d.rglob(g1)) or (bool(g2) and any(d.rglob(g2)))
+        elif stype == "modelscope":
+            fallback_path = ms_dir
+            d = _find_first(ms_dir, cs.get("ms_glob", "")) if cs.get("ms_glob") else None
+            target_path = d
+            if d is not None:
+                ready = any(d.rglob(cs.get("glob", "*")))
+        elif stype == "github_file":
+            lk = cs.get("local_kind")
+            w = get_dnsmos_weight_path() if lk == "dnsmos" else get_nisqa_weight_path(cs.get("filename", "nisqa.tar"))
+            target_path = w
+            fallback_path = w
+            ready = w.exists() and w.stat().st_size > 10_000
+        elif stype == "torchaudio":
+            fallback_path = torch_dir
+            w = _find_first(torch_dir, cs.get("glob", "*.pth"))
+            if w is None and cs.get("alt_glob"):
+                w = _find_first(torch_dir, cs["alt_glob"])
+            target_path = w
+            ready = w is not None and w.exists()
 
-    items = [
-        ("utmos", "UTMOSv2", "自然度 MOS（HuggingFace）", utmos_dir is not None and any(utmos_dir.rglob("*.pth")), _dir_size_mb(utmos_dir), str(utmos_dir or hf_hub)),
-        ("nisqa", "NISQA v2", "多维声学质量（本地模型）", nisqa_w.exists(), _dir_size_mb(nisqa_w), str(nisqa_w)),
-        ("nisqa_tts", "NISQA-TTS", "合成自然度（本地模型）", nisqa_tts_w.exists(), _dir_size_mb(nisqa_tts_w), str(nisqa_tts_w)),
-        ("audiobox", "Meta Audiobox", "制作质感/听感（HuggingFace）", aes_dir is not None and (any(aes_dir.rglob("*.safetensors")) or any(aes_dir.rglob("*.pt"))), _dir_size_mb(aes_dir), str(aes_dir or hf_hub)),
-        ("dnsmos", "微软 DNSMOS P.835", "实时抗噪（ONNX）", dnsmos_w.exists(), _dir_size_mb(dnsmos_w), str(dnsmos_w)),
-        ("squim", "TorchAudio SQUIM", "PESQ/STOI/SI-SDR（Torch Hub）", squim_w is not None and squim_w.exists(), _dir_size_mb(squim_w), str(squim_w or torch_dir)),
-        ("asr", "FunASR Paraformer-zh", "中文清晰度/吞字（ModelScope）", asr_dir is not None and any(asr_dir.rglob("*.pt")), _dir_size_mb(asr_dir), str(asr_dir or ms_dir)),
-        ("speaker", "FunASR CAM++", "声纹稳定/去原声（ModelScope）", campp_dir is not None and any(campp_dir.rglob("*.bin")), _dir_size_mb(campp_dir), str(campp_dir or ms_dir)),
-    ]
-
-    return [
-        {
-            "key": k,
-            "name": name,
-            "source": src,
+        out.append({
+            "key": spec.key,
+            "name": spec.name,
+            "source": spec.source_label or spec.upstream_repo,
+            "language_badge": spec.language_badge,
             "ready": bool(ready),
-            "size_mb": size_mb,
-            "path": path_str,
-        }
-        for k, name, src, ready, size_mb, path_str in items
-    ]
+            "size_mb": _dir_size_mb(target_path),
+            "path": str(target_path or fallback_path),
+        })
+    return out
 
 
 def get_hardware_summary() -> Dict[str, Any]:
-    import platform
-    import sys
     import torch
 
-    gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "无 NVIDIA GPU（使用 CPU 推理）"
-    vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024 ** 3), 1) if torch.cuda.is_available() else 0.0
+    cuda_ok = torch.cuda.is_available()
+    mps_ok = hasattr(torch.backends, "mps") and torch.backends.mps.is_available()
+
+    if cuda_ok:
+        gpu = torch.cuda.get_device_name(0)
+        vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024 ** 3), 1)
+        accel = f"{gpu} ({vram_gb} GB CUDA)"
+    elif mps_ok:
+        gpu = f"Apple Silicon ({platform.machine()}) · MPS"
+        vram_gb = 0.0
+        accel = gpu
+    else:
+        gpu = "CPU 推理（未检测到 CUDA/MPS 加速）"
+        vram_gb = 0.0
+        accel = gpu
+
+    os_label = f"macOS {platform.mac_ver()[0]}" if sys.platform == "darwin" else f"{platform.system()} {platform.release()}"
     return {
-        "os": f"{platform.system()} {platform.release()}",
+        "os": os_label,
         "python": sys.version.split()[0],
         "torch": torch.__version__,
-        "cuda_available": torch.cuda.is_available(),
+        "cuda_available": cuda_ok,
+        "mps_available": mps_ok,
         "gpu": gpu,
+        "accel_label": accel,
         "vram_gb": vram_gb,
         "cache_root": str(MODELS_CACHE_DIR),
         "hf_endpoint": os.environ.get("HF_ENDPOINT", "https://huggingface.co (default)"),

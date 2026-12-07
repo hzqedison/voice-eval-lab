@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_DIR="$(cd "$(dirname "$0")/../../.." && pwd)"
+cd "$APP_DIR"
+
+VENV_PY="$APP_DIR/.venv/bin/python"
+GUI_PY="$APP_DIR/gui_app.py"
+SETUP_SH="$APP_DIR/setup_mac.sh"
+
+if [ ! -f "$GUI_PY" ]; then
+  osascript -e 'display alert "Voice Eval Lab" message "未找到主程序 gui_app.py，请确认 VoiceEvalLab.app 位于项目根目录。" as critical'
+  exit 1
+fi
+
+if [ ! -x "$VENV_PY" ]; then
+  ANS=$(osascript -e 'button returned of (display dialog "首次运行检测到本机尚未初始化运行环境 (.venv)。\n\n是否立即在终端自动安装依赖与本地引擎？（仅首次需要，完成后将自动打开软件）" with title "Voice Eval Lab · macOS 初始化" buttons {"取消", "立即安装"} default button "立即安装")' 2>/dev/null || echo "取消")
+  if [ "$ANS" != "立即安装" ]; then
+    exit 0
+  fi
+  chmod +x "$SETUP_SH" 2>/dev/null || true
+  osascript -e "tell application \"Terminal\" to do script \"cd '$APP_DIR' && bash '$SETUP_SH' && open '$APP_DIR/VoiceEvalLab.app'\""
+  osascript -e 'tell application "Terminal" to activate'
+  exit 0
+fi
+
+export QT_MAC_WANTS_LAYER=1
+exec "$VENV_PY" "$GUI_PY" "$@"

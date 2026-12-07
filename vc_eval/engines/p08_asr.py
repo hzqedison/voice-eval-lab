@@ -1,0 +1,72 @@
+"""Plugin 08: FunASR SeACo-Paraformer-zh (Chinese high-precision ASR + CER swallow diff)."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+import numpy as np
+
+from ..scoring import SampleEvalResult
+from .base import BaseEnginePlugin, EngineSpec, EvalStageContext, ScoreColumn
+
+
+class FunASRZhPlugin(BaseEnginePlugin):
+    spec = EngineSpec(
+        key="asr",
+        name="FunASR 中文ASR",
+        desc="中文高精度字错率 CER & 吞字检测（仅中文）",
+        org="阿里达摩院 (ModelScope)",
+        upstream_repo="modelscope/FunASR",
+        order=70,
+        default_enabled=True,
+        languages=("zh",),
+        language_badge="仅中文",
+        source_type="modelscope",
+        source_label="中文清晰度/吞字（ModelScope）",
+        repo_id="iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+        cache_spec={"ms_glob": "*paraformer*", "weight_file": "model.pt", "glob": "*.pt"},
+        score_columns=(
+            ScoreColumn(
+                key="asr",
+                header="中文ASR",
+                group="intelligibility",
+                sub_weight_key="g3_asr",
+                default_sub_weight=1.0,
+                tooltip="达摩院 Paraformer-zh 中文识别字错率映射分（仅中文语境启用，支持热词），吞字越少分越高。",
+            ),
+        ),
+        presets=("all", "standard", "fast"),
+        supports_cuda=True,
+        supports_mps=False,
+    )
+
+    def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..metrics_asr import FunASRMetric
+
+        m = FunASRMetric(device=ctx.effective_device(self.spec))
+        try:
+            for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
+                ctx.check_cancel()
+                asr_out = m.evaluate(
+                    a.wav16k_path,
+                    ref_text=it.get("ref_text"),
+                    hotwords=it.get("hotwords"),
+                )
+                r.asr_text = str(asr_out.get("asr_text") or "")
+                r.asr_diff = list(asr_out.get("asr_diff") or [])
+                r.raw_metrics["asr_cer"] = asr_out.get("asr_cer")
+        finally:
+            del m
+
+    def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
+        cer = result.raw_metrics.get("asr_cer")
+        if cer is None:
+            return {"asr": None}
+        scale = float(cfg.get("sub_weights", {}).get("cer_penalty_scale", 2.5))
+        return {"asr": round(float(np.clip(5.0 * (1.0 - float(cer) * scale), 1.0, 5.0)), 4)}
+
+    def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
+        cer = result.raw_metrics.get("asr_cer")
+        if cer is not None and float(cer) > 0.02:
+            return [f"中文吞字/错音 (CER={float(cer)*100:.1f}%): {'；'.join(result.asr_diff[:5])}"]
+        return []

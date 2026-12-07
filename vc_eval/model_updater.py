@@ -1,11 +1,7 @@
-"""Version-pinned manifest, upstream update checker, and explicit one-click sync for models & repo.
+"""Dynamic version-pinned manifest, upstream update checker, and explicit one-click sync for N engines & repo.
 
-Design principle for reproducible benchmarking:
-- Default behavior is strictly PINNED to local `models_cache/` weights (never silently mutates
-  weights mid-experiment, preserving historical score comparability).
-- Every evaluation embeds `get_local_model_manifest()` into `ai_debug.json` and history snapshots.
-- Users can explicitly run "Check Updates" (lightweight metadata API queries: HuggingFace Hub,
-  ModelScope Hub, GitHub Commits, and Git origin/main) and choose "Sync Updates" when desired.
+Automatically reads every registered plugin from `vc_eval/engines/` — adding Engine #12, #13...
+automatically inherits version fingerprinting, upstream update checking, and one-click sync!
 """
 
 from __future__ import annotations
@@ -14,11 +10,13 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Optional
 
+from .engines import get_all_plugins
 from .net_env import (
     MODELS_CACHE_DIR,
     ROOT_DIR,
@@ -30,77 +28,31 @@ from .net_env import (
 
 MANIFEST_PATH = MODELS_CACHE_DIR / "manifest.json"
 
-# Central registry of all 8 evaluation engines (extend here when adding future open-source engines)
-MODEL_REGISTRY: Dict[str, Dict[str, Any]] = {
-    "utmos": {
-        "name": "UTMOSv2",
-        "source_type": "huggingface",
-        "repo_id": "sarulab-speech/UTMOSv2",
-        "hf_dir_name": "models--sarulab-speech--UTMOSv2",
-        "key_file": "fold0_s42_best_model.pth",
-        "policy": "可检更 (HF)",
-    },
-    "nisqa": {
-        "name": "NISQA v2",
-        "source_type": "github_file",
-        "gh_repo": "gabrielmittag/NISQA",
-        "gh_path": "weights/nisqa.tar",
-        "download_urls": [
-            "https://raw.githubusercontent.com/gabrielmittag/NISQA/master/weights/nisqa.tar",
-            "https://ghfast.top/https://raw.githubusercontent.com/gabrielmittag/NISQA/master/weights/nisqa.tar",
-        ],
-        "policy": "标准基线 (GitHub)",
-    },
-    "nisqa_tts": {
-        "name": "NISQA-TTS",
-        "source_type": "github_file",
-        "gh_repo": "gabrielmittag/NISQA",
-        "gh_path": "weights/nisqa_tts.tar",
-        "download_urls": [
-            "https://raw.githubusercontent.com/gabrielmittag/NISQA/master/weights/nisqa_tts.tar",
-            "https://ghfast.top/https://raw.githubusercontent.com/gabrielmittag/NISQA/master/weights/nisqa_tts.tar",
-        ],
-        "policy": "标准基线 (GitHub)",
-    },
-    "audiobox": {
-        "name": "Meta Audiobox",
-        "source_type": "huggingface",
-        "repo_id": "facebook/audiobox-aesthetics",
-        "hf_dir_name": "models--facebook--audiobox-aesthetics",
-        "key_file": "checkpoint.pt",
-        "policy": "可检更 (HF)",
-    },
-    "dnsmos": {
-        "name": "微软 DNSMOS P.835",
-        "source_type": "github_file",
-        "gh_repo": "microsoft/DNS-Challenge",
-        "gh_path": "DNSMOS/DNSMOS/sig_bak_ovr.onnx",
-        "download_urls": [
-            "https://raw.githubusercontent.com/microsoft/DNS-Challenge/master/DNSMOS/DNSMOS/sig_bak_ovr.onnx",
-            "https://ghfast.top/https://raw.githubusercontent.com/microsoft/DNS-Challenge/master/DNSMOS/DNSMOS/sig_bak_ovr.onnx",
-        ],
-        "policy": "标准冻结 (ITU P.835)",
-    },
-    "squim": {
-        "name": "TorchAudio SQUIM",
-        "source_type": "torchaudio",
-        "policy": "随 PyTorch 锁定",
-    },
-    "asr": {
-        "name": "FunASR Paraformer-zh",
-        "source_type": "modelscope",
-        "repo_id": "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
-        "weight_file": "model.pt",
-        "policy": "可检更 (ModelScope)",
-    },
-    "speaker": {
-        "name": "FunASR CAM++",
-        "source_type": "modelscope",
-        "repo_id": "iic/speech_campplus_sv_zh-cn_16k-common",
-        "weight_file": "campplus_cn_common.bin",
-        "policy": "可检更 (ModelScope)",
-    },
-}
+
+def _build_registry() -> Dict[str, Dict[str, Any]]:
+    reg: Dict[str, Dict[str, Any]] = {}
+    for p in get_all_plugins():
+        s = p.spec
+        cs = s.cache_spec
+        reg[s.key] = {
+            "name": s.name,
+            "source_type": s.source_type,
+            "repo_id": s.repo_id,
+            "hf_dir_name": cs.get("hf_dir_name", ""),
+            "key_file": cs.get("key_file", ""),
+            "weight_file": cs.get("weight_file", ""),
+            "gh_repo": cs.get("gh_repo", s.repo_id),
+            "gh_path": cs.get("gh_path", ""),
+            "local_kind": cs.get("local_kind", ""),
+            "filename": cs.get("filename", ""),
+            "download_urls": cs.get("download_urls", []),
+            "language_badge": s.language_badge,
+        }
+    return reg
+
+
+# Dynamically exposed for backward compatibility and tests
+MODEL_REGISTRY: Dict[str, Dict[str, Any]] = _build_registry()
 
 
 def _load_manifest() -> Dict[str, Any]:
@@ -132,6 +84,8 @@ def _file_sha256_short(path: Path, length: int = 8) -> Optional[str]:
 
 
 def _read_hf_local_sha(hf_dir_name: str) -> Optional[str]:
+    if not hf_dir_name:
+        return None
     ref_main = MODELS_CACHE_DIR / "huggingface" / "hub" / hf_dir_name / "refs" / "main"
     if ref_main.is_file():
         txt = ref_main.read_text(encoding="utf-8", errors="ignore").strip()
@@ -147,7 +101,7 @@ def _read_hf_local_sha(hf_dir_name: str) -> Optional[str]:
 
 def _find_ms_weight_file(repo_id: str, weight_file: str) -> Optional[Path]:
     ms_dir = MODELS_CACHE_DIR / "modelscope"
-    if not ms_dir.exists():
+    if not ms_dir.exists() or not weight_file:
         return None
     slug = repo_id.replace("/", "--")
     for candidate_dir in (
@@ -158,163 +112,7 @@ def _find_ms_weight_file(repo_id: str, weight_file: str) -> Optional[Path]:
             hits = list(candidate_dir.rglob(weight_file))
             if hits:
                 return hits[0]
-    hits = list(ms_dir.rglob(weight_file))
-    return hits[0] if hits else None
-
-
-def get_local_model_manifest() -> Dict[str, Dict[str, Any]]:
-    """Fast, 100% offline version fingerprint for all 8 engines (embedded in evaluation logs)."""
-    configure_local_model_cache()
-    saved = _load_manifest().get("engines", {})
-    statuses = {x["key"]: x for x in inspect_models_status()}
-    out: Dict[str, Dict[str, Any]] = {}
-
-    for key, spec in MODEL_REGISTRY.items():
-        st = statuses.get(key, {})
-        ready = bool(st.get("ready", False))
-        stype = spec["source_type"]
-        rec = saved.get(key, {})
-        local_ver = "未下载"
-
-        if ready:
-            if stype == "huggingface":
-                sha = _read_hf_local_sha(spec["hf_dir_name"])
-                local_ver = sha[:8] if sha else "本地已就绪"
-            elif stype == "modelscope":
-                wf = _find_ms_weight_file(spec["repo_id"], spec["weight_file"])
-                tag = rec.get("latest_tag")
-                if tag:
-                    local_ver = str(tag)
-                elif wf and wf.is_file():
-                    dt = datetime.fromtimestamp(wf.stat().st_mtime).strftime("%Y-%m-%d")
-                    local_ver = f"master ({dt})"
-                else:
-                    local_ver = "本地已就绪"
-            elif stype == "github_file":
-                wpath = get_dnsmos_weight_path() if key == "dnsmos" else get_nisqa_weight_path(Path(spec["gh_path"]).name)
-                gh_sha = rec.get("remote_sha")
-                fhash = rec.get("file_sha256") or _file_sha256_short(wpath)
-                local_ver = f"{gh_sha[:8]}" if gh_sha else (f"sha:{fhash}" if fhash else "本地已就绪")
-            elif stype == "torchaudio":
-                try:
-                    import torchaudio
-
-                    ta_ver = torchaudio.__version__.split("+")[0]
-                except Exception:
-                    ta_ver = "unknown"
-                local_ver = f"torchaudio {ta_ver}"
-
-        out[key] = {
-            "name": spec["name"],
-            "ready": ready,
-            "local_version": local_ver,
-            "source_type": stype,
-            "repo_id": spec.get("repo_id") or spec.get("gh_repo") or "torchaudio",
-            "policy": spec.get("policy", ""),
-            "size_mb": st.get("size_mb", 0.0),
-        }
-    return out
-
-
-def check_repo_update(timeout: int = 8) -> Dict[str, Any]:
-    """Compare local git HEAD against origin/main without mutating the working tree."""
-    res: Dict[str, Any] = {
-        "status": "unknown",
-        "local_sha": "-",
-        "remote_sha": "-",
-        "message": "非 Git 仓库或未配置远端",
-        "can_pull": False,
-    }
-    if not (ROOT_DIR / ".git").exists():
-        return res
-    try:
-        loc = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=str(ROOT_DIR),
-            capture_output=True,
-            text=True,
-            timeout=5,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        local_full = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=str(ROOT_DIR),
-            capture_output=True,
-            text=True,
-            timeout=5,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if loc.returncode != 0:
-            return res
-        res["local_sha"] = loc.stdout.strip()
-        local_hash = local_full.stdout.strip()
-
-        rem = subprocess.run(
-            ["git", "ls-remote", "origin", "refs/heads/main"],
-            cwd=str(ROOT_DIR),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if rem.returncode != 0 or not rem.stdout.strip():
-            res["status"] = "offline"
-            res["message"] = f"本地 {res['local_sha']}（远端检测超时或离线）"
-            return res
-        remote_hash = rem.stdout.strip().split()[0]
-        res["remote_sha"] = remote_hash[: len(res["local_sha"])]
-        if remote_hash == local_hash:
-            res["status"] = "up_to_date"
-            res["message"] = f"已是最新 ({res['local_sha']})"
-        else:
-            res["status"] = "update_available"
-            res["can_pull"] = True
-            res["message"] = f"发现代码/新引擎更新：{res['local_sha']} → {res['remote_sha']}"
-    except Exception as exc:
-        res["status"] = "offline"
-        res["message"] = f"本地 {res['local_sha']}（检测异常：{exc}）"
-    return res
-
-
-def pull_repo_update() -> Dict[str, Any]:
-    """Safely fast-forward pull origin/main (refuses if uncommitted local changes exist)."""
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    st = subprocess.run(
-        ["git", "status", "--porcelain"],
-        cwd=str(ROOT_DIR),
-        capture_output=True,
-        text=True,
-        timeout=8,
-        creationflags=flags,
-    )
-    if st.stdout.strip():
-        return {
-            "ok": False,
-            "message": "检测到本地有未提交的代码改动，为防覆盖已取消自动拉取；请先提交或暂存本地修改后再更新。",
-        }
-    pull = subprocess.run(
-        ["git", "pull", "--ff-only", "origin", "main"],
-        cwd=str(ROOT_DIR),
-        capture_output=True,
-        text=True,
-        timeout=30,
-        creationflags=flags,
-    )
-    if pull.returncode != 0:
-        return {"ok": False, "message": f"拉取失败：\n{(pull.stderr or pull.stdout).strip()}"}
-
-    # Rebuild VoiceEvalLab.exe if launcher script exists
-    build_ps1 = ROOT_DIR / "launcher" / "build_exe.ps1"
-    if build_ps1.exists():
-        subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(build_ps1)],
-            cwd=str(ROOT_DIR),
-            capture_output=True,
-            text=True,
-            timeout=20,
-            creationflags=flags,
-        )
-    return {"ok": True, "message": f"仓库已同步至最新！如新增了引擎依赖，请重新运行 setup.ps1。\n\n{pull.stdout.strip()}"}
+    return None
 
 
 def _to_unix_ts(val: Any) -> int:
@@ -336,30 +134,144 @@ def _http_get_json(url: str, timeout: float = 6.0) -> Any:
         return json.loads(resp.read().decode("utf-8", errors="ignore"))
 
 
+def get_local_model_manifest() -> Dict[str, Dict[str, Any]]:
+    """Fast, 100% offline version fingerprint for ALL registered engine plugins."""
+    configure_local_model_cache()
+    reg = _build_registry()
+    saved = _load_manifest().get("engines", {})
+    statuses = {x["key"]: x for x in inspect_models_status()}
+    out: Dict[str, Dict[str, Any]] = {}
+
+    for key, spec in reg.items():
+        st = statuses.get(key, {})
+        ready = bool(st.get("ready", False))
+        stype = spec["source_type"]
+        rec = saved.get(key, {})
+        local_ver = "未下载"
+
+        if ready:
+            if stype == "huggingface":
+                sha = _read_hf_local_sha(spec["hf_dir_name"])
+                local_ver = sha[:8] if sha else "本地已就绪"
+            elif stype == "modelscope":
+                wf = _find_ms_weight_file(spec["repo_id"], spec["weight_file"])
+                tag = rec.get("latest_tag")
+                if tag:
+                    local_ver = str(tag)
+                elif wf and wf.is_file():
+                    dt = datetime.fromtimestamp(wf.stat().st_mtime).strftime("%Y-%m-%d")
+                    local_ver = f"master ({dt})"
+                else:
+                    local_ver = "本地已就绪"
+            elif stype == "github_file":
+                wpath = (
+                    get_dnsmos_weight_path()
+                    if spec["local_kind"] == "dnsmos"
+                    else get_nisqa_weight_path(spec["filename"] or Path(spec["gh_path"]).name)
+                )
+                gh_sha = rec.get("remote_sha")
+                fhash = rec.get("file_sha256") or _file_sha256_short(wpath)
+                local_ver = f"{gh_sha[:8]}" if gh_sha else (f"sha:{fhash}" if fhash else "本地已就绪")
+            elif stype == "torchaudio":
+                try:
+                    import torchaudio
+
+                    ta_ver = torchaudio.__version__.split("+")[0]
+                except Exception:
+                    ta_ver = "unknown"
+                local_ver = f"torchaudio {ta_ver}"
+
+        out[key] = {
+            "name": spec["name"],
+            "ready": ready,
+            "local_version": local_ver,
+            "source_type": stype,
+            "repo_id": spec.get("repo_id") or spec.get("gh_repo") or "torchaudio",
+            "language_badge": spec.get("language_badge", "全球通用"),
+            "size_mb": st.get("size_mb", 0.0),
+        }
+    return out
+
+
+def check_repo_update(timeout: int = 8) -> Dict[str, Any]:
+    res: Dict[str, Any] = {
+        "status": "unknown",
+        "local_sha": "-",
+        "remote_sha": "-",
+        "message": "非 Git 仓库或未配置远端",
+        "can_pull": False,
+    }
+    if not (ROOT_DIR / ".git").exists():
+        return res
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        loc = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=5, creationflags=flags)
+        local_full = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=5, creationflags=flags)
+        if loc.returncode != 0:
+            return res
+        res["local_sha"] = loc.stdout.strip()
+        local_hash = local_full.stdout.strip()
+
+        rem = subprocess.run(["git", "ls-remote", "origin", "refs/heads/main"], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=timeout, creationflags=flags)
+        if rem.returncode != 0 or not rem.stdout.strip():
+            res["status"] = "offline"
+            res["message"] = f"本地 {res['local_sha']}（远端检测超时或离线）"
+            return res
+        remote_hash = rem.stdout.strip().split()[0]
+        res["remote_sha"] = remote_hash[: len(res["local_sha"])]
+        if remote_hash == local_hash:
+            res["status"] = "up_to_date"
+            res["message"] = f"已是最新 ({res['local_sha']})"
+        else:
+            res["status"] = "update_available"
+            res["can_pull"] = True
+            res["message"] = f"发现代码/新引擎更新：{res['local_sha']} → {res['remote_sha']}"
+    except Exception as exc:
+        res["status"] = "offline"
+        res["message"] = f"本地 {res['local_sha']}（检测异常：{exc}）"
+    return res
+
+
+def pull_repo_update() -> Dict[str, Any]:
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    st = subprocess.run(["git", "status", "--porcelain"], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=8, creationflags=flags)
+    if st.stdout.strip():
+        return {"ok": False, "message": "检测到本地有未提交的代码改动，为防覆盖已取消自动拉取；请先提交或暂存后再更新。"}
+    pull = subprocess.run(["git", "pull", "--ff-only", "origin", "main"], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=30, creationflags=flags)
+    if pull.returncode != 0:
+        return {"ok": False, "message": f"拉取失败：\n{(pull.stderr or pull.stdout).strip()}"}
+
+    if sys.platform == "win32":
+        build_ps1 = ROOT_DIR / "launcher" / "build_exe.ps1"
+        if build_ps1.exists():
+            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(build_ps1)], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=20, creationflags=flags)
+    return {"ok": True, "message": f"仓库已同步至最新！如新增了引擎依赖，请运行 setup 脚本刷新环境。\n\n{pull.stdout.strip()}"}
+
+
 def check_all_updates(
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> Dict[str, Any]:
-    """Query upstream metadata for repo + all 8 engines (lightweight API calls, zero big downloads)."""
+    """Query upstream metadata for repo + ALL registered engine plugins."""
     configure_local_model_cache()
+    reg = _build_registry()
     manifest = _load_manifest()
     saved_eng = manifest.setdefault("engines", {})
     local_info = get_local_model_manifest()
 
     if progress_cb:
-        progress_cb(8, "检查 Voice Eval Lab 仓库代码与新引擎更新...")
+        progress_cb(6, "检查 Voice Eval Lab 仓库代码与新引擎更新...")
     repo_res = check_repo_update()
 
     results: Dict[str, Dict[str, Any]] = {}
-    keys = list(MODEL_REGISTRY.keys())
-
+    keys = list(reg.keys())
     hf_api = None
     ms_api = None
 
     for idx, key in enumerate(keys):
-        spec = MODEL_REGISTRY[key]
+        spec = reg[key]
         loc = local_info[key]
         stype = spec["source_type"]
-        pct = 15 + int((idx + 1) / len(keys) * 80)
+        pct = 12 + int((idx + 1) / max(1, len(keys)) * 84)
         if progress_cb:
             progress_cb(pct, f"检查 [{idx + 1}/{len(keys)}] {spec['name']} 远端版本...")
 
@@ -446,7 +358,11 @@ def check_all_updates(
                 commits = _http_get_json(url, timeout=6.0)
                 remote_sha = str(commits[0]["sha"]) if commits else ""
                 entry["remote_version"] = remote_sha[:8] if remote_sha else "-"
-                wpath = get_dnsmos_weight_path() if key == "dnsmos" else get_nisqa_weight_path(Path(spec["gh_path"]).name)
+                wpath = (
+                    get_dnsmos_weight_path()
+                    if spec["local_kind"] == "dnsmos"
+                    else get_nisqa_weight_path(spec["filename"] or Path(spec["gh_path"]).name)
+                )
                 if not loc["ready"]:
                     entry["status"] = "not_installed"
                     entry["status_text"] = "待下载"
@@ -455,7 +371,6 @@ def check_all_updates(
                     rec_sha = rec.get("remote_sha")
                     fhash = rec.get("file_sha256") or _file_sha256_short(wpath)
                     if not rec_sha:
-                        # First check establishes current frozen baseline commit
                         saved_eng[key] = {
                             "remote_sha": remote_sha,
                             "file_sha256": fhash,
@@ -494,29 +409,34 @@ def check_all_updates(
     if progress_cb:
         progress_cb(100, "全部版本检查完成。")
 
-    return {
-        "repo": repo_res,
-        "engines": results,
-        "checked_at": manifest["last_checked_at"],
-    }
+    return {"repo": repo_res, "engines": results, "checked_at": manifest["last_checked_at"]}
 
 
 def sync_engine_update(key: str) -> str:
-    """Explicitly pull/refresh the latest upstream weights for one engine into `models_cache/`."""
+    """Explicitly pull/refresh upstream weights for one registered engine into `models_cache/`."""
     configure_local_model_cache()
-    spec = MODEL_REGISTRY[key]
+    reg = _build_registry()
+    spec = reg[key]
     stype = spec["source_type"]
     manifest = _load_manifest()
     saved_eng = manifest.setdefault("engines", {})
 
     if stype == "huggingface":
-        from huggingface_hub import HfApi, snapshot_download
+        from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
-        snapshot_download(
-            repo_id=spec["repo_id"],
-            cache_dir=str(MODELS_CACHE_DIR / "huggingface" / "hub"),
-            local_files_only=False,
-        )
+        # Single-file HF repos like SCOREQ download only the needed ONNX weight (avoids pulling 1.5GB unused variants)
+        if key == "scoreq":
+            hf_hub_download(
+                repo_id=spec["repo_id"],
+                filename=spec["key_file"],
+                cache_dir=str(MODELS_CACHE_DIR / "huggingface" / "hub"),
+            )
+        else:
+            snapshot_download(
+                repo_id=spec["repo_id"],
+                cache_dir=str(MODELS_CACHE_DIR / "huggingface" / "hub"),
+                local_files_only=False,
+            )
         info = HfApi(endpoint=os.environ.get("HF_ENDPOINT") or None).model_info(spec["repo_id"], timeout=10)
         saved_eng[key] = {"remote_sha": str(info.sha or ""), "checked_at": datetime.now(timezone.utc).isoformat()}
         _save_manifest(manifest)
@@ -542,7 +462,11 @@ def sync_engine_update(key: str) -> str:
         return f"{spec['name']} 已同步至 {latest_tag}"
 
     if stype == "github_file":
-        dst = get_dnsmos_weight_path() if key == "dnsmos" else get_nisqa_weight_path(Path(spec["gh_path"]).name)
+        dst = (
+            get_dnsmos_weight_path()
+            if spec["local_kind"] == "dnsmos"
+            else get_nisqa_weight_path(spec["filename"] or Path(spec["gh_path"]).name)
+        )
         dst.parent.mkdir(parents=True, exist_ok=True)
         last_err = None
         for u in spec["download_urls"]:
@@ -557,10 +481,7 @@ def sync_engine_update(key: str) -> str:
                 last_err = exc
         if last_err is not None:
             raise RuntimeError(f"下载失败: {last_err}")
-        commits = _http_get_json(
-            f"https://api.github.com/repos/{spec['gh_repo']}/commits?path={spec['gh_path']}&per_page=1",
-            timeout=6.0,
-        )
+        commits = _http_get_json(f"https://api.github.com/repos/{spec['gh_repo']}/commits?path={spec['gh_path']}&per_page=1", timeout=6.0)
         remote_sha = str(commits[0]["sha"]) if commits else ""
         saved_eng[key] = {
             "remote_sha": remote_sha,
