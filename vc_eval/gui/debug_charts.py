@@ -79,13 +79,13 @@ class TimelineChartWidget(QWidget):
         ax1 = self.fig.add_subplot(211)
         ax2 = self.fig.add_subplot(212, sharex=ax1)
 
-        palette = ["#2563EB", "#059669", "#D97706", "#7C3AED", "#DC2626", "#0891B2"]
+        palette = ["#1A73E8", "#1E8E3E", "#F9AB00", "#9334E6", "#D93025", "#00897B"]
         vc_i = 0
         has_ut = False
         has_spk = False
 
         for r in results:
-            color = "#64748B" if r.is_source else palette[vc_i % len(palette)]
+            color = "#80868B" if r.is_source else palette[vc_i % len(palette)]
             ls = "--" if r.is_source else "-"
             if not r.is_source:
                 vc_i += 1
@@ -95,40 +95,45 @@ class TimelineChartWidget(QWidget):
                 has_ut = True
                 xs = [(p["start"] + p["end"]) / 2.0 for p in ut]
                 ys = [p["score"] for p in ut]
-                ax1.plot(xs, ys, linestyle=ls, marker="o", markersize=4, linewidth=1.8, color=color, label=r.name)
-                # Mark dips
+                ax1.plot(xs, ys, linestyle=ls, marker="o", markersize=3.8, linewidth=1.8, color=color, label=r.name)
                 mean_y = float(np.mean(ys))
                 for x, y in zip(xs, ys):
                     if y < 2.2 or (y - mean_y) <= -0.45:
-                        ax1.scatter([x], [y], color="#DC2626", marker="x", s=55, zorder=5)
+                        ax1.scatter([x], [y], color="#D93025", marker="x", s=50, zorder=5)
 
             sp = r.timelines.get("timbre") or []
             if sp:
                 has_spk = True
                 xs = [(p["start"] + p["end"]) / 2.0 for p in sp]
                 ys = [p["sim"] for p in sp]
-                ax2.plot(xs, ys, linestyle=ls, marker="s", markersize=3.5, linewidth=1.8, color=color, label=r.name)
+                ax2.plot(xs, ys, linestyle=ls, marker="s", markersize=3.2, linewidth=1.8, color=color, label=r.name)
                 for x, y in zip(xs, ys):
                     if y < 0.72:
-                        ax2.scatter([x], [y], color="#DC2626", marker="x", s=55, zorder=5)
+                        ax2.scatter([x], [y], color="#D93025", marker="x", s=50, zorder=5)
 
-        ax1.set_title("秒级自然度波动 (UTMOSv2，红叉 = 显著低谷)", fontsize=9.5, fontweight="bold", color="#0F172A")
-        ax1.set_ylabel("UTMOS 分", fontsize=8.5)
+        for ax in (ax1, ax2):
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.spines["left"].set_color("#DADCE0")
+            ax.spines["bottom"].set_color("#DADCE0")
+            ax.tick_params(colors="#5F6368", labelsize=8)
+            ax.grid(True, axis="y", color="#F1F3F4", linestyle="-", linewidth=0.9)
+
+        ax1.set_title("自然度时间轴 (UTMOSv2 · 红叉为异常低谷)", fontsize=9.5, fontweight="bold", color="#202124", loc="left")
+        ax1.set_ylabel("分值", fontsize=8.5, color="#5F6368")
         ax1.set_ylim(1.0, 5.0)
-        ax1.grid(True, linestyle="--", alpha=0.4)
         if has_ut:
-            ax1.legend(loc="upper right", fontsize=8, frameon=True, framealpha=0.85)
+            ax1.legend(loc="upper right", fontsize=8, frameon=False)
         else:
-            ax1.text(0.5, 0.5, "未启用 UTMOSv2", ha="center", va="center", transform=ax1.transAxes, color="#94A3B8")
+            ax1.text(0.5, 0.5, "未启用 UTMOSv2", ha="center", va="center", transform=ax1.transAxes, color="#80868B")
 
-        ax2.set_title("秒级音色一致性波动 (CAM++，红叉 = 音色漂移 < 0.72)", fontsize=9.5, fontweight="bold", color="#0F172A")
-        ax2.set_xlabel("时间轴（秒）— 单击图上任意位置立即跳秒试听", fontsize=8.5)
-        ax2.set_ylabel("余弦相似度", fontsize=8.5)
+        ax2.set_title("音色一致性时间轴 (CAM++ · 低于 0.72 标记漂移)", fontsize=9.5, fontweight="bold", color="#202124", loc="left")
+        ax2.set_xlabel("时间 (秒) · 单击曲线任意位置跳转试听", fontsize=8.5, color="#5F6368")
+        ax2.set_ylabel("相似度", fontsize=8.5, color="#5F6368")
         ax2.set_ylim(0.45, 1.02)
-        ax2.axhline(0.72, color="#EF4444", linestyle=":", linewidth=1.0, alpha=0.7)
-        ax2.grid(True, linestyle="--", alpha=0.4)
+        ax2.axhline(0.72, color="#D93025", linestyle=":", linewidth=1.0, alpha=0.65)
         if not has_spk:
-            ax2.text(0.5, 0.5, "未启用 CAM++ 或音频短于 5 秒", ha="center", va="center", transform=ax2.transAxes, color="#94A3B8")
+            ax2.text(0.5, 0.5, "未启用 CAM++ 或音频短于 5 秒", ha="center", va="center", transform=ax2.transAxes, color="#80868B")
 
         self.fig.tight_layout(pad=1.2)
         self.canvas.draw()

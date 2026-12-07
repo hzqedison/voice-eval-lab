@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..engine import ROOT_DIR, resolve_device
-from ..net_env import configure_hf_mirror, get_hardware_summary, inspect_models_status
+from ..net_env import MODELS_CACHE_DIR, configure_hf_mirror, configure_local_model_cache, get_hardware_summary, inspect_models_status
 
 
 class ModelWarmupWorker(QThread):
@@ -41,6 +41,7 @@ class ModelWarmupWorker(QThread):
 
     def run(self) -> None:
         try:
+            configure_local_model_cache()
             ep = configure_hf_mirror(self.mirror_mode)
             device = resolve_device(str(self.cfg.get("runtime", {}).get("device", "auto")))
             self.progress.emit(5, f"镜像源已配置：{ep}，检查缺失权重...")
@@ -102,6 +103,8 @@ class ModelWarmupWorker(QThread):
 
 
 class EnvModelsTab(QWidget):
+    models_changed = Signal()
+
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
         self.cfg = cfg
@@ -111,20 +114,20 @@ class EnvModelsTab(QWidget):
 
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(20, 16, 20, 16)
+        lay.setSpacing(14)
 
         # Hardware & Mirror Card
         hw_card = QFrame()
-        hw_card.setObjectName("Card")
+        hw_card.setObjectName("SubtleCard")
         hl = QVBoxLayout(hw_card)
-        hl.setContentsMargins(14, 12, 14, 12)
+        hl.setContentsMargins(16, 14, 16, 14)
         hl.setSpacing(8)
 
-        t = QLabel("本机环境自检与国内镜像加速")
+        t = QLabel("本机运行环境与镜像加速")
         t.setObjectName("SectionTitle")
         self.lbl_hw = QLabel("")
-        self.lbl_hw.setStyleSheet("color: #334155; background: transparent;")
+        self.lbl_hw.setStyleSheet("color: #5F6368; line-height: 1.5; background: transparent;")
         self.lbl_hw.setWordWrap(True)
 
         m_row = QHBoxLayout()
@@ -151,15 +154,19 @@ class EnvModelsTab(QWidget):
 
         # Model Status Table + One-Click Pre-Download
         act = QHBoxLayout()
-        lbl_m = QLabel("8 大开源引擎本地缓存状态（绿色 = 已就绪可离线运行）")
+        lbl_m = QLabel("8 大开源引擎本地缓存（统一存于产品目录 models_cache/，不占用 C 盘）")
         lbl_m.setObjectName("SectionTitle")
-        btn_ref = QPushButton("刷新状态")
+        btn_open_cache = QPushButton("打开缓存目录")
+        btn_open_cache.setObjectName("MiniBtn")
+        btn_open_cache.clicked.connect(self._open_cache_dir)
+        btn_ref = QPushButton("刷新")
         btn_ref.setObjectName("MiniBtn")
         btn_ref.clicked.connect(self.refresh)
-        self.btn_dl = QPushButton("一键预下载全部缺失模型权重")
-        self.btn_dl.setObjectName("PrimaryBtn")
+        self.btn_dl = QPushButton("预下载缺失权重")
+        self.btn_dl.setObjectName("TonalBtn")
         self.btn_dl.clicked.connect(self._start_warmup)
         act.addWidget(lbl_m, 1)
+        act.addWidget(btn_open_cache)
         act.addWidget(btn_ref)
         act.addWidget(self.btn_dl)
         lay.addLayout(act)
@@ -174,9 +181,10 @@ class EnvModelsTab(QWidget):
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["引擎名称", "来源", "本地状态", "占用体积", "缓存目录"])
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
-        for c, w in [(0, 150), (1, 200), (2, 95), (3, 90)]:
+        for c, w in [(0, 175), (1, 240), (2, 82), (3, 88)]:
             self.table.setColumnWidth(c, w)
         lay.addWidget(self.table, 1)
 
@@ -184,8 +192,8 @@ class EnvModelsTab(QWidget):
         hw = get_hardware_summary()
         gpu_txt = f"{hw['gpu']} ({hw['vram_gb']} GB)" if hw["cuda_available"] else hw["gpu"]
         self.lbl_hw.setText(
-            f"系统: {hw['os']}  |  Python: {hw['python']}  |  PyTorch: {hw['torch']}  |  "
-            f"加速设备: {gpu_txt}  |  当前 HF 源: {hw['hf_endpoint']}"
+            f"系统 {hw['os']}  ·  Python {hw['python']}  ·  PyTorch {hw['torch']}  ·  "
+            f"加速设备 {gpu_txt}\n统一模型目录：{hw['cache_root']}  ·  HF 源：{hw['hf_endpoint']}"
         )
         items = inspect_models_status()
         self.table.setRowCount(len(items))
@@ -201,9 +209,18 @@ class EnvModelsTab(QWidget):
                 if c in (2, 3):
                     cell.setTextAlignment(Qt.AlignCenter)
                 if c == 2:
-                    cell.setForeground(QColor("#059669" if it["ready"] else "#D97706"))
+                    cell.setForeground(QColor("#137333" if it["ready"] else "#B06000"))
                 self.table.setItem(i, c, cell)
-        self.lbl_prog.setText(f"当前就绪进度：{ready_cnt} / {len(items)} 个开源模型已缓存到本地。")
+        self.lbl_prog.setText(f"当前就绪：{ready_cnt} / {len(items)} 个开源引擎已缓存于产品目录 models_cache/。")
+        self.models_changed.emit()
+
+    def _open_cache_dir(self) -> None:
+        import os
+        MODELS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(str(MODELS_CACHE_DIR))
+        except Exception:
+            pass
 
     def _save_mirror(self) -> None:
         mode = str(self.cmb_mirror.currentData())

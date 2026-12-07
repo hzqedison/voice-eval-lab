@@ -10,6 +10,9 @@ from typing import Dict, List, Optional
 import pandas as pd
 import yaml
 
+from vc_eval.net_env import configure_local_model_cache
+
+configure_local_model_cache()
 from vc_eval.engine import SerialMultiEngineEvaluator
 from vc_eval.report import export_artifacts, print_console_summary
 

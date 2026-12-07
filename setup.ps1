@@ -97,11 +97,12 @@ if ($hasGpu) {
 Write-Host "`n=== 5. 安装 8 引擎与 PySide6 桌面依赖 ===" -ForegroundColor Cyan
 & $venvPip install -r requirements.txt @pipMirrorArgs
 
-Write-Host "`n=== 6. 拉取 NISQA v2 与微软 DNSMOS P.835 ONNX 权重 ===" -ForegroundColor Cyan
+Write-Host "`n=== 6. 拉取 NISQA v2 与微软 DNSMOS P.835 权重（统一存入 models_cache/） ===" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path ".\vendor" | Out-Null
-New-Item -ItemType Directory -Force -Path ".\weights\dnsmos" | Out-Null
+New-Item -ItemType Directory -Force -Path ".\models_cache\dnsmos" | Out-Null
+New-Item -ItemType Directory -Force -Path ".\models_cache\nisqa" | Out-Null
 
-if (-not (Test-Path ".\vendor\NISQA\weights\nisqa.tar")) {
+if (-not (Test-Path ".\vendor\NISQA\nisqa\NISQA_model.py")) {
     if (Test-Path ".\vendor\NISQA") { Remove-Item -Recurse -Force ".\vendor\NISQA" }
     $nisqaUrls = @(
         "https://github.com/gabrielmittag/NISQA.git",
@@ -117,8 +118,15 @@ if (-not (Test-Path ".\vendor\NISQA\weights\nisqa.tar")) {
     if (-not $cloned) { Write-Host "[警告] NISQA 拉取失败，可检查网络后重试。" -ForegroundColor Yellow }
     if (Test-Path ".\vendor\NISQA\.git") { Remove-Item -Recurse -Force ".\vendor\NISQA\.git" }
 }
+foreach ($wf in @("nisqa.tar", "nisqa_tts.tar")) {
+    $srcW = ".\vendor\NISQA\weights\$wf"
+    $dstW = ".\models_cache\nisqa\$wf"
+    if ((Test-Path $srcW) -and (-not (Test-Path $dstW))) {
+        Copy-Item -Path $srcW -Destination $dstW -Force
+    }
+}
 
-$dnsFile = ".\weights\dnsmos\sig_bak_ovr.onnx"
+$dnsFile = ".\models_cache\dnsmos\sig_bak_ovr.onnx"
 if (-not (Test-Path $dnsFile)) {
     $dnsUrls = @(
         "https://raw.githubusercontent.com/microsoft/DNS-Challenge/master/DNSMOS/DNSMOS/sig_bak_ovr.onnx",

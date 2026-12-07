@@ -14,8 +14,15 @@ import torch
 
 from .audio_io import AudioData, compute_dsp_stats, prepare_audio
 from .diagnostics_ai import compute_spectral_profile
-from .net_env import configure_hf_mirror
+from .net_env import (
+    configure_hf_mirror,
+    configure_local_model_cache,
+    get_dnsmos_weight_path,
+    get_nisqa_weight_path,
+)
 from .scoring import SampleEvalResult, compute_scores
+
+configure_local_model_cache()
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -202,7 +209,10 @@ class SerialMultiEngineEvaluator:
                 try:
                     from .metrics_nisqa import NISQAMetric
 
-                    m_nisqa = NISQAMetric(str(ROOT_DIR / "vendor" / "NISQA"))
+                    m_nisqa = NISQAMetric(
+                        str(ROOT_DIR / "vendor" / "NISQA"),
+                        weights_path=str(get_nisqa_weight_path("nisqa.tar")),
+                    )
                     nmap = m_nisqa.evaluate_batch([a.wav48k_path for a in audios])
                     for a, r in zip(audios, results):
                         key = str(Path(a.wav48k_path).resolve())
@@ -223,7 +233,10 @@ class SerialMultiEngineEvaluator:
                 try:
                     from .metrics_nisqa_tts import NISQATTSMetric
 
-                    m_ntts = NISQATTSMetric(str(ROOT_DIR / "vendor" / "NISQA"))
+                    m_ntts = NISQATTSMetric(
+                        str(ROOT_DIR / "vendor" / "NISQA"),
+                        weights_path=str(get_nisqa_weight_path("nisqa_tts.tar")),
+                    )
                     ntmap = m_ntts.evaluate_batch([a.wav48k_path for a in audios])
                     for a, r in zip(audios, results):
                         key = str(Path(a.wav48k_path).resolve())
@@ -263,7 +276,7 @@ class SerialMultiEngineEvaluator:
                 try:
                     from .metrics_dnsmos import DNSMOSMetric
 
-                    m_dns = DNSMOSMetric(str(ROOT_DIR / "weights" / "dnsmos" / "sig_bak_ovr.onnx"))
+                    m_dns = DNSMOSMetric(str(get_dnsmos_weight_path()))
                     for a, r in zip(audios, results):
                         _check_cancel()
                         r.raw_metrics.update(m_dns.evaluate(a.waveform_16k))

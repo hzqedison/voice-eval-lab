@@ -1,11 +1,4 @@
-"""Native PySide6 desktop GUI entrypoint for vc-eval 8-engine voice conversion workbench.
-
-Includes:
-  - 0.15s ultra-fast splash window while PyTorch CUDA initializes
-  - Single-instance guard (prevents accidental duplicate launches on double-click)
-  - Strict Windows import ordering (torch BEFORE PySide6)
-  - 5-tab workstation: Single PK + Batch + Double-Blind Calibration + History Regression + Env/Models
-"""
+"""Google Material 3 style native PySide6 desktop workstation for Voice Eval Lab."""
 
 from __future__ import annotations
 
@@ -20,7 +13,12 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 os.chdir(ROOT_DIR)
 
-SINGLE_INSTANCE_KEY = "vc_eval_desktop_single_instance_v1"
+# CRITICAL: Force all 8 engine caches into `<project_root>/models_cache/` BEFORE importing torch/hf/ms
+from vc_eval.net_env import configure_local_model_cache  # noqa: E402
+
+configure_local_model_cache()
+
+SINGLE_INSTANCE_KEY = "voice_eval_lab_single_instance_v1"
 
 
 def _setup_windowless_streams() -> Path:
@@ -61,12 +59,13 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
-    QTabWidget,
+    QStackedWidget,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -79,7 +78,7 @@ from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
 from vc_eval.gui.tab_env import EnvModelsTab  # noqa: E402
 from vc_eval.gui.tab_history import HistoryTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
-from vc_eval.net_env import configure_hf_mirror  # noqa: E402
+from vc_eval.net_env import configure_hf_mirror, inspect_models_status  # noqa: E402
 from vc_eval.scoring import GRADE_BANDS, METRIC_TOOLTIPS  # noqa: E402
 
 
@@ -94,39 +93,38 @@ def _close_splash() -> None:
 
 
 class ScoringGuideDialog(QDialog):
-    """Beginner-friendly reference modal explaining S/A/B/C grading bands and all 8 open-source metrics."""
-
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Voice Eval Lab — 指标与分档说明")
-        self.resize(680, 520)
+        self.setWindowTitle("Voice Eval Lab · 指标与分档说明")
+        self.resize(660, 500)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setContentsMargins(16, 16, 16, 16)
 
         grade_rows = "".join(
-            f"<tr><td><span style='background:{bg};color:{fg};padding:2px 8px;border-radius:4px;font-weight:700;'>{g} 级</span></td>"
+            f"<tr><td><span style='background:{bg};color:{fg};padding:2px 8px;border-radius:10px;font-weight:600;'>{g} 级</span></td>"
             f"<td><b>≥ {th:.2f}</b></td><td>{desc}</td></tr>"
             for g, th, desc, fg, bg in GRADE_BANDS
         )
         tip_rows = "".join(f"<li><b>{k}</b>：{v}</li>" for k, v in METRIC_TOOLTIPS.items())
 
         html = f"""
-        <h2 style="color:#0F172A;margin-top:0;">一、综合技术分档标准（满分 5.0）</h2>
-        <table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;border-color:#CBD5E1;width:100%;">
-          <tr style="background:#F1F5F9;"><th>评级</th><th>分数线</th><th>业务含义参考</th></tr>
+        <h3 style="color:#202124;margin-top:0;">综合技术分档标准（满分 5.0）</h3>
+        <table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;border-color:#E8EAED;width:100%;">
+          <tr style="background:#F8F9FA;"><th>评级</th><th>分数线</th><th>参考含义</th></tr>
           {grade_rows}
         </table>
-        <p style="color:#475569;margin-top:8px;">
-          <b>原声去特征参考线（仅模式一）：</b>原声声纹相似度 <code>&lt; 0.25</code> 表示彻底剥离原声；<code>0.25 ~ 0.50</code> 较彻底；<code>&gt; 0.55</code> 存在漏原声风险。<br>
-          <b>研发调优建议：</b>结合【秒级波动排障】点击低谷跳秒试听，并用【复制完整日志给 AI 排障】将完整结构化数据直接发给 AI 助手定位问题模块。
+        <p style="color:#5F6368;margin-top:10px;">
+          <b>去原声参考（模式一）：</b>原声相似度 <code>&lt; 0.25</code> 彻底去原声；<code>0.25 ~ 0.50</code> 较彻底；<code>&gt; 0.55</code> 存在漏原声风险。<br>
+          <b>研发排障：</b>使用【秒级排障曲线】点低谷跳秒复听，或点【复制 AI 排障日志】粘贴给 AI 编程助手定位问题。
         </p>
-        <h2 style="color:#0F172A;">二、全部维度与 8 大开源项目大白话解释</h2>
+        <h3 style="color:#202124;">各维度与 8 大开源项目说明</h3>
         <ul>{tip_rows}</ul>
         """
         browser = QTextBrowser()
+        browser.setStyleSheet("border: none;")
         browser.setHtml(html)
-        btn_ok = QPushButton("我知道了")
-        btn_ok.setObjectName("PrimaryBtn")
+        btn_ok = QPushButton("关闭")
+        btn_ok.setObjectName("TonalBtn")
         btn_ok.clicked.connect(self.accept)
         lay.addWidget(browser, 1)
         lay.addWidget(btn_ok, alignment=Qt.AlignRight)
@@ -136,31 +134,69 @@ class VCEvalMainWindow(QMainWindow):
     def __init__(self, cfg: dict) -> None:
         super().__init__()
         self.cfg = cfg
-        self.setWindowTitle("Voice Eval Lab — 多引擎语音客观标准化评测工作台 (100% 确定性)")
-        self.resize(1380, 880)
-        self.setMinimumSize(1140, 720)
+        self.setWindowTitle("Voice Eval Lab")
+        self.resize(1340, 820)
+        self.setMinimumSize(1080, 660)
 
         central = QWidget()
         self.setCentralWidget(central)
         main_lay = QVBoxLayout(central)
-        main_lay.setContentsMargins(12, 10, 12, 10)
-        main_lay.setSpacing(8)
+        main_lay.setContentsMargins(0, 0, 0, 0)
+        main_lay.setSpacing(0)
 
-        # Header banner + beginner guide button
-        hdr_row = QHBoxLayout()
-        hdr = QLabel(
-            "Voice Eval Lab 语音客观评测工作台  ·  8 引擎零漂移对比 + 秒级研发排障 + AI 诊断日志"
-        )
-        hdr.setStyleSheet("font-size: 14px; font-weight: 700; color: #0F172A; padding: 2px 4px;")
-        btn_guide = QPushButton("指标与分档说明")
-        btn_guide.setObjectName("MiniBtn")
+        # ===== Google Workspace / AI Studio Minimal Top App Bar (50px) =====
+        topbar = QFrame()
+        topbar.setObjectName("TopBar")
+        topbar.setFixedHeight(50)
+        tl = QHBoxLayout(topbar)
+        tl.setContentsMargins(18, 0, 16, 0)
+        tl.setSpacing(18)
+
+        # Clean brand mark (4-dot subtle Google-like color bar + title)
+        brand_wrap = QHBoxLayout()
+        brand_wrap.setSpacing(6)
+        dot = QLabel("●")
+        dot.setStyleSheet("color: #1A73E8; font-size: 13px;")
+        title = QLabel("Voice Eval Lab")
+        title.setObjectName("AppTitle")
+        brand_wrap.addWidget(dot)
+        brand_wrap.addWidget(title)
+        tl.addLayout(brand_wrap)
+
+        # Horizontal underline nav buttons
+        self.nav_btns: list[QPushButton] = []
+        nav_labels = ["对比评测", "批量对标", "双盲校准", "历史记录", "模型缓存"]
+        nav_row = QHBoxLayout()
+        nav_row.setSpacing(2)
+        for idx, label in enumerate(nav_labels):
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setFixedHeight(48)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, i=idx: self._switch_page(i))
+            self.nav_btns.append(btn)
+            nav_row.addWidget(btn)
+        tl.addLayout(nav_row)
+        tl.addStretch(1)
+
+        # Right status pill + guide button
+        self.lbl_model_pill = QLabel("")
+        self.lbl_model_pill.setFixedHeight(26)
+        self.lbl_model_pill.setAlignment(Qt.AlignCenter)
+        self.lbl_model_pill.setCursor(Qt.PointingHandCursor)
+        self.lbl_model_pill.mousePressEvent = lambda _e: self._switch_page(4)
+        self._refresh_model_pill()
+
+        btn_guide = QPushButton("指标说明")
+        btn_guide.setObjectName("TextBtn")
         btn_guide.clicked.connect(lambda: ScoringGuideDialog(self).exec())
-        hdr_row.addWidget(hdr, 1)
-        hdr_row.addWidget(btn_guide)
-        main_lay.addLayout(hdr_row)
 
-        # 5-Tab Workstation
-        self.tabs = QTabWidget()
+        tl.addWidget(self.lbl_model_pill)
+        tl.addWidget(btn_guide)
+        main_lay.addWidget(topbar)
+
+        # ===== Main Stacked Pages =====
+        self.stack = QStackedWidget()
         self.tab_compare = CompareTab(self.cfg)
         self.tab_batch = BatchTab(
             self.cfg,
@@ -175,17 +211,15 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_history = HistoryTab()
         self.tab_env = EnvModelsTab(self.cfg)
 
-        self.tabs.addTab(self.tab_compare, "单组声音对比 PK（拖拽即测）")
-        self.tabs.addTab(self.tab_batch, "批量目录竞品对标")
-        self.tabs.addTab(self.tab_blind, "人工双盲盲听与权重校准")
-        self.tabs.addTab(self.tab_history, "历史记录与版本对比")
-        self.tabs.addTab(self.tab_env, "环境与模型管理")
-        main_lay.addWidget(self.tabs, 1)
+        for page in (self.tab_compare, self.tab_batch, self.tab_blind, self.tab_history, self.tab_env):
+            self.stack.addWidget(page)
+        main_lay.addWidget(self.stack, 1)
 
+        # ===== Minimal Bottom Audio Audition Bar =====
         self.player_bar = AudioPlayerBar()
         main_lay.addWidget(self.player_bar)
 
-        # Cross-tab signal wiring
+        # Cross-page wiring
         self.tab_compare.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_compare.seek_play_requested.connect(self.player_bar.play_file)
         self.tab_blind.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
@@ -193,6 +227,34 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_compare.history_saved.connect(self.tab_history.refresh)
         self.tab_batch.results_updated.connect(self.tab_blind.cache_eval_results)
         self.tab_blind.weights_calibrated.connect(self.tab_compare.apply_external_weights)
+        self.tab_env.models_changed.connect(self._refresh_model_pill)
+
+        self._switch_page(0)
+
+    def _switch_page(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        for i, btn in enumerate(self.nav_btns):
+            active = i == index
+            btn.setChecked(active)
+            if active:
+                btn.setStyleSheet(
+                    "QPushButton { background: transparent; color: #1A73E8; border: none; "
+                    "border-bottom: 2.5px solid #1A73E8; border-radius: 0px; padding: 0 14px; font-weight: 600; }"
+                )
+            else:
+                btn.setStyleSheet(
+                    "QPushButton { background: transparent; color: #5F6368; border: none; "
+                    "border-bottom: 2.5px solid transparent; border-radius: 0px; padding: 0 14px; font-weight: 500; }"
+                    "QPushButton:hover { color: #202124; background: #F1F3F4; }"
+                )
+
+    def _refresh_model_pill(self) -> None:
+        items = inspect_models_status()
+        ready = sum(1 for x in items if x["ready"])
+        total = len(items)
+        self.lbl_model_pill.setText(f"{ready}/{total} 本地模型就绪")
+        self.lbl_model_pill.setObjectName("StatusPillReady" if ready == total else "StatusPillWarn")
+        self.lbl_model_pill.style().polish(self.lbl_model_pill)
 
     def bring_to_front(self) -> None:
         self.setWindowState((self.windowState() & ~Qt.WindowMinimized) | Qt.WindowActive)
@@ -253,7 +315,7 @@ def main() -> None:
                 lf.write(err + "\n")
         except Exception:
             pass
-        QMessageBox.critical(None, "VC-Eval 启动失败", f"启动遇到错误（日志已保存至 {_LOG_PATH}）：\n\n{err[-1000:]}")
+        QMessageBox.critical(None, "Voice Eval Lab 启动失败", f"启动遇到错误（日志已保存至 {_LOG_PATH}）：\n\n{err[-1000:]}")
         sys.exit(1)
 
 

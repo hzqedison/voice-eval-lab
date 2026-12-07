@@ -7,6 +7,7 @@ __pycache__/
 # 第三方源码与模型权重（克隆后运行 setup.ps1 自动还原）
 vendor/
 weights/
+models_cache/
 *.tar
 *.onnx
 *.pth

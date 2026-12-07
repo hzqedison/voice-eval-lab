@@ -1,11 +1,10 @@
-"""Tab 1: Single-group voice comparison (Mode 1: Source vs VCs | Mode 2: VC vs VC) with R&D debug views."""
+"""Tab 1: Google AI Studio inspired Voice Comparison view with Sticky Footer & Collapsible Controls."""
 
 from __future__ import annotations
 
 import copy
 import os
 from datetime import datetime
-from pathlib import Path
 from typing import Dict, List, Optional
 
 import yaml
@@ -50,7 +49,7 @@ from ..scoring import (
     recompute_all,
 )
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
-from .widgets import MultiAudioDropList, RadarChartWidget, SingleAudioDropCard
+from .widgets import CollapsibleSection, MultiAudioDropList, RadarChartWidget, SingleAudioDropCard
 from .workers import EvalWorker
 
 
@@ -90,103 +89,91 @@ class CompareTab(QWidget):
 
     def _build_ui(self) -> None:
         root = QHBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(10)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
         splitter = QSplitter(Qt.Horizontal)
+        splitter.setHandleWidth(1)
         root.addWidget(splitter)
 
-        # ================= LEFT CONFIG PANEL =================
+        # ================= LEFT SIDEBAR (Scrollable Controls + Permanent Sticky Footer) =================
+        sidebar = QFrame()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setMinimumWidth(340)
+        sidebar.setMaximumWidth(410)
+        side_root = QVBoxLayout(sidebar)
+        side_root.setContentsMargins(0, 0, 0, 0)
+        side_root.setSpacing(0)
+
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
         left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        left_scroll.setMinimumWidth(420)
-        left_scroll.setMaximumWidth(480)
 
-        left_box = QWidget()
-        left_lay = QVBoxLayout(left_box)
-        left_lay.setContentsMargins(4, 4, 8, 4)
-        left_lay.setSpacing(10)
+        ctrl_box = QWidget()
+        ctrl_box.setObjectName("SidebarInner")
+        ctrl_lay = QVBoxLayout(ctrl_box)
+        ctrl_lay.setContentsMargins(14, 14, 14, 12)
+        ctrl_lay.setSpacing(10)
 
-        # 1. Mode Switch Card
-        mode_card = QFrame()
-        mode_card.setObjectName("Card")
-        ml = QVBoxLayout(mode_card)
-        ml.setContentsMargins(12, 10, 12, 10)
-        ml.setSpacing(8)
-        m_title = QLabel("1. 选择对比模式")
-        m_title.setObjectName("SectionTitle")
-        ml.addWidget(m_title)
+        # 1. Material 3 Segmented Pill Mode Toggle
+        seg_wrap = QFrame()
+        seg_wrap.setObjectName("SegmentedWrap")
+        seg_wrap.setFixedHeight(34)
+        seg_lay = QHBoxLayout(seg_wrap)
+        seg_lay.setContentsMargins(3, 3, 3, 3)
+        seg_lay.setSpacing(2)
 
-        btn_row = QHBoxLayout()
-        self.btn_mode1 = QPushButton("模式一：原声 vs 多变声")
+        self.btn_mode1 = QPushButton("原声 vs 变声")
         self.btn_mode1.setObjectName("ModeBtn")
+        self.btn_mode1.setFixedHeight(28)
         self.btn_mode1.setCheckable(True)
-        self.btn_mode2 = QPushButton("模式二：多变声直接 PK")
+        self.btn_mode2 = QPushButton("变声直接 PK")
         self.btn_mode2.setObjectName("ModeBtn")
+        self.btn_mode2.setFixedHeight(28)
         self.btn_mode2.setCheckable(True)
         self.mode_group = QButtonGroup(self)
         self.mode_group.addButton(self.btn_mode1, 1)
         self.mode_group.addButton(self.btn_mode2, 2)
         self.btn_mode1.clicked.connect(lambda: self._set_mode(1))
         self.btn_mode2.clicked.connect(lambda: self._set_mode(2))
-        btn_row.addWidget(self.btn_mode1)
-        btn_row.addWidget(self.btn_mode2)
-        ml.addLayout(btn_row)
+        seg_lay.addWidget(self.btn_mode1, 1)
+        seg_lay.addWidget(self.btn_mode2, 1)
+        ctrl_lay.addWidget(seg_wrap)
 
-        self.lbl_mode_desc = QLabel("")
-        self.lbl_mode_desc.setObjectName("SubHint")
-        self.lbl_mode_desc.setWordWrap(True)
-        ml.addWidget(self.lbl_mode_desc)
-        left_lay.addWidget(mode_card)
-
-        # 2. Source Audio Drop Card (Mode 1 only)
+        # 2. Compact Source Audio Drop Slot (Mode 1 only)
         self.source_card = SingleAudioDropCard()
         self.source_card.play_requested.connect(self.play_requested.emit)
-        left_lay.addWidget(self.source_card)
+        ctrl_lay.addWidget(self.source_card)
 
-        # 3. Multi VC Drop List
+        # 3. Multi Audio Drop List (stretches to fill viewport cleanly)
         self.vc_list = MultiAudioDropList()
         self.vc_list.play_requested.connect(self.play_requested.emit)
-        left_lay.addWidget(self.vc_list, 1)
+        ctrl_lay.addWidget(self.vc_list, 1)
 
-        # 4. Optional Reference Text & Hotwords
-        txt_card = QFrame()
-        txt_card.setObjectName("Card")
-        tl = QVBoxLayout(txt_card)
-        tl.setContentsMargins(12, 10, 12, 10)
-        tl.setSpacing(6)
-        t_hdr = QLabel("2. 标准文案与热词（可选，查吞字/错音）")
-        t_hdr.setObjectName("SectionTitle")
+        # 4. Collapsible Drawer: Optional Reference Text & Hotwords (collapsed by default -> zero clutter)
+        self.sec_text = CollapsibleSection("参考文案与热词（可选）", expanded=False)
         self.txt_ref = QTextEdit()
-        self.txt_ref.setPlaceholderText("粘贴音频里朗读的原文案（留空也能测，系统会自动转写展示）...")
-        self.txt_ref.setFixedHeight(60)
+        self.txt_ref.setPlaceholderText("粘贴原文案可精确检测吞字与错音...")
+        self.txt_ref.setFixedHeight(58)
         self.inp_hotwords = QLineEdit()
-        self.inp_hotwords.setPlaceholderText("专有名词热词（空格分隔，如：产品名 术语 Safari）")
-        tl.addWidget(t_hdr)
-        tl.addWidget(self.txt_ref)
-        tl.addWidget(self.inp_hotwords)
-        left_lay.addWidget(txt_card)
+        self.inp_hotwords.setPlaceholderText("专有名词热词（空格分隔）")
+        self.sec_text.body_layout.addWidget(self.txt_ref)
+        self.sec_text.body_layout.addWidget(self.inp_hotwords)
+        ctrl_lay.addWidget(self.sec_text)
 
-        # 5. Open-Source Engine Selector (8 projects)
-        eng_card = QFrame()
-        eng_card.setObjectName("Card")
-        el = QVBoxLayout(eng_card)
-        el.setContentsMargins(12, 10, 12, 10)
-        el.setSpacing(6)
-        eh = QHBoxLayout()
-        elbl = QLabel("3. 参与打分的开源项目（串行释显存）")
-        elbl.setObjectName("SectionTitle")
+        # 5. Collapsible Drawer: 8 Open-Source Engines (collapsed by default, live count on header)
+        self.sec_engines = CollapsibleSection("评测引擎 · 已选 8/8", expanded=False)
+        preset_row = QHBoxLayout()
         btn_all = QPushButton("全选 8 项")
         btn_all.setObjectName("MiniBtn")
         btn_all.clicked.connect(lambda: self._select_preset("all"))
         btn_fast = QPushButton("极速 4 项")
         btn_fast.setObjectName("MiniBtn")
         btn_fast.clicked.connect(lambda: self._select_preset("fast"))
-        eh.addWidget(elbl, 1)
-        eh.addWidget(btn_all)
-        eh.addWidget(btn_fast)
-        el.addLayout(eh)
+        preset_row.addWidget(btn_all)
+        preset_row.addWidget(btn_fast)
+        preset_row.addStretch(1)
+        self.sec_engines.body_layout.addLayout(preset_row)
 
         grid = QGridLayout()
         grid.setSpacing(6)
@@ -196,68 +183,108 @@ class CompareTab(QWidget):
             cb = QCheckBox(name)
             cb.setToolTip(desc)
             cb.setChecked(bool(cfg_eng.get(key, default_on)))
+            cb.stateChanged.connect(self._sync_engine_count_label)
             self.engine_checks[key] = cb
             grid.addWidget(cb, idx // 2, idx % 2)
-        el.addLayout(grid)
-        left_lay.addWidget(eng_card)
+        self.sec_engines.body_layout.addLayout(grid)
+        self._sync_engine_count_label()
+        ctrl_lay.addWidget(self.sec_engines)
 
-        # 6. Action & Progress
-        act_row = QHBoxLayout()
-        self.btn_run = QPushButton("开始一键对比评测")
-        self.btn_run.setObjectName("PrimaryBtn")
-        self.btn_run.clicked.connect(self.start_eval)
-        self.btn_cancel = QPushButton("停止")
-        self.btn_cancel.setObjectName("DangerBtn")
-        self.btn_cancel.setFixedWidth(70)
-        self.btn_cancel.setEnabled(False)
-        self.btn_cancel.clicked.connect(self.cancel_eval)
-        act_row.addWidget(self.btn_run, 1)
-        act_row.addWidget(self.btn_cancel)
-        left_lay.addLayout(act_row)
+        left_scroll.setWidget(ctrl_box)
+        side_root.addWidget(left_scroll, 1)
+
+        # Permanent Sticky Footer (ALWAYS visible even on 720p screens!)
+        footer = QFrame()
+        footer.setObjectName("SidebarFooter")
+        fl = QVBoxLayout(footer)
+        fl.setContentsMargins(14, 10, 14, 12)
+        fl.setSpacing(8)
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.lbl_status = QLabel("就绪：拖入音频后点击开始即可跑出 100% 确定性分数（自动保存历史记录）。")
+        self.lbl_status = QLabel("就绪 · 拖入音频后点击开始评测")
         self.lbl_status.setObjectName("SubHint")
         self.lbl_status.setWordWrap(True)
-        left_lay.addWidget(self.progress)
-        left_lay.addWidget(self.lbl_status)
 
-        left_scroll.setWidget(left_box)
-        splitter.addWidget(left_scroll)
+        act_row = QHBoxLayout()
+        act_row.setSpacing(8)
+        self.btn_run = QPushButton("开始对比评测")
+        self.btn_run.setObjectName("PrimaryBtn")
+        self.btn_run.setFixedHeight(38)
+        self.btn_run.clicked.connect(self.start_eval)
+        self.btn_cancel = QPushButton("停止")
+        self.btn_cancel.setObjectName("DangerBtn")
+        self.btn_cancel.setFixedSize(64, 38)
+        self.btn_cancel.setEnabled(False)
+        self.btn_cancel.clicked.connect(self.cancel_eval)
+        act_row.addWidget(self.btn_run, 1)
+        act_row.addWidget(self.btn_cancel)
 
-        # ================= RIGHT RESULT PANEL =================
+        fl.addWidget(self.progress)
+        fl.addWidget(self.lbl_status)
+        fl.addLayout(act_row)
+        side_root.addWidget(footer)
+
+        splitter.addWidget(sidebar)
+
+        # ================= RIGHT WHITE WORKSPACE CANVAS =================
         right_box = QWidget()
         right_lay = QVBoxLayout(right_box)
-        right_lay.setContentsMargins(6, 4, 4, 4)
-        right_lay.setSpacing(10)
+        right_lay.setContentsMargins(0, 0, 0, 0)
+        right_lay.setSpacing(0)
 
-        # Top Plain-Language Summary Card
-        self.summary_card = QFrame()
-        self.summary_card.setObjectName("SummaryCard")
-        sl = QVBoxLayout(self.summary_card)
-        sl.setContentsMargins(14, 12, 14, 12)
-        sl.setSpacing(4)
-        self.lbl_headline = QLabel("等待开始评测 — 拖入音频点击左侧【开始一键对比评测】")
-        self.lbl_headline.setObjectName("Headline")
+        # Clean Google KPI Summary Header + Top Action Bar
+        kpi_bar = QFrame()
+        kpi_bar.setObjectName("KpiBar")
+        kl = QHBoxLayout(kpi_bar)
+        kl.setContentsMargins(20, 12, 20, 12)
+        kl.setSpacing(12)
+
+        kpi_left = QVBoxLayout()
+        kpi_left.setSpacing(3)
+        self.lbl_headline = QLabel("拖入音频并点击左侧【开始对比评测】")
+        self.lbl_headline.setObjectName("KpiTitle")
         self.lbl_headline.setWordWrap(True)
-        self.lbl_bullets = QLabel("提示：鼠标悬停在任意指标表头上可看大白话说明；跑完支持一键复制完整日志发给 AI 排障。")
-        self.lbl_bullets.setStyleSheet("color: #334155; font-size: 12.5px; background: transparent;")
+        self.lbl_bullets = QLabel("支持【原声 vs 变声】与【变声直接 PK】，8 引擎确定性零漂移评分。")
+        self.lbl_bullets.setObjectName("SubHint")
         self.lbl_bullets.setWordWrap(True)
-        sl.addWidget(self.lbl_headline)
-        sl.addWidget(self.lbl_bullets)
-        right_lay.addWidget(self.summary_card)
+        kpi_left.addWidget(self.lbl_headline)
+        kpi_left.addWidget(self.lbl_bullets)
 
-        # Sub-tabs for clean layered results + R&D debug charts
+        kpi_actions = QHBoxLayout()
+        kpi_actions.setSpacing(8)
+        self.btn_copy_ai = QPushButton("复制 AI 排障日志")
+        self.btn_copy_ai.setObjectName("TonalBtn")
+        self.btn_copy_ai.setEnabled(False)
+        self.btn_copy_ai.clicked.connect(self.copy_ai_debug_log)
+
+        self.btn_export = QPushButton("导出报告")
+        self.btn_export.setEnabled(False)
+        self.btn_export.clicked.connect(self.export_current)
+
+        self.btn_open_dir = QPushButton("报告目录")
+        self.btn_open_dir.setObjectName("TextBtn")
+        self.btn_open_dir.clicked.connect(self._open_results_dir)
+
+        kpi_actions.addWidget(self.btn_copy_ai)
+        kpi_actions.addWidget(self.btn_export)
+        kpi_actions.addWidget(self.btn_open_dir)
+
+        kl.addLayout(kpi_left, 1)
+        kl.addLayout(kpi_actions)
+        right_lay.addWidget(kpi_bar)
+
+        # Clean Google Underline Sub-Tabs
         self.res_tabs = QTabWidget()
+        self.res_tabs.setObjectName("SubTabs")
         right_lay.addWidget(self.res_tabs, 1)
 
         # --- Sub-tab 1: Overview Ranking + Radar ---
         tab_ov = QWidget()
         ov_lay = QHBoxLayout(tab_ov)
-        ov_lay.setContentsMargins(8, 8, 8, 8)
-        ov_lay.setSpacing(10)
+        ov_lay.setContentsMargins(16, 14, 16, 14)
+        ov_lay.setSpacing(16)
 
         self.tbl_rank = QTableWidget(0, 9)
         self.tbl_rank.setHorizontalHeaderLabels(
@@ -267,33 +294,33 @@ class CompareTab(QWidget):
         self.tbl_rank.verticalHeader().setVisible(False)
         self.tbl_rank.setAlternatingRowColors(True)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for col, w in [(0, 58), (2, 38), (3, 44), (4, 50), (5, 48), (6, 48), (7, 48), (8, 66)]:
+        for col, w in [(0, 56), (2, 40), (3, 44), (4, 52), (5, 50), (6, 50), (7, 50), (8, 68)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
             self.tbl_rank.setColumnWidth(col, w)
 
         self.radar = RadarChartWidget()
         self.radar.setMinimumWidth(290)
-        self.radar.setMaximumWidth(330)
+        self.radar.setMaximumWidth(340)
 
         ov_lay.addWidget(self.tbl_rank, 3)
         ov_lay.addWidget(self.radar, 2)
-        self.res_tabs.addTab(tab_ov, "综合排名与雷达图")
+        self.res_tabs.addTab(tab_ov, "概览与雷达")
 
         # --- Sub-tab 2: A/B Matrix & 8-Project Raw Scores ---
         tab_det = QWidget()
         det_lay = QVBoxLayout(tab_det)
-        det_lay.setContentsMargins(8, 8, 8, 8)
-        det_lay.setSpacing(8)
+        det_lay.setContentsMargins(16, 14, 16, 14)
+        det_lay.setSpacing(10)
 
-        lbl_ab = QLabel("A/B 分维度胜负矩阵（当有 2 个及以上变声时展示前两名 PK）")
+        lbl_ab = QLabel("前两名 A/B 胜负对比")
         lbl_ab.setObjectName("SectionTitle")
         self.tbl_ab = QTableWidget(0, 5)
-        self.tbl_ab.setHorizontalHeaderLabels(["能力维度", "样本 A", "样本 B", "分差", "客观判定"])
+        self.tbl_ab.setHorizontalHeaderLabels(["能力维度", "样本 A", "样本 B", "分差", "判定"])
         self.tbl_ab.verticalHeader().setVisible(False)
         self.tbl_ab.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.tbl_ab.setMaximumHeight(195)
+        self.tbl_ab.setMaximumHeight(185)
 
-        lbl_eng = QLabel("各开源项目独立打分表（均折算 1~5 分，鼠标悬停表头可看项目说明）")
+        lbl_eng = QLabel("8 大开源引擎独立得分（统一折算 1~5 分，悬停表头看说明）")
         lbl_eng.setObjectName("SectionTitle")
         self.tbl_eng = QTableWidget(0, 10)
         self.tbl_eng.setHorizontalHeaderLabels(
@@ -310,35 +337,33 @@ class CompareTab(QWidget):
         det_lay.addWidget(self.tbl_ab)
         det_lay.addWidget(lbl_eng)
         det_lay.addWidget(self.tbl_eng, 1)
-        self.res_tabs.addTab(tab_det, "8 引擎分项明细")
+        self.res_tabs.addTab(tab_det, "8 引擎明细")
 
-        # --- Sub-tab 3: R&D Timeline Curves (Click to Seek & Audition) ---
+        # --- Sub-tab 3: R&D Timeline Curves ---
         self.timeline_widget = TimelineChartWidget()
         self.timeline_widget.seek_play_requested.connect(self.seek_play_requested.emit)
-        self.res_tabs.addTab(self.timeline_widget, "秒级波动排障")
+        self.res_tabs.addTab(self.timeline_widget, "秒级排障曲线")
 
         # --- Sub-tab 4: R&D Mel-Spectrogram Comparison ---
         self.spec_widget = SpectrogramCompareWidget()
-        self.res_tabs.addTab(self.spec_widget, "梅尔频谱对比")
+        self.res_tabs.addTab(self.spec_widget, "梅尔频谱")
 
-        # --- Sub-tab 5: Diagnostics, ASR Diff & AI Debug Log ---
+        # --- Sub-tab 5: Diagnostics & ASR Diff ---
         tab_diag = QWidget()
         dg_lay = QVBoxLayout(tab_diag)
-        dg_lay.setContentsMargins(8, 8, 8, 8)
+        dg_lay.setContentsMargins(16, 14, 16, 14)
         self.txt_diag = QTextBrowser()
-        self.txt_diag.setOpenExternalLinks(True)
-        self.txt_diag.setHtml(
-            "<p style='color:#64748B;'>运行评测后，此处将显示逐样本的 ASR 实测转写、吞字/错音标红、秒级异常时间点清单及频段剖面。</p>"
-        )
+        self.txt_diag.setStyleSheet("border: none;")
+        self.txt_diag.setHtml("<p style='color:#5F6368;'>评测完成后显示 ASR 转写、吞字标红、秒级异常时间切片及频段能量剖面。</p>")
         dg_lay.addWidget(self.txt_diag)
-        self.res_tabs.addTab(tab_diag, "吞字与异常切片")
+        self.res_tabs.addTab(tab_diag, "吞字与诊断")
 
         # --- Sub-tab 6: Real-Time Weight Sliders ---
         tab_w = QWidget()
         wl = QVBoxLayout(tab_w)
-        wl.setContentsMargins(14, 14, 14, 14)
-        wl.setSpacing(12)
-        wh = QLabel("拖动滑块即可 0.1 秒实时重算综合得分与排名（无需重跑模型）")
+        wl.setContentsMargins(20, 16, 20, 16)
+        wl.setSpacing(14)
+        wh = QLabel("拖动滑块实时重算综合得分与排名（无需重跑模型）")
         wh.setObjectName("SectionTitle")
         wl.addWidget(wh)
 
@@ -347,16 +372,16 @@ class CompareTab(QWidget):
         cur_w = self.cfg.get("weights", {})
         for key, label, desc in GROUP_META:
             row = QHBoxLayout()
-            lbl = QLabel(f"{label}\n({desc})")
-            lbl.setFixedWidth(250)
+            lbl = QLabel(f"<b>{label}</b><br><span style='color:#5F6368;font-size:11.5px;'>{desc}</span>")
+            lbl.setFixedWidth(260)
             sl_w = QSlider(Qt.Horizontal)
             sl_w.setRange(0, 100)
             sl_w.setValue(int(round(float(cur_w.get(key, 0.25)) * 100)))
             sl_w.valueChanged.connect(self._on_weight_slider_changed)
             val_lbl = QLabel(f"{sl_w.value()}%")
-            val_lbl.setFixedWidth(56)
+            val_lbl.setFixedWidth(48)
             val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            val_lbl.setStyleSheet("font-weight: 700; color: #1D4ED8;")
+            val_lbl.setStyleSheet("font-weight: 600; color: #1A73E8;")
             row.addWidget(lbl)
             row.addWidget(sl_w, 1)
             row.addWidget(val_lbl)
@@ -365,57 +390,41 @@ class CompareTab(QWidget):
             self.weight_labels[key] = val_lbl
 
         w_btns = QHBoxLayout()
-        btn_save_w = QPushButton("保存为默认权重 (config.yaml)")
-        btn_save_w.setObjectName("SuccessBtn")
+        btn_save_w = QPushButton("保存为默认权重")
+        btn_save_w.setObjectName("TonalBtn")
         btn_save_w.clicked.connect(self._save_weights_to_config)
-        btn_reset_w = QPushButton("恢复默认权重")
+        btn_reset_w = QPushButton("恢复默认")
         btn_reset_w.clicked.connect(self._reset_default_weights)
         w_btns.addWidget(btn_save_w)
         w_btns.addWidget(btn_reset_w)
         w_btns.addStretch(1)
         wl.addLayout(w_btns)
         wl.addStretch(1)
-        self.res_tabs.addTab(tab_w, "权重实时调优")
-
-        # Bottom Export & AI-Debug Bar
-        exp_row = QHBoxLayout()
-        self.btn_copy_ai = QPushButton("复制完整日志给 AI 排障")
-        self.btn_copy_ai.setObjectName("SuccessBtn")
-        self.btn_copy_ai.setEnabled(False)
-        self.btn_copy_ai.clicked.connect(self.copy_ai_debug_log)
-
-        self.btn_export = QPushButton("导出完整报告 (MD + Excel + AI日志)")
-        self.btn_export.setEnabled(False)
-        self.btn_export.clicked.connect(self.export_current)
-
-        self.btn_open_dir = QPushButton("打开报告目录")
-        self.btn_open_dir.clicked.connect(self._open_results_dir)
-
-        exp_row.addWidget(self.btn_copy_ai)
-        exp_row.addWidget(self.btn_export)
-        exp_row.addWidget(self.btn_open_dir)
-        exp_row.addStretch(1)
-        right_lay.addLayout(exp_row)
+        self.res_tabs.addTab(tab_w, "权重调优")
 
         splitter.addWidget(right_box)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
+
+    def _sync_engine_count_label(self) -> None:
+        total = len(self.engine_checks)
+        checked = sum(1 for cb in self.engine_checks.values() if cb.isChecked())
+        self.sec_engines.set_title(f"评测引擎 · 已选 {checked}/{total}")
 
     def _set_mode(self, mode: int) -> None:
         self.current_mode = mode
         if mode == 1:
             self.btn_mode1.setChecked(True)
             self.source_card.setVisible(True)
-            self.lbl_mode_desc.setText("模式一：拖入 1 个原声 + 多个变声。自动测【原声天花板参照线 + 去原声彻底度 + F0 语调保真】。")
         else:
             self.btn_mode2.setChecked(True)
             self.source_card.setVisible(False)
-            self.lbl_mode_desc.setText("模式二：无需原声，直接拖入 2 个或多个变声样本横向盲测 PK（如：方案A vs 竞品B）。")
 
     def _select_preset(self, mode: str) -> None:
         fast_set = {"utmos", "nisqa", "dnsmos", "asr"}
         for key, cb in self.engine_checks.items():
             cb.setChecked(True if mode == "all" else (key in fast_set))
+        self._sync_engine_count_label()
 
     def get_current_weights(self) -> Dict[str, float]:
         raw = {k: max(0, sl.value()) for k, sl in self.weight_sliders.items()}
@@ -451,7 +460,7 @@ class CompareTab(QWidget):
         with open(cfg_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
         self.weights_saved.emit(norm)
-        QMessageBox.information(self, "保存成功", f"已将当前归一化权重写入 {cfg_path.name}。")
+        QMessageBox.information(self, "保存成功", f"已保存当前权重至 {cfg_path.name}。")
 
     def _reset_default_weights(self) -> None:
         self.apply_external_weights({"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20})
@@ -465,14 +474,14 @@ class CompareTab(QWidget):
     def start_eval(self) -> None:
         vc_items = self.vc_list.get_items()
         if not vc_items:
-            QMessageBox.warning(self, "提示", "请先拖入至少 1 个待测变声音频文件！")
+            QMessageBox.warning(self, "提示", "请先拖入至少 1 个待测音频文件。")
             return
         src_path = self.source_card.file_path if self.current_mode == 1 else None
         if self.current_mode == 1 and not src_path:
             ret = QMessageBox.question(
                 self,
                 "未拖入原声",
-                "当前处于【模式一：原声 vs 多变声】，但尚未拖入原声音频。\n是否直接按【模式二：多变声直接 PK】继续运行？",
+                "当前为【原声 vs 变声】模式，但尚未拖入原声音频。\n是否直接切换为【变声直接 PK】继续评测？",
             )
             if ret != QMessageBox.Yes:
                 return
@@ -480,7 +489,7 @@ class CompareTab(QWidget):
 
         selected = self.get_selected_engines()
         if not any(selected.values()):
-            QMessageBox.warning(self, "提示", "请至少勾选 1 个开源评测项目！")
+            QMessageBox.warning(self, "提示", "请至少勾选 1 个评测引擎。")
             return
 
         ref_text = self.txt_ref.toPlainText().strip() or None
@@ -509,8 +518,8 @@ class CompareTab(QWidget):
         self.btn_cancel.setEnabled(True)
         self.btn_export.setEnabled(False)
         self.btn_copy_ai.setEnabled(False)
-        self.progress.setValue(2)
-        self.lbl_status.setText("正在启动串行多引擎评测流水线...")
+        self.progress.setValue(4)
+        self.lbl_status.setText("正在初始化串行多引擎流水线...")
 
         self.worker = EvalWorker(
             run_cfg,
@@ -527,7 +536,7 @@ class CompareTab(QWidget):
     def cancel_eval(self) -> None:
         if self.worker and self.worker.isRunning():
             self.worker.request_cancel()
-            self.lbl_status.setText("正在安全停止当前评测任务...")
+            self.lbl_status.setText("正在停止当前任务...")
 
     def _on_progress(self, pct: int, msg: str) -> None:
         self.progress.setValue(pct)
@@ -540,9 +549,7 @@ class CompareTab(QWidget):
         self.btn_export.setEnabled(True)
         self.btn_copy_ai.setEnabled(True)
         self.progress.setValue(100)
-        self.lbl_status.setText(
-            f"评测完成（{datetime.now().strftime('%H:%M:%S')}），已自动归档历史记录，可点击【秒级波动排障】跳秒复听。"
-        )
+        self.lbl_status.setText(f"评测完成 · {datetime.now().strftime('%H:%M:%S')}（已归档历史）")
         self._render_results()
         if save_history and results:
             try:
@@ -562,7 +569,7 @@ class CompareTab(QWidget):
     def _on_failed(self, err: str) -> None:
         self.btn_run.setEnabled(True)
         self.btn_cancel.setEnabled(False)
-        self.lbl_status.setText(f"评测中止: {err.splitlines()[0]}")
+        self.lbl_status.setText(f"已中止: {err.splitlines()[0]}")
         if "取消" not in err:
             QMessageBox.critical(self, "评测失败", err)
 
@@ -572,20 +579,17 @@ class CompareTab(QWidget):
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_current_weights()
 
-        # 1. Plain-language headline card
         summary = generate_plain_summary(self.results, run_cfg)
-        self.lbl_headline.setText(f"结论：{summary['headline']}")
-        bullets_txt = "\n".join(f"• {b}" for b in summary.get("bullets", []))
-        self.lbl_bullets.setText(bullets_txt or "评测完成。")
+        self.lbl_headline.setText(summary["headline"])
+        self.lbl_bullets.setText("  ·  ".join(summary.get("bullets", [])[:2]) or "评测完成。")
 
-        # 2. Ranking table with S/A/B/C grade badges
         src_rows = [r for r in self.results if r.is_source]
         vc_ranked = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
         display_rows = src_rows + vc_ranked
 
         self.tbl_rank.setRowCount(len(display_rows))
         for row_idx, r in enumerate(display_rows):
-            rank_str = "原声" if r.is_source else f"第 {row_idx - len(src_rows) + 1} 名"
+            rank_str = "原声" if r.is_source else f"#{row_idx - len(src_rows) + 1}"
             grade_letter, grade_desc, g_fg, g_bg = assign_grade(r.total_score)
             vals = [
                 rank_str,
@@ -601,7 +605,7 @@ class CompareTab(QWidget):
             for c, val in enumerate(vals):
                 if c == 2:
                     btn = QPushButton("听")
-                    btn.setObjectName("MiniBtn")
+                    btn.setObjectName("CellBtn")
                     btn.clicked.connect(lambda _=False, p=r.path, n=r.name: self.play_requested.emit(p, n))
                     self.tbl_rank.setCellWidget(row_idx, c, btn)
                     continue
@@ -617,24 +621,22 @@ class CompareTab(QWidget):
                     item.setBackground(QColor(g_bg))
                     item.setToolTip(f"{grade_letter} 级：{grade_desc}")
                 elif r.is_source:
-                    item.setBackground(QColor("#FEFCE8"))
+                    item.setBackground(QColor("#FEF7E0"))
                 elif row_idx == len(src_rows) and c in (0, 1, 8):
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
-                    item.setForeground(QColor("#1D4ED8"))
+                    item.setForeground(QColor("#1A73E8"))
                 self.tbl_rank.setItem(row_idx, c, item)
 
-        # 3. Radar, Timeline & Spectrogram charts
         self.radar.plot_results(display_rows)
         self.timeline_widget.plot_timelines(display_rows)
         self.spec_widget.set_results(display_rows)
 
-        # 4. A/B Matrix (Top 1 vs Top 2 VC)
         self.tbl_ab.setRowCount(0)
         if len(vc_ranked) >= 2:
             ab_rows = compare_pair(vc_ranked[0], vc_ranked[1], run_cfg)
-            self.tbl_ab.setHorizontalHeaderLabels(["能力维度", vc_ranked[0].name, vc_ranked[1].name, "分差", "客观判定"])
+            self.tbl_ab.setHorizontalHeaderLabels(["能力维度", vc_ranked[0].name, vc_ranked[1].name, "分差", "判定"])
             self.tbl_ab.setRowCount(len(ab_rows))
             for i, row in enumerate(ab_rows):
                 diff_s = f"{row['diff']:+.3f}" if row["diff"] is not None else "-"
@@ -644,13 +646,12 @@ class CompareTab(QWidget):
                     if c > 0:
                         it.setTextAlignment(Qt.AlignCenter)
                     if c == 4 and "胜" in txt:
-                        it.setForeground(QColor("#059669"))
+                        it.setForeground(QColor("#137333"))
                         f = QFont()
                         f.setBold(True)
                         it.setFont(f)
                     self.tbl_ab.setItem(i, c, it)
 
-        # 5. 8-Engine Normalized Table
         eng_keys = ["utmos", "nisqa_tts", "audiobox", "nisqa", "dnsmos", "squim", "asr", "campp", "prosody"]
         self.tbl_eng.setRowCount(len(display_rows))
         for i, r in enumerate(display_rows):
@@ -663,47 +664,46 @@ class CompareTab(QWidget):
                 it.setTextAlignment(Qt.AlignCenter)
                 self.tbl_eng.setItem(i, c, it)
 
-        # 6. Diagnostics, ASR Diff & Timestamped Anomalies HTML
         html_parts = []
         for r in display_rows:
             g_l, g_desc, g_fg, g_bg = assign_grade(r.total_score)
-            badge = "<span style='background:#FEF08A;color:#854D0E;padding:2px 6px;border-radius:4px;'>原声基准</span> " if r.is_source else ""
-            g_badge = f"<span style='background:{g_bg};color:{g_fg};padding:2px 7px;border-radius:4px;font-weight:700;'>{g_l} 级</span>"
-            html_parts.append(f"<h3 style='color:#0F172A;margin-bottom:4px;'>{badge}{r.name} &nbsp;{g_badge} （总分：{r.total_score:.4f}）</h3>")
+            badge = "<span style='background:#FEF7E0;color:#B06000;padding:2px 7px;border-radius:10px;font-size:12px;'>原声基准</span> " if r.is_source else ""
+            g_badge = f"<span style='background:{g_bg};color:{g_fg};padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;'>{g_l} 级</span>"
+            html_parts.append(f"<h3 style='color:#202124;margin-bottom:4px;'>{badge}{r.name} &nbsp;{g_badge} &nbsp;<span style='color:#1A73E8;'>{r.total_score:.4f}</span></h3>")
             m = r.raw_metrics
             dsp = r.dsp
-            src_sim_txt = f" | 原声相似度: <b>{m['src_speaker_sim']:.3f}</b>" if m.get("src_speaker_sim") is not None else ""
-            f0_txt = f" | F0 韵律: <b>{m['prosody_f0_corr']:.3f}</b>" if m.get("prosody_f0_corr") is not None else ""
+            src_sim_txt = f" · 原声相似度 <b>{m['src_speaker_sim']:.3f}</b>" if m.get("src_speaker_sim") is not None else ""
+            f0_txt = f" · F0 韵律 <b>{m['prosody_f0_corr']:.3f}</b>" if m.get("prosody_f0_corr") is not None else ""
             band_txt = (
-                f" | 频段 低/中/高: <b>{dsp.get('band_low_60_300_pct')}% / {dsp.get('band_mid_300_3k_pct')}% / {dsp.get('band_high_3k_7k5_pct')}%</b>"
+                f" · 频段低/中/高 <b>{dsp.get('band_low_60_300_pct')}% / {dsp.get('band_mid_300_3k_pct')}% / {dsp.get('band_high_3k_7k5_pct')}%</b>"
                 if dsp.get("band_low_60_300_pct") is not None
                 else ""
             )
             html_parts.append(
-                f"<p style='color:#475569;margin-top:0;'>时长: {dsp.get('duration_sec')}s | 底噪: {dsp.get('noise_floor_db')} dBFS{src_sim_txt}{f0_txt}{band_txt}</p>"
+                f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>时长 {dsp.get('duration_sec')}s · 底噪 {dsp.get('noise_floor_db')} dBFS{src_sim_txt}{f0_txt}{band_txt}</p>"
             )
             if r.asr_text:
-                html_parts.append(f"<p><b>ASR 实测转写：</b><code style='background:#F1F5F9;padding:2px 4px;'>{r.asr_text}</code></p>")
+                html_parts.append(f"<p><b>ASR 转写：</b><code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{r.asr_text}</code></p>")
             if r.asr_diff:
                 diff_html = " &nbsp; ".join(
-                    f"<span style='background:#FEE2E2;color:#B91C1C;padding:2px 6px;border-radius:4px;font-weight:600;'>{d}</span>"
+                    f"<span style='background:#FCE8E6;color:#C5221F;padding:2px 7px;border-radius:10px;font-weight:600;'>{d}</span>"
                     for d in r.asr_diff
                 )
-                html_parts.append(f"<p><b>逐字吞错明细：</b>{diff_html}</p>")
+                html_parts.append(f"<p><b>吞字/错音：</b>{diff_html}</p>")
 
             anoms = detect_timeline_anomalies(r)
             if anoms:
                 li = "".join(
-                    f"<li style='color:#B45309;'><code>{a['time_range']}</code> <b>{a['type']}</b> (数值={a['value']}) — {a['hint']}</li>"
+                    f"<li style='color:#B06000;'><code>{a['time_range']}</code> <b>{a['type']}</b> ({a['value']}) — {a['hint']}</li>"
                     for a in anoms
                 )
-                html_parts.append(f"<p><b>秒级异常时间切片（可在【秒级波动排障】页点曲线跳听）：</b></p><ul style='margin-top:2px;'>{li}</ul>")
+                html_parts.append(f"<p><b>秒级异常切片（可在【秒级排障曲线】点低谷跳听）：</b></p><ul style='margin-top:2px;'>{li}</ul>")
             elif r.diagnostics:
-                li = "".join(f"<li style='color:#B45309;'>{d}</li>" for d in r.diagnostics)
-                html_parts.append(f"<p><b>自动检出告警：</b></p><ul style='margin-top:2px;'>{li}</ul>")
+                li = "".join(f"<li style='color:#B06000;'>{d}</li>" for d in r.diagnostics)
+                html_parts.append(f"<p><b>自动告警：</b></p><ul style='margin-top:2px;'>{li}</ul>")
             else:
-                html_parts.append("<p style='color:#059669;'><b>✓ 未触发客观告警与秒级异常低谷</b></p>")
-            html_parts.append("<hr style='border:none;border-top:1px solid #E2E8F0;'>")
+                html_parts.append("<p style='color:#137333;'>未检出客观告警与显著秒级低谷。</p>")
+            html_parts.append("<hr style='border:none;border-top:1px solid #E8EAED;'>")
         self.txt_diag.setHtml("".join(html_parts))
 
     def copy_ai_debug_log(self) -> None:
@@ -720,8 +720,8 @@ class CompareTab(QWidget):
         QApplication.clipboard().setText(md)
         QMessageBox.information(
             self,
-            "已复制到剪贴板",
-            "已复制【AI 研发排障完整日志】（含 8 引擎原分、样本逐维 Diff、秒级异常时间点、频段剖面与 ASR 吞错明细），\n直接粘贴给 AI 编程助手即可分析定位问题。",
+            "已复制",
+            "完整 AI 研发排障日志已复制到剪贴板，直接粘贴给 AI 编程助手即可分析问题与差异。",
         )
 
     def export_current(self) -> None:
@@ -734,18 +734,15 @@ class CompareTab(QWidget):
             self.results,
             run_cfg,
             out_dir=str(ROOT_DIR / "results"),
-            prefix=f"GUI对比报告_{stamp}",
+            prefix=f"评测报告_{stamp}",
             ref_text=self._last_ref_text,
             source_path=self._last_source_path,
         )
         QMessageBox.information(
             self,
             "导出成功",
-            f"全部报告与 AI 调试日志已生成：\n\n"
-            f"可视化报告 (MD): {out['md']}\n"
-            f"表格汇总 (Excel): {out['xlsx']}\n"
-            f"AI 排障日志 (MD): {out['ai_debug_md']}\n"
-            f"AI 结构化日志 (JSON): {out['ai_debug_json']}",
+            f"报告与 AI 日志已保存至 results/：\n\n"
+            f"Markdown: {out['md']}\nExcel: {out['xlsx']}\nAI 排障日志: {out['ai_debug_md']}",
         )
 
     def _open_results_dir(self) -> None:
