@@ -1,0 +1,169 @@
+"""Automated unit tests for vc-eval core scoring, grading, AI debug logs, history diffing, and calibration."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from calibrate import fit_weights_from_votes
+from vc_eval.audio_io import compute_dsp_stats, prepare_audio
+from vc_eval.diagnostics_ai import (
+    build_ai_debug_markdown,
+    build_ai_debug_payload,
+    compute_spectral_profile,
+    detect_timeline_anomalies,
+)
+from vc_eval.history import build_cross_version_diff_md
+from vc_eval.metrics_asr import compute_cer_and_diff
+from vc_eval.scoring import SampleEvalResult, assign_grade, compare_pair, compute_scores, recompute_all
+
+
+def _make_sample(name: str, utmos: float, cer: float, is_source: bool = False) -> SampleEvalResult:
+    return SampleEvalResult(
+        name=name,
+        path=f"{name}.wav",
+        is_source=is_source,
+        dsp={
+            "orig_sr": 16000,
+            "duration_sec": 12.0,
+            "rms_db": -22.0,
+            "noise_floor_db": -70.0,
+            "band_low_60_300_pct": 18.0,
+            "band_mid_300_3k_pct": 68.0,
+            "band_high_3k_7k5_pct": 14.0,
+            "spectral_centroid_hz": 1420.0,
+            "edge_flags": [],
+        },
+        raw_metrics={
+            "utmosv2_mos": utmos,
+            "nisqa_tts_mos": utmos + 0.5,
+            "aes_pq": 7.0,
+            "aes_ce": 6.2,
+            "nisqa_col": 4.4,
+            "nisqa_dis": 4.7,
+            "nisqa_noi": 4.5,
+            "nisqa_mos": 4.6,
+            "dns_sig": 3.7,
+            "dns_bak": 4.1,
+            "dns_ovr": 3.5,
+            "squim_pesq": 3.5,
+            "squim_stoi": 0.96,
+            "squim_sisdr": 20.0,
+            "asr_cer": cer,
+            "src_speaker_sim": None if is_source else 0.12,
+            "timbre_consistency_mean": 0.90,
+            "timbre_consistency_min": 0.82,
+            "prosody_f0_corr": None if is_source else 0.72,
+            "prosody_energy_corr": None if is_source else 0.78,
+        },
+        timelines={
+            "utmos": [
+                {"start": 0.0, "end": 4.0, "score": utmos + 0.2},
+                {"start": 4.0, "end": 8.0, "score": max(1.5, utmos - 0.8)},
+                {"start": 8.0, "end": 12.0, "score": utmos + 0.1},
+            ],
+            "timbre": [
+                {"start": 0.0, "end": 4.0, "sim": 0.91},
+                {"start": 4.0, "end": 8.0, "sim": 0.68},
+            ],
+        },
+        asr_text="测试语音样本",
+        asr_diff=[] if cer == 0 else ["错音[测→彻]"],
+    )
+
+
+class TestVCEvalCore(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        with open(ROOT / "config.yaml", "r", encoding="utf-8") as f:
+            cls.cfg = yaml.safe_load(f)
+
+    def test_cer_and_diff(self) -> None:
+        cer, diffs = compute_cer_and_diff("我们是开发运营方判断本次检测属于误报", "我们是开发运方判断本次建呵属于误报")
+        self.assertGreater(cer, 0.10)
+        self.assertTrue(any("吞字[营]" in d for d in diffs))
+        self.assertTrue(any("错音" in d for d in diffs))
+
+    def test_audio_dsp_and_spectral(self) -> None:
+        sr = 16000
+        t = np.linspace(0, 3.0, 3 * sr, endpoint=False)
+        wav = np.zeros_like(t, dtype=np.float32)
+        wav[sr : 2 * sr] = 0.25 * np.sin(2 * np.pi * 440.0 * t[:sr])
+        # Inject tail click
+        wav[int(2.6 * sr) : int(2.63 * sr)] = 0.2
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "tone.wav"
+            sf.write(p, wav, sr, subtype="PCM_16")
+            audio = prepare_audio(str(p), tmp, alias="tone")
+            dsp = compute_dsp_stats(audio)
+            spec = compute_spectral_profile(audio.waveform_16k)
+            self.assertAlmostEqual(audio.duration_sec, 3.0, delta=0.05)
+            self.assertTrue(any("句尾" in f for f in dsp["edge_flags"]))
+            self.assertGreater(spec["band_mid_300_3k_pct"], 80.0)
+
+    def test_scoring_grading_recompute_and_ai_logs(self) -> None:
+        src = compute_scores(_make_sample("原声基准", 3.6, 0.0, is_source=True), self.cfg)
+        a = compute_scores(_make_sample("方案A", 3.4, 0.0), self.cfg)
+        b = compute_scores(_make_sample("竞品B", 2.5, 0.12), self.cfg)
+
+        self.assertGreater(a.total_score, b.total_score)
+        self.assertIn(a.grade, {"S", "A", "B", "C"})
+        self.assertEqual(assign_grade(4.45)[0], "S")
+        self.assertEqual(assign_grade(3.10)[0], "C")
+
+        ab = compare_pair(a, b, self.cfg)
+        self.assertIn("方案A", ab[-1]["winner"])
+
+        # Instant weight recomputation should change total deterministically
+        old_tot = a.total_score
+        recompute_all([src, a, b], self.cfg, weights_override={"naturalness": 0.70, "acoustic": 0.10, "intelligibility": 0.10, "stability": 0.10})
+        self.assertNotEqual(old_tot, a.total_score)
+
+        # Timeline anomalies & AI debug artifacts
+        anoms = detect_timeline_anomalies(b)
+        self.assertGreaterEqual(len(anoms), 2)
+        payload = build_ai_debug_payload([src, a, b], self.cfg, ref_text="测试语音样本", source_path="src.wav")
+        self.assertEqual(payload["schema_version"], "vc-eval-ai-debug-v1")
+        md = build_ai_debug_markdown([src, a, b], self.cfg, ref_text="测试语音样本", source_path="src.wav")
+        self.assertIn("秒级异常时间点清单", md)
+        self.assertIn("方案A", md)
+
+        # Cross-version history diff
+        diff_md = build_cross_version_diff_md(payload, payload)
+        self.assertIn("0.0000", diff_md)
+
+    def test_blind_weight_calibration(self) -> None:
+        a = compute_scores(_make_sample("ours_1", 3.5, 0.0), self.cfg)
+        b = compute_scores(_make_sample("comp_1", 2.4, 0.1), self.cfg)
+        c = compute_scores(_make_sample("ours_2", 3.2, 0.02), self.cfg)
+        d = compute_scores(_make_sample("comp_2", 2.6, 0.08), self.cfg)
+
+        def _rec(r: SampleEvalResult) -> dict:
+            rec = {"name": r.name, "path": r.path, "total_score": r.total_score}
+            rec.update({f"dim_{k}": v for k, v in r.dim_scores.items()})
+            rec.update({f"eng_{k}": v for k, v in r.engine_scores.items()})
+            return rec
+
+        out = fit_weights_from_votes(
+            [_rec(x) for x in (a, b, c, d)],
+            [("ours_1", "comp_1", "A"), ("comp_2", "ours_2", "B")],
+            self.cfg,
+        )
+        self.assertEqual(out["matched_pairs"], 2)
+        self.assertAlmostEqual(sum(out["new_weights"].values()), 1.0, places=2)
+        self.assertGreaterEqual(out["after_acc"], 99.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

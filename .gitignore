@@ -1,0 +1,32 @@
+# Python 虚拟环境与缓存
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# 第三方源码与模型权重（克隆后运行 setup.ps1 自动还原）
+vendor/
+weights/
+*.tar
+*.onnx
+*.pth
+*.pt
+*.bin
+*.ckpt
+
+# 本地评测输出报告与私人测试音频（不上传 GitHub）
+results/
+data/
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.aac
+*.opus
+*.xlsx
+待测音频/文案.txt
+待测音频/热词.txt
+待测音频/text.txt
+待测音频/hotwords.txt
+!待测音频/放音频说明.txt

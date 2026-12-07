@@ -1,0 +1,399 @@
+"""Tab 3: Double-blind human A/B auditioning + automatic objective-model alignment & weight calibration."""
+
+from __future__ import annotations
+
+import copy
+import itertools
+import random
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import yaml
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from calibrate import fit_weights_from_votes
+from ..engine import ROOT_DIR
+from ..scoring import SampleEvalResult
+from .widgets import AUDIO_EXTS
+from .workers import EvalWorker
+
+
+class BlindCalibrationTab(QWidget):
+    play_requested = Signal(str, str)
+    weights_calibrated = Signal(dict)
+
+    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, parent=None) -> None:
+        super().__init__(parent)
+        self.cfg = cfg
+        self.get_compare_items_fn = get_compare_items_fn
+        self.get_engines_fn = get_engines_fn
+
+        # Each trial: {left_path, left_name, right_path, right_name, vote: None|'A'|'B'|'TIE'}
+        self.trials: List[dict] = []
+        self.cur_idx: int = 0
+        self.eval_cache: Dict[str, dict] = {}
+        self.last_fit: Optional[dict] = None
+        self.worker: Optional[EvalWorker] = None
+
+        self._build_ui()
+
+    def cache_eval_results(self, results: List[SampleEvalResult]) -> None:
+        """Reuse already-computed objective results from Tab 1 / Tab 2 to avoid duplicate GPU runs."""
+        for r in results:
+            rec = {
+                "name": r.name,
+                "path": r.path,
+                "total_score": r.total_score,
+            }
+            for k, v in r.dim_scores.items():
+                rec[f"dim_{k}"] = v
+            for k, v in r.engine_scores.items():
+                rec[f"eng_{k}"] = v
+            self.eval_cache[str(Path(r.path).resolve())] = rec
+
+    def _build_ui(self) -> None:
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(10)
+
+        # Top Source Import Card
+        top = QFrame()
+        top.setObjectName("Card")
+        tl = QHBoxLayout(top)
+        tl.setContentsMargins(12, 10, 12, 10)
+        tl.setSpacing(10)
+
+        lbl = QLabel("1. 生成隐藏文件名的随机盲听题单：")
+        lbl.setObjectName("SectionTitle")
+        btn_from_cmp = QPushButton("从【单组对比页】音频生成两两盲听")
+        btn_from_cmp.clicked.connect(self._load_from_compare)
+        btn_from_dirs = QPushButton("选择两个产品目录同名配对")
+        btn_from_dirs.clicked.connect(self._load_from_two_dirs)
+        tl.addWidget(lbl)
+        tl.addWidget(btn_from_cmp)
+        tl.addWidget(btn_from_dirs)
+        tl.addStretch(1)
+        lay.addWidget(top)
+
+        # Middle Blind Audition Card
+        aud = QFrame()
+        aud.setObjectName("SummaryCard")
+        al = QVBoxLayout(aud)
+        al.setContentsMargins(16, 14, 16, 14)
+        al.setSpacing(10)
+
+        nav = QHBoxLayout()
+        self.lbl_q = QLabel("尚未生成盲听题单 — 请点击上方按钮导入对比音频")
+        self.lbl_q.setObjectName("Headline")
+        self.btn_prev = QPushButton("← 上一题")
+        self.btn_prev.setEnabled(False)
+        self.btn_prev.clicked.connect(lambda: self._goto(self.cur_idx - 1))
+        self.btn_next = QPushButton("下一题 →")
+        self.btn_next.setEnabled(False)
+        self.btn_next.clicked.connect(lambda: self._goto(self.cur_idx + 1))
+        nav.addWidget(self.lbl_q, 1)
+        nav.addWidget(self.btn_prev)
+        nav.addWidget(self.btn_next)
+        al.addLayout(nav)
+
+        play_row = QHBoxLayout()
+        self.btn_play_a = QPushButton("试听【神秘声音 A】")
+        self.btn_play_a.setFixedHeight(44)
+        self.btn_play_a.setEnabled(False)
+        self.btn_play_a.clicked.connect(lambda: self._play_side("left"))
+
+        self.btn_play_b = QPushButton("试听【神秘声音 B】")
+        self.btn_play_b.setFixedHeight(44)
+        self.btn_play_b.setEnabled(False)
+        self.btn_play_b.clicked.connect(lambda: self._play_side("right"))
+
+        play_row.addWidget(self.btn_play_a)
+        play_row.addWidget(self.btn_play_b)
+        al.addLayout(play_row)
+
+        vote_row = QHBoxLayout()
+        self.btn_vote_a = QPushButton("声音 A 更像真人")
+        self.btn_vote_a.setObjectName("PrimaryBtn")
+        self.btn_vote_a.setEnabled(False)
+        self.btn_vote_a.clicked.connect(lambda: self._vote("A"))
+
+        self.btn_vote_tie = QPushButton("差不多 / 平手")
+        self.btn_vote_tie.setFixedHeight(40)
+        self.btn_vote_tie.setEnabled(False)
+        self.btn_vote_tie.clicked.connect(lambda: self._vote("TIE"))
+
+        self.btn_vote_b = QPushButton("声音 B 更像真人")
+        self.btn_vote_b.setObjectName("PrimaryBtn")
+        self.btn_vote_b.setEnabled(False)
+        self.btn_vote_b.clicked.connect(lambda: self._vote("B"))
+
+        vote_row.addWidget(self.btn_vote_a)
+        vote_row.addWidget(self.btn_vote_tie)
+        vote_row.addWidget(self.btn_vote_b)
+        al.addLayout(vote_row)
+        lay.addWidget(aud)
+
+        # Reveal & Calibrate Action Row
+        act = QHBoxLayout()
+        self.btn_reveal = QPushButton("揭晓真实结果并对比 8 大开源项目一致率 / 拟合最优权重")
+        self.btn_reveal.setObjectName("SuccessBtn")
+        self.btn_reveal.setEnabled(False)
+        self.btn_reveal.clicked.connect(self._start_reveal_and_calibrate)
+
+        self.btn_apply = QPushButton("应用校准权重到全软件并保存")
+        self.btn_apply.setEnabled(False)
+        self.btn_apply.clicked.connect(self._apply_calibrated_weights)
+        act.addWidget(self.btn_reveal, 1)
+        act.addWidget(self.btn_apply)
+        lay.addLayout(act)
+
+        self.progress = QProgressBar()
+        self.progress.setVisible(False)
+        lay.addWidget(self.progress)
+
+        # Results split: left = revealed trials table, right = model alignment & weight calibration summary
+        bot = QHBoxLayout()
+        self.tbl_trials = QTableWidget(0, 4)
+        self.tbl_trials.setHorizontalHeaderLabels(["题号", "声音 A (揭晓前隐藏)", "声音 B (揭晓前隐藏)", "你的盲听投票"])
+        self.tbl_trials.verticalHeader().setVisible(False)
+        self.tbl_trials.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.tbl_trials.setColumnWidth(0, 52)
+
+        self.txt_cal = QTextBrowser()
+        self.txt_cal.setHtml(
+            "<p style='color:#64748B;'>完成盲听投票后点击【揭晓真实结果并校准权重】，这里将展示：<br>"
+            "1. 真实产品的人工盲听胜率<br>"
+            "2. <b>8 个开源项目各自与你们人工双盲的一致率排行</b><br>"
+            "3. 自动拟合的最优 4 组权重建议</p>"
+        )
+
+        bot.addWidget(self.tbl_trials, 1)
+        bot.addWidget(self.txt_cal, 1)
+        lay.addLayout(bot, 1)
+
+    def _load_from_compare(self) -> None:
+        items = self.get_compare_items_fn()
+        if len(items) < 2:
+            QMessageBox.warning(self, "样本不足", "请先在【单组声音对比 PK】页拖入至少 2 个变声音频。")
+            return
+        pairs = list(itertools.combinations(items, 2))
+        self._init_trials(pairs)
+
+    def _load_from_two_dirs(self) -> None:
+        d1 = QFileDialog.getExistingDirectory(self, "选择第 1 个产品音频目录（例如：方案A）")
+        if not d1:
+            return
+        d2 = QFileDialog.getExistingDirectory(self, "选择第 2 个产品音频目录（例如：竞品B）")
+        if not d2:
+            return
+        p1, p2 = Path(d1), Path(d2)
+        m1 = {f.stem: f for f in p1.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTS}
+        m2 = {f.stem: f for f in p2.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTS}
+        common = sorted(set(m1.keys()) & set(m2.keys()))
+        if not common:
+            QMessageBox.warning(self, "无匹配文件", "两个目录中未找到同名音频文件，请确保同一条语料在两目录下文件名一致。")
+            return
+        pairs = [((str(m1[k].resolve()), f"{p1.name}/{m1[k].name}"), (str(m2[k].resolve()), f"{p2.name}/{m2[k].name}")) for k in common]
+        self._init_trials(pairs)
+
+    def _init_trials(self, pairs: List[Tuple[Tuple[str, str], Tuple[str, str]]]) -> None:
+        self.trials = []
+        rng = random.Random()  # True random shuffling for unbiased double-blind presentation
+        for a, b in pairs:
+            if rng.random() < 0.5:
+                left, right = a, b
+            else:
+                left, right = b, a
+            self.trials.append({
+                "left_path": left[0],
+                "left_name": left[1],
+                "right_path": right[0],
+                "right_name": right[1],
+                "vote": None,
+            })
+        rng.shuffle(self.trials)
+        self.cur_idx = 0
+        self.last_fit = None
+        self.btn_apply.setEnabled(False)
+        self.btn_reveal.setEnabled(False)
+        self._refresh_trials_table(revealed=False)
+        self._goto(0)
+
+    def _goto(self, idx: int) -> None:
+        if not self.trials:
+            return
+        self.cur_idx = max(0, min(len(self.trials) - 1, idx))
+        t = self.trials[self.cur_idx]
+        voted_cnt = sum(1 for x in self.trials if x["vote"] is not None)
+        cur_v = f"（本题已选：{t['vote']}）" if t["vote"] else "（待听辨投票）"
+        self.lbl_q.setText(f"盲听第 {self.cur_idx + 1} / {len(self.trials)} 题 {cur_v}  |  已完成 {voted_cnt}/{len(self.trials)}")
+        self.btn_prev.setEnabled(self.cur_idx > 0)
+        self.btn_next.setEnabled(self.cur_idx < len(self.trials) - 1)
+        for btn in (self.btn_play_a, self.btn_play_b, self.btn_vote_a, self.btn_vote_tie, self.btn_vote_b):
+            btn.setEnabled(True)
+        self.btn_reveal.setEnabled(voted_cnt > 0)
+
+    def _play_side(self, side: str) -> None:
+        if not self.trials:
+            return
+        t = self.trials[self.cur_idx]
+        if side == "left":
+            self.play_requested.emit(t["left_path"], f"第 {self.cur_idx + 1} 题 · 神秘声音 A")
+        else:
+            self.play_requested.emit(t["right_path"], f"第 {self.cur_idx + 1} 题 · 神秘声音 B")
+
+    def _vote(self, choice: str) -> None:
+        if not self.trials:
+            return
+        self.trials[self.cur_idx]["vote"] = choice
+        self._refresh_trials_table(revealed=False)
+        if self.cur_idx < len(self.trials) - 1:
+            self._goto(self.cur_idx + 1)
+        else:
+            self._goto(self.cur_idx)
+
+    def _refresh_trials_table(self, revealed: bool) -> None:
+        self.tbl_trials.setRowCount(len(self.trials))
+        for i, t in enumerate(self.trials):
+            la = t["left_name"] if revealed else "🔒 隐藏 (声音 A)"
+            lb = t["right_name"] if revealed else "🔒 隐藏 (声音 B)"
+            v = t["vote"] or "未投票"
+            if revealed and t["vote"] in ("A", "B"):
+                v = f"胜出: {t['left_name'] if t['vote'] == 'A' else t['right_name']}"
+            for c, txt in enumerate([f"#{i+1}", la, lb, v]):
+                it = QTableWidgetItem(txt)
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                if c == 0:
+                    it.setTextAlignment(Qt.AlignCenter)
+                self.tbl_trials.setItem(i, c, it)
+
+    def _start_reveal_and_calibrate(self) -> None:
+        voted = [t for t in self.trials if t["vote"] is not None]
+        if not voted:
+            return
+        self._refresh_trials_table(revealed=True)
+
+        # Check which unique audio paths still need objective scoring
+        needed: Dict[str, str] = {}
+        for t in voted:
+            for pk, nk in (("left_path", "left_name"), ("right_path", "right_name")):
+                rp = str(Path(t[pk]).resolve())
+                if rp not in self.eval_cache:
+                    needed[rp] = t[nk]
+
+        if not needed:
+            self._finish_calibration()
+            return
+
+        # Run objective engines automatically on missing clips
+        items = [
+            {
+                "path": p,
+                "name": name,
+                "group": name,
+                "ref_text": None,
+                "hotwords": None,
+                "source_path": None,
+                "target_path": None,
+                "is_source": False,
+            }
+            for p, name in needed.items()
+        ]
+        self.btn_reveal.setEnabled(False)
+        self.progress.setVisible(True)
+        self.progress.setValue(5)
+        self.txt_cal.setHtml("<p style='color:#1D4ED8;'>正在自动补跑缺失音频的客观 8 引擎指标，跑完立即计算与人工双盲的一致率...</p>")
+
+        self.worker = EvalWorker(
+            copy.deepcopy(self.cfg),
+            items,
+            selected_engines=self.get_engines_fn(),
+            include_source_baseline=False,
+            parent=self,
+        )
+        self.worker.progress.connect(lambda p, m: self.progress.setValue(p))
+        self.worker.finished_ok.connect(self._on_missing_eval_done)
+        self.worker.failed.connect(self._on_missing_eval_err)
+        self.worker.start()
+
+    def _on_missing_eval_done(self, results: List[SampleEvalResult]) -> None:
+        self.cache_eval_results(results)
+        self.progress.setVisible(False)
+        self.btn_reveal.setEnabled(True)
+        self._finish_calibration()
+
+    def _on_missing_eval_err(self, err: str) -> None:
+        self.progress.setVisible(False)
+        self.btn_reveal.setEnabled(True)
+        QMessageBox.critical(self, "客观补跑失败", err)
+
+    def _finish_calibration(self) -> None:
+        voted = [t for t in self.trials if t["vote"] is not None]
+        votes_tuples = [(t["left_path"], t["right_path"], t["vote"]) for t in voted]
+
+        # Human win summary
+        win_counts: Dict[str, int] = {}
+        ties = 0
+        for t in voted:
+            if t["vote"] == "TIE":
+                ties += 1
+            else:
+                winner_name = t["left_name"] if t["vote"] == "A" else t["right_name"]
+                grp = winner_name.split("/")[0]
+                win_counts[grp] = win_counts.get(grp, 0) + 1
+
+        fit = fit_weights_from_votes(list(self.eval_cache.values()), votes_tuples, self.cfg)
+        self.last_fit = fit
+        self.btn_apply.setEnabled(True)
+
+        win_lines = "".join(f"<li><b>{k}</b>：获胜 {v} 票</li>" for k, v in sorted(win_counts.items(), key=lambda x: -x[1]))
+        if ties:
+            win_lines += f"<li>平手：{ties} 票</li>"
+
+        eng_lines = "".join(
+            f"<li><b>{k}</b>：与人工一致率 <b style='color:#1D4ED8;'>{v:.1f}%</b></li>"
+            for k, v in sorted(fit["eng_accs"].items(), key=lambda x: -x[1])
+        )
+        w_lines = "".join(
+            f"<li>{k}：{fit['old_weights'][k]*100:.1f}% → <b style='color:#059669;'>{fit['new_weights'][k]*100:.1f}%</b></li>"
+            for k in fit["new_weights"]
+        )
+
+        html = (
+            f"<h3>1. 人工双盲揭晓结果（共 {len(voted)} 题）</h3><ul>{win_lines}</ul>"
+            f"<h3>2. 各开源项目与你们双盲听感的一致率排行</h3><ul>{eng_lines}</ul>"
+            f"<h3>3. 权重自动拟合结果</h3>"
+            f"<p>综合一致率：<b>{fit['before_acc']:.1f}%</b> → <b style='color:#059669;'>{fit['after_acc']:.1f}%</b></p>"
+            f"<ul>{w_lines}</ul>"
+        )
+        self.txt_cal.setHtml(html)
+
+    def _apply_calibrated_weights(self) -> None:
+        if not self.last_fit:
+            return
+        new_w = self.last_fit["new_weights"]
+        self.cfg["weights"] = new_w
+        out_path = ROOT_DIR / "config_calibrated.yaml"
+        with open(out_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
+        self.weights_calibrated.emit(new_w)
+        QMessageBox.information(
+            self,
+            "校准权重已应用",
+            f"已同步新权重到【单组声音对比 PK】滑块，并另存至：\n{out_path}",
+        )

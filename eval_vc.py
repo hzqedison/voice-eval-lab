@@ -1,0 +1,187 @@
+"""Deterministic 8-Engine Voice Conversion Benchmark CLI (shares core with PySide6 GUI)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import pandas as pd
+import yaml
+
+from vc_eval.engine import SerialMultiEngineEvaluator
+from vc_eval.report import export_artifacts, print_console_summary
+
+ROOT_DIR = Path(__file__).resolve().parent
+AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
+
+
+def _load_texts_file(path: str) -> Dict[str, str]:
+    p = Path(path)
+    sep = "\t" if p.suffix.lower() == ".tsv" else ","
+    df = pd.read_csv(p, sep=sep, header=None)
+    mapping: Dict[str, str] = {}
+    for _, row in df.iterrows():
+        if len(row) < 2 or pd.isna(row[0]) or pd.isna(row[1]):
+            continue
+        k = str(row[0]).strip()
+        v = str(row[1]).strip()
+        if k.lower() in {"file", "filename", "id", "name"}:
+            continue
+        mapping[k] = v
+        mapping[Path(k).stem] = v
+    return mapping
+
+
+def run_compare(args: argparse.Namespace, cfg: dict) -> None:
+    names = args.names or [Path(f).stem for f in args.files]
+    if len(names) != len(args.files):
+        raise SystemExit("--names 数量必须与音频文件数量一致")
+
+    items = [
+        {
+            "path": f,
+            "name": n,
+            "group": n,
+            "ref_text": args.text,
+            "hotwords": args.hotwords,
+            "source_path": args.source,
+            "target_path": args.target,
+            "is_source": False,
+        }
+        for f, n in zip(args.files, names)
+    ]
+
+    evaluator = SerialMultiEngineEvaluator(cfg)
+    results = evaluator.evaluate_items(items, include_source_baseline=bool(args.source))
+    print_console_summary(results, cfg)
+
+    out_files = export_artifacts(
+        results,
+        cfg,
+        out_dir=args.out_dir,
+        prefix=args.prefix,
+        ref_text=args.text,
+        source_path=args.source,
+    )
+    print("\n已导出报告文件:")
+    for k, v in out_files.items():
+        if v:
+            print(f"  - {k.upper():4s}: {v}")
+
+
+def run_batch(args: argparse.Namespace, cfg: dict) -> None:
+    sys_dirs: Dict[str, Path] = {}
+    for spec in args.system:
+        if "=" not in spec:
+            raise SystemExit(f"--system 格式应为 名称=目录路径，收到: {spec}")
+        name, d = spec.split("=", 1)
+        p = Path(d).resolve()
+        if not p.is_dir():
+            raise SystemExit(f"目录不存在: {p}")
+        sys_dirs[name.strip()] = p
+
+    source_map: Dict[str, str] = {}
+    if args.source_dir:
+        for f in Path(args.source_dir).iterdir():
+            if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
+                source_map[f.stem] = str(f.resolve())
+                source_map[f.name] = str(f.resolve())
+
+    text_map = _load_texts_file(args.texts) if args.texts else {}
+
+    items: List[Dict[str, Optional[str]]] = []
+    for sys_name, folder in sys_dirs.items():
+        for f in sorted(folder.iterdir()):
+            if not f.is_file() or f.suffix.lower() not in AUDIO_EXTS:
+                continue
+            items.append(
+                {
+                    "path": str(f.resolve()),
+                    "name": f"{sys_name}/{f.name}",
+                    "group": sys_name,
+                    "ref_text": text_map.get(f.name) or text_map.get(f.stem),
+                    "hotwords": args.hotwords,
+                    "source_path": source_map.get(f.name) or source_map.get(f.stem),
+                    "target_path": None,
+                    "is_source": False,
+                }
+            )
+
+    if not items:
+        raise SystemExit("未在指定目录中找到任何音频文件。")
+
+    evaluator = SerialMultiEngineEvaluator(cfg)
+    results = evaluator.evaluate_items(items, include_source_baseline=False)
+    out_files = export_artifacts(results, cfg, out_dir=args.out_dir, prefix=args.prefix)
+
+    df = pd.read_csv(out_files["csv"])
+    vc_df = df[df["is_source"] == False] if "is_source" in df.columns else df
+    grp_cols = [
+        c
+        for c in [
+            "total_score",
+            "dim_naturalness",
+            "dim_acoustic",
+            "dim_intelligibility",
+            "dim_stability",
+            "eng_utmos",
+            "eng_nisqa_tts",
+            "eng_audiobox",
+            "eng_nisqa",
+            "eng_dnsmos",
+            "eng_squim",
+            "asr_cer",
+            "src_speaker_sim",
+        ]
+        if c in vc_df.columns
+    ]
+    summary = vc_df.groupby("group")[grp_cols].mean().round(4).sort_values("total_score", ascending=False)
+    print("\n=== 各产品批量测试集均值汇总（100% 确定性） ===")
+    print(summary.to_string())
+
+    summary_csv = os.path.join(args.out_dir, f"{args.prefix}_summary.csv")
+    summary.to_csv(summary_csv, encoding="utf-8-sig")
+    print(f"\n已导出批量汇总表: {summary_csv}")
+    print(f"详细逐条报告: {out_files['md']}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="实时变声 8 引擎客观标准化评测工具 (vc-eval)")
+    parser.add_argument("--config", default=str(ROOT_DIR / "config.yaml"), help="配置文件路径")
+    parser.add_argument("--device", default=None, help="覆盖设备设置 (auto | cuda:0 | cpu)")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_cmp = sub.add_parser("compare", help="模式一（原声 vs 多变声）或模式二（多变声 PK）")
+    p_cmp.add_argument("files", nargs="+", help="待测变声音频文件（支持 mp3/wav/m4a/flac）")
+    p_cmp.add_argument("--names", nargs="+", default=None, help="自定义样本展示名")
+    p_cmp.add_argument("--source", default=None, help="可选（模式一）：对应原声路径")
+    p_cmp.add_argument("--target", default=None, help="可选：目标参考音色路径")
+    p_cmp.add_argument("--text", default=None, help="可选：标准文案文本（测中文吞字 CER）")
+    p_cmp.add_argument("--hotwords", default=None, help="可选：专有名词热词（空格分隔，如：产品名 术语）")
+    p_cmp.add_argument("--out-dir", default=str(ROOT_DIR / "results"), help="报告输出目录")
+    p_cmp.add_argument("--prefix", default="compare_report", help="报告文件名前缀")
+
+    p_bat = sub.add_parser("batch", help="按目录批量对比自家与竞品测试集")
+    p_bat.add_argument("--system", action="append", required=True, help="产品名=目录路径（可重复）")
+    p_bat.add_argument("--source-dir", default=None, help="可选：原声目录（按同名自动配对）")
+    p_bat.add_argument("--texts", default=None, help="可选：参考文本 TSV/CSV（两列：文件名、文本）")
+    p_bat.add_argument("--hotwords", default=None, help="可选：专有名词热词")
+    p_bat.add_argument("--out-dir", default=str(ROOT_DIR / "results"), help="报告输出目录")
+    p_bat.add_argument("--prefix", default="batch_report", help="报告文件名前缀")
+
+    args = parser.parse_args()
+    with open(args.config, "r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+    if args.device:
+        cfg.setdefault("runtime", {})["device"] = args.device
+
+    if args.cmd == "compare":
+        run_compare(args, cfg)
+    elif args.cmd == "batch":
+        run_batch(args, cfg)
+
+
+if __name__ == "__main__":
+    main()

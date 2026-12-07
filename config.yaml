@@ -1,0 +1,49 @@
+# 实时语音变声（Voice Conversion）8 引擎客观标准化评测配置
+# 所有权重均可在桌面 GUI 中拖动滑块实时调整，或通过双盲测试结果自动拟合校准
+
+runtime:
+  seed: 42
+  device: auto            # auto | cuda:0 | cpu
+  hf_mirror: auto         # auto（直连不通自动切国内 hf-mirror）| mirror | official
+  serial_vram_safe: true  # 串行跑完每个开源引擎后立即释放显存（保护 8GB 显卡不爆显存）
+  engines:
+    utmos: true           # 1. UTMOSv2（东大 VoiceMOS 自然度）
+    nisqa: true           # 2. NISQA v2（多维声学：去闷/连贯/底噪/响度）
+    nisqa_tts: true       # 3. NISQA-TTS（合成/变声专用自然度）
+    audiobox: true        # 4. Meta Audiobox-Aesthetics（制作质感 PQ / 听感愉悦 CE）
+    dnsmos: true          # 5. 微软 DNSMOS P.835（人声 SIG / 背景降噪 BAK）
+    squim: true           # 6. TorchAudio SQUIM（无参考 PESQ / STOI / SI-SDR）
+    asr: true             # 7. FunASR Paraformer-zh（中文吞字/错音 CER）
+    speaker: true         # 8. FunASR CAM++（段内音色稳定 + 去原声）& F0 韵律保真
+
+# 4 大能力组综合权重（合计 1.00，避免同质化模型重复计票）
+weights:
+  naturalness: 0.30       # G1: 自然度与听感质感（UTMOSv2 + NISQA-TTS + Audiobox）
+  acoustic: 0.30          # G2: 声学重建与抗噪洁净（NISQA v2 + DNSMOS + SQUIM）
+  intelligibility: 0.20   # G3: 清晰度与中文不吞字（ASR CER / DNSMOS_sig + SQUIM_stoi）
+  stability: 0.20         # G4: 音色稳定、去原声与韵律保真（CAM++ + F0/能量相关性）
+
+# 组内多项目融合子权重
+sub_weights:
+  # G1 自然度组
+  g1_utmos: 0.40
+  g1_nisqa_tts: 0.30
+  g1_audiobox: 0.30
+  # G2 声学与抗噪组
+  g2_nisqa: 0.40
+  g2_dnsmos: 0.35
+  g2_squim: 0.25
+  # G3 清晰度组
+  cer_penalty_scale: 2.5
+  # G4 稳定与原声对照（模式一有原声时自动启用去原声与韵律保真）
+  g4_self_cons: 0.45
+  g4_deid: 0.30
+  g4_prosody: 0.25
+
+# A/B 胜负判定平局容差
+pairwise:
+  dimension_tie_margin: 0.05
+  total_tie_margin: 0.04
+
+boundary_check:
+  edge_window_sec: 1.5

@@ -1,0 +1,22 @@
+# PyTorch GPU (CUDA 12.4) 安装命令:
+# pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cu124
+numpy
+scipy
+librosa
+soundfile
+av
+pyyaml
+pandas
+openpyxl
+matplotlib
+seaborn
+rich
+tabulate
+onnxruntime
+jiwer
+requests
+funasr
+modelscope
+PySide6
+audiobox_aesthetics
+git+https://github.com/sarulab-speech/UTMOSv2.git
