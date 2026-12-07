@@ -94,12 +94,21 @@ def build_cross_version_diff_md(old_run: Dict[str, Any], new_run: Dict[str, Any]
     old_b = _best_sample(old_run)
     new_b = _best_sample(new_run)
     lines = [
-        "# VC-Eval 跨版本回归对比日志（可直接发给 AI 分析版本涨跌原因）",
+        "# Voice Eval Lab 跨版本回归对比日志（可直接发给 AI 分析版本涨跌原因）",
         "",
         f"- **基线旧版**：`{old_run.get('run_id')}` ({old_run.get('generated_at')}) — 最佳 `{old_b['name'] if old_b else '-'}` (`{old_b['total_score'] if old_b else 0}`)",
         f"- **当前新版**：`{new_run.get('run_id')}` ({new_run.get('generated_at')}) — 最佳 `{new_b['name'] if new_b else '-'}` (`{new_b['total_score'] if new_b else 0}`)",
-        "",
     ]
+    old_mv = old_run.get("model_versions") or {}
+    new_mv = new_run.get("model_versions") or {}
+    if old_mv and new_mv and old_mv != new_mv:
+        diffs = [
+            f"`{k}`: {old_mv.get(k, '-')} → {new_mv.get(k, '-')}"
+            for k in sorted(set(old_mv) | set(new_mv))
+            if old_mv.get(k) != new_mv.get(k)
+        ]
+        lines.append(f"- **注意（引擎版本有变更）**：{'；'.join(diffs)}（分数对比时请留意基线模型变动）")
+    lines.append("")
     if old_b and new_b:
         delta_tot = round(new_b["total_score"] - old_b["total_score"], 4)
         status = "提升" if delta_tot > 0.02 else ("退步/告警" if delta_tot < -0.02 else "基本持平")

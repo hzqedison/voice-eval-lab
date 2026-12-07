@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  VC-Eval 一键开箱初始化脚本（拉取 GitHub 仓库后双击【双击安装环境.bat】或运行本脚本即可）。
+  Voice Eval Lab 一键开箱初始化脚本（首次双击 VoiceEvalLab.exe 会自动引导运行本脚本）。
   支持：自动识别 Python 3.10~3.12（缺失时提示 winget 一键装）、自动检测 GPU、自动切换国内镜像源。
 #>
 param(
@@ -42,7 +42,7 @@ if (-not $pyExe) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         Write-Host "正在尝试通过 winget 自动安装 Python 3.12（如弹出 UAC 请点允许）..." -ForegroundColor Cyan
         winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
-        Write-Host "Python 3.12 安装完成后，请重新双击【双击安装环境.bat】继续！" -ForegroundColor Green
+        Write-Host "Python 3.12 安装完成后，请重新双击 VoiceEvalLab.exe 继续！" -ForegroundColor Green
         exit 0
     }
     throw "请先从 https://www.python.org/downloads/release/python-3128/ 安装 Python 3.12（勾选 Add to PATH），然后重跑本脚本。"
@@ -140,9 +140,18 @@ if (-not (Test-Path $dnsFile)) {
     }
 }
 
-Write-Host "`n=== 7. 自检环境与基础单元测试 ===" -ForegroundColor Cyan
+Write-Host "`n=== 7. 生成/更新原生启动器 VoiceEvalLab.exe ===" -ForegroundColor Cyan
+if (Test-Path ".\launcher\build_exe.ps1") {
+    try {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File ".\launcher\build_exe.ps1"
+    } catch {
+        Write-Host "[提示] VoiceEvalLab.exe 重建跳过: $_" -ForegroundColor Yellow
+    }
+}
+
+Write-Host "`n=== 8. 自检环境与基础单元测试 ===" -ForegroundColor Cyan
 & $venvPy -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, audiobox_aesthetics; print('OK! torch:', torch.__version__, 'cuda:', torch.cuda.is_available())"
 if (Test-Path ".\tests\test_core.py") {
     & $venvPy -m unittest discover -s tests -q
 }
-Write-Host "`n环境初始化完成！双击【双击启动可视化工具.bat】即可打开桌面评测软件。" -ForegroundColor Green
+Write-Host "`n环境初始化完成！直接双击 VoiceEvalLab.exe 即可打开桌面评测软件。" -ForegroundColor Green

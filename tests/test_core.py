@@ -164,6 +164,18 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertAlmostEqual(sum(out["new_weights"].values()), 1.0, places=2)
         self.assertGreaterEqual(out["after_acc"], 99.0)
 
+    def test_model_manifest_and_exe_launcher(self) -> None:
+        from vc_eval.model_updater import MODEL_REGISTRY, get_local_model_manifest
+
+        manifest = get_local_model_manifest()
+        self.assertEqual(set(manifest.keys()), set(MODEL_REGISTRY.keys()))
+        for entry in manifest.values():
+            self.assertIn("local_version", entry)
+            self.assertIn("ready", entry)
+
+        self.assertTrue((ROOT / "VoiceEvalLab.exe").is_file())
+        self.assertTrue((ROOT / "assets" / "voice_eval_lab.ico").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

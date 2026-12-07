@@ -156,11 +156,17 @@ def build_ai_debug_payload(
             "timelines": r.timelines,
         })
 
+    from .model_updater import get_local_model_manifest
+
+    manifest = get_local_model_manifest()
+    model_versions = {k: v["local_version"] for k, v in manifest.items() if v.get("ready")}
+
     return {
         "schema_version": "vc-eval-ai-debug-v1",
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "mode": "source_vs_vcs" if (source_path or src_rows) else "vc_vs_vc",
         "weights": cfg.get("weights", {}),
+        "model_versions": model_versions,
         "reference_text": ref_text,
         "summary": summary,
         "top2_diff": pairwise_diff,
@@ -184,6 +190,7 @@ def build_ai_debug_markdown(
         "",
         f"- **评测时间**：`{payload['generated_at']}`",
         f"- **对比模式**：`{payload['mode']}`",
+        f"- **引擎版本指纹**：`{json.dumps(payload.get('model_versions', {}), ensure_ascii=False)}`",
         f"- **综合结论**：**{payload['summary']['headline']}**",
     ]
     for b in payload["summary"].get("bullets", []):

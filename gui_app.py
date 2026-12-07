@@ -55,6 +55,7 @@ _SPLASH_PROC = _launch_fast_splash() if __name__ == "__main__" else None
 import torch  # noqa: E402, F401
 import yaml  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
@@ -262,26 +263,49 @@ class VCEvalMainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
+    def load_external_paths(self, paths: list[str]) -> None:
+        valid = [p for p in paths if p and Path(p).exists()]
+        if valid:
+            self._switch_page(0)
+            self.tab_compare.vc_list.add_paths(valid)
 
-def _try_activate_existing_instance() -> bool:
+
+def _try_activate_existing_instance(incoming_paths: list[str]) -> bool:
     if os.environ.get("VC_EVAL_ALLOW_MULTI") == "1" or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         return False
     sock = QLocalSocket()
     sock.connectToServer(SINGLE_INSTANCE_KEY)
     if sock.waitForConnected(250):
-        sock.write(b"ACTIVATE")
+        payload = "ACTIVATE\n" + "\n".join(incoming_paths)
+        sock.write(payload.encode("utf-8"))
         sock.waitForBytesWritten(250)
         sock.disconnectFromServer()
         return True
     return False
 
 
+def _set_windows_app_id() -> None:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VoiceEvalLab.Desktop.1")
+        except Exception:
+            pass
+
+
 def main() -> None:
+    _set_windows_app_id()
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setStyleSheet(APP_QSS)
 
-    if _try_activate_existing_instance():
+    ico_path = ROOT_DIR / "assets" / "voice_eval_lab.ico"
+    if ico_path.exists():
+        app.setWindowIcon(QIcon(str(ico_path)))
+
+    incoming_paths = [a for a in sys.argv[1:] if a and not a.startswith("-")]
+    if _try_activate_existing_instance(incoming_paths):
         _close_splash()
         sys.exit(0)
 
@@ -295,12 +319,20 @@ def main() -> None:
             cfg = yaml.safe_load(f)
         configure_hf_mirror(str(cfg.get("runtime", {}).get("hf_mirror", "auto")))
         win = VCEvalMainWindow(cfg)
+        if ico_path.exists():
+            win.setWindowIcon(QIcon(str(ico_path)))
+        if incoming_paths:
+            win.load_external_paths(incoming_paths)
 
         def _on_new_conn() -> None:
             conn = server.nextPendingConnection()
             if conn:
-                conn.waitForReadyRead(200)
+                conn.waitForReadyRead(250)
+                raw = bytes(conn.readAll()).decode("utf-8", errors="ignore")
                 conn.close()
+                lines = [ln.strip() for ln in raw.splitlines() if ln.strip() and ln.strip() != "ACTIVATE"]
+                if lines:
+                    win.load_external_paths(lines)
                 win.bring_to_front()
 
         server.newConnection.connect(_on_new_conn)
