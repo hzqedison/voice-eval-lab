@@ -385,14 +385,27 @@ class AudioPlayerBar(QFrame):
 
 
 class SingleAudioDropCard(QFrame):
-    """Compact single-row source reference drop slot (Mode 1)."""
+    """Compact single-row reference audio drop slot (source or optional target voice)."""
 
     play_requested = Signal(str, str)
     changed = Signal()
 
-    def __init__(self, parent=None) -> None:
+    def __init__(
+        self,
+        parent=None,
+        title_key: str = "drop.source_title",
+        hint_key: str = "drop.source_hint",
+        card_object_name: str = "SourceCard",
+        browse_title: str = "选择原声音频",
+        play_prefix: str = "原声",
+        loaded_color: str = "#B06000",
+    ) -> None:
         super().__init__(parent)
-        self.setObjectName("SourceCard")
+        self._hint_key = hint_key
+        self._browse_title = browse_title
+        self._play_prefix = play_prefix
+        self._loaded_color = loaded_color
+        self.setObjectName(card_object_name)
         self.setAcceptDrops(True)
         self._path: Optional[str] = None
 
@@ -402,7 +415,7 @@ class SingleAudioDropCard(QFrame):
 
         top = QHBoxLayout()
         top.setSpacing(6)
-        title = QLabel(tr("drop.source_title"))
+        title = QLabel(tr(title_key))
         title.setStyleSheet("font-weight: 600; color: #202124;")
         self.btn_pick = QPushButton(tr("drop.choose"))
         self.btn_pick.setObjectName("MiniBtn")
@@ -423,7 +436,7 @@ class SingleAudioDropCard(QFrame):
         top.addWidget(self.btn_play)
         top.addWidget(self.btn_clear)
 
-        self.lbl_file = QLabel(tr("drop.source_hint"))
+        self.lbl_file = QLabel(tr(self._hint_key))
         self.lbl_file.setObjectName("SubHint")
         self.lbl_file.setWordWrap(True)
 
@@ -441,7 +454,7 @@ class SingleAudioDropCard(QFrame):
         self._path = str(p.resolve())
         self.lbl_file.setText(p.name)
         self.lbl_file.setToolTip(self._path)
-        self.lbl_file.setStyleSheet("font-size: 12px; color: #B06000; font-weight: 600;")
+        self.lbl_file.setStyleSheet(f"font-size: 12px; color: {self._loaded_color}; font-weight: 600;")
         self.setProperty("loaded", True)
         self.style().polish(self)
         self.btn_play.setEnabled(True)
@@ -450,7 +463,7 @@ class SingleAudioDropCard(QFrame):
 
     def clear(self) -> None:
         self._path = None
-        self.lbl_file.setText(tr("drop.source_hint"))
+        self.lbl_file.setText(tr(self._hint_key))
         self.lbl_file.setToolTip("")
         self.lbl_file.setStyleSheet("")
         self.setProperty("loaded", False)
@@ -460,13 +473,13 @@ class SingleAudioDropCard(QFrame):
         self.changed.emit()
 
     def _browse(self) -> None:
-        fp, _ = QFileDialog.getOpenFileName(self, "选择原声音频", "", AUDIO_FILTER)
+        fp, _ = QFileDialog.getOpenFileName(self, self._browse_title, "", AUDIO_FILTER)
         if fp:
             self.set_file(fp)
 
     def _emit_play(self) -> None:
         if self._path:
-            self.play_requested.emit(self._path, f"原声 ({Path(self._path).name})")
+            self.play_requested.emit(self._path, f"{self._play_prefix} ({Path(self._path).name})")
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():

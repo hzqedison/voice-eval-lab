@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | **Português** | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.17.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-11%20Models%20%C2%B7%208%20Orgs-1A73E8?style=flat-square)](#4-11-motores-open-source-integrados)
+[![Version](https://img.shields.io/badge/Version-v0.18.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-13-motores-open-source-integrados)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-início-rápido-windows--macos)
 [![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#2-por-que-usar-o-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
@@ -27,13 +27,13 @@
 
 ## 1. Principais Destaques
 
-- **11 Motores Open-Source de 8 Organizações**: combina modelos da UTokyo Sarulab, TU Berlin, Meta Research, Microsoft Research, PyTorch, OpenAI, Alibaba DAMO e Sony/Surrey em 4 grupos equilibrados (Naturalidade, Acústica, Inteligibilidade e Estabilidade/Emoção).
+- **13 Motores Open-Source de 9 Organizações**: combina modelos da UTokyo Sarulab, TU Berlin, Meta Research, Microsoft Research (DNSMOS & WavLM-SV), PyTorch, OpenAI, Alibaba DAMO, Sony/Surrey e MelodyMachine (Anti-Spoof) em 4 grupos equilibrados (Naturalidade, Acústica, Inteligibilidade e Estabilidade/Alvo/Emoção).
 - **Alinhamento Psicoacústico ao Ouvido Humano**:
   - **Filtro de Fala Ativa (25 ms)**: ignora silêncios iniciais/finais para não gerar quedas falsas de MOS.
   - **Penalidade dos Piores 20% (`p20`)**: combina `0.78×média + 0.22×p20` no `UTMOSv2` e `SCOREQ` para expor falhas breves de vocoder.
   - **Largura de Banda Real (98%) e Nitidez `MidHNR`**: detecta áudios "48 kHz falsos" cortados acima de 3.7 kHz, fala robótica sem variação de F0 e respingos/sopro turvo a cada 0.5 s.
   - **Timeline Estilo DAW em Milissegundos (`MM:SS.mmm`) e Loop A-B**: player com cache PCM sem desvio para MP3/M4A VBR, **salto direto para anomalias (`[` / `]`)**, **seleção de loop A-B por arraste** e **troca instantânea entre modelos mantendo o timestamp (`1–9` / `Tab`)**.
-  - **Delta Relativo (`vs Ref Δ`) e Sugestões Acionáveis**: destaca regressões (`Δ ≤ -0.35`), gera plano de ajuste técnico (acúmulo de graves 60–300 Hz, F0 achatado, corte de agudos) e usa a transcrição ASR do original automaticamente quando nenhum texto manual é informado.
+  - **Delta Relativo (`vs Ref Δ`), Slot de Voz Alvo e Sugestões Acionáveis**: suporta **Voz de Referência Alvo (opcional)** pontuada por CAM++ e WavLM-SV, destaca regressões (`Δ ≤ -0.35`), gera recomendações técnicas (traços sintéticos AI, graves 60–300 Hz, F0 achatado, agudos) e usa o ASR do original automaticamente quando nenhum texto manual é informado.
 - **Sincronização Paralela em 3 Faixas & Pacote Offline**: benchmark real de espelhos (bloqueando bypass do `hf_xet`), bypass automático de proxy morto, log diagnóstico sanitizado e exportação/importação em 1 clique via `models_cache.zip`.
 
 ---
@@ -42,7 +42,7 @@
 
 | Desafio Comum | Limitação de Scripts Simples | Solução do Voice Eval Lab |
 | :--- | :--- | :--- |
-| **Viés de modelo único** | Redução agressiva de ruído soa abafada mas pontua alto no DNSMOS | **Validação cruzada de 11 motores em 4 dimensões** |
+| **Viés de modelo único** | Redução agressiva de ruído soa artificial mas pontua alto no DNSMOS | **Validação cruzada de 13 motores em 4 dimensões (incl. AI Auth & WavLM-SV)** |
 | **Quedas por silêncio** | Pausas no início/fim derrubam a janela mínima | **Gate de fala ativa de 25 ms** |
 | **Falhas diluídas na média** | Um clique metálico de 2 s desaparece na média de 30 s | **Ponderação `p20` + salto para picos e loop A-B** |
 | **Viés de volume no teste cego** | Amostra mais alta parece mais nítida ao ouvido | **Equal Loudness (`-22 dBFS`)** nativo + alerta `≥ 5 dB` |
@@ -52,10 +52,10 @@
 flowchart LR
     A["Entrada de Áudio\nOriginal / Candidatos VC / Lote"] --> B["Decodificação & DSP Completo\nRMS Ativo · Ruído · Banda 98% · F0"]
     B --> C{"Roteador de Idioma\nzh / en / ru / pt / es / ja / ko / global"}
-    C --> G1["G1 Naturalidade (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · SCOREQ"]
+    C --> G1["G1 Naturalidade (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · AI Auth · SCOREQ"]
     C --> G2["G2 Acústica (30%)\nNISQA v2 · DNSMOS · SQUIM"]
     C --> G3["G3 Clareza ASR (20%)\nFunASR (zh) · Whisper (99 Idiomas)"]
-    C --> G4["G4 Estabilidade (20%)\nCAM++ · Prosódia F0 · emotion2vec+"]
+    C --> G4["G4 Estabilidade & Alvo (20%)\nCAM++ · WavLM-SV · Prosódia F0 · emotion2vec+"]
     G1 & G2 & G3 & G4 --> D["Fusão Psicoacústica p20\nReprodutibilidade 0.0000 & Ações R&D"]
     D --> E["Entregáveis\nNotas S/A/B/C · Δ · Radar · Timeline DAW · Excel"]
 ```
@@ -74,14 +74,14 @@ flowchart LR
 
 ---
 
-## 4. 11 Motores Open-Source Integrados
+## 4. 13 Motores Open-Source Integrados
 
 | Grupo | Peso | Modelos Integrados |
 | :--- | :---: | :--- |
-| **G1. Naturalidade** | **30%** | **UTMOSv2** (UTokyo) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **SCOREQ ONNX** (Sony/Surrey) |
+| **G1. Naturalidade** | **30%** | **UTMOSv2** (UTokyo) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **AI Authenticity** (MelodyMachine) · **SCOREQ ONNX** (Sony/Surrey) |
 | **G2. Acústica** | **30%** | **NISQA v2** · **Microsoft DNSMOS P.835** · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
 | **G3. Clareza / ASR** | **20%** | **FunASR Paraformer-zh** (`zh` CER) · **OpenAI Whisper-small** (99 idiomas WER/CER) |
-| **G4. Estabilidade** | **20%** | **CAM++ & Prosódia F0** (3D-Speaker) · **emotion2vec+** (9 emoções universais) |
+| **G4. Estabilidade & Alvo** | **20%** | **CAM++ & Prosódia F0** (3D-Speaker) · **Microsoft WavLM-SV** (locutor multilíngue) · **emotion2vec+** (9 emoções universais) |
 
 ---
 

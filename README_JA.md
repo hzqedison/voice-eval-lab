@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | [English](README_EN.md) | **日本語** | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.17.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-11%20Models%20%C2%B7%208%20Orgs-1A73E8?style=flat-square)](#4-内蔵-11-オープンソース評価エンジン)
+[![Version](https://img.shields.io/badge/Version-v0.18.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-内蔵-13-オープンソース評価エンジン)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-クイックスタートwindows--macos)
 [![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#2-なぜ-voice-eval-lab-が必要か)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
@@ -27,13 +27,13 @@
 
 ## 1. 主な特長
 
-- **8 研究機関 · 11 種のオープンソース評価エンジンによる多角評価**：UTokyo Sarulab・TU Berlin・Meta・Microsoft・PyTorch・OpenAI・Alibaba DAMO・Sony/Surrey の 11 モデルを 4 つの評価軸（自然さ / 音響再現 / 明瞭度 / 音色安定・感情）で統合し、単一モデルの偏りを排除します。
+- **9 研究機関 · 13 種のオープンソース評価エンジンによる多角評価**：UTokyo Sarulab・TU Berlin・Meta・Microsoft（DNSMOS & WavLM-SV）・PyTorch・OpenAI・Alibaba DAMO・Sony/Surrey・MelodyMachine（AI真偽判定）の 13 モデルを 4 つの評価軸（自然さ / 音響再現 / 明瞭度 / 音色安定・目標一致・感情）で統合し、単一モデルの偏りを排除します。
 - **人間の聴覚（心理音響）に密着した計測**：
   - **発話区間フレームゲーティング**：25 ms 単位の有音判定で冒頭・末尾の無音による誤スコア低下を防止。
   - **最悪 20% テールペナルティ（`p20`）**：`UTMOSv2` / `SCOREQ` に `0.78×平均 + 0.22×下位20%` を導入し、瞬間的な音割れやボコーダーノイズを見逃しません。
   - **実効帯域・F0 抑揚・0.5 秒明瞭度（`MidHNR`）**：98% 実効帯域幅、`0.7–3.5 kHz` 中域 HNR、湿り・息こもり（`Smear`）を検出し、時系列グラフ上に赤い `×` でマーキング。
   - **DAW グレードのミリ秒同期 & 同位置 A/B 切替**：再生バー（`MM:SS.mmm`、MP3/M4A 等の VBR 音源も PCM キャッシュでズレゼロ）と 3 トラック曲線を 1:1 同期。**異常点クイックジャンプ（`[`/`]`）**、**ドラッグで A-B ループ**、**`1–9` / `Tab` での同位置リアルタイムモデル切替**に対応。
-  - **「基準差 Δ」＆ 優先チューニング提案**：基準原音に対する Δ 値表示と劣化項目（`Δ ≤ -0.35`）の赤色強調に加え、低域こもり・F0 抑揚低下・帯域不足などの改善策を自動生成。原音 ASR を使った自動 CER/WER 参照比較にも対応。
+  - **「基準差 Δ」＆ ターゲット話者参照スロット＆優先チューニング提案**：基準原音に対する Δ 値表示と劣化項目（`Δ ≤ -0.35`）の赤色強調に加え、任意の**ターゲット話者参照音声スロット**（CAM++ / WavLM-SV 一致度）と AI 合成感・低域こもり・帯域不足などの改善策を自動生成。原音 ASR を使った自動 CER/WER 参照比較にも対応。
 - **高速 3 レーン並列モデル同期 ＆ オフラインパック**：実測スループットに基づくミラー自動選択（`hf_xet` のミラー回避抑止）、脱敏ダウンロード診断ログ出力、`models_cache.zip` によるオフライン配布に対応。
 
 ---
@@ -42,7 +42,7 @@
 
 | 従来の評価課題 | 従来スクリプトの限界 | Voice Eval Lab の解決策 |
 | :--- | :--- | :--- |
-| **単一モデルのスコア偏り** | 過度なノイズ除去でこもった音ほど高得点になる | **4 グループ 11 エンジンのクロス検証** |
+| **単一モデルのスコア偏り** | 過度なノイズ除去でこもった音ほど高得点になる | **4 グループ 13 エンジンのクロス検証（AI真偽 & WavLM-SV 含む）** |
 | **無音区間での誤判定** | 録音前後の無音を含めて低スコア化する | **25 ms 有音フレームゲート** で発話部のみ評価 |
 | **瞬間ノイズの埋没** | 30 秒全体平均では一瞬の音割れが消える | **`p20` テール加重 + 異常点ジャンプ・A-B ループ** |
 | **ラウドネスバイアス** | 音量が大きい候補がブラインドテストで有利になる | **等ラウドネス試聴（`-22 dBFS` 自動揃い）** |
@@ -52,10 +52,10 @@
 flowchart LR
     A["音声入力\n原音 / 候補 VC / バッチフォルダ"] --> B["標準デコード & DSP\n有音RMS · ノイズ床 · 98%帯域 · F0動態"]
     B --> C{"言語プロファイル\nzh / en / ja / ko / ru / pt / es / global"}
-    C --> G1["G1 自然さ (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · SCOREQ"]
+    C --> G1["G1 自然さ (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · AI真偽 · SCOREQ"]
     C --> G2["G2 音響・ノイズ (30%)\nNISQA v2 · DNSMOS · SQUIM"]
     C --> G3["G3 明瞭度・ASR (20%)\nFunASR (zh) · Whisper (99言語)"]
-    C --> G4["G4 安定・感情 (20%)\nCAM++ · F0韻律 · emotion2vec+"]
+    C --> G4["G4 安定・目標·感情 (20%)\nCAM++ · WavLM-SV · F0韻律 · emotion2vec+"]
     G1 & G2 & G3 & G4 --> D["心理音響 p20 融合\n誤差 0.0000 決定論スコア & 改善提案"]
     D --> E["出力\nS/A/B/C · 基準差Δ · レーダー · DAW時系列 · Excel"]
 ```
@@ -74,14 +74,14 @@ flowchart LR
 
 ---
 
-## 4. 内蔵 11 オープンソース評価エンジン
+## 4. 内蔵 13 オープンソース評価エンジン
 
 | グループ | 重み | 内蔵エンジン |
 | :--- | :---: | :--- |
-| **G1. 自然さ** | **30%** | **UTMOSv2** (東京大学) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **SCOREQ ONNX** (Sony/Surrey) |
+| **G1. 自然さ** | **30%** | **UTMOSv2** (東京大学) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **AI 擬真検出** (MelodyMachine) · **SCOREQ ONNX** (Sony/Surrey) |
 | **G2. 音響再現** | **30%** | **NISQA v2** · **Microsoft DNSMOS P.835** · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
 | **G3. 明瞭度** | **20%** | **FunASR Paraformer-zh** (`zh` CER) · **OpenAI Whisper-small** (99 言語 WER/CER) |
-| **G4. 安定・感情** | **20%** | **CAM++ & F0 韻律** (3D-Speaker) · **emotion2vec+** (9 クラス感情) |
+| **G4. 安定・目標・感情** | **20%** | **CAM++ & F0 韻律** (3D-Speaker) · **Microsoft WavLM-SV** (多言語話者検証) · **emotion2vec+** (9 クラス感情) |
 
 ---
 

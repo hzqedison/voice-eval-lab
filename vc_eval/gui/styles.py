@@ -140,6 +140,22 @@ QFrame#SourceCard[dragActive="true"] {
     border: 1.5px dashed #1A73E8;
 }
 
+QFrame#TargetRefCard {
+    background-color: #FFFFFF;
+    border: 1px dashed #BDC1C6;
+    border-radius: 10px;
+}
+
+QFrame#TargetRefCard[loaded="true"] {
+    background-color: #E6F4EA;
+    border: 1px solid #34A853;
+}
+
+QFrame#TargetRefCard[dragActive="true"] {
+    background-color: #E8F0FE;
+    border: 1.5px dashed #1A73E8;
+}
+
 QFrame#PlayerBar {
     background-color: #F8F9FA;
     border-top: 1px solid #DADCE0;

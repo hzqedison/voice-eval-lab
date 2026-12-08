@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | **Español**
 
-[![Version](https://img.shields.io/badge/Version-v0.17.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-11%20Models%20%C2%B7%208%20Orgs-1A73E8?style=flat-square)](#4-11-motores-open-source-integrados)
+[![Version](https://img.shields.io/badge/Version-v0.18.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-13-motores-open-source-integrados)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-inicio-rápido-windows--macos)
 [![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#2-por-qué-usar-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
@@ -27,13 +27,13 @@
 
 ## 1. Puntos Clave
 
-- **11 Motores Open-Source de 8 Organizaciones**: integra modelos de UTokyo Sarulab, TU Berlin, Meta Research, Microsoft Research, PyTorch, OpenAI, Alibaba DAMO y Sony/Surrey en 4 dimensiones equilibradas (Naturalidad, Acústica, Claridad y Estabilidad/Emoción).
+- **13 Motores Open-Source de 9 Organizaciones**: integra modelos de UTokyo Sarulab, TU Berlin, Meta Research, Microsoft Research (DNSMOS & WavLM-SV), PyTorch, OpenAI, Alibaba DAMO, Sony/Surrey y MelodyMachine (Anti-Spoof) en 4 dimensiones equilibradas (Naturalidad, Acústica, Claridad y Estabilidad/Objetivo/Emoción).
 - **Alineación Psicoacústica con el Oído Humano**:
   - **Compuerta de Voz Activa (25 ms)**: omite pausas iniciales y finales para evitar falsas caídas de MOS.
   - **Penalización del Peor 20% (`p20`)**: combina `0.78×media + 0.22×p20` en `UTMOSv2` y `SCOREQ` para detectar fallos metálicos breves.
   - **Ancho de Banda Real (98%) y Claridad `MidHNR`**: descubre "falsos 48 kHz" cortados sobre 3.7 kHz, entonación monótona (F0) y aire/soplo turbio en rejilla de 0.5 s.
   - **Línea Temporal DAW en Milisegundos (`MM:SS.mmm`) y Bucle A-B**: reproducción PCM exacta para MP3/M4A VBR sin desfase, **salto rápido entre anomalías (`[` / `]`)**, **bucle A-B por arrastre** y **cambio instantáneo de modelo sin perder el milisegundo actual (`1–9` / `Tab`)**.
-  - **Columna `vs Ref Δ` y Diagnóstico Accionable**: resalta regresiones (`Δ ≤ -0.35`), propone ajustes concretos (exceso de graves 60–300 Hz, F0 plano, corte de agudos) y usa el ASR del audio original automáticamente como referencia si no se introduce texto manual.
+  - **Columna `vs Ref Δ`, Ranura de Voz Objetivo y Diagnóstico Accionable**: añade una ranura opcional de **Voz de Referencia Objetivo** (evaluada por CAM++ y WavLM-SV), resalta regresiones (`Δ ≤ -0.35`), propone ajustes (trazas sintéticas AI, graves 60–300 Hz, F0 plano, agudos) y usa el ASR del audio original automáticamente si no se introduce texto manual.
 - **Descarga Paralela en 3 Carriles & Paquete Offline**: selección de espejo por velocidad real (bloqueando bypass `hf_xet`), bypass automático de proxies caídos, log diagnóstico anonimizado y exportación/importación con `models_cache.zip`.
 
 ---
@@ -42,7 +42,7 @@
 
 | Problema Común | Limitación de Scripts Clásicos | Solución de Voice Eval Lab |
 | :--- | :--- | :--- |
-| **Sesgo de un solo modelo** | Supresión de ruido agresiva suena metálica pero sube DNSMOS | **Validación cruzada de 11 motores en 4 grupos** |
+| **Sesgo de un solo modelo** | Supresión de ruido agresiva suena sintética pero sube DNSMOS | **Validación cruzada de 13 motores en 4 grupos (incl. AI Auth & WavLM-SV)** |
 | **Caídas por silencios** | Los silencios iniciales hunden la ventana mínima | **Compuerta de voz activa de 25 ms** |
 | **Fallos ocultos en promedios** | Un fallo de 2 s desaparece en una media de 30 s | **Ponderación `p20` + salto a anomalías y bucle A-B** |
 | **Sesgo de volumen** | El sistema con más dB parece mejor en pruebas ciegas | **Equal Loudness (`-22 dBFS`)** integrado + aviso `≥ 5 dB` |
@@ -52,10 +52,10 @@
 flowchart LR
     A["Entrada de Audio\nOriginal / Candidatos VC / Lotes"] --> B["Decodificación & DSP Completo\nRMS Activo · Ruido · Banda 98% · F0"]
     B --> C{"Enrutador de Idioma\nzh / en / ru / pt / es / ja / ko / global"}
-    C --> G1["G1 Naturalidad (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · SCOREQ"]
+    C --> G1["G1 Naturalidad (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · AI Auth · SCOREQ"]
     C --> G2["G2 Acústica (30%)\nNISQA v2 · DNSMOS · SQUIM"]
     C --> G3["G3 Claridad ASR (20%)\nFunASR (zh) · Whisper (99 Idiomas)"]
-    C --> G4["G4 Estabilidad (20%)\nCAM++ · Prosodia F0 · emotion2vec+"]
+    C --> G4["G4 Estabilidad y Objetivo (20%)\nCAM++ · WavLM-SV · Prosodia F0 · emotion2vec+"]
     G1 & G2 & G3 & G4 --> D["Fusión Psicoacústica p20\nReproducibilidad 0.0000 y Acciones I+D"]
     D --> E["Resultados\nNotas S/A/B/C · Δ · Radar · Timeline DAW · Excel"]
 ```
@@ -74,14 +74,14 @@ flowchart LR
 
 ---
 
-## 4. 11 Motores Open-Source Integrados
+## 4. 13 Motores Open-Source Integrados
 
 | Grupo | Peso | Motores |
 | :--- | :---: | :--- |
-| **G1. Naturalidad** | **30%** | **UTMOSv2** (UTokyo) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **SCOREQ ONNX** (Sony/Surrey) |
+| **G1. Naturalidad** | **30%** | **UTMOSv2** (UTokyo) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **AI Authenticity** (MelodyMachine) · **SCOREQ ONNX** (Sony/Surrey) |
 | **G2. Acústica** | **30%** | **NISQA v2** · **Microsoft DNSMOS P.835** · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
 | **G3. Claridad / ASR** | **20%** | **FunASR Paraformer-zh** (`zh` CER) · **OpenAI Whisper-small** (99 idiomas WER/CER) |
-| **G4. Estabilidad** | **20%** | **CAM++ & Prosodia F0** (3D-Speaker) · **emotion2vec+** (9 emociones universales) |
+| **G4. Estabilidad y Objetivo** | **20%** | **CAM++ & Prosodia F0** (3D-Speaker) · **Microsoft WavLM-SV** (verificación multilingüe) · **emotion2vec+** (9 emociones universales) |
 
 ---
 

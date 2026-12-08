@@ -8,6 +8,18 @@
 
 ---
 
+## [v0.18.0] - 2026-12-08
+
+### Added & Enhanced
+- **13 Open-Source Engine Suite (+2 Zero-Dependency HF Engines: AI Authenticity & Global WavLM-SV)**:
+  - **Engine #12 — AI Authenticity / Anti-Spoofing (`vc_eval/metrics_authenticity.py`, `vc_eval/engines/p12_authenticity.py`)**: Integrates `MelodyMachine/Deepfake-audio-detection-V2` (`Wav2Vec2ForSequenceClassification`) across deterministic 4s sliding windows with 25ms active speech gating (`auth_real_prob`, `auth_real_p20`, `auth_real_min`), catching "clean yet AI/vocoder-sounding" voice conversion artifacts under G1 Naturalness (`g1_authenticity: 0.16`).
+  - **Engine #13 — Global Multilingual Speaker Verification (`vc_eval/metrics_wavlm_sv.py`, `vc_eval/engines/p13_wavlm_sv.py`)**: Integrates `microsoft/wavlm-base-plus-sv` (`WavLMForXVector`) under G4 Stability (`g4_wavlm_sv: 0.25`) to complement Chinese-leaning `CAM++` with cross-lingual speaker consistency (`wavlm_consistency_mean`, `wavlm_consistency_min`), source de-identification (`wavlm_src_sim`), and target voice matching (`wavlm_tgt_sim`).
+- **Optional Target Reference Voice (`目标音色参考`) Comparison Slot (`vc_eval/gui/widgets.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/engines/p10_speaker.py`)**:
+  - Added a collapsible compact `SingleAudioDropCard` (`TargetRefCard`) in `CompareTab` available in both Mode 1 and Mode 2; when loaded, passes `target_path` into `eval_items` and blends target speaker cosine similarity into both `CAM++` and `WavLM-SV` stability scores.
+  - Added R&D bottleneck recommendation rules in `vc_eval/scoring.py` (`build_actionable_recommendations()`) for AI vocoder synthetic trace warnings and low target speaker similarity alerts, plus surfaced authenticity and target-match metrics in Diagnostics HTML and AI debug Markdown.
+
+---
+
 ## [v0.17.0] - 2026-12-08
 
 ### Changed & Added

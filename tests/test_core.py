@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.17.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.17.0")
+        # 1. Version 0.18.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.18.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.17.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.17.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.18.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.18.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -861,20 +861,20 @@ class TestVCEvalCore(unittest.TestCase):
             cfg_copy["runtime"].pop("engines", None)
             tab = CompareTab(cfg_copy)
 
-            # Chinese mode: 10/10 optimal, FunASR enabled+checked, Whisper enabled+unchecked
-            self.assertIn("10/10", tab.sec_engines.btn_header.text())
+            # Chinese mode: 12/12 optimal, FunASR enabled+checked, Whisper enabled+unchecked
+            self.assertIn("12/12", tab.sec_engines.btn_header.text())
             self.assertTrue(tab.engine_checks["asr"].isEnabled())
             self.assertTrue(tab.engine_checks["asr"].isChecked())
             self.assertTrue(tab.engine_checks["whisper"].isEnabled())
             self.assertFalse(tab.engine_checks["whisper"].isChecked())
 
-            # Switch Speech Lang to English -> 10/10 optimal, FunASR unchecked+disabled, Whisper enabled+checked
+            # Switch Speech Lang to English -> 12/12 optimal, FunASR unchecked+disabled, Whisper enabled+checked
             en_idx = tab.cmb_lang.findData("en")
             self.assertGreaterEqual(en_idx, 0)
             tab.cmb_lang.setCurrentIndex(en_idx)
             app.processEvents()
 
-            self.assertIn("10/10", tab.sec_engines.btn_header.text())
+            self.assertIn("12/12", tab.sec_engines.btn_header.text())
             self.assertFalse(tab.engine_checks["asr"].isEnabled())
             self.assertFalse(tab.engine_checks["asr"].isChecked())
             self.assertTrue(tab.engine_checks["whisper"].isEnabled())
@@ -1458,6 +1458,149 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertIn(link, txt, f"Missing switcher link {link} in {path.name}")
             for img_rel in re.findall(r'<img\s+src="([^"]+)"', txt):
                 self.assertTrue((ROOT / img_rel).is_file(), f"Broken image in {path.name}: {img_rel}")
+
+    def test_v0180_authenticity_wavlm_sv_and_target_voice_slot(self) -> None:
+        """v0.18.0: 13 engines (authenticity + wavlm_sv), Target Reference Voice slot, and new R&D rules."""
+        import copy
+        from unittest import mock
+
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.audio_io import AudioData
+        from vc_eval.engines import get_all_plugins, get_plugin
+        from vc_eval.engines.base import EvalStageContext
+        from vc_eval.engines.p10_speaker import SpeakerCAMPPPlugin
+        from vc_eval.engines.p12_authenticity import AuthenticityPlugin
+        from vc_eval.engines.p13_wavlm_sv import WavLMSVPlugin
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.metrics_authenticity import _resolve_real_label_index
+        from vc_eval.scoring import build_actionable_recommendations
+
+        # 1. Auto-discovered 13-engine registry
+        plugins = get_all_plugins(force_reload=True)
+        self.assertEqual(len(plugins), 13)
+        keys = {p.spec.key for p in plugins}
+        self.assertIn("authenticity", keys)
+        self.assertIn("wavlm_sv", keys)
+        self.assertIsNotNone(get_plugin("authenticity"))
+        self.assertIsNotNone(get_plugin("wavlm_sv"))
+
+        # Label resolver sanity check
+        self.assertEqual(_resolve_real_label_index({"0": "fake", "1": "real"}), 1)
+        self.assertEqual(_resolve_real_label_index({"0": "bonafide", "1": "spoof"}), 0)
+
+        # 2. AuthenticityPlugin scoring & diagnostics (mocked offline)
+        auth_p = AuthenticityPlugin()
+        r_real = _make_sample("RealLike", 4.0, 0.0)
+        r_real.raw_metrics.update({"auth_real_prob": 0.94, "auth_real_p20": 0.88, "auth_real_min": 0.82})
+        s_real = auth_p.normalize_scores(r_real, self.cfg)["authenticity"]
+        self.assertGreater(s_real, 4.5)
+        self.assertEqual(auth_p.check_diagnostics(r_real), [])
+
+        r_fake = _make_sample("VocoderTrace", 3.2, 0.0)
+        r_fake.raw_metrics.update({"auth_real_prob": 0.25, "auth_real_p20": 0.12, "auth_real_min": 0.08})
+        s_fake = auth_p.normalize_scores(r_fake, self.cfg)["authenticity"]
+        self.assertLess(s_fake, 2.2)
+        self.assertTrue(any("AI 合成" in d for d in auth_p.check_diagnostics(r_fake)))
+
+        # 3. WavLMSVPlugin run_stage (with source + target ref) & SpeakerCAMPPPlugin target blending
+        wlm_p = WavLMSVPlugin()
+        spk_p = SpeakerCAMPPPlugin()
+
+        # Backward compatibility when tgt_speaker_sim is absent
+        r_no_tgt = _make_sample("NoTarget", 3.8, 0.0)
+        r_no_tgt.raw_metrics.update({"timbre_consistency_mean": 0.85, "timbre_consistency_min": 0.80, "src_speaker_sim": 0.25})
+        s_no_tgt = spk_p.normalize_scores(r_no_tgt, self.cfg)["campp"]
+        r_with_low_tgt = _make_sample("WithLowTarget", 3.8, 0.0)
+        r_with_low_tgt.raw_metrics.update({
+            "timbre_consistency_mean": 0.85,
+            "timbre_consistency_min": 0.80,
+            "src_speaker_sim": 0.25,
+            "tgt_speaker_sim": 0.22,
+        })
+        s_low_tgt = spk_p.normalize_scores(r_with_low_tgt, self.cfg)["campp"]
+        self.assertIsNotNone(s_no_tgt)
+        self.assertLess(s_low_tgt, s_no_tgt)
+
+        # Mocked WavLM run_stage verifying target_path embedding comparison
+        class _FakeWavLM:
+            def extract_embedding(self, wav, sr=16000):
+                val = float(np.mean(wav))
+                return np.array([1.0, val], dtype=np.float32)
+
+            def evaluate(self, wav, sr=16000, src_emb=None, tgt_emb=None):
+                return {
+                    "wavlm_consistency_mean": 0.91,
+                    "wavlm_consistency_min": 0.86,
+                    "wavlm_src_sim": 0.52 if src_emb is not None else None,
+                    "wavlm_tgt_sim": 0.88 if tgt_emb is not None else None,
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            src_wav = td / "src.wav"
+            tgt_wav = td / "tgt.wav"
+            vc_wav = td / "vc.wav"
+            for p in (src_wav, tgt_wav, vc_wav):
+                sf.write(str(p), np.ones(16000, dtype=np.float32) * 0.1, 16000, subtype="PCM_16")
+
+            a_src = AudioData(path=str(src_wav), name="Src", waveform_16k=np.ones(16000, dtype=np.float32) * 0.1, waveform_orig=np.ones(16000, dtype=np.float32) * 0.1, orig_sr=16000, duration_sec=1.0, wav16k_path=str(src_wav), wav48k_path=str(src_wav))
+            a_tgt = AudioData(path=str(tgt_wav), name="Tgt", waveform_16k=np.ones(16000, dtype=np.float32) * 0.5, waveform_orig=np.ones(16000, dtype=np.float32) * 0.5, orig_sr=16000, duration_sec=1.0, wav16k_path=str(tgt_wav), wav48k_path=str(tgt_wav))
+            a_vc = AudioData(path=str(vc_wav), name="VC", waveform_16k=np.ones(16000, dtype=np.float32) * 0.4, waveform_orig=np.ones(16000, dtype=np.float32) * 0.4, orig_sr=16000, duration_sec=1.0, wav16k_path=str(vc_wav), wav48k_path=str(vc_wav))
+
+            r_vc = _make_sample("VC", 3.8, 0.0)
+            ctx = EvalStageContext(
+                cfg=self.cfg,
+                device="cpu",
+                seed=42,
+                language="en",
+                eval_items=[{"name": "VC", "source_path": str(src_wav), "target_path": str(tgt_wav)}],
+                audios=[a_vc],
+                results=[r_vc],
+                audio_by_resolved={str(src_wav.resolve()): a_src, str(tgt_wav.resolve()): a_tgt},
+                check_cancel=lambda: None,
+                emit=lambda _m: None,
+            )
+            with mock.patch("vc_eval.metrics_wavlm_sv.WavLMSpeakerMetric", return_value=_FakeWavLM()):
+                wlm_p.run_stage(ctx)
+            self.assertEqual(r_vc.raw_metrics.get("wavlm_tgt_sim"), 0.88)
+            s_wlm = wlm_p.normalize_scores(r_vc, self.cfg)["wavlm_sv"]
+            self.assertGreater(s_wlm, 4.0)
+
+            # 4. Actionable R&D recommendations for AI synthetic trace & low target match
+            prev_ui = get_ui_language()
+            app = QApplication.instance() or QApplication([])
+            try:
+                set_ui_language("zh")
+                r_bad = _make_sample("BadTargetAndSynth", 3.0, 0.0)
+                r_bad.raw_metrics.update({
+                    "auth_real_prob": 0.28,
+                    "auth_real_min": 0.10,
+                    "tgt_speaker_sim": 0.35,
+                    "wavlm_tgt_sim": 0.58,
+                })
+                recs = build_actionable_recommendations(r_bad)
+                titles = " | ".join(x["title"] for x in recs)
+                self.assertIn("AI 合成味", titles)
+                self.assertIn("目标参考音色贴合度", titles)
+
+                # 5. CompareTab Target Reference Voice UI slot in both Mode 1 and Mode 2
+                cfg_copy = copy.deepcopy(self.cfg)
+                tab = CompareTab(cfg_copy)
+                self.assertIsNotNone(tab.target_card)
+                self.assertTrue(tab.sec_target_ref.isVisibleTo(tab))
+                tab.target_card.set_file(str(tgt_wav))
+                app.processEvents()
+                self.assertEqual(tab.target_card.file_path, str(tgt_wav.resolve()))
+                self.assertIn("tgt.wav", tab.sec_target_ref.btn_header.text())
+                tab._set_mode(2)
+                self.assertFalse(tab.sec_target_ref.isHidden())
+                tab.target_card.clear()
+                tab.close()
+            finally:
+                set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

@@ -13,28 +13,31 @@ runtime:
     nisqa: true           # 2. NISQA v2（多维声学：去闷/连贯/底噪/响度 · 全球通用）
     nisqa_tts: true       # 3. NISQA-TTS（合成/变声专用自然度 · 多语英语强）
     audiobox: true        # 4. Meta Audiobox-Aesthetics（制作质感 PQ / 听感愉悦 CE · 全球通用）
-    scoreq: true          # 5. SCOREQ（NeurIPS 对比学习泛化 MOS · ONNX · 全球通用）
-    dnsmos: true          # 6. 微软 DNSMOS P.835（人声 SIG / 背景降噪 BAK · 全球通用）
-    squim: true           # 7. TorchAudio SQUIM（无参考 PESQ / STOI / SI-SDR · 全球通用）
-    asr: true             # 8. FunASR Paraformer-zh（中文吞字/错音 CER · 仅中文，切海外语种自动关闭）
-    whisper: false        # 9. OpenAI Whisper-small（海外 99 语种 WER/CER · 切非中文语种自动启用）
-    speaker: true         # 10. FunASR CAM++（段内音色稳定 + 去原声）& F0 韵律保真
-    emotion: true         # 11. emotion2vec+（跨语种情感保留与情绪连贯度 · 防棒读）
+    authenticity: true    # 5. AI 拟真检测（MelodyMachine Wav2Vec2 真伪自然度/声码器伪影 · 全球通用）
+    scoreq: true          # 6. SCOREQ（NeurIPS 对比学习泛化 MOS · ONNX · 全球通用）
+    dnsmos: true          # 7. 微软 DNSMOS P.835（人声 SIG / 背景降噪 BAK · 全球通用）
+    squim: true           # 8. TorchAudio SQUIM（无参考 PESQ / STOI / SI-SDR · 全球通用）
+    asr: true             # 9. FunASR Paraformer-zh（中文吞字/错音 CER · 仅中文，切海外语种自动关闭）
+    whisper: false        # 10. OpenAI Whisper-small（海外 99 语种 WER/CER · 切非中文语种自动启用）
+    speaker: true         # 11. FunASR CAM++（段内音色稳定 + 去原声 + 目标参考匹配）& F0 韵律保真
+    wavlm_sv: true        # 12. 微软 WavLM-SV（全球多语声纹稳定 + 跨语种去原声 + 目标音色匹配）
+    emotion: true         # 13. emotion2vec+（跨语种情感保留与情绪连贯度 · 防棒读）
 
 # 4 大能力组综合权重（合计 1.00，避免同质化模型重复计票）
 weights:
-  naturalness: 0.30       # G1: 自然度与听感质感（UTMOSv2 + NISQA-TTS + Audiobox + SCOREQ）
+  naturalness: 0.30       # G1: 自然度与听感质感（UTMOSv2 + NISQA-TTS + Audiobox + AI拟真 + SCOREQ）
   acoustic: 0.30          # G2: 声学重建与抗噪洁净（NISQA v2 + DNSMOS + SQUIM）
   intelligibility: 0.20   # G3: 清晰度与不吞字（中文 Paraformer / 海外 Whisper / SIG+STOI）
-  stability: 0.20         # G4: 音色稳定、去原声、韵律与情感保真（CAM++ + F0 + emotion2vec+）
+  stability: 0.20         # G4: 音色稳定、去原声/目标匹配、韵律与情感保真（CAM++ + WavLM-SV + F0 + emotion2vec+）
 
 # 组内多项目融合子权重
 sub_weights:
-  # G1 自然度组（4 方交叉印证）
-  g1_utmos: 0.32
-  g1_scoreq: 0.24
-  g1_nisqa_tts: 0.22
-  g1_audiobox: 0.22
+  # G1 自然度组（5 方交叉印证）
+  g1_utmos: 0.28
+  g1_scoreq: 0.20
+  g1_nisqa_tts: 0.18
+  g1_audiobox: 0.18
+  g1_authenticity: 0.16
   # G2 声学与抗噪组（3 方语言无关交叉印证）
   g2_nisqa: 0.40
   g2_dnsmos: 0.35
@@ -43,9 +46,10 @@ sub_weights:
   g3_asr: 1.0
   g3_whisper: 1.0
   cer_penalty_scale: 2.5
-  # G4 稳定、去原声、韵律与情感保真
-  g4_campp: 0.55
-  g4_emotion: 0.25
+  # G4 稳定、去原声/目标匹配、韵律与情感保真
+  g4_campp: 0.35
+  g4_wavlm_sv: 0.25
+  g4_emotion: 0.20
   g4_prosody: 0.20
 
 # A/B 胜负判定平局容差

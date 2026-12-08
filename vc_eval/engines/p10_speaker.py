@@ -95,6 +95,7 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
         self_cons = m.get("timbre_consistency_mean")
         self_min = m.get("timbre_consistency_min")
         src_sim = m.get("src_speaker_sim")
+        tgt_sim = m.get("tgt_speaker_sim")
 
         self_score: Optional[float] = None
         if self_cons is not None:
@@ -105,7 +106,16 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
         if src_sim is not None and not result.is_source:
             deid_score = float(np.clip(5.0 - max(0.0, float(src_sim) - 0.25) / (0.85 - 0.25) * 4.0, 1.0, 5.0))
 
-        e_campp = round(self_score, 4) if (result.is_source and self_score is not None) else _weighted_avg([(0.60, self_score), (0.40, deid_score)])
+        tgt_score: Optional[float] = None
+        if tgt_sim is not None and not result.is_source:
+            tgt_score = _scale_to_5(float(tgt_sim), 0.20, 0.80)
+
+        if result.is_source and self_score is not None:
+            e_campp = round(self_score, 4)
+        elif tgt_score is not None:
+            e_campp = _weighted_avg([(0.40, self_score), (0.30, deid_score), (0.30, tgt_score)])
+        else:
+            e_campp = _weighted_avg([(0.60, self_score), (0.40, deid_score)])
 
         e_prosody: Optional[float] = None
         if m.get("prosody_f0_corr") is not None and m.get("prosody_energy_corr") is not None and not result.is_source:
@@ -118,9 +128,12 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
         m = result.raw_metrics
         out: List[str] = []
         src_sim = m.get("src_speaker_sim")
+        tgt_sim = m.get("tgt_speaker_sim")
         self_min = m.get("timbre_consistency_min")
         if src_sim is not None and not result.is_source and float(src_sim) > 0.55:
             out.append(f"疑似漏原声 (原声声纹相似度={float(src_sim):.3f})")
+        if tgt_sim is not None and not result.is_source and float(tgt_sim) < 0.50:
+            out.append(f"与目标参考音色相似度偏低 (CAM++ 目标相似度={float(tgt_sim):.3f})")
         if self_min is not None and float(self_min) < 0.65:
             out.append(f"中途音色波动较大 (段内最低一致性={float(self_min):.3f})")
         if m.get("prosody_f0_corr") is not None and not result.is_source and float(m["prosody_f0_corr"]) < 0.30:

@@ -453,6 +453,24 @@ def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Option
             max_workers=8,
             endpoint=endpoint,
         )
+    elif key == "authenticity":
+        snapshot_download(
+            repo_id=spec["repo_id"],
+            cache_dir=hf_cache,
+            local_files_only=False,
+            ignore_patterns=["*.bin", "*.h5", "*.msgpack", "training_args.bin"],
+            max_workers=8,
+            endpoint=endpoint,
+        )
+    elif key == "wavlm_sv":
+        snapshot_download(
+            repo_id=spec["repo_id"],
+            cache_dir=hf_cache,
+            local_files_only=False,
+            ignore_patterns=["*.h5", "*.msgpack", "*.ot"],
+            max_workers=8,
+            endpoint=endpoint,
+        )
     else:
         snapshot_download(
             repo_id=spec["repo_id"],

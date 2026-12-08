@@ -186,7 +186,22 @@ class CompareTab(QWidget):
         self.vc_list.play_requested.connect(self.play_requested.emit)
         ctrl_lay.addWidget(self.vc_list, 1)
 
-        # 4. Collapsible Drawer: Optional Reference Text & Hotwords
+        # 4. Collapsible Drawer: Optional Target Reference Voice (Mode 1 & Mode 2)
+        self.sec_target_ref = CollapsibleSection(tr("cmp.sec_target_ref"), expanded=False)
+        self.target_card = SingleAudioDropCard(
+            title_key="drop.target_ref_title",
+            hint_key="drop.target_ref_hint",
+            card_object_name="TargetRefCard",
+            browse_title=tr("drop.target_ref_browse"),
+            play_prefix=tr("drop.target_ref_play_prefix"),
+            loaded_color="#137333",
+        )
+        self.target_card.play_requested.connect(self.play_requested.emit)
+        self.target_card.changed.connect(self._sync_target_ref_header)
+        self.sec_target_ref.body_layout.addWidget(self.target_card)
+        ctrl_lay.addWidget(self.sec_target_ref)
+
+        # 5. Collapsible Drawer: Optional Reference Text & Hotwords
         self.sec_text = CollapsibleSection(tr("cmp.sec_text"), expanded=False)
         self.txt_ref = QTextEdit()
         self.txt_ref.setPlaceholderText(tr("cmp.ref_other"))
@@ -562,6 +577,15 @@ class CompareTab(QWidget):
         key = "cmp.sec_engines_full" if is_optimal else "cmp.sec_engines"
         self.sec_engines.set_title(tr(key, checked=checked, total=rec_total))
 
+    def _sync_target_ref_header(self) -> None:
+        tp = self.target_card.file_path
+        if tp:
+            from pathlib import Path
+
+            self.sec_target_ref.set_title(tr("cmp.sec_target_ref_loaded", name=Path(tp).name))
+        else:
+            self.sec_target_ref.set_title(tr("cmp.sec_target_ref"))
+
     def _set_mode(self, mode: int) -> None:
         self.current_mode = mode
         if mode == 1:
@@ -664,6 +688,7 @@ class CompareTab(QWidget):
 
         ref_text = self.txt_ref.toPlainText().strip() or None
         hotwords = self.inp_hotwords.text().strip() or None
+        target_ref_path = self.target_card.file_path
         self._last_ref_text = ref_text
         self._last_source_path = src_path
 
@@ -675,7 +700,7 @@ class CompareTab(QWidget):
                 "ref_text": ref_text,
                 "hotwords": hotwords,
                 "source_path": src_path,
-                "target_path": None,
+                "target_path": target_ref_path,
                 "is_source": False,
             }
             for p, name in vc_items
@@ -923,6 +948,14 @@ class CompareTab(QWidget):
                 meta_items.append(tr("diag.meta_f0d", v=float(dsp["f0_dynamic_std_st"])))
             if m.get("src_speaker_sim") is not None:
                 meta_items.append(tr("diag.meta_srcsim", v=float(m["src_speaker_sim"])))
+            if m.get("tgt_speaker_sim") is not None:
+                meta_items.append(tr("diag.meta_tgtsim", v=float(m["tgt_speaker_sim"])))
+            if m.get("wavlm_src_sim") is not None:
+                meta_items.append(tr("diag.meta_wavlm_src", v=float(m["wavlm_src_sim"])))
+            if m.get("wavlm_tgt_sim") is not None:
+                meta_items.append(tr("diag.meta_wavlm_tgt", v=float(m["wavlm_tgt_sim"])))
+            if m.get("auth_real_prob") is not None:
+                meta_items.append(tr("diag.meta_auth", v=float(m["auth_real_prob"]) * 100.0))
             if m.get("prosody_f0_corr") is not None:
                 meta_items.append(tr("diag.meta_f0corr", v=float(m["prosody_f0_corr"])))
             if m.get("emotion_label"):

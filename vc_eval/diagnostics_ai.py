@@ -423,7 +423,7 @@ def build_ai_debug_markdown(
         "# VC-Eval AI 研发排障日志（可直接粘贴给 AI 分析问题与差异）",
         "",
         "## 给 AI 的排障指令提示",
-        "请基于下方 100% 确定性 8 引擎客观评测数据、秒级时间轴低谷定位、频带能量剖面与 ASR 吞错 Diff，对比各样本差异并指出最可能出问题的模块（前端 VAD/降噪、音素内容编码器、基频 F0 预测、声码器重建或后处理门限），给出优先级排序的调优建议。",
+        "请基于下方 100% 确定性多引擎客观评测数据、秒级时间轴低谷定位、频带能量剖面与 ASR 吞错 Diff，对比各样本差异并指出最可能出问题的模块（前端 VAD/降噪、音素内容编码器、基频 F0 预测、说话人解耦/目标音色注入、声码器重建或后处理门限），给出优先级排序的调优建议。",
         "",
         f"- **评测时间**：`{payload['generated_at']}`",
         f"- **对比模式**：`{payload['mode']}` · **测评语种**：`{payload.get('language', 'zh')}`",
@@ -460,8 +460,22 @@ def build_ai_debug_markdown(
         tag = "[原声基准] " if s["is_source"] else ""
         lines.append(f"### {tag}{s['name']} | 评级 `{s['grade']}` | 综合分 `{s['total_score']}`")
         lines.append(f"- **4 组得分**：`{json.dumps(s['group_scores'], ensure_ascii=False)}`")
-        lines.append(f"- **8 引擎归一分**：`{json.dumps(s['per_engine_normalized_scores'], ensure_ascii=False)}`")
+        lines.append(f"- **各引擎归一分**：`{json.dumps(s['per_engine_normalized_scores'], ensure_ascii=False)}`")
         lines.append(f"- **底层原始指标**：`{json.dumps(s['raw_objective_metrics'], ensure_ascii=False)}`")
+        rm = s["raw_objective_metrics"]
+        extra_v18 = []
+        if rm.get("auth_real_prob") is not None:
+            extra_v18.append(f"AI拟真度 `{float(rm['auth_real_prob']) * 100:.1f}%` (最低 `{float(rm.get('auth_real_min', rm['auth_real_prob'])) * 100:.1f}%`)")
+        if rm.get("wavlm_consistency_mean") is not None:
+            extra_v18.append(f"WavLM段内一致性 `{float(rm['wavlm_consistency_mean']):.3f}`")
+        if rm.get("wavlm_src_sim") is not None:
+            extra_v18.append(f"WavLM原声 `{float(rm['wavlm_src_sim']):.3f}`")
+        if rm.get("tgt_speaker_sim") is not None or rm.get("wavlm_tgt_sim") is not None:
+            t_cam = f"{float(rm['tgt_speaker_sim']):.3f}" if rm.get("tgt_speaker_sim") is not None else "N/A"
+            t_wlm = f"{float(rm['wavlm_tgt_sim']):.3f}" if rm.get("wavlm_tgt_sim") is not None else "N/A"
+            extra_v18.append(f"目标音色相似度 CAM++ `{t_cam}` / WavLM `{t_wlm}`")
+        if extra_v18:
+            lines.append(f"- **AI 拟真与跨语声纹 / 目标匹配**：{' | '.join(extra_v18)}")
         dsp = s["dsp_and_spectral"]
         lines.append(
             f"- **频段能量与声学**：时长 `{dsp.get('duration_sec')}s` | 有效人声响度 `{dsp.get('active_rms_db', dsp.get('rms_db'))} dBFS` | "

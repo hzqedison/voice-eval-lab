@@ -1,0 +1,139 @@
+"""Engine #12: AI Speech Authenticity / Deepfake Detection (MelodyMachine/Deepfake-audio-detection-V2).
+
+Zero extra pip dependencies (reuses installed `transformers` + `huggingface_hub`), caches strictly
+inside `<project_root>/models_cache/huggingface/hub/`, runs deterministically across 4s sliding
+windows with active-speech gating on CUDA / Apple Silicon MPS / CPU, and quantifies how
+human/bonafide the converted voice sounds (catching "clean yet synthetic/vocoder" artifacts).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+import numpy as np
+import torch
+
+from .net_env import configure_local_model_cache
+
+AUTHENTICITY_REPO_ID = "MelodyMachine/Deepfake-audio-detection-V2"
+
+
+def _chunk_active_ratio(chunk: np.ndarray, sr: int = 16000) -> float:
+    """Fraction of 25 ms frames in `chunk` containing audible speech (RMS > 0.008)."""
+    hop = max(1, int(0.025 * sr))
+    n = len(chunk) // hop
+    if n <= 0:
+        return 0.0
+    frames = chunk[: n * hop].reshape(n, hop)
+    rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
+    return float(np.mean(rms > 0.008))
+
+
+def _resolve_device(device: str) -> str:
+    dev = str(device or "cpu")
+    if dev.startswith("cuda") and torch.cuda.is_available():
+        return dev
+    if dev == "mps" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+def _resolve_real_label_index(id2label: Any) -> int:
+    if isinstance(id2label, dict):
+        for idx, lbl in id2label.items():
+            low = str(lbl).strip().lower()
+            if any(tok in low for tok in ("real", "bonafide", "human")):
+                try:
+                    return int(idx)
+                except (TypeError, ValueError):
+                    pass
+    return 1
+
+
+class AuthenticityMetric:
+    """Sliding-window human naturalness / anti-spoofing detector via Wav2Vec2 classifier."""
+
+    def __init__(self, device: str = "cpu", repo_id: str = AUTHENTICITY_REPO_ID) -> None:
+        configure_local_model_cache()
+        from transformers import AutoFeatureExtractor, AutoModelForAudioClassification
+
+        self.device = _resolve_device(device)
+        self.repo_id = repo_id
+        try:
+            self.feature_extractor = AutoFeatureExtractor.from_pretrained(repo_id, local_files_only=True)
+            self.model = AutoModelForAudioClassification.from_pretrained(repo_id, local_files_only=True)
+        except Exception:
+            self.feature_extractor = AutoFeatureExtractor.from_pretrained(repo_id)
+            self.model = AutoModelForAudioClassification.from_pretrained(repo_id)
+
+        self.model = self.model.to(self.device).eval()
+        self.real_idx = _resolve_real_label_index(getattr(self.model.config, "id2label", None))
+
+    def _predict_chunk_real_prob(self, chunk: np.ndarray, sr: int = 16000) -> float:
+        inputs = self.feature_extractor(
+            np.asarray(chunk, dtype=np.float32),
+            sampling_rate=sr,
+            return_tensors="pt",
+        )
+        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        with torch.no_grad():
+            logits = self.model(**inputs).logits
+            probs = torch.softmax(logits, dim=-1)
+        idx = min(max(0, self.real_idx), probs.shape[-1] - 1)
+        return float(probs[0, idx].item())
+
+    def evaluate(
+        self,
+        waveform_16k: np.ndarray,
+        sr: int = 16000,
+        win_sec: float = 4.0,
+        hop_sec: float = 2.0,
+    ) -> Dict[str, Any]:
+        wav = np.asarray(waveform_16k, dtype=np.float32).reshape(-1)
+        if len(wav) < int(0.4 * sr):
+            return {
+                "auth_real_prob": 0.5,
+                "auth_real_p20": 0.5,
+                "auth_real_min": 0.5,
+                "auth_fake_prob": 0.5,
+                "_timeline": [],
+            }
+
+        win_samples = int(win_sec * sr)
+        hop_samples = max(1, int(hop_sec * sr))
+        min_tail = int(0.5 * sr)
+
+        windows: List[tuple[float, float, np.ndarray]] = []
+        if len(wav) <= win_samples:
+            windows.append((0.0, len(wav) / float(sr), wav))
+        else:
+            for start in range(0, len(wav), hop_samples):
+                end = min(len(wav), start + win_samples)
+                chunk = wav[start:end]
+                if len(chunk) < min_tail:
+                    continue
+                if _chunk_active_ratio(chunk, sr=sr) >= 0.25:
+                    windows.append((start / float(sr), end / float(sr), chunk))
+                if end >= len(wav):
+                    break
+            if not windows:
+                cap = min(len(wav), int(12.0 * sr))
+                windows.append((0.0, cap / float(sr), wav[:cap]))
+
+        probs: List[float] = []
+        timeline: List[Dict[str, float]] = []
+        for st_s, ed_s, chunk in windows:
+            p_real = float(np.clip(self._predict_chunk_real_prob(chunk, sr=sr), 0.0, 1.0))
+            probs.append(p_real)
+            timeline.append({"t": round(0.5 * (st_s + ed_s), 2), "score": round(p_real, 4)})
+
+        mean_p = float(np.mean(probs))
+        p20 = float(np.percentile(probs, 20))
+        min_p = float(np.min(probs))
+        return {
+            "auth_real_prob": round(mean_p, 4),
+            "auth_real_p20": round(p20, 4),
+            "auth_real_min": round(min_p, 4),
+            "auth_fake_prob": round(1.0 - mean_p, 4),
+            "_timeline": timeline,
+        }

@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | **한국어** | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.17.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-11%20Models%20%C2%B7%208%20Orgs-1A73E8?style=flat-square)](#4-내장-11개-오픈소스-평가-엔진)
+[![Version](https://img.shields.io/badge/Version-v0.18.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-내장-13개-오픈소스-평가-엔진)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-빠른-시작-windows--macos)
 [![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#2-왜-voice-eval-lab이-필요할까요)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
@@ -27,13 +27,13 @@
 
 ## 1. 핵심 기능
 
-- **8개 기관 · 11개 오픈소스 엔진 교차 검증**: 도쿄대(UTMOSv2), 베를린공대(NISQA), Meta Audiobox, Sony/Surrey(SCOREQ), Microsoft DNSMOS, TorchAudio SQUIM, OpenAI Whisper, 알리바바 DAMO(FunASR/CAM++/emotion2vec+) 모델을 4개 그룹으로 통합해 단일 모델 편향을 제거합니다.
+- **9개 기관 · 13개 오픈소스 엔진 교차 검증**: 도쿄대(UTMOSv2), 베를린공대(NISQA), Meta Audiobox, Sony/Surrey(SCOREQ), MelodyMachine(AI 진위 판별), Microsoft DNSMOS & WavLM-SV, TorchAudio SQUIM, OpenAI Whisper, 알리바바 DAMO(FunASR/CAM++/emotion2vec+) 모델을 4개 그룹으로 통합해 단일 모델 편향을 제거합니다.
 - **사람의 청각에 맞춘 심리음향 정밀 평가**:
   - **유효 발화 프레임 게이트**: 25 ms 활성 음성 감지로 앞뒤 묵음 구간의 왜곡된 점수 하락을 방지합니다.
   - **하위 20% 테일 페널티(`p20`)**: 평균 점수에 가려지는 순간적인 기계음·깨짐을 즉각 반영합니다.
   - **98% 유효 대역폭 · F0 억양 · 0.5초 명료도(`MidHNR`)**: 가짜 48kHz 뭉개짐과 탁한 호흡 노이즈를 0.5초 단위로 추적합니다.
   - **DAW급 밀리초 동기화 및 현 위치 A/B 전환**: 하단 플레이어(`MM:SS.mmm`, VBR MP3/M4A 자동 PCM 캐시)와 3트랙 곡선이 1:1 동기화되며, **이상 구간 점프(`[`, `]`)**, **드래그 A-B 루프 반복**, **`1–9` / `Tab` 모델 즉시 전환**을 지원합니다.
-  - **기준 대비 Δ & R&D 튜닝 가이드**: 저역 뭉침, F0 평탄화, 고주파 대역폭 부족 등을 자동 진단하고, 참조 대본이 없어도 원본 음성의 ASR 전사를 자동 활용해 발음 오류율(CER/WER)을 계산합니다.
+  - **기준 대비 Δ · 목표 화자 참조 슬롯 & R&D 튜닝 가이드**: 선택형 **목표 화자 음색 참조** 슬롯(CAM++ / WavLM-SV 일치도)과 AI 합성음 탐지·저역 뭉침·F0 평탄화·대역폭 부족 등을 자동 진단하고, 참조 대본이 없어도 원본 음성의 ASR 전사를 자동 활용해 발음 오류율(CER/WER)을 계산합니다.
 - **3레인 병렬 모델 다운로드 & 오프라인 팩**: 실시간 속도 측정 기반 미러 라우팅(`hf_xet` 우회 차단), 프라이버시 마스킹 다운로드 진단 로그, `models_cache.zip` 오프라인 내보내기/가져오기를 제공합니다.
 
 ---
@@ -42,7 +42,7 @@
 
 | 기존 평가의 문제점 | 기존 스크립트의 한계 | Voice Eval Lab 해결 방식 |
 | :--- | :--- | :--- |
-| **단일 모델 과적합** | 과도한 노이즈 제거로 먹먹한 소리가 오히려 높은 점수를 받음 | **4개 영역 11개 엔진 다각 검증** |
+| **단일 모델 과적합** | 과도한 노이즈 제거로 먹먹한 소리가 오히려 높은 점수를 받음 | **4개 영역 13개 엔진 다각 검증 (AI 진위 & WavLM-SV 포함)** |
 | **묵음 구간 점수 급락** | 문장 앞뒤 정적이 슬라이딩 윈도우에 포함되어 최저점 발생 | **25 ms 활성 음성 프레임 게이트** 적용 |
 | **순간 깨짐 평균 희석** | 30초 오디오 중 2초 깨짐이 전체 평균에 묻힘 | **`p20` 하위 구간 가중 + 이상 구간 점프/A-B 루프** |
 | **블라인드 음량 편향** | 소리가 더 큰 샘플이 무의식중에 더 좋게 들림 | **동일 음량 청취(`-22 dBFS`)** 기본 제공 |
@@ -52,10 +52,10 @@
 flowchart LR
     A["오디오 입력\n원본 / 변조 후보 / 배치 폴더"] --> B["표준 디코딩 & DSP\n유효 음량 · 노이즈 · 98% 대역폭 · F0"]
     B --> C{"언어 프로필 라우터\nzh / en / ja / ko / ru / pt / es / global"}
-    C --> G1["G1 자연스러움 (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · SCOREQ"]
+    C --> G1["G1 자연스러움 (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · AI진위 · SCOREQ"]
     C --> G2["G2 음향 품질 (30%)\nNISQA v2 · DNSMOS · SQUIM"]
     C --> G3["G3 명료도/ASR (20%)\nFunASR (zh) · Whisper (99개 언어)"]
-    C --> G4["G4 음색/감정 (20%)\nCAM++ · F0 운율 · emotion2vec+"]
+    C --> G4["G4 음색/목표/감정 (20%)\nCAM++ · WavLM-SV · F0 운율 · emotion2vec+"]
     G1 & G2 & G3 & G4 --> D["심리음향 p20 융합\n0.0000 결정론적 점수 및 튜닝 제안"]
     D --> E["결과물\nS/A/B/C · 기준 대비 Δ · 레이더 · DAW 타임라인 · Excel"]
 ```
@@ -74,14 +74,14 @@ flowchart LR
 
 ---
 
-## 4. 내장 11개 오픈소스 평가 엔진
+## 4. 내장 13개 오픈소스 평가 엔진
 
 | 그룹 | 가중치 | 포함 엔진 |
 | :--- | :---: | :--- |
-| **G1. 자연스러움** | **30%** | **UTMOSv2** (도쿄대) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **SCOREQ ONNX** (Sony/Surrey) |
+| **G1. 자연스러움** | **30%** | **UTMOSv2** (도쿄대) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **AI 진위 감지** (MelodyMachine) · **SCOREQ ONNX** (Sony/Surrey) |
 | **G2. 음향 복원** | **30%** | **NISQA v2** · **Microsoft DNSMOS P.835** · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
 | **G3. 명료도/ASR** | **20%** | **FunASR Paraformer-zh** (`zh` CER) · **OpenAI Whisper-small** (99개 언어 WER/CER) |
-| **G4. 안정성/감정** | **20%** | **CAM++ & F0 운율** (3D-Speaker) · **emotion2vec+** (9종 감정 보존) |
+| **G4. 안정성/목표/감정** | **20%** | **CAM++ & F0 운율** (3D-Speaker) · **Microsoft WavLM-SV** (글로벌 다국어 화자 검증) · **emotion2vec+** (9종 감정 보존) |
 
 ---
 

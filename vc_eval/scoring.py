@@ -27,10 +27,10 @@ def _weighted_avg(parts: List[Tuple[float, Optional[float]]]) -> Optional[float]
 
 
 GROUP_META = [
-    ("naturalness", "自然度与听感", "UTMOSv2 + NISQA-TTS + Audiobox + SCOREQ"),
+    ("naturalness", "自然度与听感", "UTMOSv2 + NISQA-TTS + Audiobox + AI拟真 + SCOREQ"),
     ("acoustic", "声学重建与抗噪", "NISQA v2 + DNSMOS P.835 + SQUIM"),
     ("intelligibility", "清晰度与不吞字", "中文 Paraformer / 海外 Whisper / SIG+STOI"),
-    ("stability", "稳定·去原声·情感", "CAM++ 声纹 + F0 韵律 + emotion2vec+ 情感"),
+    ("stability", "稳定·去原声·情感", "CAM++ + WavLM-SV + F0 韵律 + emotion2vec+"),
 ]
 
 GROUP_LABELS = {k: name for k, name, _ in GROUP_META}
@@ -43,21 +43,23 @@ GRADE_BANDS = [
 ]
 
 METRIC_TOOLTIPS: Dict[str, str] = {
-    "自然度": "自然度与听感（30%）：融合 UTMOSv2 + NISQA-TTS + Meta Audiobox + SCOREQ，越高越像真人、AI 合成味越少。",
+    "自然度": "自然度与听感（30%）：融合 UTMOSv2 + NISQA-TTS + Meta Audiobox + AI拟真 + SCOREQ，越高越像真人、AI 合成味越少。",
     "声学": "声学重建与抗噪（30%）：融合 NISQA v2 + 微软 DNSMOS + SQUIM，衡量去闷罐、防卡顿断层与背景洁净度（语言无关）。",
     "清晰": "清晰度与不吞字（20%）：中文看 Paraformer CER，海外语种看 Whisper WER/CER；无文案时回退 DNSMOS SIG + SQUIM STOI。",
-    "稳定": "稳定/去原声/韵律/情感（20%）：CAM++ 音色稳定性 + 去原声彻底度 + F0 语调保真 + emotion2vec+ 情绪表达保留。",
+    "稳定": "稳定/去原声/目标匹配/韵律/情感（20%）：CAM++ + WavLM-SV 跨语声纹稳定性 + 去原声/目标匹配 + F0 语调 + emotion2vec+ 情绪。",
     "综合总分": "4 大能力组加权总分（满分 5.0）：S >= 4.30 | A >= 3.85 | B >= 3.30 | C < 3.30。",
     "UTMOSv2": "东大 VoiceMOS 冠军自然度模型（全段 4s 均匀滑窗确定性均值），越低越有电音/机械味。",
     "NISQA-TTS": "专攻合成/变声语音的自然度模型，对机械朗读感和声码器伪影敏感。",
     "Audiobox": "Meta 2025 开源音频美学模型，综合制作质感 PQ 与听感愉悦度 CE。",
+    "AI拟真": "MelodyMachine Wav2Vec2 语音真伪鉴别模型：检测声码器机械感、合成味与局部伪影（100% 为纯真人听感）。",
     "SCOREQ": "NeurIPS 对比学习音质评估（ONNX），跨域/跨语种泛化极稳，专抓传统回归 MOS 漏检的变声伪影。",
     "NISQA v2": "德国 TUB 多维通信音质模型，综合抗发闷(COL)、防卡顿(DIS)、抗底噪(NOI)与总分。",
     "DNSMOS": "微软实时语音通信降噪标准 (ITU-T P.835)，综合人声质量 SIG 与背景降噪 BAK。",
     "SQUIM": "TorchAudio 无参考信号模型，综合估算 PESQ、可懂度 STOI 与信噪比 SI-SDR。",
     "中文ASR": "达摩院 Paraformer-zh 中文识别字错率映射分（仅中文语境启用，支持热词）。",
     "多语ASR": "OpenAI Whisper-small 99 语种识别：英语/欧美按词错率 WER，日韩按字错率 CER。",
-    "CAM++": "达摩院声纹模型：衡量段内音色稳不稳定 + 模式一下是否彻底去掉原声特征。",
+    "CAM++": "达摩院声纹模型：衡量段内音色稳不稳定 + 去原声彻底度 + 可选目标音色相似度。",
+    "WavLM声纹": "微软 WavLM-Base-Plus-SV 全球多语声纹模型：跨语种评估音色稳定度、去原声彻底度与目标音色贴合度。",
     "F0韵律": "跨性别归一化基频曲线与能量包络相关性：仅模式一有原声时计算，越高说明情绪起伏保留越好。",
     "情感保真": "emotion2vec+ 跨语种情感表征：模式一测原声情绪保留度，模式二测段内情绪连贯度（防棒读）。",
 }
@@ -430,7 +432,63 @@ def build_actionable_recommendations(
                 "action": "Tighten UV/V gating and breath suppression at phrase onsets.",
             })
 
-    # 8. Core strengths to protect
+    # 8. AI synthetic / vocoder artifact warning (Deepfake-audio-detection-V2)
+    auth_prob = m.get("auth_real_prob")
+    auth_min = m.get("auth_real_min")
+    if not target.is_source and (
+        (auth_prob is not None and float(auth_prob) < 0.45)
+        or (auth_min is not None and float(auth_min) < 0.20)
+    ):
+        ap_str = f"{float(auth_prob) * 100:.1f}%" if auth_prob is not None else "N/A"
+        am_str = f"{float(auth_min) * 100:.1f}%" if auth_min is not None else "N/A"
+        if is_zh:
+            recs.append({
+                "severity": "medium",
+                "tag": "拟真告警",
+                "title": "消除声码器机械感与 AI 合成味",
+                "evidence": f"真人拟真概率均值 {ap_str}（最低窗 {am_str}）",
+                "action": "排查声码器相位重建、过平滑与高频谐波齿音伪影，适度保留真人微气声与共振峰颗粒感。",
+            })
+        else:
+            recs.append({
+                "severity": "medium",
+                "tag": "SYNTHETIC TRACE",
+                "title": "Reduce Vocoder Phase / AI Synthetic Trace",
+                "evidence": f"Human authenticity mean {ap_str} (min window {am_str})",
+                "action": "Inspect vocoder phase reconstruction & over-smoothing; preserve natural micro-breath texture.",
+            })
+
+    # 9. Target speaker similarity mismatch (CAM++ / WavLM-SV)
+    tgt_cam = m.get("tgt_speaker_sim")
+    tgt_wavlm = m.get("wavlm_tgt_sim")
+    if not target.is_source and (
+        (tgt_cam is not None and float(tgt_cam) < 0.55)
+        or (tgt_wavlm is not None and float(tgt_wavlm) < 0.70)
+    ):
+        sim_parts = []
+        if tgt_cam is not None:
+            sim_parts.append(f"CAM++ {float(tgt_cam):.3f}")
+        if tgt_wavlm is not None:
+            sim_parts.append(f"WavLM {float(tgt_wavlm):.3f}")
+        ev_tgt = " · ".join(sim_parts)
+        if is_zh:
+            recs.append({
+                "severity": "high",
+                "tag": "高优必改",
+                "title": "提升目标参考音色贴合度",
+                "evidence": f"与目标参考音色相似度偏低（{ev_tgt}）",
+                "action": "加强目标说话人 Embedding 注入强度或使用更清晰的目标参考样本微调转化强度。",
+            })
+        else:
+            recs.append({
+                "severity": "high",
+                "tag": "HIGH PRIORITY",
+                "title": "Improve Target Reference Speaker Match",
+                "evidence": f"Low similarity to target reference voice ({ev_tgt})",
+                "action": "Increase target speaker embedding conditioning or refine voice conversion strength.",
+            })
+
+    # 10. Core strengths to protect
     strength_notes: List[str] = []
     if peer is not None:
         for k, _, _ in GROUP_META:
