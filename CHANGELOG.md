@@ -8,6 +8,22 @@
 
 ---
 
+## [v0.21.0] - 2026-12-08
+
+### Performance, UX Polish & Calibration
+- **Instant Async Startup & Zero-Zombie Single-Instance Handshake (`gui_app.py`, `vc_eval/net_env.py`)**:
+  - Moved `configure_hf_mirror("auto")` off the startup main thread into a post-window daemon thread so the desktop studio opens immediately.
+  - Added `VCEvalMainWindow.closeEvent()` to cleanly release `QLocalServer`, stop `AudioPlayerBar`, and cancel background workers, plus a two-way `ACTIVATE -> OK` handshake in `_try_activate_existing_instance()` so stale closing processes never block re-launching.
+  - Added 15s TTL caching to `inspect_models_status()` and 10m caching to mirror speed benchmarks (`invalidate_models_status_cache()` on manual refresh/sync).
+- **Zero-Network Cached Inference, Parallel Prep & Adaptive Mini-Batching (`vc_eval/engine.py`, `vc_eval/metrics_*.py`, `vc_eval/diagnostics_ai.py`)**:
+  - Added `get_optimal_inference_profile(device)` across low-VRAM CUDA (≤5 GB), high-VRAM CUDA, Apple MPS, and multi-core CPU; runs audio decode/DSP prep in parallel (`ThreadPoolExecutor`), executes cached engines inside `local_hf_offline_guard(True)` with automatic retry fallback, batches equal-length chunks in `AuthenticityMetric` & `WavLMSpeakerMetric`, and logs `eval_stage_timings_sec` in AI debug Markdown.
+- **High-Contrast Tooltips, Player Label & Expressive Emotion Floor (`vc_eval/gui/styles.py`, `vc_eval/gui/widgets.py`, `vc_eval/engines/p11_emotion.py`)**:
+  - Explicitly styled `QToolTip`, `QMenu`, and `QComboBox QAbstractItemView` to eliminate black-on-black tooltips on Windows 11.
+  - Removed stale static seek offset from `AudioPlayerBar.lbl_now`.
+  - Added non-robotic cross-timbre floor in `Emotion2VecPlugin` for genuinely expressive samples (`f0_std >= 3.0 st` & `energy_corr >= 0.75`).
+
+---
+
 ## [v0.20.0] - 2026-12-08
 
 ### Calibrated & Improved

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import traceback
 from pathlib import Path
 
@@ -59,7 +60,7 @@ _SPLASH_PROC = _launch_fast_splash() if __name__ == "__main__" else None
 # CRITICAL on Windows: import torch BEFORE PySide6 to prevent Qt/CUDA DLL loader deadlock
 import torch  # noqa: E402, F401
 import yaml  # noqa: E402
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -146,6 +147,8 @@ class VCEvalMainWindow(QMainWindow):
     def __init__(self, cfg: dict, initial_page: int = 0) -> None:
         super().__init__()
         self.cfg = cfg
+        self._single_instance_server = None
+        self._closing = False
         set_ui_language(str(self.cfg.get("runtime", {}).get("ui_language", "auto")))
         self.setWindowTitle(f"Voice Eval Lab v{__version__}")
         self.resize(1340, 820)
@@ -156,6 +159,42 @@ class VCEvalMainWindow(QMainWindow):
             app.installEventFilter(self)
 
     def closeEvent(self, event) -> None:
+        self._closing = True
+        srv = getattr(self, "_single_instance_server", None)
+        if srv is not None:
+            try:
+                srv.close()
+            except Exception:
+                pass
+            try:
+                QLocalServer.removeServer(SINGLE_INSTANCE_KEY)
+            except Exception:
+                pass
+            self._single_instance_server = None
+
+        if hasattr(self, "player_bar"):
+            try:
+                self.player_bar.stop()
+                self.player_bar.player.setSource(QUrl())
+            except Exception:
+                pass
+
+        for tab_attr, worker_attr, cancel_method in (
+            ("tab_compare", "worker", "request_cancel"),
+            ("tab_batch", "worker", "request_cancel"),
+            ("tab_env", "sync_worker", None),
+            ("tab_env", "check_worker", None),
+        ):
+            tab = getattr(self, tab_attr, None)
+            w = getattr(tab, worker_attr, None) if tab is not None else None
+            if w is not None and w.isRunning():
+                if cancel_method and hasattr(w, cancel_method):
+                    try:
+                        getattr(w, cancel_method)()
+                    except Exception:
+                        pass
+                w.wait(450)
+
         app = QApplication.instance()
         if app is not None:
             app.removeEventFilter(self)
@@ -417,10 +456,20 @@ def _try_activate_existing_instance(incoming_paths: list[str], open_wizard: bool
         if open_wizard:
             lines.append("--wizard")
         lines.extend(incoming_paths)
-        sock.write("\n".join(lines).encode("utf-8"))
+        sock.write(("\n".join(lines) + "\n").encode("utf-8"))
+        sock.flush()
         sock.waitForBytesWritten(250)
+        ack = b""
+        if sock.waitForReadyRead(600):
+            ack = bytes(sock.readAll())
         sock.disconnectFromServer()
-        return True
+        if b"OK" in ack:
+            return True
+        # Stale/zombie process held the socket without replying OK: reclaim lock so launch succeeds
+        try:
+            QLocalServer.removeServer(SINGLE_INSTANCE_KEY)
+        except Exception:
+            pass
     return False
 
 
@@ -463,8 +512,8 @@ def main() -> None:
         cfg_path = ROOT_DIR / "config.yaml"
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = yaml.safe_load(f)
-        configure_hf_mirror(str(cfg.get("runtime", {}).get("hf_mirror", "auto")))
         win = VCEvalMainWindow(cfg, initial_page=5 if open_wizard else 0)
+        win._single_instance_server = server
         if ico_path.exists():
             win.setWindowIcon(QIcon(str(ico_path)))
         if incoming_paths:
@@ -473,9 +522,11 @@ def main() -> None:
         def _on_new_conn() -> None:
             conn = server.nextPendingConnection()
             if conn:
+                if getattr(win, "_closing", False):
+                    conn.close()
+                    return
                 conn.waitForReadyRead(250)
                 raw = bytes(conn.readAll()).decode("utf-8", errors="ignore")
-                conn.close()
                 lines = [ln.strip() for ln in raw.splitlines() if ln.strip() and ln.strip() != "ACTIVATE"]
                 if "--wizard" in lines:
                     win._switch_page(5)
@@ -483,10 +534,25 @@ def main() -> None:
                 if lines:
                     win.load_external_paths(lines)
                 win.bring_to_front()
+                try:
+                    conn.write(b"OK\n")
+                    conn.flush()
+                    conn.waitForBytesWritten(250)
+                except Exception:
+                    pass
+                conn.close()
 
         server.newConnection.connect(_on_new_conn)
         _close_splash()
         win.bring_to_front()
+
+        mirror_mode = str(cfg.get("runtime", {}).get("hf_mirror", "auto"))
+        threading.Thread(
+            target=lambda: configure_hf_mirror(mirror_mode),
+            name="hf-mirror-warmup",
+            daemon=True,
+        ).start()
+
         sys.exit(app.exec())
     except Exception:
         _close_splash()

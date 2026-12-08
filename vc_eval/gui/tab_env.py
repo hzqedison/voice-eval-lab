@@ -53,6 +53,7 @@ from ..net_env import (
     configure_local_model_cache,
     get_hardware_summary,
     inspect_models_status,
+    invalidate_models_status_cache,
     open_in_file_manager,
     sanitize_dead_local_proxies,
 )
@@ -435,6 +436,7 @@ class EnvModelsTab(QWidget):
         lay.addWidget(self.table, 1)
 
     def refresh(self) -> None:
+        invalidate_models_status_cache()
         hw = get_hardware_summary()
         self.lbl_hw.setText(
             tr("env.hw_line1", os=hw["os"], py=hw["python"], torch=hw["torch"], accel=hw["accel_label"])

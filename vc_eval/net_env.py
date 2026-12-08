@@ -7,20 +7,105 @@ so the user's system drive (C: on Windows / ~/ on macOS) is never polluted and t
 
 from __future__ import annotations
 
+import contextlib
 import os
 import platform
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 MODELS_CACHE_DIR = ROOT_DIR / "models_cache"
+
+_STATUS_CACHE: Optional[Tuple[float, List[Dict[str, Any]]]] = None
+_STATUS_CACHE_TTL_SEC = 15.0
+_STATUS_CACHE_LOCK = threading.Lock()
+_BENCHMARK_CACHE_TS: float = 0.0
+_BENCHMARK_CACHE_MODE: str = ""
+_BENCHMARK_TTL_SEC = 600.0
+
+
+def invalidate_models_status_cache() -> None:
+    """Clear the cached directory-size & readiness scan so next check reads disk freshly."""
+    global _STATUS_CACHE
+    with _STATUS_CACHE_LOCK:
+        _STATUS_CACHE = None
+
+
+def get_optimal_inference_profile(device: str = "cpu") -> Dict[str, int]:
+    """Select memory-safe batch sizes and thread counts across low-VRAM CUDA, Apple MPS, and pure CPU."""
+    cpu_cnt = os.cpu_count() or 4
+    cpu_threads = max(2, min(8, cpu_cnt))
+    decode_workers = max(1, min(4, cpu_cnt))
+    dev = str(device or "cpu").lower()
+
+    utmos_bs = 4
+    hf_bs = 4
+    try:
+        import torch
+
+        if dev.startswith("cuda") and torch.cuda.is_available():
+            dev_idx = 0
+            if ":" in dev:
+                try:
+                    dev_idx = int(dev.split(":", 1)[1])
+                except ValueError:
+                    dev_idx = 0
+            vram_gb = float(torch.cuda.get_device_properties(dev_idx).total_memory) / (1024.0 ** 3)
+            if vram_gb <= 5.0:
+                utmos_bs, hf_bs = 4, 6
+            elif vram_gb < 10.0:
+                utmos_bs, hf_bs = 8, 12
+            else:
+                utmos_bs, hf_bs = 12, 16
+        elif dev == "mps":
+            utmos_bs, hf_bs = 6, 8
+    except Exception:
+        pass
+
+    return {
+        "utmos_batch_size": utmos_bs,
+        "hf_batch_size": hf_bs,
+        "cpu_threads": cpu_threads,
+        "decode_workers": decode_workers,
+    }
+
+
+@contextlib.contextmanager
+def local_hf_offline_guard(enabled: bool = True) -> Iterator[None]:
+    """Temporarily enable HF/Transformers offline flags so cached models never trigger HTTP HEAD checks."""
+    if not enabled:
+        yield
+        return
+
+    keys = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+    prev_env = {k: os.environ.get(k) for k in keys}
+    hf_consts = sys.modules.get("huggingface_hub.constants")
+    prev_hf_const = getattr(hf_consts, "HF_HUB_OFFLINE", None) if hf_consts is not None else None
+    try:
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
+        if hf_consts is not None and hasattr(hf_consts, "HF_HUB_OFFLINE"):
+            hf_consts.HF_HUB_OFFLINE = True
+        yield
+    finally:
+        for k, val in prev_env.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+        if hf_consts is not None and prev_hf_const is not None:
+            try:
+                hf_consts.HF_HUB_OFFLINE = prev_hf_const
+            except Exception:
+                pass
 
 
 def configure_local_model_cache() -> Path:
@@ -354,12 +439,17 @@ def benchmark_hf_endpoints(timeout: float = 4.0) -> Dict[str, Any]:
 
 
 def configure_hf_mirror(mode: str = "auto") -> str:
+    global _BENCHMARK_CACHE_TS, _BENCHMARK_CACHE_MODE
     sanitize_dead_local_proxies()
     if mode == "mirror":
+        _BENCHMARK_CACHE_TS = 0.0
+        _BENCHMARK_CACHE_MODE = "mirror"
         os.environ["HF_ENDPOINT"] = HF_MIRROR_ENDPOINT
         _sync_hf_hub_endpoint(HF_MIRROR_ENDPOINT)
         return f"{HF_MIRROR_ENDPOINT}（手动指定国内镜像 · 已禁用 XET 直连绕行）"
     if mode == "official":
+        _BENCHMARK_CACHE_TS = 0.0
+        _BENCHMARK_CACHE_MODE = "official"
         os.environ.pop("HF_ENDPOINT", None)
         _sync_hf_hub_endpoint(None)
         return "https://huggingface.co（直连官方）"
@@ -369,7 +459,18 @@ def configure_hf_mirror(mode: str = "auto") -> str:
         _sync_hf_hub_endpoint(env_ep)
         return f"{env_ep}（环境变量已配置）"
 
-    bench = benchmark_hf_endpoints(timeout=4.0)
+    now = time.monotonic()
+    if (
+        LAST_ENDPOINT_BENCHMARK is not None
+        and _BENCHMARK_CACHE_MODE == "auto"
+        and (now - _BENCHMARK_CACHE_TS) < _BENCHMARK_TTL_SEC
+    ):
+        bench = LAST_ENDPOINT_BENCHMARK
+    else:
+        bench = benchmark_hf_endpoints(timeout=4.0)
+        _BENCHMARK_CACHE_TS = now
+        _BENCHMARK_CACHE_MODE = "auto"
+
     off_k = float(bench["official"]["kbps"])
     mir_k = float(bench["mirror"]["kbps"])
     if bench["recommended"] == "official":
@@ -403,8 +504,15 @@ def _find_first(base: Path, pattern: str) -> Path | None:
     return matches[0] if matches else None
 
 
-def inspect_models_status() -> List[Dict[str, Any]]:
+def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
     """Dynamically inspect readiness of ALL registered engine plugins inside `<project_root>/models_cache/`."""
+    global _STATUS_CACHE
+    now = time.monotonic()
+    if not force_refresh:
+        with _STATUS_CACHE_LOCK:
+            if _STATUS_CACHE is not None and (now - _STATUS_CACHE[0]) < _STATUS_CACHE_TTL_SEC:
+                return [dict(item) for item in _STATUS_CACHE[1]]
+
     from .engines import get_all_plugins
 
     configure_local_model_cache()
@@ -458,6 +566,8 @@ def inspect_models_status() -> List[Dict[str, Any]]:
             "size_mb": _dir_size_mb(target_path),
             "path": str(target_path or fallback_path),
         })
+    with _STATUS_CACHE_LOCK:
+        _STATUS_CACHE = (time.monotonic(), [dict(item) for item in out])
     return out
 
 

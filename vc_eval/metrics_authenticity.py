@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 import numpy as np
 import torch
 
-from .net_env import configure_local_model_cache
+from .net_env import configure_local_model_cache, get_optimal_inference_profile
 
 AUTHENTICITY_REPO_ID = "MelodyMachine/Deepfake-audio-detection-V2"
 
@@ -68,6 +68,7 @@ class AuthenticityMetric:
 
         self.model = self.model.to(self.device).eval()
         self.real_idx = _resolve_real_label_index(getattr(self.model.config, "id2label", None))
+        self.batch_size = int(get_optimal_inference_profile(self.device).get("hf_batch_size", 8))
 
     def _predict_chunk_real_prob(self, chunk: np.ndarray, sr: int = 16000) -> float:
         inputs = self.feature_extractor(
@@ -81,6 +82,20 @@ class AuthenticityMetric:
             probs = torch.softmax(logits, dim=-1)
         idx = min(max(0, self.real_idx), probs.shape[-1] - 1)
         return float(probs[0, idx].item())
+
+    def _predict_batch_real_probs(self, chunks: List[np.ndarray], sr: int = 16000) -> List[float]:
+        if not chunks:
+            return []
+        if len(chunks) == 1:
+            return [self._predict_chunk_real_prob(chunks[0], sr=sr)]
+        arrs = [np.asarray(c, dtype=np.float32) for c in chunks]
+        inputs = self.feature_extractor(arrs, sampling_rate=sr, return_tensors="pt")
+        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        with torch.no_grad():
+            logits = self.model(**inputs).logits
+            probs = torch.softmax(logits, dim=-1)
+        idx = min(max(0, self.real_idx), probs.shape[-1] - 1)
+        return [float(p) for p in probs[:, idx].detach().cpu().tolist()]
 
     def evaluate(
         self,
@@ -120,12 +135,23 @@ class AuthenticityMetric:
                 cap = min(len(wav), int(12.0 * sr))
                 windows.append((0.0, cap / float(sr), wav[:cap]))
 
-        probs: List[float] = []
-        timeline: List[Dict[str, float]] = []
-        for st_s, ed_s, chunk in windows:
-            p_real = float(np.clip(self._predict_chunk_real_prob(chunk, sr=sr), 0.0, 1.0))
-            probs.append(p_real)
-            timeline.append({"t": round(0.5 * (st_s + ed_s), 2), "score": round(p_real, 4)})
+        probs: List[float] = [0.0] * len(windows)
+        full_indices = [i for i, (_, _, ch) in enumerate(windows) if len(ch) == win_samples]
+        tail_indices = [i for i, (_, _, ch) in enumerate(windows) if len(ch) != win_samples]
+
+        for b_start in range(0, len(full_indices), max(1, self.batch_size)):
+            b_idx = full_indices[b_start : b_start + max(1, self.batch_size)]
+            b_probs = self._predict_batch_real_probs([windows[i][2] for i in b_idx], sr=sr)
+            for idx, p_real in zip(b_idx, b_probs):
+                probs[idx] = float(np.clip(p_real, 0.0, 1.0))
+
+        for idx in tail_indices:
+            probs[idx] = float(np.clip(self._predict_chunk_real_prob(windows[idx][2], sr=sr), 0.0, 1.0))
+
+        timeline: List[Dict[str, float]] = [
+            {"t": round(0.5 * (st_s + ed_s), 2), "score": round(p_real, 4)}
+            for (st_s, ed_s, _), p_real in zip(windows, probs)
+        ]
 
         mean_p = float(np.mean(probs))
         p20 = float(np.percentile(probs, 20))

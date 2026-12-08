@@ -430,6 +430,11 @@ def build_ai_debug_markdown(
         f"- **引擎版本指纹**：`{json.dumps(payload.get('model_versions', {}), ensure_ascii=False)}`",
         f"- **综合结论**：**{payload['summary']['headline']}**",
     ]
+    if payload.get("samples"):
+        timings = (payload["samples"][0].get("dsp_and_spectral") or {}).get("eval_stage_timings_sec")
+        if isinstance(timings, dict) and timings:
+            tot_t = round(sum(float(v) for v in timings.values()), 2)
+            lines.append(f"- **各引擎耗时 (总 {tot_t}s)**：`{json.dumps(timings, ensure_ascii=False)}`")
     for b in payload["summary"].get("bullets", []):
         lines.append(f"  - {b}")
 

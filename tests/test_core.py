@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.20.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.20.0")
+        # 1. Version 0.21.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.21.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.20.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.20.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.21.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.21.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1731,6 +1731,130 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertGreater(src.dim_scores["intelligibility"], vc.dim_scores["intelligibility"])
         self.assertGreater(src.dim_scores["acoustic"], vc.dim_scores["acoustic"])
         self.assertGreaterEqual(src.engine_scores["emotion"], 4.5)
+
+    def test_v0210_perf_tooltip_handshake_and_emotion_floor(self) -> None:
+        """v0.21.0: High-contrast tooltips, clean player label, two-way single-instance ACK, offline guard, & emotion floor."""
+        import os
+        from unittest import mock
+        import soundfile as sf
+        from PySide6.QtCore import QUrl
+        from PySide6.QtNetwork import QLocalServer
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app
+        from vc_eval.engines.p11_emotion import Emotion2VecPlugin
+        from vc_eval.gui.styles import APP_QSS
+        from vc_eval.gui.widgets import AudioPlayerBar
+        from vc_eval.net_env import get_optimal_inference_profile, local_hf_offline_guard
+
+        # 1. QToolTip & QComboBox QAbstractItemView explicit contrast rules
+        self.assertIn("QToolTip", APP_QSS)
+        self.assertIn("color: #FFFFFF", APP_QSS)
+        self.assertIn("QComboBox QAbstractItemView", APP_QSS)
+
+        # 2. Inference profile & offline HF guard
+        prof = get_optimal_inference_profile("cpu")
+        self.assertGreaterEqual(prof["cpu_threads"], 2)
+        self.assertGreaterEqual(prof["utmos_batch_size"], 4)
+        self.assertGreaterEqual(prof["hf_batch_size"], 4)
+
+        prev_hf = os.environ.pop("HF_HUB_OFFLINE", None)
+        try:
+            with local_hf_offline_guard(True):
+                self.assertEqual(os.environ.get("HF_HUB_OFFLINE"), "1")
+                self.assertEqual(os.environ.get("TRANSFORMERS_OFFLINE"), "1")
+            self.assertIsNone(os.environ.get("HF_HUB_OFFLINE"))
+        finally:
+            if prev_hf is not None:
+                os.environ["HF_HUB_OFFLINE"] = prev_hf
+
+        # 3. Single-instance two-way ACK handshake (isolated test socket key via real lightweight subprocess server)
+        import subprocess
+        import sys
+
+        app = QApplication.instance() or QApplication([])
+        test_key = f"voice_eval_test_sock_{os.getpid()}"
+
+        def _spawn_test_server(reply_ok: bool) -> subprocess.Popen:
+            srv_code = (
+                "import sys\n"
+                "from PySide6.QtCore import QCoreApplication, QTimer\n"
+                "from PySide6.QtNetwork import QLocalServer\n"
+                "app = QCoreApplication([])\n"
+                "srv = QLocalServer()\n"
+                f"k = {test_key!r}\n"
+                "QLocalServer.removeServer(k)\n"
+                "assert srv.listen(k)\n"
+                "def on_conn():\n"
+                "    c = srv.nextPendingConnection()\n"
+                "    if not c:\n"
+                "        return\n"
+                "    c.waitForReadyRead(200)\n"
+                f"    if {reply_ok!r}:\n"
+                "        c.write(b'OK\\n')\n"
+                "        c.flush()\n"
+                "        c.waitForBytesWritten(200)\n"
+                "    c.close()\n"
+                "    QTimer.singleShot(50, app.quit)\n"
+                "srv.newConnection.connect(on_conn)\n"
+                "QTimer.singleShot(4000, app.quit)\n"
+                "print('READY', flush=True)\n"
+                "app.exec()\n"
+            )
+            proc = subprocess.Popen(
+                [sys.executable, "-c", srv_code],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            ready = proc.stdout.readline().strip() if proc.stdout else ""
+            self.assertEqual(ready, "READY")
+            return proc
+
+        p_ok = _spawn_test_server(reply_ok=True)
+        try:
+            with mock.patch.object(gui_app, "SINGLE_INSTANCE_KEY", test_key):
+                self.assertTrue(gui_app._try_activate_existing_instance([]))
+        finally:
+            p_ok.communicate(timeout=3)
+            QLocalServer.removeServer(test_key)
+
+        # Silent/zombie server that does not reply OK must NOT hijack startup
+        p_dead = _spawn_test_server(reply_ok=False)
+        try:
+            with mock.patch.object(gui_app, "SINGLE_INSTANCE_KEY", test_key):
+                self.assertFalse(gui_app._try_activate_existing_instance([]))
+        finally:
+            p_dead.communicate(timeout=3)
+            QLocalServer.removeServer(test_key)
+
+        # 4. AudioPlayerBar lbl_now omits static start timestamp
+        with tempfile.TemporaryDirectory() as tmp:
+            wp = Path(tmp) / "p.wav"
+            sf.write(str(wp), np.zeros(8000, dtype=np.float32), 16000, subtype="PCM_16")
+            bar = AudioPlayerBar()
+            bar.play_file(str(wp), label="SampleA", start_sec=4.829)
+            self.assertIn("SampleA", bar.lbl_now.text())
+            self.assertNotIn("00:04", bar.lbl_now.text())
+            bar.stop()
+            bar.player.setSource(QUrl())
+            bar.close()
+            app.processEvents()
+
+        # 5. Expressive cross-timbre emotion floor protects natural dynamic voices from 1.00 floor
+        emo_p = Emotion2VecPlugin()
+        r_dyn = _make_sample("ExpressiveWarmer", 3.7, 0.0)
+        r_dyn.dsp["f0_dynamic_std_st"] = 7.18
+        r_dyn.raw_metrics.update({"emotion_src_sim": 0.155, "emotion_consistency": 0.394, "prosody_energy_corr": 0.907})
+        s_dyn = emo_p.normalize_scores(r_dyn, self.cfg)["emotion"]
+        self.assertGreaterEqual(s_dyn, 2.6)
+
+        r_robot = _make_sample("FlatRobot", 3.2, 0.0)
+        r_robot.dsp["f0_dynamic_std_st"] = 0.45
+        r_robot.raw_metrics.update({"emotion_src_sim": 0.155, "emotion_consistency": 0.394, "prosody_energy_corr": 0.30})
+        s_robot = emo_p.normalize_scores(r_robot, self.cfg)["emotion"]
+        self.assertLess(s_robot, 1.5)
 
 
 if __name__ == "__main__":

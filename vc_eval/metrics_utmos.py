@@ -21,6 +21,7 @@ import soundfile as sf
 import torch
 
 from .audio_io import chunk_active_ratio
+from .net_env import get_optimal_inference_profile
 
 
 @contextlib.contextmanager
@@ -125,10 +126,18 @@ class UTMOSv2Metric:
 
         self.device = device
         self.seed = int(seed)
-        ckpt_path = hf_hub_download(
-            repo_id="sarulab-speech/UTMOSv2",
-            filename="fold0_s42_best_model.pth",
-        )
+        self.batch_size = int(get_optimal_inference_profile(device).get("utmos_batch_size", 8))
+        try:
+            ckpt_path = hf_hub_download(
+                repo_id="sarulab-speech/UTMOSv2",
+                filename="fold0_s42_best_model.pth",
+                local_files_only=True,
+            )
+        except Exception:
+            ckpt_path = hf_hub_download(
+                repo_id="sarulab-speech/UTMOSv2",
+                filename="fold0_s42_best_model.pth",
+            )
         with _torch_load_compat():
             self.model = utmosv2.create_model(
                 pretrained=True,
@@ -157,7 +166,7 @@ class UTMOSv2Metric:
                     preds = self.model.predict(
                         input_dir=tmpdir,
                         device=self.device,
-                        batch_size=8,
+                        batch_size=self.batch_size,
                         num_workers=0,
                         num_repetitions=1,
                         remove_silent_section=False,

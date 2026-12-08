@@ -91,7 +91,24 @@ class Emotion2VecPlugin(BaseEnginePlugin):
 
         if result.is_source:
             return {"emotion": _weighted_avg([(0.65, 5.0), (0.35, s_cons)]) if s_cons is not None else None}
-        return {"emotion": _weighted_avg([(0.65, s_src), (0.35, s_cons)])}
+
+        base_emo = _weighted_avg([(0.65, s_src), (0.35, s_cons)])
+        # Expressive cross-timbre non-robotic floor: avoid pinning dynamic converted voices to 1.00 solely
+        # because a deeper/warmer timbre shifts emotion classification relative to the source speaker.
+        energy_corr = m.get("prosody_energy_corr")
+        if (
+            base_emo is not None
+            and f0_std is not None
+            and float(f0_std) >= 3.0
+            and energy_corr is not None
+            and float(energy_corr) >= 0.75
+        ):
+            floor_v = min(
+                3.2,
+                2.2 + 0.12 * min(6.0, float(f0_std) - 3.0) + 0.5 * max(0.0, float(energy_corr) - 0.75),
+            )
+            base_emo = round(max(base_emo, floor_v), 4)
+        return {"emotion": base_emo}
 
     def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
         m = result.raw_metrics

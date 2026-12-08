@@ -10,6 +10,8 @@ import gc
 import random
 import tempfile
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -24,7 +26,13 @@ from .engines import (
     get_default_engines_for_language,
     get_engine_catalog,
 )
-from .net_env import configure_hf_mirror, configure_local_model_cache
+from .net_env import (
+    configure_hf_mirror,
+    configure_local_model_cache,
+    get_optimal_inference_profile,
+    inspect_models_status,
+    local_hf_offline_guard,
+)
 from .scoring import SampleEvalResult, compute_scores
 
 configure_local_model_cache()
@@ -89,7 +97,12 @@ class SerialMultiEngineEvaluator:
         self.vram_safe = bool(rt.get("serial_vram_safe", True))
         self.mirror_mode = str(rt.get("hf_mirror", "auto"))
         self.language = (language or str(rt.get("language", "zh"))).lower()
-        configure_hf_mirror(self.mirror_mode)
+        self.profile = get_optimal_inference_profile(self.device)
+        if not str(self.device).startswith("cuda"):
+            try:
+                torch.set_num_threads(self.profile["cpu_threads"])
+            except Exception:
+                pass
 
         lang_defaults = get_default_engines_for_language(self.language, preset="all")
         cfg_eng = rt.get("engines", {})
@@ -106,6 +119,10 @@ class SerialMultiEngineEvaluator:
         # Safety guard: never run Chinese-only ASR on non-Chinese audio even if accidentally left checked
         if self.language != "zh" and self.engines.get("asr", False):
             self.engines["asr"] = False
+
+        self._status_map = {x["key"]: bool(x.get("ready")) for x in inspect_models_status()}
+        if any(enabled and not self._status_map.get(k, False) for k, enabled in self.engines.items()):
+            configure_hf_mirror(self.mirror_mode)
 
     def evaluate_items(
         self,
@@ -157,43 +174,55 @@ class SerialMultiEngineEvaluator:
         total_steps = max(1, len(active_plugins) + 2)
 
         with tempfile.TemporaryDirectory(prefix="vc_eval_work_") as work_dir:
-            _emit(3, f"解码并统一重采样 {len(eval_items)} 个音频文件 (PyAV/FFmpeg) · 语种: {self.language}...")
+            _emit(3, f"并发解码与全频声学预处理 {len(eval_items)} 个音频 (PyAV/DSP · 语种: {self.language})...")
             _check_cancel()
 
-            audios: List[AudioData] = []
-            results: List[SampleEvalResult] = []
-            audio_by_resolved: Dict[str, AudioData] = {}
+            edge_w = float(self.cfg.get("boundary_check", {}).get("edge_window_sec", 1.5))
 
-            for it in eval_items:
+            def _prep_one(it: Dict[str, Optional[str]]):
                 _check_cancel()
                 a = prepare_audio(str(it["path"]), work_dir, alias=it.get("name"))
-                audios.append(a)
-                audio_by_resolved[str(Path(str(it["path"])).resolve())] = a
                 r = SampleEvalResult(
                     name=a.name,
                     path=a.path,
                     group=str(it.get("group") or a.name),
                     is_source=bool(it.get("is_source", False)),
                 )
-                r.dsp = compute_dsp_stats(
-                    a, edge_window_sec=float(self.cfg.get("boundary_check", {}).get("edge_window_sec", 1.5))
-                )
+                r.dsp = compute_dsp_stats(a, edge_window_sec=edge_w)
                 r.dsp.update(compute_spectral_profile(a.waveform_16k, a.waveform_orig, a.orig_sr))
                 clarity_dsp, clarity_tl = compute_vocal_clarity_profile(a.waveform_16k)
                 r.dsp.update(clarity_dsp)
                 if clarity_tl:
                     r.timelines["clarity"] = clarity_tl
-                results.append(r)
+                return a, r
 
+            max_w = min(len(eval_items), max(1, int(self.profile.get("decode_workers", 2))))
+            if max_w > 1:
+                with ThreadPoolExecutor(max_workers=max_w) as ex:
+                    prepped = list(ex.map(_prep_one, eval_items))
+            else:
+                prepped = [_prep_one(it) for it in eval_items]
+
+            audios: List[AudioData] = [pair[0] for pair in prepped]
+            results: List[SampleEvalResult] = [pair[1] for pair in prepped]
+            audio_by_resolved: Dict[str, AudioData] = {
+                str(Path(str(it["path"])).resolve()): a for it, a in zip(eval_items, audios)
+            }
+
+            extra_refs: List[str] = []
             for it in eval_items:
                 for ref_key in ("source_path", "target_path"):
                     rp = it.get(ref_key)
                     if rp:
                         res_p = str(Path(str(rp)).resolve())
-                        if res_p not in audio_by_resolved:
-                            audio_by_resolved[res_p] = prepare_audio(res_p, work_dir)
+                        if res_p not in audio_by_resolved and res_p not in extra_refs:
+                            extra_refs.append(res_p)
+            for res_p in extra_refs:
+                _check_cancel()
+                audio_by_resolved[res_p] = prepare_audio(res_p, work_dir)
 
             total_active = len(active_plugins)
+            stage_timings: Dict[str, float] = {}
             for idx, plugin in enumerate(active_plugins, start=1):
                 _check_cancel()
                 pct = int(idx / total_steps * 95)
@@ -210,9 +239,26 @@ class SerialMultiEngineEvaluator:
                     check_cancel=_check_cancel,
                     emit=lambda m, p=pct: _emit(p, m),
                 )
+                t0 = time.perf_counter()
+                is_cached = bool(self._status_map.get(plugin.spec.key, False))
                 try:
-                    plugin.run_stage(ctx)
+                    try:
+                        with local_hf_offline_guard(is_cached):
+                            plugin.run_stage(ctx)
+                    except Exception as first_exc:
+                        low_msg = str(first_exc).lower()
+                        if is_cached and any(
+                            tok in low_msg for tok in ("local_files_only", "offline", "cannot find the requested files", "not cached")
+                        ):
+                            configure_hf_mirror(self.mirror_mode)
+                            with local_hf_offline_guard(False):
+                                plugin.run_stage(ctx)
+                        else:
+                            raise
+                    stage_timings[plugin.spec.key] = round(time.perf_counter() - t0, 2)
+                    _emit(pct, f"完成引擎 [{idx}/{total_active}] {plugin.spec.name} ({stage_timings[plugin.spec.key]:.1f}s)")
                 except Exception as exc:
+                    stage_timings[plugin.spec.key] = round(time.perf_counter() - t0, 2)
                     _emit(pct, f"[警告] {plugin.spec.name} 跳过: {exc}")
                 finally:
                     if self.vram_safe:
@@ -220,6 +266,8 @@ class SerialMultiEngineEvaluator:
 
             _emit(98, f"汇总 {total_active} 引擎指标并计算加权综合评分...")
             for r in results:
+                r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
                 compute_scores(r, self.cfg)
-            _emit(100, f"全部 {total_active} 个开源评测引擎运行完成！")
+            tot_s = round(sum(stage_timings.values()), 1)
+            _emit(100, f"全部 {total_active} 个开源评测引擎运行完成（总推理 {tot_s:.1f}s）！")
             return results

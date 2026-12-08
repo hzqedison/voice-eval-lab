@@ -520,4 +520,35 @@ QScrollBar::handle:horizontal:hover {
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0px;
 }
+
+/* ===== Popups, Combo Dropdowns & High-Contrast Tooltips ===== */
+QToolTip {
+    background-color: #202124;
+    color: #FFFFFF;
+    border: 1px solid #3C4043;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
+QComboBox QAbstractItemView, QMenu {
+    background-color: #FFFFFF;
+    color: #202124;
+    border: 1px solid #DADCE0;
+    border-radius: 6px;
+    padding: 4px;
+    selection-background-color: #E8F0FE;
+    selection-color: #1967D2;
+    outline: 0;
+}
+
+QMenu::item {
+    padding: 6px 16px;
+    border-radius: 4px;
+}
+
+QMenu::item:selected {
+    background-color: #E8F0FE;
+    color: #1967D2;
+}
 """

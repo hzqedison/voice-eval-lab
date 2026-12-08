@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import torch
 
-from .net_env import configure_local_model_cache
+from .net_env import configure_local_model_cache, get_optimal_inference_profile
 
 WAVLM_SV_REPO_ID = "microsoft/wavlm-base-plus-sv"
 
@@ -64,6 +64,7 @@ class WavLMSpeakerMetric:
             self.model = AutoModelForAudioXVector.from_pretrained(repo_id)
 
         self.model = self.model.to(self.device).eval()
+        self.batch_size = int(get_optimal_inference_profile(self.device).get("hf_batch_size", 8))
 
     def _encode_segment(self, seg: np.ndarray, sr: int = 16000) -> Optional[np.ndarray]:
         arr = np.asarray(seg, dtype=np.float32).reshape(-1)
@@ -74,6 +75,18 @@ class WavLMSpeakerMetric:
         with torch.no_grad():
             emb = self.model(**inputs).embeddings[0].detach().cpu().numpy()
         return _l2_norm(emb)
+
+    def _encode_equal_segments_batch(self, segs: List[np.ndarray], sr: int = 16000) -> List[Optional[np.ndarray]]:
+        if not segs:
+            return []
+        if len(segs) == 1:
+            return [self._encode_segment(segs[0], sr=sr)]
+        arrs = [np.asarray(s, dtype=np.float32).reshape(-1) for s in segs]
+        inputs = self.feature_extractor(arrs, sampling_rate=sr, return_tensors="pt")
+        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        with torch.no_grad():
+            embs = self.model(**inputs).embeddings.detach().cpu().numpy()
+        return [_l2_norm(embs[i]) for i in range(len(arrs))]
 
     def extract_embedding(self, waveform_16k: np.ndarray, sr: int = 16000) -> Optional[np.ndarray]:
         wav = np.asarray(waveform_16k, dtype=np.float32).reshape(-1)
@@ -125,7 +138,16 @@ class WavLMSpeakerMetric:
                     break
 
         sims: List[float] = []
-        for ch in chunks:
+        full_chunks = [ch for ch in chunks if len(ch) == win_samples]
+        tail_chunks = [ch for ch in chunks if len(ch) != win_samples]
+
+        for b_start in range(0, len(full_chunks), max(1, self.batch_size)):
+            b_embs = self._encode_equal_segments_batch(full_chunks[b_start : b_start + max(1, self.batch_size)], sr=sr)
+            for ce in b_embs:
+                if ce is not None:
+                    sims.append(float(np.clip(np.dot(ce, full_emb), -1.0, 1.0)))
+
+        for ch in tail_chunks:
             ce = self._encode_segment(ch, sr=sr)
             if ce is not None:
                 sims.append(float(np.clip(np.dot(ce, full_emb), -1.0, 1.0)))

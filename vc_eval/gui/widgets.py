@@ -298,8 +298,7 @@ class AudioPlayerBar(QFrame):
         self.player.play()
         if self._pending_seek_ms > 0:
             self.player.setPosition(self._pending_seek_ms)
-        sec_hint = f" · {_fmt_ms(self._pending_seek_ms)}" if self._pending_seek_ms > 10 else ""
-        self.lbl_now.setText(tr("player.now", label=self._current_label, sec=sec_hint))
+        self.lbl_now.setText(tr("player.now", label=self._current_label, sec=""))
         self.lbl_now.setStyleSheet("color: #1A73E8; font-weight: 600;")
         self.position_updated.emit(self._current_path, self._pending_seek_ms, int(self.player.duration()))
 

@@ -26,7 +26,10 @@ class SCOREQMetric:
         configure_local_model_cache()
         from huggingface_hub import hf_hub_download
 
-        model_path = hf_hub_download(repo_id=SCOREQ_REPO_ID, filename=SCOREQ_FILENAME)
+        try:
+            model_path = hf_hub_download(repo_id=SCOREQ_REPO_ID, filename=SCOREQ_FILENAME, local_files_only=True)
+        except Exception:
+            model_path = hf_hub_download(repo_id=SCOREQ_REPO_ID, filename=SCOREQ_FILENAME)
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = min(8, os.cpu_count() or 4)
         opts.inter_op_num_threads = 1
