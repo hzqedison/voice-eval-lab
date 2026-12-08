@@ -29,8 +29,63 @@ from PySide6.QtWidgets import (
 from calibrate import fit_weights_from_votes
 from ..engine import ROOT_DIR
 from ..scoring import SampleEvalResult
-from .widgets import AUDIO_EXTS
+from .widgets import AUDIO_EXTS, HoverGuideButton
 from .workers import EvalWorker
+
+
+def build_blind_before_after_rows(
+    eval_cache: Dict[str, dict],
+    voted_trials: List[dict],
+    old_w: Dict[str, float],
+    new_w: Dict[str, float],
+) -> List[dict]:
+    """Preview sample composite scores and rank changes before vs after applying calibrated weights."""
+    dims = ("naturalness", "acoustic", "intelligibility", "stability")
+
+    def _weighted_total(rec: dict, weights: Dict[str, float]) -> float:
+        parts = []
+        for d in dims:
+            v = rec.get(f"dim_{d}")
+            w = float(weights.get(d, 0.0) or 0.0)
+            if v is not None and w > 0:
+                parts.append((w, float(v)))
+        if not parts:
+            return float(rec.get("total_score") or 0.0)
+        wsum = sum(w for w, _ in parts)
+        return round(sum(w * v for w, v in parts) / max(1e-8, wsum), 3)
+
+    seen_paths: Dict[str, str] = {}
+    for t in voted_trials:
+        for pk, nk in (("left_path", "left_name"), ("right_path", "right_name")):
+            rp = str(Path(t[pk]).resolve())
+            if rp not in seen_paths:
+                seen_paths[rp] = str(t[nk])
+
+    rows: List[dict] = []
+    for rp, disp_name in seen_paths.items():
+        rec = eval_cache.get(rp)
+        if rec is None:
+            continue
+        b_sc = _weighted_total(rec, old_w)
+        a_sc = _weighted_total(rec, new_w)
+        rows.append({
+            "path": rp,
+            "name": str(rec.get("name") or disp_name),
+            "before_score": b_sc,
+            "after_score": a_sc,
+            "delta": round(a_sc - b_sc, 3),
+        })
+    if not rows:
+        return []
+
+    by_before = sorted(rows, key=lambda x: (-x["before_score"], x["name"]))
+    for rank_i, item in enumerate(by_before, start=1):
+        item["before_rank"] = rank_i
+    by_after = sorted(rows, key=lambda x: (-x["after_score"], x["name"]))
+    for rank_i, item in enumerate(by_after, start=1):
+        item["after_rank"] = rank_i
+        item["rank_shift"] = item["before_rank"] - item["after_rank"]
+    return by_after
 
 
 class BlindCalibrationTab(QWidget):
@@ -86,10 +141,12 @@ class BlindCalibrationTab(QWidget):
         btn_from_cmp.clicked.connect(self._load_from_compare)
         btn_from_dirs = QPushButton("选择两个产品目录同名配对")
         btn_from_dirs.clicked.connect(self._load_from_two_dirs)
+        self.btn_guide = HoverGuideButton("blind")
         tl.addWidget(lbl)
         tl.addWidget(btn_from_cmp)
         tl.addWidget(btn_from_dirs)
         tl.addStretch(1)
+        tl.addWidget(self.btn_guide)
         lay.addWidget(top)
 
         # Middle Blind Audition Card
@@ -193,11 +250,14 @@ class BlindCalibrationTab(QWidget):
 
         self.txt_cal = QTextBrowser()
         self.txt_cal.setHtml(
-            "<p style='color:#5F6368;line-height:1.7;'>完成盲听投票后点击 <b>揭晓结果并校准多引擎权重</b>，此处展示：<br>"
+            "<p style='color:#202124;margin-top:0;'><b>双盲校准 · 效果说明</b>（可悬浮右上角 <b>? 使用说明与效果</b> 查看完整对照）</p>"
+            "<p style='color:#5F6368;line-height:1.65;margin-bottom:6px;'>完成盲听投票后点击 <b>揭晓结果并校准多引擎权重</b>，此处展示：<br>"
             "1. 真实产品的人工盲听胜率<br>"
             "2. <b>全部已启用开源引擎各自与人工双盲的一致率排行</b><br>"
             "3. 自动拟合的最优 4 组权重建议<br>"
-            "<span style='font-size:11.5px;color:#1A73E8;'>提示：建议开启底部【等响度试听】避免音量差异干扰盲听判断。</span></p>"
+            "4. <b>应用前 vs 应用后</b> 样本总分与排名变化实时预览</p>"
+            "<p style='color:#137333;font-size:12px;margin:0;'>✓ 仅调整 4 组加权比例，不改动 13 引擎或 4 维度单科分，也不会覆盖默认 config.yaml。</p>"
+            "<p style='font-size:11.5px;color:#1A73E8;margin-top:4px;'>提示：建议开启底部【等响度试听】避免音量差异干扰盲听判断。</p>"
         )
 
         bot.addWidget(self.tbl_trials, 1)
@@ -395,13 +455,43 @@ class BlindCalibrationTab(QWidget):
             f"<li>{k}：{fit['old_weights'][k]*100:.1f}% → <b style='color:#137333;'>{fit['new_weights'][k]*100:.1f}%</b></li>"
             for k in fit["new_weights"]
         )
+        preview_rows = build_blind_before_after_rows(self.eval_cache, voted, fit["old_weights"], fit["new_weights"])
+        preview_html = ""
+        if preview_rows:
+            p_trs = []
+            for pr in preview_rows:
+                shift = pr["rank_shift"]
+                shift_s = (
+                    f" <span style='color:#137333;font-weight:700;'>↑{shift}</span>"
+                    if shift > 0
+                    else (f" <span style='color:#C5221F;font-weight:700;'>↓{abs(shift)}</span>" if shift < 0 else " →")
+                )
+                d_val = pr["delta"]
+                d_col = "#137333" if d_val > 0.005 else ("#C5221F" if d_val < -0.005 else "#5F6368")
+                p_trs.append(
+                    f"<tr><td style='padding:4px 6px;border:1px solid #E8EAED;'>{pr['name']}</td>"
+                    f"<td style='padding:4px 6px;border:1px solid #E8EAED;text-align:center;'>{pr['before_score']:.3f} (#{pr['before_rank']})</td>"
+                    f"<td style='padding:4px 6px;border:1px solid #E8EAED;text-align:center;font-weight:700;'>{pr['after_score']:.3f} (#{pr['after_rank']}){shift_s}</td>"
+                    f"<td style='padding:4px 6px;border:1px solid #E8EAED;text-align:center;color:{d_col};font-weight:600;'>{d_val:+.3f}</td></tr>"
+                )
+            preview_html = (
+                "<h3 style='color:#202124;margin-bottom:4px;'>4. 应用前 vs 应用后 · 总分与排名变化预览</h3>"
+                "<p style='color:#5F6368;font-size:11.5px;margin-top:0;'>注：以下预览仅变化 4 组加权汇总比例（13 引擎及 4 维度单科分保持不变），确认满意再点上方【应用校准权重】。</p>"
+                "<table style='width:100%;border-collapse:collapse;font-size:12px;border:1px solid #DADCE0;'>"
+                "<tr style='background:#F1F3F4;'><th style='padding:5px 6px;border:1px solid #DADCE0;text-align:left;'>样本</th>"
+                "<th style='padding:5px 6px;border:1px solid #DADCE0;'>校准前 (排名)</th>"
+                "<th style='padding:5px 6px;border:1px solid #DADCE0;'>校准后预览 (排名)</th>"
+                "<th style='padding:5px 6px;border:1px solid #DADCE0;'>分差 Δ</th></tr>"
+                + "".join(p_trs)
+                + "</table>"
+            )
 
         html = (
             f"<h3 style='color:#202124;'>1. 人工双盲揭晓结果（共 {len(voted)} 题）</h3><ul>{win_lines}</ul>"
             f"<h3 style='color:#202124;'>2. 各开源引擎与人工双盲的一致率排行</h3><ul>{eng_lines}</ul>"
             f"<h3 style='color:#202124;'>3. 权重自动拟合建议</h3>"
             f"<p>综合一致率：<b>{fit['before_acc']:.1f}%</b> → <b style='color:#137333;'>{fit['after_acc']:.1f}%</b></p>"
-            f"<ul>{w_lines}</ul>"
+            f"<ul>{w_lines}</ul>{preview_html}"
         )
         self.txt_cal.setHtml(html)
 

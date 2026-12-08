@@ -31,7 +31,7 @@ from ..engine import ROOT_DIR
 from ..net_env import open_in_file_manager
 from ..report import export_artifacts
 from ..scoring import SampleEvalResult
-from .widgets import AUDIO_EXTS
+from .widgets import AUDIO_EXTS, HoverGuideButton
 from .workers import EvalWorker
 
 
@@ -56,9 +56,11 @@ class FolderDropList(QFrame):
         btn_clr = QPushButton("清空")
         btn_clr.setObjectName("MiniBtn")
         btn_clr.clicked.connect(lambda: self.table.setRowCount(0))
+        self.btn_guide = HoverGuideButton("batch")
         hdr.addWidget(lbl, 1)
         hdr.addWidget(btn_add)
         hdr.addWidget(btn_clr)
+        hdr.addWidget(self.btn_guide)
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["产品名（双击可改）", "音频数", "目录路径", "操作"])
@@ -157,6 +159,7 @@ class BatchTab(QWidget):
         lay.setSpacing(12)
 
         self.folder_list = FolderDropList()
+        self.btn_guide = self.folder_list.btn_guide
         lay.addWidget(self.folder_list)
 
         # Optional Source Dir & Texts TSV

@@ -7,11 +7,13 @@ from typing import Dict, List, Optional, Tuple
 
 import matplotlib
 import numpy as np
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QCursor, QDragEnterEvent, QDropEvent, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QTableWidget,
     QTableWidgetItem,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -32,6 +35,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
 from ..audio_io import AUDIO_EXTS, VIDEO_EXTS, ensure_playable_audio_path, extract_audio_tracks_to_wav
 from ..i18n import tr
+from .guides import get_feature_guide
 
 plt.rcParams["font.sans-serif"] = ["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
@@ -874,3 +878,180 @@ class RadarChartWidget(QWidget):
         bottom_margin = min(0.44, 0.25 + 0.042 * max(1, len(results)))
         self.fig.subplots_adjust(top=0.84, bottom=bottom_margin, left=0.25, right=0.75)
         self.canvas.draw()
+
+
+class HoverGuidePopover(QFrame):
+    """Floating non-activating rich-text guide card shown when hovering a HoverGuideButton."""
+
+    def __init__(self, on_enter_cb, on_leave_cb, parent=None) -> None:
+        super().__init__(parent)
+        self._on_enter_cb = on_enter_cb
+        self._on_leave_cb = on_leave_cb
+        self.setObjectName("GuidePopover")
+        self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setFixedWidth(490)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 10)
+        lay.setSpacing(6)
+
+        self.lbl_title = QLabel("")
+        self.lbl_title.setStyleSheet("font-size:13.5px;font-weight:700;color:#202124;background:transparent;")
+        self.lbl_sub = QLabel("")
+        self.lbl_sub.setWordWrap(True)
+        self.lbl_sub.setStyleSheet("font-size:11.5px;color:#5F6368;background:transparent;")
+
+        self.browser = QTextBrowser()
+        self.browser.setReadOnly(True)
+        self.browser.setOpenExternalLinks(False)
+        self.browser.setFrameShape(QFrame.NoFrame)
+        self.browser.setStyleSheet("background:#FFFFFF;border:none;")
+
+        self.lbl_hint = QLabel(tr("guide.pin_hint"))
+        self.lbl_hint.setAlignment(Qt.AlignRight)
+        self.lbl_hint.setStyleSheet("font-size:11px;color:#1967D2;background:transparent;")
+
+        lay.addWidget(self.lbl_title)
+        lay.addWidget(self.lbl_sub)
+        lay.addWidget(self.browser, 1)
+        lay.addWidget(self.lbl_hint)
+
+    def set_content(self, title: str, subtitle: str, html: str) -> None:
+        self.lbl_title.setText(title)
+        self.lbl_sub.setText(subtitle)
+        self.lbl_sub.setVisible(bool(subtitle))
+        self.browser.setHtml(html)
+        self.browser.document().setTextWidth(458)
+        doc_h = int(round(self.browser.document().size().height())) + 14
+        view_h = max(175, min(430, doc_h))
+        self.browser.setFixedHeight(view_h)
+        self.lbl_hint.setText(tr("guide.pin_hint"))
+        self.adjustSize()
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        if callable(self._on_enter_cb):
+            self._on_enter_cb()
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        if callable(self._on_leave_cb):
+            self._on_leave_cb()
+
+
+class HoverGuideButton(QPushButton):
+    """Compact pill button: hover opens rich guide & before/after table, click pins a readable dialog."""
+
+    def __init__(self, guide_key: str, label: Optional[str] = None, parent=None) -> None:
+        raw_txt = label or tr("guide.pill")
+        super().__init__(raw_txt.replace("&&", "&").replace("&", "&&"), parent)
+        self._guide_key = guide_key
+        self._popover: Optional[HoverGuidePopover] = None
+
+        self.setObjectName("GuidePillBtn")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(tr("guide.pill_tip"))
+
+        self._show_timer = QTimer(self)
+        self._show_timer.setSingleShot(True)
+        self._show_timer.setInterval(140)
+        self._show_timer.timeout.connect(self.show_popover_now)
+
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.setInterval(210)
+        self._hide_timer.timeout.connect(self._check_and_hide_popover)
+
+        self.clicked.connect(self._open_pinned_dialog)
+        self.destroyed.connect(self.hide_popover)
+
+    def _ensure_popover(self) -> HoverGuidePopover:
+        if self._popover is None:
+            self._popover = HoverGuidePopover(
+                on_enter_cb=self._hide_timer.stop,
+                on_leave_cb=self._hide_timer.start,
+                parent=None,
+            )
+        return self._popover
+
+    def show_popover_now(self) -> None:
+        self._hide_timer.stop()
+        g = get_feature_guide(self._guide_key)
+        pop = self._ensure_popover()
+        pop.set_content(g.get("title", ""), g.get("subtitle", ""), g.get("html", ""))
+
+        anchor = self.mapToGlobal(QPoint(0, 0)) if self.isVisible() else QPoint(200, 120)
+        scr = QApplication.screenAt(anchor) or QApplication.primaryScreen()
+        avail = scr.availableGeometry() if scr is not None else self.geometry()
+        pw, ph = pop.width(), pop.height()
+        x = anchor.x() + max(0, self.width()) - pw
+        y = anchor.y() + max(24, self.height()) + 6
+        if x + pw > avail.right() - 8:
+            x = avail.right() - pw - 8
+        if x < avail.left() + 8:
+            x = avail.left() + 8
+        if y + ph > avail.bottom() - 8:
+            above_y = anchor.y() - ph - 6
+            y = above_y if above_y >= avail.top() + 8 else max(avail.top() + 8, avail.bottom() - ph - 8)
+        pop.move(int(x), int(y))
+        pop.show()
+
+    def hide_popover(self) -> None:
+        self._show_timer.stop()
+        self._hide_timer.stop()
+        if self._popover is not None:
+            try:
+                self._popover.hide()
+            except Exception:
+                pass
+
+    def _check_and_hide_popover(self) -> None:
+        cur = QCursor.pos()
+        if self.isVisible() and self.rect().contains(self.mapFromGlobal(cur)):
+            return
+        if self._popover is not None and self._popover.isVisible():
+            if self._popover.rect().contains(self._popover.mapFromGlobal(cur)):
+                return
+            self._popover.hide()
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self._hide_timer.stop()
+        self._show_timer.start()
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self._show_timer.stop()
+        self._hide_timer.start()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.hide_popover()
+
+    def _open_pinned_dialog(self) -> None:
+        self.hide_popover()
+        g = get_feature_guide(self._guide_key)
+        dlg = QDialog(self.window())
+        dlg.setWindowTitle(g.get("title", tr("guide.pill")))
+        dlg.resize(540, 440)
+        dl = QVBoxLayout(dlg)
+        dl.setContentsMargins(16, 14, 16, 14)
+        dl.setSpacing(8)
+        if g.get("subtitle"):
+            sub = QLabel(g["subtitle"])
+            sub.setStyleSheet("color:#5F6368;font-size:12px;")
+            sub.setWordWrap(True)
+            dl.addWidget(sub)
+        br = QTextBrowser()
+        br.setStyleSheet("border:1px solid #E8EAED;border-radius:8px;padding:6px;background:#FFFFFF;")
+        br.setHtml(g.get("html", ""))
+        dl.addWidget(br, 1)
+        btn_close = QPushButton(tr("btn.close"))
+        btn_close.setObjectName("TonalBtn")
+        btn_close.clicked.connect(dlg.accept)
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_row.addWidget(btn_close)
+        dl.addLayout(btn_row)
+        dlg.exec()

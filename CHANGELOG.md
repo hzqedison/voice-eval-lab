@@ -8,6 +8,17 @@
 
 ---
 
+## [v0.24.0] - 2026-12-08
+
+### Interactive Hover Tutorial Popovers & Blind Calibration Before/After Preview
+- **Reusable `? Guide & Impact` Hover Cards (`vc_eval/gui/guides.py`, `vc_eval/gui/widgets.py`, `vc_eval/gui/styles.py`, `vc_eval/i18n.py`)**:
+  - Added `HoverGuideButton` + `HoverGuidePopover` (screen-clamped floating rich-text card that stays open while cursor moves inside, plus click-to-pin dialog) across all 6 key workspaces: **Blind Calibration**, **Timeline Curves**, **Weight Tuning**, **Batch Benchmark**, **History**, and **Model Cache**.
+  - Each guide explains workflow steps alongside a concrete **Before vs After** impact comparison table (clarifying e.g. that Blind Calibration only adjusts group weight ratios and never alters raw engine scores or default `config.yaml`).
+- **Blind Calibration Real-Time Score & Rank Change Preview (`vc_eval/gui/tab_blind.py`)**:
+  - Added `build_blind_before_after_rows()` and Section 4 preview table inside `_finish_calibration()`, showing exact pre- vs post-calibration composite totals, rank shifts (`↑`/`↓`), and score deltas before applying calibrated weights.
+
+---
+
 ## [v0.23.0] - 2026-12-08
 
 ### 1:1 Coaxial Waveform Scrub Bar & Speech-Onset Alignment

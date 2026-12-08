@@ -65,6 +65,7 @@ from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
 from .widgets import (
     GOOGLE_PALETTE,
     CollapsibleSection,
+    HoverGuideButton,
     MultiAudioDropList,
     RadarChartWidget,
     SingleAudioDropCard,
@@ -537,9 +538,13 @@ class CompareTab(QWidget):
         wl = QVBoxLayout(tab_w)
         wl.setContentsMargins(20, 16, 20, 16)
         wl.setSpacing(14)
+        wh_row = QHBoxLayout()
         wh = QLabel(tr("cmp.weights_title"))
         wh.setObjectName("SectionTitle")
-        wl.addWidget(wh)
+        self.btn_weights_guide = HoverGuideButton("weights")
+        wh_row.addWidget(wh, 1)
+        wh_row.addWidget(self.btn_weights_guide)
+        wl.addLayout(wh_row)
 
         self.weight_sliders: Dict[str, QSlider] = {}
         self.weight_labels: Dict[str, QLabel] = {}

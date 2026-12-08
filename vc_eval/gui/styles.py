@@ -521,6 +521,28 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0px;
 }
 
+QPushButton#GuidePillBtn {
+    background: #E8F0FE;
+    color: #1967D2;
+    border: 1px solid #C6DAF8;
+    border-radius: 12px;
+    padding: 3px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+QPushButton#GuidePillBtn:hover {
+    background: #D2E3FC;
+    border-color: #AECBFA;
+    color: #174EA6;
+}
+
+QFrame#GuidePopover {
+    background: #FFFFFF;
+    border: 1px solid #C6DAF8;
+    border-radius: 10px;
+}
+
 /* ===== Popups, Combo Dropdowns & High-Contrast Tooltips ===== */
 QToolTip {
     background-color: #202124;

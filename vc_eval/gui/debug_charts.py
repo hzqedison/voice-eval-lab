@@ -19,6 +19,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from ..audio_io import compute_speech_onset_offsets, extract_waveform_envelope, load_audio_multi
 from ..i18n import get_ui_language, tr
 from ..scoring import SampleEvalResult
+from .widgets import HoverGuideButton
 
 plt.rcParams["font.sans-serif"] = ["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
@@ -296,6 +297,8 @@ class TimelineChartWidget(QWidget):
         self.btn_show_all.setObjectName("MiniBtn")
         self.btn_show_all.clicked.connect(self.show_all_samples)
         bar.addWidget(self.btn_show_all)
+        self.btn_guide = HoverGuideButton("timeline")
+        bar.addWidget(self.btn_guide)
         lay.addLayout(bar)
 
         # Row 2: Interactive colored sample pills bar (expands cleanly when horizontal scrollbar shows)

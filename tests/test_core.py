@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.23.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.23.0")
+        # 1. Version 0.24.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.24.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.23.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.23.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.24.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.24.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1681,6 +1681,103 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertAlmostEqual(float(chart._playhead_sec), 3.0, delta=0.06)
             chart.close()
 
+    def test_v0240_hover_guide_popovers_and_blind_before_after_preview(self) -> None:
+        """v0.24.0: Reusable HoverGuideButton popovers across 6 workspaces + Blind before/after rank preview table."""
+        import copy
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.gui.guides import get_feature_guide
+        from vc_eval.gui.tab_batch import BatchTab
+        from vc_eval.gui.tab_blind import BlindCalibrationTab, build_blind_before_after_rows
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.gui.tab_env import EnvModelsTab
+        from vc_eval.gui.tab_history import HistoryTab
+        from vc_eval.gui.widgets import HoverGuideButton
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        prev_ui = get_ui_language()
+        try:
+            # 1. All 6 feature guides contain rich before/after tables in both ZH & EN
+            keys = ("blind", "timeline", "weights", "batch", "history", "models")
+            for lang in ("zh", "en"):
+                set_ui_language(lang)
+                for k in keys:
+                    g = get_feature_guide(k)
+                    self.assertTrue(g.get("title"), f"missing title for {lang}/{k}")
+                    self.assertIn("<table", g.get("html", ""), f"missing comparison table for {lang}/{k}")
+
+            set_ui_language("zh")
+            app = QApplication.instance() or QApplication([])
+
+            # 2. All 6 UI areas mount HoverGuideButton & popover stays inside screen availableGeometry
+            cmp_tab = CompareTab(copy.deepcopy(self.cfg))
+            batch_tab = BatchTab(copy.deepcopy(self.cfg), lambda: {}, lambda: {}, lambda: "zh")
+            blind_tab = BlindCalibrationTab(copy.deepcopy(self.cfg), lambda: [], lambda: {}, lambda: "zh")
+            hist_tab = HistoryTab()
+            env_tab = EnvModelsTab(copy.deepcopy(self.cfg))
+
+            guide_btns = [
+                cmp_tab.timeline_widget.btn_guide,
+                cmp_tab.btn_weights_guide,
+                batch_tab.btn_guide,
+                blind_tab.btn_guide,
+                hist_tab.btn_guide,
+                env_tab.btn_guide,
+            ]
+            for idx, btn in enumerate(guide_btns):
+                self.assertIsInstance(btn, HoverGuideButton)
+                self.assertEqual(btn._guide_key, ("timeline", "weights", "batch", "blind", "history", "models")[idx])
+
+            blind_tab.resize(960, 680)
+            blind_tab.show()
+            app.processEvents()
+            blind_tab.btn_guide.show_popover_now()
+            pop = blind_tab.btn_guide._popover
+            self.assertIsNotNone(pop)
+            self.assertTrue(pop.isVisible())
+            avail = (QApplication.screenAt(pop.pos()) or QApplication.primaryScreen()).availableGeometry()
+            self.assertGreaterEqual(pop.x(), avail.left())
+            self.assertGreaterEqual(pop.y(), avail.top())
+            self.assertLessEqual(pop.x() + pop.width(), avail.right() + 2)
+            self.assertLessEqual(pop.y() + pop.height(), avail.bottom() + 2)
+            blind_tab.btn_guide.hide_popover()
+            self.assertFalse(pop.isVisible())
+
+            # 3. Blind before/after score & rank preview calculation + HTML rendering
+            with tempfile.TemporaryDirectory() as tmp:
+                p1 = str((Path(tmp) / "m1.wav").resolve())
+                p2 = str((Path(tmp) / "m2.wav").resolve())
+                p3 = str((Path(tmp) / "m3.wav").resolve())
+                cache = {
+                    p1: {"name": "ModelA_Clear", "path": p1, "dim_naturalness": 4.2, "dim_acoustic": 3.5, "dim_intelligibility": 4.8, "dim_stability": 4.1, "total_score": 4.1},
+                    p2: {"name": "ModelB_Loud", "path": p2, "dim_naturalness": 3.8, "dim_acoustic": 4.7, "dim_intelligibility": 3.2, "dim_stability": 4.0, "total_score": 3.99},
+                    p3: {"name": "ModelC_Mid", "path": p3, "dim_naturalness": 3.4, "dim_acoustic": 3.4, "dim_intelligibility": 3.5, "dim_stability": 3.4, "total_score": 3.42},
+                }
+                trials = [
+                    {"left_path": p1, "left_name": "ModelA_Clear", "right_path": p2, "right_name": "ModelB_Loud", "vote": "A"},
+                    {"left_path": p2, "left_name": "ModelB_Loud", "right_path": p3, "right_name": "ModelC_Mid", "vote": "B"},
+                    {"left_path": p1, "left_name": "ModelA_Clear", "right_path": p3, "right_name": "ModelC_Mid", "vote": "A"},
+                ]
+                old_w = {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}
+                new_w = {"naturalness": 0.45, "acoustic": 0.05, "intelligibility": 0.40, "stability": 0.10}
+                rows = build_blind_before_after_rows(cache, trials, old_w, new_w)
+                self.assertEqual(len(rows), 3)
+                self.assertEqual(rows[0]["name"], "ModelA_Clear")
+                self.assertGreater(rows[0]["delta"], 0.2)
+
+                blind_tab.eval_cache = cache
+                blind_tab.trials = trials
+                blind_tab._finish_calibration()
+                cal_html = blind_tab.txt_cal.toHtml()
+                self.assertIn("应用前 vs 应用后", cal_html)
+                self.assertIn("ModelA_Clear", cal_html)
+                self.assertIn("ModelB_Loud", cal_html)
+
+            for w in (cmp_tab, batch_tab, blind_tab, hist_tab, env_tab):
+                w.close()
+        finally:
+            set_ui_language(prev_ui)
+
     def test_v0190_ui_no_clipping_and_scroll_clearance(self) -> None:
         """v0.19.0: Horizontal scrollbars never occlude timeline pills/anomaly chips and tables have anti-clipping widths."""
         import copy
@@ -2140,6 +2237,103 @@ class TestVCEvalCore(unittest.TestCase):
             chart.set_playhead_position(str(p_del), int(round(seeks[-1][2] * 1000)), int(len(wav_del) / sr * 1000))
             self.assertAlmostEqual(float(chart._playhead_sec), 3.0, delta=0.06)
             chart.close()
+
+    def test_v0240_hover_guide_popovers_and_blind_before_after_preview(self) -> None:
+        """v0.24.0: Reusable HoverGuideButton popovers across 6 workspaces + Blind before/after rank preview table."""
+        import copy
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.gui.guides import get_feature_guide
+        from vc_eval.gui.tab_batch import BatchTab
+        from vc_eval.gui.tab_blind import BlindCalibrationTab, build_blind_before_after_rows
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.gui.tab_env import EnvModelsTab
+        from vc_eval.gui.tab_history import HistoryTab
+        from vc_eval.gui.widgets import HoverGuideButton
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        prev_ui = get_ui_language()
+        try:
+            # 1. All 6 feature guides contain rich before/after tables in both ZH & EN
+            keys = ("blind", "timeline", "weights", "batch", "history", "models")
+            for lang in ("zh", "en"):
+                set_ui_language(lang)
+                for k in keys:
+                    g = get_feature_guide(k)
+                    self.assertTrue(g.get("title"), f"missing title for {lang}/{k}")
+                    self.assertIn("<table", g.get("html", ""), f"missing comparison table for {lang}/{k}")
+
+            set_ui_language("zh")
+            app = QApplication.instance() or QApplication([])
+
+            # 2. All 6 UI areas mount HoverGuideButton & popover stays inside screen availableGeometry
+            cmp_tab = CompareTab(copy.deepcopy(self.cfg))
+            batch_tab = BatchTab(copy.deepcopy(self.cfg), lambda: {}, lambda: {}, lambda: "zh")
+            blind_tab = BlindCalibrationTab(copy.deepcopy(self.cfg), lambda: [], lambda: {}, lambda: "zh")
+            hist_tab = HistoryTab()
+            env_tab = EnvModelsTab(copy.deepcopy(self.cfg))
+
+            guide_btns = [
+                cmp_tab.timeline_widget.btn_guide,
+                cmp_tab.btn_weights_guide,
+                batch_tab.btn_guide,
+                blind_tab.btn_guide,
+                hist_tab.btn_guide,
+                env_tab.btn_guide,
+            ]
+            for idx, btn in enumerate(guide_btns):
+                self.assertIsInstance(btn, HoverGuideButton)
+                self.assertEqual(btn._guide_key, ("timeline", "weights", "batch", "blind", "history", "models")[idx])
+
+            blind_tab.resize(960, 680)
+            blind_tab.show()
+            app.processEvents()
+            blind_tab.btn_guide.show_popover_now()
+            pop = blind_tab.btn_guide._popover
+            self.assertIsNotNone(pop)
+            self.assertTrue(pop.isVisible())
+            avail = (QApplication.screenAt(pop.pos()) or QApplication.primaryScreen()).availableGeometry()
+            self.assertGreaterEqual(pop.x(), avail.left())
+            self.assertGreaterEqual(pop.y(), avail.top())
+            self.assertLessEqual(pop.x() + pop.width(), avail.right() + 2)
+            self.assertLessEqual(pop.y() + pop.height(), avail.bottom() + 2)
+            blind_tab.btn_guide.hide_popover()
+            self.assertFalse(pop.isVisible())
+
+            # 3. Blind before/after score & rank preview calculation + HTML rendering
+            with tempfile.TemporaryDirectory() as tmp:
+                p1 = str((Path(tmp) / "m1.wav").resolve())
+                p2 = str((Path(tmp) / "m2.wav").resolve())
+                p3 = str((Path(tmp) / "m3.wav").resolve())
+                cache = {
+                    p1: {"name": "ModelA_Clear", "path": p1, "dim_naturalness": 4.2, "dim_acoustic": 3.5, "dim_intelligibility": 4.8, "dim_stability": 4.1, "total_score": 4.1},
+                    p2: {"name": "ModelB_Loud", "path": p2, "dim_naturalness": 3.8, "dim_acoustic": 4.7, "dim_intelligibility": 3.2, "dim_stability": 4.0, "total_score": 3.99},
+                    p3: {"name": "ModelC_Mid", "path": p3, "dim_naturalness": 3.4, "dim_acoustic": 3.4, "dim_intelligibility": 3.5, "dim_stability": 3.4, "total_score": 3.42},
+                }
+                trials = [
+                    {"left_path": p1, "left_name": "ModelA_Clear", "right_path": p2, "right_name": "ModelB_Loud", "vote": "A"},
+                    {"left_path": p2, "left_name": "ModelB_Loud", "right_path": p3, "right_name": "ModelC_Mid", "vote": "B"},
+                    {"left_path": p1, "left_name": "ModelA_Clear", "right_path": p3, "right_name": "ModelC_Mid", "vote": "A"},
+                ]
+                old_w = {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}
+                new_w = {"naturalness": 0.45, "acoustic": 0.05, "intelligibility": 0.40, "stability": 0.10}
+                rows = build_blind_before_after_rows(cache, trials, old_w, new_w)
+                self.assertEqual(len(rows), 3)
+                self.assertEqual(rows[0]["name"], "ModelA_Clear")
+                self.assertGreater(rows[0]["delta"], 0.2)
+
+                blind_tab.eval_cache = cache
+                blind_tab.trials = trials
+                blind_tab._finish_calibration()
+                cal_html = blind_tab.txt_cal.toHtml()
+                self.assertIn("应用前 vs 应用后", cal_html)
+                self.assertIn("ModelA_Clear", cal_html)
+                self.assertIn("ModelB_Loud", cal_html)
+
+            for w in (cmp_tab, batch_tab, blind_tab, hist_tab, env_tab):
+                w.close()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

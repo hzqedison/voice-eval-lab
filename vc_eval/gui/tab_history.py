@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..history import build_cross_version_diff_md, delete_history_run, list_history, load_history_run
+from .widgets import HoverGuideButton
 
 
 class HistoryTab(QWidget):
@@ -64,11 +65,14 @@ class HistoryTab(QWidget):
         btn_del.setFixedHeight(34)
         btn_del.clicked.connect(self._delete_selected)
 
+        self.btn_guide = HoverGuideButton("history")
+
         bar.addLayout(title_col, 1)
         bar.addWidget(btn_ref)
         bar.addWidget(btn_diff)
         bar.addWidget(btn_copy)
         bar.addWidget(btn_del)
+        bar.addWidget(self.btn_guide)
         lay.addLayout(bar)
 
         splitter = QSplitter(Qt.Horizontal)

@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.23.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.24.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-13-built-in-open-source-evaluation-engines)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-quick-start-windows--macos)
 [![UI Languages](https://img.shields.io/badge/UI%20i18n-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-4285F4?style=flat-square)](#3-desktop-studio-visual-tour)
@@ -37,7 +37,7 @@
   - **Worst-20% Tail Penalty (`p20`)**: Blends `0.78 × mean + 0.22 × p20` on `UTMOSv2` and `SCOREQ` to surface brief metallic glitches.
   - **Effective Bandwidth, Pitch/Accent Drift & Micro-Glitch Detection**: Computes 98% spectral bandwidth (`effective_bw98_hz`), `0.80 F0 + 0.20 Energy` prosody fidelity (`prosody_f0_corr`), `0.7–3.5 kHz` mid-band HNR (`mid_hnr_db`), wet-breath smear, `4kHz+` impulse glitches (`hf_glitch_per_10s`), and near-0 dBFS limiter stress (`0.0000` drift).
   - **DAW-Grade 1:1 Coaxial Waveform Scrub Bar & Speech-Onset Alignment**: Adds a 4th `sharex` **Active Waveform & 1:1 Synced Progress Bar** directly beneath the 3 timeline curves (exact pixel-locked vertical blue cursor & draggable scrub knob) plus a **`Sync Onset`** toggle using 10ms energy cross-correlation so clips with different pre-roll silence align word-for-word during `Tab` A/B flipping.
-  - **Actionable R&D Tuning Insights, Optional Target Reference Voice Slot & Relative Delta (`vs Ref Δ`)**: Overview highlights severe regressions (`Δ ≤ -0.35`) in red, supports an optional **Target Reference Voice** drop slot (scored jointly by CAM++ & WavLM-SV), auto-extracts prioritized vocoder/naturalness/bandwidth/target-match recommendations, and uses Source ASR transcripts automatically when manual `ref_text` is omitted.
+  - **Interactive `? Guide & Impact` Hover Cards & Blind Calibration Before/After Preview**: Added screen-clamped rich hover guide pills across Blind Calibration, Timeline Curves, Weight Tuning, Batch Benchmark, History, and Model Cache showing concrete workflows plus Before vs After impact tables; Blind Calibration now previews exact composite score & rank changes before applying fitted weights.
 - **Fast Model Sync & Team Offline Pack**: Real byte-range endpoint speed benchmarking (disabling `hf_xet` bypass on mirrors), 3-lane concurrent model sync, sanitized download diagnostic logs, and one-click `models_cache.zip` offline pack export/import.
 - **Bit-Exact `0.0000` Reproducibility & Pluggable N-Engine Design**: Pure-ASCII repo, live UI switching across **English / 简体中文 / 日本語 / 한국어**, native **Windows** & **macOS** launchers, and 1-file plugin auto-discovery under [`vc_eval/engines/`](vc_eval/engines/).
 

@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
 from ..i18n import tr, tr_engine_meta
+from .widgets import HoverGuideButton
 from ..model_updater import (
     _build_registry,
     check_all_updates,
@@ -336,10 +337,12 @@ class EnvModelsTab(QWidget):
         self.btn_pull_repo.setObjectName("TonalBtn")
         self.btn_pull_repo.setVisible(False)
         self.btn_pull_repo.clicked.connect(self._pull_repo)
+        self.btn_guide = HoverGuideButton("models")
         top_hdr.addWidget(t)
         top_hdr.addStretch(1)
         top_hdr.addWidget(self.lbl_repo)
         top_hdr.addWidget(self.btn_pull_repo)
+        top_hdr.addWidget(self.btn_guide)
 
         self.lbl_hw = QLabel("")
         self.lbl_hw.setStyleSheet("color: #5F6368; line-height: 1.5; background: transparent;")
