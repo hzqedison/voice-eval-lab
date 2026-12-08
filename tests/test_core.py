@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.16.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.16.0")
+        # 1. Version 0.17.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.17.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.16.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.16.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.17.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.17.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1427,6 +1427,37 @@ class TestVCEvalCore(unittest.TestCase):
             tab.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0170_multilingual_github_readmes(self) -> None:
+        """v0.17.0: Default README.md is Chinese and every supported UI/speech language has a valid README."""
+        import re
+        import vc_eval
+        from vc_eval.engines.base import LANGUAGE_PROFILES
+        from vc_eval.i18n import UI_LANGUAGES
+
+        codes = {c for c, _, _ in LANGUAGE_PROFILES if c != "global"} | {c for c, _ in UI_LANGUAGES}
+        self.assertEqual(codes, {"zh", "en", "ja", "ko", "ru", "pt", "es"})
+
+        readme_files = {c: (ROOT / "README.md" if c == "zh" else ROOT / f"README_{c.upper()}.md") for c in codes}
+        readme_files["zh_alias"] = ROOT / "README_ZH.md"
+
+        default_txt = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("插件化多引擎", default_txt)
+        self.assertIn("**简体中文**", default_txt)
+        self.assertEqual(default_txt, (ROOT / "README_ZH.md").read_text(encoding="utf-8"))
+
+        expected_links = ["README.md"] + [f"README_{c.upper()}.md" for c in sorted(codes) if c != "zh"]
+        for key, path in readme_files.items():
+            self.assertTrue(path.is_file(), f"Missing README for {key}: {path}")
+            self.assertTrue(path.name.isascii(), f"Non-ASCII README name: {path.name}")
+            txt = path.read_text(encoding="utf-8")
+            self.assertIn(f"v{vc_eval.__version__}", txt, f"Version mismatch in {path.name}")
+            for link in expected_links:
+                if link == path.name or (key in ("zh", "zh_alias") and link == "README.md"):
+                    continue
+                self.assertIn(link, txt, f"Missing switcher link {link} in {path.name}")
+            for img_rel in re.findall(r'<img\s+src="([^"]+)"', txt):
+                self.assertTrue((ROOT / img_rel).is_file(), f"Broken image in {path.name}: {img_rel}")
 
 
 if __name__ == "__main__":

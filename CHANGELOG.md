@@ -8,6 +8,15 @@
 
 ---
 
+## [v0.17.0] - 2026-12-08
+
+### Changed & Added
+- **Default Simplified Chinese GitHub Homepage & Full 7-Language README Parity (`README.md`, `README_ZH.md`, `README_EN.md`, `README_JA.md`, `README_KO.md`, `README_RU.md`, `README_PT.md`, `README_ES.md`)**:
+  - Switched the default GitHub landing page (`README.md`) to Simplified Chinese (kept in exact sync with `README_ZH.md`) and updated it with `v0.11.0–v0.16.0` highlights (DAW timeline, relative delta & R&D tuning insights, 3-lane download & offline packs).
+  - Created full native-language READMEs covering every explicit UI & speech profile language supported by the product (**Simplified Chinese, English, Japanese, Korean, Russian, Portuguese (Brazil), Spanish**), linked via a unified 7-language switcher bar at the top of each document.
+
+---
+
 ## [v0.16.0] - 2026-12-08
 
 ### Added
