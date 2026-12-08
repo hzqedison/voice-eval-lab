@@ -57,8 +57,16 @@ class SpeechBERTPlugin(BaseEnginePlugin):
             return
 
         from ..metrics_speech_bert import SpeechBERTScoreMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = SpeechBERTScoreMetric(device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"speech_bert|{dev}",
+            lambda: SpeechBERTScoreMetric(device=dev),
+            est_mb=460,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             src_feats_cache: Dict[str, Optional[np.ndarray]] = {}
             for sp in src_paths:
@@ -78,7 +86,8 @@ class SpeechBERTPlugin(BaseEnginePlugin):
                 vf_arr = m.extract_frame_features(a.waveform_16k)
                 r.raw_metrics.update(m.evaluate_pair(vf_arr, sf_arr))
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         f1 = result.raw_metrics.get("speech_bert_f1")

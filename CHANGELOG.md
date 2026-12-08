@@ -8,6 +8,26 @@
 
 ---
 
+## [v0.33.0] - 2026-12-09
+
+### 4-Level Speed Architecture, 18-Engine UI Redesign, ITU MUSHRA & Default Perceptual Promotion
+- **Promoted High-Alignment Engines to Defaults**:
+  - `Microsoft DistillMOS` (`SRCC +0.983`, `0.2s`) and `DNSMOS Pro` (`SRCC +0.900`, `0.2s`) promoted into default `all` / `standard` preset (14 active speech engines) and `fast` screening preset.
+  - Calibrated `Fast 5 (~4s)` screening preset (`distillmos`, `nisqa`, `audiobox`, `dnsmos_pro`, `speaker`) skipping heavyweight ASR/UTMOSv2 during rapid R&D tuning.
+- **4-Level Performance Architecture (`vc_eval/runtime_cache.py`, `vc_eval/engine.py`, `vc_eval/metrics_utmos.py`)**:
+  - **Lazy Tab Loading**: `gui_app.py` defers importing/constructing tabs 1–5 and async model cache scanning, cutting `MainWindow` initialization to `< 0.5s`.
+  - **VRAM-Aware Resident LRU Cache (`ModelResidentCache`)**: keeps hot PyTorch/ONNX/FunASR models resident within automatic GPU/CPU memory bounds (`>=10GB` / `6–10GB` / `<6GB`), with automatic OOM eviction + retry.
+  - **Persistent Content-Hash Eval Cache (`EvalResultHashCache`)**: stores SHA-256 keyed sample results in `results/.eval_cache/eval_cache_v1.json` (plus `--no-cache` CLI flag) so unchanged source/competitor clips skip redundant inference (`0.0s`).
+  - **CPU/GPU Parallel Overlap & Batched UTMOSv2**: pure-CPU ONNX engines run on background worker threads concurrently with CUDA engines, and `UTMOSv2Metric.evaluate_batch()` merges all sample windows into one batched forward pass.
+- **Deep 18-Engine UI Redesign & 1280×720 4-Language Zero Overflow**:
+  - Streamlined Compare sidebar with compact `2×2` preset grid and categorized `EnginePickerDialog` across 5 functional cards.
+  - Redesigned **Engine Breakdown** into a default **Transposed Vertical Comparison Matrix** (grouped rows, best/worst green/red highlights, `Spread Δ`, category + diff-only `Δ≥0.15` filter pills, 1-click Horizontal toggle) and wrapped Weight Tuning in a `QScrollArea`.
+  - Fixed English/CJK `minimumSizeHint` overflow across all 6 tabs so all 4 UI languages (`zh`, `en`, `ja`, `ko`) fit comfortably within `1280×720`, and added filter pills (`All`, `Core`, `Flagship & Singing`, `Missing`) in `EnvModelsTab`.
+- **ITU-R BS.1534 MUSHRA & Competitor Pack Self-Evolution (`vc_eval/mushra.py`, `vc_eval/blind_web.py`, `vc_eval/gui/tab_blind.py`, `calibrate.py`)**:
+  - Full MUSHRA `0–100` multi-stimulus audition mode in Desktop GUI and self-contained HTML5 web packs (`export_mushra_web_pack`, `analyze_mushra_web_results`) with 3.5 kHz hidden low-pass anchor, ITU post-screening, and 1-click Competitor Pack folder/JSON/CSV import into persistent self-evolution (`--mushra`, `--import-pack`).
+
+---
+
 ## [v0.32.0] - 2026-12-08
 
 ### Human-Aligned Self-Evolution Loop, 18 Perceptual Engines & Full Global VC R&D Suite

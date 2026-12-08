@@ -54,8 +54,16 @@ class Emotion2VecPlugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_emotion import Emotion2VecMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = Emotion2VecMetric(device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"emotion|{dev}",
+            lambda: Emotion2VecMetric(device=dev),
+            est_mb=550,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             src_emb_cache: Dict[str, Optional[np.ndarray]] = {}
             for it in ctx.eval_items:
@@ -72,7 +80,8 @@ class Emotion2VecPlugin(BaseEnginePlugin):
                 emo_out = m.evaluate(a.wav16k_path, a.waveform_16k, src_emb=src_emb)
                 r.raw_metrics.update(emo_out)
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

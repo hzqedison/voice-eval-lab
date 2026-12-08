@@ -866,3 +866,262 @@ def analyze_blind_responses(
     json_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     result["analysis_json"] = str(json_path)
     return result
+
+
+def export_mushra_web_pack(
+    system_dirs: Dict[str, str],
+    out_dir: str,
+    source_dir: Optional[str] = None,
+    title: str = "Voice Eval Lab MUSHRA ITU-R BS.1534 Benchmark",
+    max_trials: int = 15,
+    seed: int = 42,
+    ui_lang: str = "en",
+) -> Dict[str, Any]:
+    """Generate a self-contained static HTML5 ITU-R BS.1534 MUSHRA listening test pack."""
+    from .mushra import build_mushra_trial
+
+    rng = random.Random(int(seed))
+    out_root = Path(out_dir).resolve()
+    audio_dir = out_root / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+
+    sys_maps = {name: _index_audio_files(Path(d).resolve()) for name, d in system_dirs.items()}
+    common_keys = sorted(set.intersection(*(set(m.keys()) for m in sys_maps.values()))) if sys_maps else []
+    if not common_keys:
+        raise ValueError("MUSHRA web pack requires matching filenames across all system folders.")
+    rng.shuffle(common_keys)
+    picked_keys = common_keys[: max(1, int(max_trials))]
+
+    src_map = _index_audio_files(Path(source_dir).resolve()) if source_dir else {}
+    anchor_tmp = out_root / "_mushra_anchors_tmp"
+
+    public_trials: List[Dict[str, Any]] = []
+    secret_trials: List[Dict[str, Any]] = []
+    clip_idx = 0
+    for ti, utt_key in enumerate(picked_keys, start=1):
+        tid = f"M{ti:02d}"
+        cands = [(str(sys_maps[sn][utt_key]), sn) for sn in sorted(sys_maps.keys())]
+        sp = str(src_map[utt_key]) if utt_key in src_map else None
+        built = build_mushra_trial(
+            cands,
+            source_path=sp,
+            work_dir=anchor_tmp,
+            seed=seed + ti * 31,
+            trial_id=tid,
+            include_hidden_anchor=True,
+            include_hidden_ref=bool(sp),
+        )
+        pub_stims = []
+        sec_stims = []
+        for st in built["stimuli"]:
+            clip_idx += 1
+            wav = _load_24k_mono(Path(st["path"]), sr=24000)
+            wav_norm = _normalize_to_target_rms(wav, sr=24000, target_db=-22.0)
+            fname = _write_web_audio(wav_norm, 24000, audio_dir / f"m_{clip_idx:04d}")
+            pub_stims.append({"id": st["id"], "label": st["blind_label"], "audio": f"audio/{fname}"})
+            sec_stims.append({
+                "id": st["id"],
+                "blind_label": st["blind_label"],
+                "system": st["system"],
+                "path": st["path"],
+                "is_anchor": st["is_anchor"],
+                "is_reference": st["is_reference"],
+            })
+
+        ref_audio_rel = None
+        if sp:
+            clip_idx += 1
+            rwav = _normalize_to_target_rms(_load_24k_mono(Path(sp), sr=24000), sr=24000, target_db=-22.0)
+            rfname = _write_web_audio(rwav, 24000, audio_dir / f"m_{clip_idx:04d}_ref")
+            ref_audio_rel = f"audio/{rfname}"
+
+        public_trials.append({
+            "trial_id": tid,
+            "utt_key": utt_key,
+            "ref_audio": ref_audio_rel,
+            "stimuli": pub_stims,
+        })
+        secret_trials.append({
+            "trial_id": tid,
+            "utt_key": utt_key,
+            "source_path": sp,
+            "stimuli": sec_stims,
+        })
+
+    # Clean temporary anchor WAVs once encoded to audio/
+    if anchor_tmp.exists():
+        for fp in anchor_tmp.glob("*.wav"):
+            try:
+                fp.unlink()
+            except OSError:
+                pass
+        try:
+            anchor_tmp.rmdir()
+        except OSError:
+            pass
+
+    key_path = out_root / "mushra_key_secret.json"
+    key_path.write_text(
+        json.dumps({"format": "mushra_bs1534_v1", "title": title, "trials": secret_trials}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    data_json = json.dumps({"title": title, "ui_lang": ui_lang, "trials": public_trials}, ensure_ascii=False)
+    html_code = f"""<!doctype html>
+<html lang="{ui_lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; background: #F8F9FA; color: #202124; }}
+  .card {{ background: #fff; border: 1px solid #E0E0E0; border-radius: 12px; padding: 18px; margin-bottom: 16px; }}
+  .stim {{ display: grid; grid-template-columns: 110px 1fr 54px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #F1F3F4; }}
+  .btn {{ background: #1A73E8; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600; }}
+  .btn-sec {{ background: #E8F0FE; color: #1967D2; border: none; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 600; }}
+  .scale {{ display:flex; justify-content:space-between; font-size:11px; color:#5F6368; margin: 4px 0 8px 120px; }}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 style="margin:0 0 6px 0;">{title}</h2>
+  <p style="color:#5F6368;margin:0;font-size:13px;">ITU-R BS.1534 MUSHRA (0-100): rate naturalness, clarity &amp; zero metallic/vocoder harshness. Press keys 1-9 to audition stimuli.</p>
+</div>
+<div id="app" class="card"></div>
+<script>
+const PACK = {data_json};
+let idx = 0;
+const answers = {{}};
+const player = new Audio();
+function playSrc(src) {{ player.pause(); player.src = src; player.currentTime = 0; player.play(); }}
+function render() {{
+  const t = PACK.trials[idx];
+  const sc = answers[t.trial_id] || {{}};
+  answers[t.trial_id] = sc;
+  let html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+    <strong>Trial ${{idx+1}} / ${{PACK.trials.length}} (${{t.trial_id}})</strong>
+    <div>${{t.ref_audio ? `<button class="btn-sec" onclick="playSrc('${{t.ref_audio}}')">Play Open Reference</button>` : ''}}</div>
+  </div>
+  <div class="scale"><span>0-20 Bad</span><span>20-40 Poor</span><span>40-60 Fair</span><span>60-80 Good</span><span>80-100 Excellent</span></div>`;
+  t.stimuli.forEach((s, si) => {{
+    const val = sc[s.id] !== undefined ? sc[s.id] : 50;
+    sc[s.id] = val;
+    html += `<div class="stim">
+      <button class="btn-sec" onclick="playSrc('${{s.audio}}')">[${{si+1}}] ${{s.label}}</button>
+      <input type="range" min="0" max="100" value="${{val}}" oninput="answers['${{t.trial_id}}']['${{s.id}}']=Number(this.value);document.getElementById('v_${{s.id}}').innerText=this.value;">
+      <strong id="v_${{s.id}}" style="text-align:right;">${{val}}</strong>
+    </div>`;
+  }});
+  html += `<div style="display:flex;justify-content:space-between;margin-top:14px;">
+    <button class="btn-sec" onclick="if(idx>0){{idx--;render();}}">Prev</button>
+    <div>
+      ${{idx < PACK.trials.length - 1 ? `<button class="btn" onclick="idx++;render();">Next Trial</button>` : `<button class="btn" onclick="exportJson()">Download MUSHRA JSON</button>`}}
+    </div>
+  </div>`;
+  document.getElementById('app').innerHTML = html;
+}}
+function exportJson() {{
+  const payload = {{
+    format: 'mushra_bs1534_result_v1',
+    ui_language: navigator.language || '{ui_lang}',
+    ratings: PACK.trials.map(t => ({{ trial_id: t.trial_id, scores: answers[t.trial_id] || {{}} }}))
+  }};
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {{type:'application/json'}});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'mushra_result_' + Date.now() + '.json';
+  a.click();
+}}
+window.addEventListener('keydown', (e) => {{
+  const n = Number(e.key);
+  if (n >= 1 && n <= 9) {{
+    const st = PACK.trials[idx].stimuli[n-1];
+    if (st) playSrc(st.audio);
+  }}
+}});
+render();
+</script>
+</body>
+</html>
+"""
+    html_path = out_root / "index.html"
+    html_path.write_text(html_code, encoding="utf-8")
+    return {
+        "html_path": str(html_path),
+        "key_path": str(key_path),
+        "trial_count": len(public_trials),
+    }
+
+
+def analyze_mushra_web_results(
+    key_json_path: str,
+    result_files: List[str],
+    out_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Screen ITU-R BS.1534 MUSHRA JSON submissions, compute MOS + Elo, and export calibrate CSV."""
+    from .human_aligner import fit_bradley_terry_elo
+    from .mushra import mushra_to_votes_and_mos, screen_mushra_assessor
+
+    key_path = Path(key_json_path).resolve()
+    key_obj = json.loads(key_path.read_text(encoding="utf-8"))
+    secret_map = {t["trial_id"]: t for t in key_obj.get("trials", [])}
+
+    payloads: List[Dict[str, Any]] = []
+    for rf in result_files:
+        p = Path(rf)
+        if p.is_dir():
+            for jf in sorted(p.glob("*.json")):
+                payloads.append(json.loads(jf.read_text(encoding="utf-8")))
+        elif p.is_file():
+            payloads.append(json.loads(p.read_text(encoding="utf-8")))
+
+    accepted_trials: List[Dict[str, Any]] = []
+    filtered_assessors = 0
+    valid_assessors = 0
+
+    for pl in payloads:
+        ratings_list = pl.get("ratings") or pl.get("trials") or []
+        per_trial_enriched: List[Dict[str, Any]] = []
+        for rt in ratings_list:
+            tid = str(rt.get("trial_id") or "")
+            smeta = secret_map.get(tid)
+            if not smeta:
+                continue
+            per_trial_enriched.append({
+                "trial_id": tid,
+                "stimuli": smeta["stimuli"],
+                "scores": rt.get("scores") or {},
+            })
+        scr = screen_mushra_assessor(per_trial_enriched)
+        if not scr["accepted"]:
+            filtered_assessors += 1
+            continue
+        valid_assessors += 1
+        accepted_trials.extend(per_trial_enriched)
+
+    conv = mushra_to_votes_and_mos(accepted_trials, tie_margin=5.0)
+    bt_out = fit_bradley_terry_elo(conv["votes_by_system"], n_bootstrap=100, seed=42)
+
+    out_root = Path(out_dir).resolve() if out_dir else key_path.parent
+    out_root.mkdir(parents=True, exist_ok=True)
+    calib_csv = out_root / "mushra_calib_votes.csv"
+    with open(calib_csv, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["sample_a", "sample_b", "human_winner"])
+        w.writerows(conv["votes"])
+
+    res = {
+        "total_participants": len(payloads),
+        "valid_participants": valid_assessors,
+        "filtered_assessors": filtered_assessors,
+        "total_real_votes": len(conv["votes"]),
+        "mushra_leaderboard": conv["leaderboard"],
+        "system_mos": conv["system_mos"],
+        "elo_ranking": bt_out["elo_ranking"],
+        "calibrate_csv": str(calib_csv),
+    }
+    ana_json = out_root / "mushra_analysis.json"
+    ana_json.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
+    res["analysis_json"] = str(ana_json)
+    return res
+

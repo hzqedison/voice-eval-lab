@@ -46,8 +46,16 @@ class AuthenticityPlugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_authenticity import AuthenticityMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = AuthenticityMetric(device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"authenticity|{dev}",
+            lambda: AuthenticityMetric(device=dev),
+            est_mb=480,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             for a, r in zip(ctx.audios, ctx.results):
                 ctx.check_cancel()
@@ -56,7 +64,8 @@ class AuthenticityPlugin(BaseEnginePlugin):
                 r.raw_metrics.update(out)
                 r.timelines["authenticity"] = list(tl)
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

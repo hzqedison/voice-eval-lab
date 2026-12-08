@@ -45,21 +45,30 @@ class DNSMOSPlugin(BaseEnginePlugin):
                 tooltip="微软实时语音通信降噪标准 (ITU-T P.835)，综合人声质量 SIG 与背景降噪 BAK（语言无关）。",
             ),
         ),
-        presets=("all", "standard", "fast"),
+        presets=("all", "standard"),
         supports_cuda=False,
         supports_mps=False,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_dnsmos import DNSMOSMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = DNSMOSMetric(str(get_dnsmos_weight_path()))
+        wp = str(get_dnsmos_weight_path())
+        m, retained = get_or_load_model(
+            f"dnsmos|{wp}",
+            lambda: DNSMOSMetric(wp),
+            est_mb=60,
+            on_gpu=False,
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             for a, r in zip(ctx.audios, ctx.results):
                 ctx.check_cancel()
                 r.raw_metrics.update(m.evaluate(a.waveform_16k))
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

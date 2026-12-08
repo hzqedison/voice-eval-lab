@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import copy
 import itertools
+import json
 import random
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import yaml
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -19,6 +22,10 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSlider,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -27,9 +34,16 @@ from PySide6.QtWidgets import (
 )
 
 from calibrate import fit_weights_from_votes
+from ..blind_web import export_mushra_web_pack
 from ..engine import ROOT_DIR
 from ..human_aligner import suggest_active_blind_pairs
-from ..i18n import tr
+from ..i18n import get_ui_language, tr
+from ..mushra import (
+    build_mushra_trial,
+    import_real_competitor_pack,
+    mushra_to_votes_and_mos,
+    screen_mushra_assessor,
+)
 from ..scoring import SampleEvalResult
 from .widgets import AUDIO_EXTS, HoverGuideButton
 from .workers import EvalWorker
@@ -104,7 +118,11 @@ class BlindCalibrationTab(QWidget):
         self.get_content_type_fn = get_content_type_fn or (lambda: "speech")
 
         # Each trial: {left_path, left_name, right_path, right_name, vote: None|'A'|'B'|'TIE'}
+        self.eval_mode: str = "ab"  # 'ab' | 'mushra'
         self.trials: List[dict] = []
+        self.mushra_trials: List[dict] = []
+        self._mushra_sliders: Dict[str, Tuple[QSlider, QLabel]] = {}
+        self._mushra_tmp_dir = tempfile.TemporaryDirectory(prefix="vc_mushra_gui_")
         self.cur_idx: int = 0
         self.eval_cache: Dict[str, dict] = {}
         self.last_fit: Optional[dict] = None
@@ -129,45 +147,88 @@ class BlindCalibrationTab(QWidget):
 
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(12)
+        lay.setContentsMargins(18, 12, 18, 12)
+        lay.setSpacing(10)
 
-        # Top Source Import Bar
+        # Top Source Import & Mode Bar (2 compact rows so 1280x720 fits cleanly across 4 langs)
         top = QFrame()
         top.setObjectName("Card")
-        tl = QHBoxLayout(top)
-        tl.setContentsMargins(14, 10, 14, 10)
-        tl.setSpacing(10)
+        top_v = QVBoxLayout(top)
+        top_v.setContentsMargins(12, 8, 12, 8)
+        top_v.setSpacing(6)
 
-        lbl = QLabel(tr("blind.import_lbl"))
-        lbl.setObjectName("SectionTitle")
+        tl1 = QHBoxLayout()
+        tl1.setSpacing(8)
+        seg = QFrame()
+        seg.setObjectName("SegmentedWrap")
+        seg.setFixedHeight(32)
+        sgl = QHBoxLayout(seg)
+        sgl.setContentsMargins(2, 2, 2, 2)
+        sgl.setSpacing(2)
+        self.btn_mode_ab = QPushButton(tr("blind.mode_ab"))
+        self.btn_mode_ab.setObjectName("ModeBtn")
+        self.btn_mode_ab.setCheckable(True)
+        self.btn_mode_ab.setChecked(True)
+        self.btn_mode_ab.setFixedHeight(26)
+        self.btn_mode_ab.clicked.connect(lambda: self.set_eval_mode("ab"))
+        self.btn_mode_mushra = QPushButton(tr("blind.mode_mushra"))
+        self.btn_mode_mushra.setObjectName("ModeBtn")
+        self.btn_mode_mushra.setCheckable(True)
+        self.btn_mode_mushra.setFixedHeight(26)
+        self.btn_mode_mushra.clicked.connect(lambda: self.set_eval_mode("mushra"))
+        mgrp = QButtonGroup(self)
+        mgrp.addButton(self.btn_mode_ab, 0)
+        mgrp.addButton(self.btn_mode_mushra, 1)
+        sgl.addWidget(self.btn_mode_ab)
+        sgl.addWidget(self.btn_mode_mushra)
+
         btn_from_cmp = QPushButton(tr("blind.btn_from_cmp"))
         btn_from_cmp.setObjectName("TonalBtn")
         btn_from_cmp.clicked.connect(self._load_from_compare)
-        btn_from_dirs = QPushButton(tr("blind.btn_from_dirs"))
-        btn_from_dirs.clicked.connect(self._load_from_two_dirs)
         self.btn_active_pick = QPushButton(tr("blind.btn_active_pick"))
         self.btn_active_pick.setObjectName("MiniBtn")
         self.btn_active_pick.clicked.connect(self._load_active_disputed_pairs)
         self.btn_guide = HoverGuideButton("blind")
-        tl.addWidget(lbl)
-        tl.addWidget(btn_from_cmp)
-        tl.addWidget(btn_from_dirs)
-        tl.addWidget(self.btn_active_pick)
-        tl.addStretch(1)
-        tl.addWidget(self.btn_guide)
+        tl1.addWidget(seg)
+        tl1.addWidget(btn_from_cmp)
+        tl1.addWidget(self.btn_active_pick)
+        tl1.addStretch(1)
+        tl1.addWidget(self.btn_guide)
+
+        tl2 = QHBoxLayout()
+        tl2.setSpacing(8)
+        lbl = QLabel(tr("blind.import_lbl"))
+        lbl.setObjectName("SectionTitle")
+        btn_from_dirs = QPushButton(tr("blind.btn_from_dirs"))
+        btn_from_dirs.clicked.connect(self._load_from_two_dirs)
+        self.btn_import_pack = QPushButton(tr("blind.btn_import_pack"))
+        self.btn_import_pack.setObjectName("MiniBtn")
+        self.btn_import_pack.clicked.connect(self._import_competitor_pack_dialog)
+        self.btn_export_web_mushra = QPushButton(tr("blind.mushra_export_web"))
+        self.btn_export_web_mushra.setObjectName("MiniBtn")
+        self.btn_export_web_mushra.clicked.connect(self._export_web_mushra_dialog)
+        tl2.addWidget(lbl)
+        tl2.addWidget(btn_from_dirs)
+        tl2.addWidget(self.btn_import_pack)
+        tl2.addWidget(self.btn_export_web_mushra)
+        tl2.addStretch(1)
+
+        top_v.addLayout(tl1)
+        top_v.addLayout(tl2)
         lay.addWidget(top)
 
-        # Middle Blind Audition Card
+        # Middle Blind / MUSHRA Audition Card
         aud = QFrame()
         aud.setObjectName("SubtleCard")
         al = QVBoxLayout(aud)
-        al.setContentsMargins(18, 16, 18, 16)
-        al.setSpacing(12)
+        al.setContentsMargins(16, 12, 16, 12)
+        al.setSpacing(10)
 
         nav = QHBoxLayout()
         self.lbl_q = QLabel(tr("blind.empty_q"))
         self.lbl_q.setObjectName("KpiTitle")
+        self.lbl_q.setWordWrap(True)
+        self.lbl_q.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.btn_prev = QPushButton(tr("blind.btn_prev"))
         self.btn_prev.setEnabled(False)
         self.btn_prev.clicked.connect(lambda: self._goto(self.cur_idx - 1))
@@ -179,47 +240,101 @@ class BlindCalibrationTab(QWidget):
         nav.addWidget(self.btn_next)
         al.addLayout(nav)
 
+        self.aud_stack = QStackedWidget()
+
+        # Page 0: Classic A/B Blind Audition
+        ab_page = QWidget()
+        ab_l = QVBoxLayout(ab_page)
+        ab_l.setContentsMargins(0, 0, 0, 0)
+        ab_l.setSpacing(10)
         play_row = QHBoxLayout()
         play_row.setSpacing(12)
         self.btn_play_a = QPushButton(tr("blind.btn_play_a"))
         self.btn_play_a.setObjectName("TonalBtn")
-        self.btn_play_a.setFixedHeight(42)
+        self.btn_play_a.setFixedHeight(40)
         self.btn_play_a.setEnabled(False)
         self.btn_play_a.clicked.connect(lambda: self.play_or_toggle_side("left"))
 
         self.btn_play_b = QPushButton(tr("blind.btn_play_b"))
         self.btn_play_b.setObjectName("TonalBtn")
-        self.btn_play_b.setFixedHeight(42)
+        self.btn_play_b.setFixedHeight(40)
         self.btn_play_b.setEnabled(False)
         self.btn_play_b.clicked.connect(lambda: self.play_or_toggle_side("right"))
 
         play_row.addWidget(self.btn_play_a)
         play_row.addWidget(self.btn_play_b)
-        al.addLayout(play_row)
+        ab_l.addLayout(play_row)
 
         vote_row = QHBoxLayout()
         vote_row.setSpacing(12)
         self.btn_vote_a = QPushButton(tr("blind.vote_a"))
         self.btn_vote_a.setObjectName("PrimaryBtn")
-        self.btn_vote_a.setFixedHeight(40)
+        self.btn_vote_a.setFixedHeight(38)
         self.btn_vote_a.setEnabled(False)
         self.btn_vote_a.clicked.connect(lambda: self._vote("A"))
 
         self.btn_vote_tie = QPushButton(tr("blind.vote_tie"))
-        self.btn_vote_tie.setFixedHeight(40)
+        self.btn_vote_tie.setFixedHeight(38)
         self.btn_vote_tie.setEnabled(False)
         self.btn_vote_tie.clicked.connect(lambda: self._vote("TIE"))
 
         self.btn_vote_b = QPushButton(tr("blind.vote_b"))
         self.btn_vote_b.setObjectName("PrimaryBtn")
-        self.btn_vote_b.setFixedHeight(40)
+        self.btn_vote_b.setFixedHeight(38)
         self.btn_vote_b.setEnabled(False)
         self.btn_vote_b.clicked.connect(lambda: self._vote("B"))
 
         vote_row.addWidget(self.btn_vote_a)
         vote_row.addWidget(self.btn_vote_tie)
         vote_row.addWidget(self.btn_vote_b)
-        al.addLayout(vote_row)
+        ab_l.addLayout(vote_row)
+        self.aud_stack.addWidget(ab_page)
+
+        # Page 1: ITU-R BS.1534 MUSHRA 0-100 Multi-Stimulus Slider Panel
+        mu_page = QWidget()
+        mu_l = QVBoxLayout(mu_page)
+        mu_l.setContentsMargins(0, 0, 0, 0)
+        mu_l.setSpacing(6)
+        mu_hdr = QHBoxLayout()
+        self.mushra_scale_lbl = QLabel(tr("blind.mushra_scale_lbl"))
+        self.mushra_scale_lbl.setObjectName("SubHint")
+        self.mushra_scale_lbl.setWordWrap(True)
+        self.mushra_scale_lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.btn_mushra_ref = QPushButton(tr("blind.mushra_play_ref"))
+        self.btn_mushra_ref.setObjectName("MiniBtn")
+        self.btn_mushra_ref.setVisible(False)
+        self.btn_mushra_ref.clicked.connect(self._play_mushra_reference)
+        mu_hdr.addWidget(self.mushra_scale_lbl, 1)
+        mu_hdr.addWidget(self.btn_mushra_ref)
+        mu_l.addLayout(mu_hdr)
+
+        self.mushra_scroll = QScrollArea()
+        self.mushra_scroll.setWidgetResizable(True)
+        self.mushra_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.mushra_scroll.setMinimumHeight(130)
+        self.mushra_scroll.setMaximumHeight(210)
+        self.mushra_rows_host = QWidget()
+        self.mushra_rows_lay = QVBoxLayout(self.mushra_rows_host)
+        self.mushra_rows_lay.setContentsMargins(4, 4, 4, 4)
+        self.mushra_rows_lay.setSpacing(6)
+        self.mushra_scroll.setWidget(self.mushra_rows_host)
+        mu_l.addWidget(self.mushra_scroll)
+
+        mu_foot = QHBoxLayout()
+        lbl_mh = QLabel(tr("blind.mushra_hint"))
+        lbl_mh.setObjectName("SubHint")
+        lbl_mh.setWordWrap(True)
+        lbl_mh.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.btn_mushra_save_next = QPushButton(tr("blind.mushra_save_next"))
+        self.btn_mushra_save_next.setObjectName("PrimaryBtn")
+        self.btn_mushra_save_next.setFixedHeight(32)
+        self.btn_mushra_save_next.clicked.connect(self._save_mushra_and_next)
+        mu_foot.addWidget(lbl_mh, 1)
+        mu_foot.addWidget(self.btn_mushra_save_next)
+        mu_l.addLayout(mu_foot)
+        self.aud_stack.addWidget(mu_page)
+
+        al.addWidget(self.aud_stack)
         lay.addWidget(aud)
 
         # Reveal & Calibrate Action Row
@@ -283,13 +398,233 @@ class BlindCalibrationTab(QWidget):
             + "".join(f"<div style='font-size:12px;color:#5F6368;'>• {pk['left_name']} vs {pk['right_name']} ({pk['reason']})</div>" for pk in picks)
         )
 
+    def set_eval_mode(self, mode: str) -> None:
+        m = "mushra" if str(mode).strip().lower() == "mushra" else "ab"
+        self.eval_mode = m
+        self.btn_mode_ab.setChecked(m == "ab")
+        self.btn_mode_mushra.setChecked(m == "mushra")
+        self.aud_stack.setCurrentIndex(1 if m == "mushra" else 0)
+        if m == "mushra" and self.mushra_trials:
+            self._goto(min(self.cur_idx, len(self.mushra_trials) - 1))
+        elif m == "ab" and self.trials:
+            self._goto(min(self.cur_idx, len(self.trials) - 1))
+
     def _load_from_compare(self) -> None:
         items = self.get_compare_items_fn()
         if len(items) < 2:
             QMessageBox.warning(self, tr("blind.msg_need2_title"), tr("blind.msg_need2_body"))
             return
-        pairs = list(itertools.combinations(items, 2))
-        self._init_trials(pairs)
+        if self.eval_mode == "mushra":
+            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir, seed=42, trial_id="CMP01")
+            self._init_mushra_trials([mt])
+        else:
+            pairs = list(itertools.combinations(items, 2))
+            self._init_trials(pairs)
+
+    def _init_mushra_trials(self, trials_list: List[dict]) -> None:
+        self.mushra_trials = []
+        for tr_obj in trials_list:
+            copy_t = dict(tr_obj)
+            copy_t.setdefault("scores", {st["id"]: 50.0 for st in copy_t.get("stimuli", [])})
+            copy_t["rated"] = bool(tr_obj.get("rated", False))
+            self.mushra_trials.append(copy_t)
+        self.cur_idx = 0
+        self.last_fit = None
+        self.btn_apply.setEnabled(False)
+        self.btn_reveal.setEnabled(False)
+        self.set_eval_mode("mushra")
+        self._refresh_mushra_table(revealed=False)
+        self._goto(0)
+
+    def _refresh_mushra_table(self, revealed: bool) -> None:
+        self.tbl_trials.setRowCount(len(self.mushra_trials))
+        for i, mt in enumerate(self.mushra_trials):
+            n_st = len(mt.get("stimuli") or [])
+            scores = mt.get("scores") or {}
+            if revealed:
+                best_st = max(
+                    [s for s in mt.get("stimuli", []) if not s.get("is_anchor")],
+                    key=lambda s: float(scores.get(s["id"], 0)),
+                    default=None,
+                )
+                a_txt = f"{n_st} stimuli"
+                b_txt = best_st["system"] if best_st else "-"
+                v_txt = f"{float(scores.get(best_st['id'], 0)):.0f}/100" if best_st else "-"
+            else:
+                a_txt = f"MUSHRA ({n_st})"
+                b_txt = mt.get("trial_id", f"T{i+1}")
+                v_txt = "Done" if mt.get("rated") else tr("blind.unvoted")
+            for c, txt in enumerate([f"#{i+1}", a_txt, b_txt, v_txt]):
+                it = QTableWidgetItem(txt)
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                if c == 0:
+                    it.setTextAlignment(Qt.AlignCenter)
+                self.tbl_trials.setItem(i, c, it)
+
+    def _render_current_mushra_sliders(self) -> None:
+        while self.mushra_rows_lay.count():
+            ch = self.mushra_rows_lay.takeAt(0)
+            if ch.widget() is not None:
+                ch.widget().deleteLater()
+        self._mushra_sliders.clear()
+        if not self.mushra_trials or not (0 <= self.cur_idx < len(self.mushra_trials)):
+            self.btn_mushra_ref.setVisible(False)
+            return
+
+        mt = self.mushra_trials[self.cur_idx]
+        self.btn_mushra_ref.setVisible(bool(mt.get("source_path")))
+        scores = mt.setdefault("scores", {})
+        for idx_s, st in enumerate(mt.get("stimuli") or [], start=1):
+            row_w = QWidget()
+            rl = QHBoxLayout(row_w)
+            rl.setContentsMargins(2, 2, 2, 2)
+            rl.setSpacing(8)
+            sid = st["id"]
+            lbl_tag = st.get("blind_label") or f"S{idx_s}"
+            btn_p = QPushButton(f"▶ [{idx_s}] {lbl_tag}")
+            btn_p.setObjectName("TonalBtn")
+            btn_p.setFixedWidth(98)
+            btn_p.clicked.connect(lambda _=False, p=st["path"], n=lbl_tag: self.play_requested.emit(p, n))
+            sl = QSlider(Qt.Horizontal)
+            sl.setRange(0, 100)
+            init_v = int(round(float(scores.get(sid, 50.0))))
+            sl.setValue(init_v)
+            val_lbl = QLabel(f"{init_v}")
+            val_lbl.setFixedWidth(36)
+            val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            val_lbl.setStyleSheet("font-weight: 700; color: #1A73E8;")
+
+            def _on_val(val: int, s_id: str = sid, v_lbl: QLabel = val_lbl, trial_dict: dict = mt) -> None:
+                v_lbl.setText(str(val))
+                trial_dict["scores"][s_id] = float(val)
+                trial_dict["rated"] = True
+                self.btn_reveal.setEnabled(True)
+
+            sl.valueChanged.connect(_on_val)
+            rl.addWidget(btn_p)
+            rl.addWidget(sl, 1)
+            rl.addWidget(val_lbl)
+            self.mushra_rows_lay.addWidget(row_w)
+            self._mushra_sliders[sid] = (sl, val_lbl)
+        self.mushra_rows_lay.addStretch(1)
+
+    def _play_mushra_reference(self) -> None:
+        if not self.mushra_trials or not (0 <= self.cur_idx < len(self.mushra_trials)):
+            return
+        sp = self.mushra_trials[self.cur_idx].get("source_path")
+        if sp:
+            self.play_requested.emit(str(sp), "Open Reference")
+
+    def _save_mushra_and_next(self) -> None:
+        if not self.mushra_trials or not (0 <= self.cur_idx < len(self.mushra_trials)):
+            return
+        self.mushra_trials[self.cur_idx]["rated"] = True
+        self._refresh_mushra_table(revealed=False)
+        if self.cur_idx < len(self.mushra_trials) - 1:
+            self._goto(self.cur_idx + 1)
+        else:
+            self._goto(self.cur_idx)
+
+    def _import_competitor_pack_dialog(self) -> None:
+        ans = QMessageBox.question(
+            self,
+            tr("blind.btn_import_pack"),
+            tr("blind.dlg_import_pack") + "\n\n[Yes] = Directory (ours/ + competitor/)\n[No] = MUSHRA / Blind JSON or CSV file",
+            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
+        )
+        if ans == QMessageBox.Cancel:
+            return
+        if ans == QMessageBox.Yes:
+            p = QFileDialog.getExistingDirectory(self, tr("blind.dlg_import_pack"))
+        else:
+            p, _ = QFileDialog.getOpenFileName(self, tr("blind.dlg_import_pack"), "", "Data (*.json *.csv);;All (*.*)")
+        if p:
+            self.import_competitor_pack_path(p)
+
+    def import_competitor_pack_path(self, path_str: str) -> dict:
+        """Load either a real competitor audio pack dir (MUSHRA) OR a voted MUSHRA/blind file."""
+        pk = import_real_competitor_pack(path_str)
+        kind = pk.get("kind")
+        if kind == "audio_pack_dir":
+            aligned = pk.get("aligned_trials") or []
+            if not aligned:
+                QMessageBox.warning(self, tr("blind.btn_import_pack"), tr("blind.msg_nomatch_body"))
+                return pk
+            built_trials = []
+            for idx_u, utt in enumerate(aligned[:15], start=1):
+                cands = [(p, sn) for sn, p in sorted((utt.get("systems") or {}).items())]
+                built_trials.append(
+                    build_mushra_trial(
+                        cands,
+                        source_path=utt.get("source_path"),
+                        work_dir=self._mushra_tmp_dir,
+                        seed=42 + idx_u * 17,
+                        trial_id=f"PK{idx_u:02d}_{utt.get('utterance_id', '')}",
+                    )
+                )
+            self._init_mushra_trials(built_trials)
+            self.txt_cal.setHtml(
+                f"<p style='color:#137333;font-weight:600;'>{tr('blind.pack_imported_dirs', n=len(built_trials), sys=len(pk.get('system_names') or []))}</p>"
+            )
+            return pk
+
+        if kind == "mushra_json":
+            mt_list = []
+            for idx_t, tr_obj in enumerate(pk.get("trials") or [], start=1):
+                c_obj = dict(tr_obj)
+                c_obj.setdefault("trial_id", f"M{idx_t:02d}")
+                c_obj["rated"] = True
+                mt_list.append(c_obj)
+            if mt_list:
+                self._init_mushra_trials(mt_list)
+                self.btn_reveal.setEnabled(True)
+            self.txt_cal.setHtml(
+                f"<p style='color:#137333;font-weight:600;'>{tr('blind.pack_imported_votes', n=len(pk.get('votes') or []))}</p>"
+            )
+            return pk
+
+        # A/B votes CSV/JSON
+        raw_votes = pk.get("votes") or []
+        self.trials = [
+            {
+                "left_path": a,
+                "left_name": Path(a).name,
+                "right_path": b,
+                "right_name": Path(b).name,
+                "vote": w,
+            }
+            for a, b, w in raw_votes
+        ]
+        self.cur_idx = 0
+        self.set_eval_mode("ab")
+        self._refresh_trials_table(revealed=False)
+        self.btn_reveal.setEnabled(bool(self.trials))
+        self.txt_cal.setHtml(
+            f"<p style='color:#137333;font-weight:600;'>{tr('blind.pack_imported_votes', n=len(self.trials))}</p>"
+        )
+        return pk
+
+    def _export_web_mushra_dialog(self) -> None:
+        pack_dir = QFileDialog.getExistingDirectory(self, tr("blind.dlg_import_pack"))
+        if not pack_dir:
+            return
+        pk = import_real_competitor_pack(pack_dir)
+        sys_dirs = pk.get("system_dirs") or {}
+        if len(sys_dirs) < 2:
+            QMessageBox.warning(self, tr("blind.mushra_export_web"), tr("blind.msg_nomatch_body"))
+            return
+        out_dir = ROOT_DIR / "results" / "mushra_web_pack"
+        res = export_mushra_web_pack(
+            system_dirs=sys_dirs,
+            out_dir=str(out_dir),
+            source_dir=pk.get("source_dir"),
+            ui_lang=get_ui_language(),
+        )
+        QMessageBox.information(
+            self,
+            tr("blind.mushra_export_web"),
+            tr("blind.mushra_web_done", n=res["trial_count"], path=res["html_path"]),
+        )
 
     def import_from_compare_and_start(self) -> bool:
         """Import loaded candidate items silently from CompareTab for 1-click guided bridge."""
@@ -341,6 +676,31 @@ class BlindCalibrationTab(QWidget):
         self._goto(0)
 
     def _goto(self, idx: int) -> None:
+        if self.eval_mode == "mushra":
+            if not self.mushra_trials:
+                return
+            self.cur_idx = max(0, min(len(self.mushra_trials) - 1, idx))
+            mt = self.mushra_trials[self.cur_idx]
+            done_cnt = sum(1 for x in self.mushra_trials if x.get("rated"))
+            self.lbl_q.setText(
+                tr(
+                    "blind.q_status",
+                    cur=self.cur_idx + 1,
+                    total=len(self.mushra_trials),
+                    state=("Done" if mt.get("rated") else tr("blind.q_pending")),
+                    done=done_cnt,
+                )
+            )
+            self.btn_prev.setEnabled(self.cur_idx > 0)
+            self.btn_next.setEnabled(self.cur_idx < len(self.mushra_trials) - 1)
+            self.btn_reveal.setEnabled(done_cnt > 0 or bool(self.mushra_trials))
+            if 0 <= self.cur_idx < self.tbl_trials.rowCount():
+                self.tbl_trials.blockSignals(True)
+                self.tbl_trials.selectRow(self.cur_idx)
+                self.tbl_trials.blockSignals(False)
+            self._render_current_mushra_sliders()
+            return
+
         if not self.trials:
             return
         self.cur_idx = max(0, min(len(self.trials) - 1, idx))
@@ -442,6 +802,57 @@ class BlindCalibrationTab(QWidget):
                 self.tbl_trials.setItem(i, c, it)
 
     def _start_reveal_and_calibrate(self) -> None:
+        if self.eval_mode == "mushra":
+            if not self.mushra_trials:
+                return
+            self._refresh_mushra_table(revealed=True)
+            needed: Dict[str, str] = {}
+            for mt in self.mushra_trials:
+                for st in mt.get("stimuli") or []:
+                    if st.get("is_anchor") or st.get("is_reference"):
+                        continue
+                    rp = str(Path(st["path"]).resolve())
+                    if rp not in self.eval_cache:
+                        needed[rp] = str(st.get("system") or st.get("true_name") or Path(rp).stem)
+            if not needed:
+                self._finish_calibration()
+                return
+            items = [
+                {
+                    "path": p,
+                    "name": name,
+                    "group": name,
+                    "ref_text": None,
+                    "hotwords": None,
+                    "source_path": None,
+                    "target_path": None,
+                    "is_source": False,
+                }
+                for p, name in needed.items()
+            ]
+            self.btn_reveal.setEnabled(False)
+            self.progress.setVisible(True)
+            self.progress.setValue(5)
+            self.txt_cal.setHtml(f"<p style='color:#1A73E8;'>{tr('blind.running_missing')}</p>")
+            lang = self.get_language_fn()
+            ctype = self.get_content_type_fn()
+            run_cfg = copy.deepcopy(self.cfg)
+            run_cfg.setdefault("runtime", {})["language"] = lang
+            run_cfg.setdefault("runtime", {})["content_type"] = ctype
+            self.worker = EvalWorker(
+                run_cfg,
+                items,
+                selected_engines=self.get_engines_fn(),
+                include_source_baseline=False,
+                language=lang,
+                parent=self,
+            )
+            self.worker.progress.connect(lambda p, m: self.progress.setValue(p))
+            self.worker.finished_ok.connect(self._on_missing_eval_done)
+            self.worker.failed.connect(self._on_missing_eval_err)
+            self.worker.start()
+            return
+
         voted = [t for t in self.trials if t["vote"] is not None]
         if not voted:
             return
@@ -508,6 +919,58 @@ class BlindCalibrationTab(QWidget):
         QMessageBox.critical(self, tr("blind.err_title"), err)
 
     def _finish_calibration(self) -> None:
+        if self.eval_mode == "mushra":
+            if not self.mushra_trials:
+                return
+            scr = screen_mushra_assessor(self.mushra_trials)
+            conv = mushra_to_votes_and_mos(self.mushra_trials, tie_margin=5.0)
+            votes_tuples = conv["votes"]
+            fit = fit_weights_from_votes(
+                list(self.eval_cache.values()),
+                votes_tuples,
+                self.cfg,
+                region=str(self.get_language_fn() or "global"),
+                persist=True,
+            )
+            self.last_fit = fit
+            self.btn_apply.setEnabled(True)
+            scr_msg = (
+                tr("blind.mushra_screen_pass", acc=1, tot=1, am=scr.get("anchor_mean") or 0.0)
+                if scr.get("accepted")
+                else tr("blind.mushra_screen_fail", reasons=", ".join(scr.get("reasons") or []))
+            )
+            mos_lines = "".join(
+                f"<li><b>#{row['rank']} {row['name']}</b> — MUSHRA <b>{row['mushra_mean']:.1f}/100</b> (±{row['ci95']:.1f} · MOS {row['mos_5pt']:.2f})</li>"
+                for row in (conv.get("leaderboard") or [])
+            )
+            eng_lines = "".join(
+                tr("blind.res_eng_item", k=k, v=v)
+                for k, v in sorted(fit["eng_accs"].items(), key=lambda x: -x[1])
+            )
+            w_lines = "".join(
+                f"<li>{tr(f'grp.{k}')}：{fit['old_weights'][k]*100:.1f}% → <b style='color:#137333;'>{fit['new_weights'][k]*100:.1f}%</b></li>"
+                for k in fit["new_weights"]
+            )
+            gate_str = "PASS" if fit.get("promoted") else "HOLD"
+            cv_line = tr(
+                "blind.res_cv_line",
+                cv_b=fit.get("cv_before_acc", fit["before_acc"]),
+                cv_a=fit.get("cv_after_acc", fit["after_acc"]),
+                sb=fit.get("srcc_before", 0.0),
+                sa=fit.get("srcc_after", 0.0),
+                ka=fit.get("ktau_after", 0.0),
+                gate=gate_str,
+            )
+            self.txt_cal.setHtml(
+                f"<p><b>{scr_msg}</b></p>"
+                f"<h3 style='color:#202124;'>MUSHRA 0–100 Leaderboard</h3><ul>{mos_lines}</ul>"
+                f"<h3 style='color:#202124;'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
+                f"<h3 style='color:#202124;'>{tr('blind.res_h3')}</h3>"
+                f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}<br>{cv_line}</p>"
+                f"<ul>{w_lines}</ul>"
+            )
+            return
+
         voted = [t for t in self.trials if t["vote"] is not None]
         votes_tuples = [(t["left_path"], t["right_path"], t["vote"]) for t in voted]
 

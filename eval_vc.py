@@ -233,6 +233,7 @@ def main() -> None:
     )
     parser.add_argument("--voip", default=None, choices=list(VOIP_PROFILES.keys()), help="VoIP 实网压缩仿真 (discord_32k 等)")
     parser.add_argument("--whisper-model", default=None, choices=["small", "large-v3-turbo"], help="多语 Whisper 精度档位")
+    parser.add_argument("--no-cache", action="store_true", help="禁用跨轮样本内容哈希缓存，强制全量重新推理")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_cmp = sub.add_parser("compare", help="模式一（原声 vs 多变声）或模式二（多变声 PK）")
@@ -266,6 +267,8 @@ def main() -> None:
         cfg.setdefault("runtime", {})["voip_profile"] = args.voip
     if args.whisper_model:
         cfg.setdefault("runtime", {})["whisper_model"] = args.whisper_model
+    if getattr(args, "no_cache", False):
+        cfg.setdefault("runtime", {})["enable_eval_cache"] = False
 
     if args.cmd == "compare":
         run_compare(args, cfg)

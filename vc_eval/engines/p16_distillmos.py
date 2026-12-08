@@ -18,9 +18,9 @@ class DistillMOSPlugin(BaseEnginePlugin):
         org="Microsoft Research",
         upstream_repo="microsoft/Distill-MOS",
         order=22,
-        default_enabled=False,
+        default_enabled=True,
         languages=("all",),
-        language_badge="旗舰·多语高相关",
+        language_badge="全球高相关",
         source_type="builtin",
         source_label="DistillMOS v7 (Python 包内置权重)",
         repo_id="microsoft/Distill-MOS",
@@ -35,15 +35,23 @@ class DistillMOSPlugin(BaseEnginePlugin):
                 tooltip="微软基于 XLS-R 蒸馏的多语种感知质量模型 (Distill-MOS v7)，在非英语及跨语种变声上与人耳主观 MOS 高度一致。",
             ),
         ),
-        presets=("flagship",),
+        presets=("all", "standard", "fast", "flagship"),
         supports_cuda=True,
         supports_mps=False,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_distillmos import DistillMOSMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = DistillMOSMetric(device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"distillmos|{dev}",
+            lambda: DistillMOSMetric(device=dev),
+            est_mb=320,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             for a, r in zip(ctx.audios, ctx.results):
                 ctx.check_cancel()
@@ -53,7 +61,8 @@ class DistillMOSPlugin(BaseEnginePlugin):
                 if tl:
                     r.timelines["distillmos"] = list(tl)
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

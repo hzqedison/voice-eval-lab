@@ -10,7 +10,10 @@ runtime:
   voip_profile: none      # none | discord_32k | discord_64k | game_voip_24k | tiktok_live_48k
   whisper_model: small    # small (fast default) | large-v3-turbo (high-accuracy multilingual)
   hf_mirror: auto         # auto（直连不通自动切国内 hf-mirror）| mirror | official
-  serial_vram_safe: true  # 串行跑完每个开源引擎后立即释放 GPU/MPS 内存
+  serial_vram_safe: true  # 串行跑完每个开源引擎后立即释放 GPU/MPS 内存（当关闭驻留缓存时生效）
+  model_cache_mode: auto  # auto（按显存自适应 LRU 驻留热缓存）| aggressive | off（每次销毁，最低显存占用）
+  enable_eval_cache: true # 样本内容 SHA-256 评测结果缓存（跨轮对比 0ms 跳过重复计算）
+  parallel_cpu_gpu: true  # 开启 CUDA 时，纯 CPU/ONNX 引擎与 GPU 引擎后台并行重叠执行
   engines:
     utmos: true           # 1. UTMOSv2（东大 VoiceMOS 自然度 · 多语英中日强）
     nisqa: true           # 2. NISQA v2（多维声学：去闷/连贯/底噪/响度 · 全球通用）
@@ -27,8 +30,8 @@ runtime:
     emotion: true         # 13. emotion2vec+（跨语种情感保留与情绪连贯度 · 防棒读）
     singmos: false        # 14. SingMOS-Pro（歌声专项自然度 · 切【唱歌评测】模式自动启用）
     sing_pitch: false     # 15. 歌声宽域音准（65-1100Hz 跑调/八度对齐/破音检测 · 切【唱歌评测】自动启用）
-    distillmos: false     # 16. 微软 DistillMOS（XLS-R 蒸馏跨语种 MOS · 切【旗舰全开】启用）
-    dnsmos_pro: false     # 17. DNSMOS Pro（概率高斯 MOS + 失真方差 · 切【旗舰全开】启用）
+    distillmos: true      # 16. 微软 DistillMOS（XLS-R 蒸馏跨语种 MOS · v0.33 默认推荐晋升，0.2s/SRCC +0.983）
+    dnsmos_pro: true      # 17. DNSMOS Pro（概率高斯 MOS + 失真方差 · v0.33 默认推荐晋升，0.2s/SRCC +0.900）
     speech_bert: false    # 18. SpeechBERTScore（VERSA WavLM 隐层语义咬字 F1 · 切【旗舰全开】启用）
 
 # 4 大能力组综合权重（合计 1.00，避免同质化模型重复计票）

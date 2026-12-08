@@ -62,7 +62,7 @@ _SPLASH_PROC = _launch_fast_splash() if __name__ == "__main__" else None
 # CRITICAL on Windows: import torch BEFORE PySide6 to prevent Qt/CUDA DLL loader deadlock
 import torch  # noqa: E402, F401
 import yaml  # noqa: E402
-from PySide6.QtCore import QEvent, Qt, QUrl  # noqa: E402
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -92,12 +92,7 @@ from vc_eval.gui.session import (  # noqa: E402
     save_user_ui_language_pref,
 )
 from vc_eval.gui.styles import APP_QSS, apply_app_theme  # noqa: E402
-from vc_eval.gui.tab_batch import BatchTab  # noqa: E402
-from vc_eval.gui.tab_blind import BlindCalibrationTab  # noqa: E402
 from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
-from vc_eval.gui.tab_env import EnvModelsTab  # noqa: E402
-from vc_eval.gui.tab_history import HistoryTab  # noqa: E402
-from vc_eval.gui.tab_wizard import TestWizardTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
 from vc_eval.i18n import (  # noqa: E402
     UI_LANGUAGES,
@@ -191,7 +186,8 @@ class VCEvalMainWindow(QMainWindow):
             except Exception:
                 pass
 
-        wiz = getattr(self, "tab_wizard", None)
+        loaded = getattr(self, "_loaded_tabs", {})
+        wiz = loaded.get(5)
         if wiz is not None:
             if getattr(wiz, "_rec_stream", None) is not None:
                 try:
@@ -204,19 +200,19 @@ class VCEvalMainWindow(QMainWindow):
                 except Exception:
                     pass
 
-        for tab_attr, worker_attr, cancel_method in (
-            ("tab_compare", "worker", "request_cancel"),
-            ("tab_batch", "worker", "request_cancel"),
-            ("tab_blind", "worker", "request_cancel"),
-            ("tab_env", "sync_worker", None),
-            ("tab_env", "check_worker", None),
-            ("tab_wizard", "_cap_worker", "request_cancel"),
-            ("tab_wizard", "_fetch_worker", None),
-            ("tab_wizard", "_build_worker", None),
-            ("tab_wizard", "_probe_worker", None),
-            ("tab_wizard", "_blind_worker", None),
+        for idx_tab, worker_attr, cancel_method in (
+            (0, "worker", "request_cancel"),
+            (1, "worker", "request_cancel"),
+            (2, "worker", "request_cancel"),
+            (4, "sync_worker", None),
+            (4, "check_worker", None),
+            (5, "_cap_worker", "request_cancel"),
+            (5, "_fetch_worker", None),
+            (5, "_build_worker", None),
+            (5, "_probe_worker", None),
+            (5, "_blind_worker", None),
         ):
-            tab = getattr(self, tab_attr, None)
+            tab = loaded.get(idx_tab)
             w = getattr(tab, worker_attr, None) if tab is not None else None
             if w is not None and w.isRunning():
                 if cancel_method and hasattr(w, cancel_method):
@@ -352,12 +348,13 @@ class VCEvalMainWindow(QMainWindow):
         tl.addStretch(1)
 
         # Right status pill + global UI language switcher + guide button
-        self.lbl_model_pill = QLabel("")
+        self.lbl_model_pill = QLabel(tr("env.pill_scanning"))
         self.lbl_model_pill.setFixedHeight(26)
         self.lbl_model_pill.setAlignment(Qt.AlignCenter)
+        self.lbl_model_pill.setObjectName("StatusPillWarn")
         self.lbl_model_pill.setCursor(Qt.PointingHandCursor)
         self.lbl_model_pill.mousePressEvent = lambda _e: self._switch_page(4)
-        self._refresh_model_pill()
+        QTimer.singleShot(60, self._refresh_model_pill)
 
         self.cmb_ui_lang = QComboBox()
         self.cmb_ui_lang.setObjectName("TopLangCombo")
@@ -378,31 +375,15 @@ class VCEvalMainWindow(QMainWindow):
         tl.addWidget(btn_guide)
         main_lay.addWidget(topbar)
 
-        # ===== Main Stacked Pages =====
+        # ===== Main Stacked Pages (Lazy-loaded tabs 1..5 for fast startup) =====
         self.stack = QStackedWidget()
         self.tab_compare = CompareTab(self.cfg)
-        self.tab_batch = BatchTab(
-            self.cfg,
-            get_engines_fn=self.tab_compare.get_selected_engines,
-            get_weights_fn=self.tab_compare.get_current_weights,
-            get_language_fn=self.tab_compare.get_language,
-            get_content_type_fn=self.tab_compare.get_content_type,
-            get_voip_profile_fn=self.tab_compare.get_voip_profile,
-            get_whisper_model_fn=self.tab_compare.get_whisper_model,
-        )
-        self.tab_blind = BlindCalibrationTab(
-            self.cfg,
-            get_compare_items_fn=self.tab_compare.get_loaded_vc_items,
-            get_engines_fn=self.tab_compare.get_selected_engines,
-            get_language_fn=self.tab_compare.get_language,
-            get_content_type_fn=self.tab_compare.get_content_type,
-        )
-        self.tab_history = HistoryTab()
-        self.tab_env = EnvModelsTab(self.cfg)
-        self.tab_wizard = TestWizardTab(self.cfg)
+        self._loaded_tabs: dict[int, QWidget] = {0: self.tab_compare}
+        self._pending_blind_results: list = []
 
-        for page in (self.tab_compare, self.tab_batch, self.tab_blind, self.tab_history, self.tab_env, self.tab_wizard):
-            self.stack.addWidget(page)
+        self.stack.addWidget(self.tab_compare)
+        for _idx in range(1, 6):
+            self.stack.addWidget(QWidget())
         main_lay.addWidget(self.stack, 1)
 
         # ===== Minimal Bottom Audio Audition Bar =====
@@ -411,7 +392,7 @@ class VCEvalMainWindow(QMainWindow):
             self.player_bar.set_output_device(self.session.output_device_id)
         main_lay.addWidget(self.player_bar)
 
-        # Cross-page wiring
+        # Always wire Tab 0 (CompareTab) + player bar immediately
         self.tab_compare.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_compare.seek_play_requested.connect(self.player_bar.play_file)
         self.tab_compare.switch_sample_requested.connect(self.player_bar.switch_sample_in_place)
@@ -421,22 +402,107 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_compare.open_blind_requested.connect(self._on_open_blind_from_weights)
         self.tab_compare.weights_changed.connect(self._on_session_weights_changed)
         self.player_bar.position_updated.connect(self.tab_compare.timeline_widget.set_playhead_position)
-        self.player_bar.playback_state_changed.connect(self.tab_blind.on_playback_state_changed)
-        self.tab_blind.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
-        self.tab_blind.toggle_play_requested.connect(self.player_bar.toggle_play)
-        self.tab_wizard.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
-        self.tab_wizard.audio_capture_starting.connect(self.player_bar.stop)
-        self.tab_wizard.send_to_compare_requested.connect(self._on_wizard_send_to_compare)
-        self.tab_wizard.send_to_batch_requested.connect(self._on_wizard_send_to_batch)
-        self.tab_compare.results_updated.connect(self.tab_blind.cache_eval_results)
-        self.tab_compare.results_updated.connect(self._cache_player_loudness)
-        self.tab_compare.history_saved.connect(self.tab_history.refresh)
-        self.tab_batch.results_updated.connect(self.tab_blind.cache_eval_results)
-        self.tab_batch.results_updated.connect(self._cache_player_loudness)
-        self.tab_blind.weights_calibrated.connect(lambda w: self.tab_compare.apply_external_weights(w, source="blind"))
-        self.tab_env.models_changed.connect(self._refresh_model_pill)
+        self.player_bar.playback_state_changed.connect(self._on_player_state_for_blind)
+        self.tab_compare.results_updated.connect(self._on_eval_results_for_blind_and_player)
+        self.tab_compare.history_saved.connect(self._on_history_saved)
 
+        if active_page != 0:
+            self._ensure_page_loaded(active_page)
         self._switch_page(active_page)
+
+    @property
+    def tab_batch(self):
+        return self._ensure_page_loaded(1)
+
+    @property
+    def tab_blind(self):
+        return self._ensure_page_loaded(2)
+
+    @property
+    def tab_history(self):
+        return self._ensure_page_loaded(3)
+
+    @property
+    def tab_env(self):
+        return self._ensure_page_loaded(4)
+
+    @property
+    def tab_wizard(self):
+        return self._ensure_page_loaded(5)
+
+    def _ensure_page_loaded(self, idx: int) -> QWidget:
+        if idx in self._loaded_tabs:
+            return self._loaded_tabs[idx]
+
+        if idx == 1:
+            from vc_eval.gui.tab_batch import BatchTab
+
+            w = BatchTab(
+                self.cfg,
+                get_engines_fn=self.tab_compare.get_selected_engines,
+                get_weights_fn=self.tab_compare.get_current_weights,
+                get_language_fn=self.tab_compare.get_language,
+                get_content_type_fn=self.tab_compare.get_content_type,
+                get_voip_profile_fn=self.tab_compare.get_voip_profile,
+                get_whisper_model_fn=self.tab_compare.get_whisper_model,
+            )
+            w.results_updated.connect(self._on_eval_results_for_blind_and_player)
+        elif idx == 2:
+            from vc_eval.gui.tab_blind import BlindCalibrationTab
+
+            w = BlindCalibrationTab(
+                self.cfg,
+                get_compare_items_fn=self.tab_compare.get_loaded_vc_items,
+                get_engines_fn=self.tab_compare.get_selected_engines,
+                get_language_fn=self.tab_compare.get_language,
+                get_content_type_fn=self.tab_compare.get_content_type,
+            )
+            w.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
+            w.toggle_play_requested.connect(self.player_bar.toggle_play)
+            w.weights_calibrated.connect(lambda nw: self.tab_compare.apply_external_weights(nw, source="blind"))
+            if self._pending_blind_results:
+                w.cache_eval_results(self._pending_blind_results)
+        elif idx == 3:
+            from vc_eval.gui.tab_history import HistoryTab
+
+            w = HistoryTab()
+        elif idx == 4:
+            from vc_eval.gui.tab_env import EnvModelsTab
+
+            w = EnvModelsTab(self.cfg)
+            w.models_changed.connect(self._refresh_model_pill)
+        elif idx == 5:
+            from vc_eval.gui.tab_wizard import TestWizardTab
+
+            w = TestWizardTab(self.cfg)
+            w.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
+            w.audio_capture_starting.connect(self.player_bar.stop)
+            w.send_to_compare_requested.connect(self._on_wizard_send_to_compare)
+            w.send_to_batch_requested.connect(self._on_wizard_send_to_batch)
+        else:
+            return self._loaded_tabs[0]
+
+        placeholder = self.stack.widget(idx)
+        self.stack.insertWidget(idx, w)
+        if placeholder is not None and placeholder is not w:
+            self.stack.removeWidget(placeholder)
+            placeholder.deleteLater()
+        self._loaded_tabs[idx] = w
+        return w
+
+    def _on_eval_results_for_blind_and_player(self, results: list) -> None:
+        self._cache_player_loudness(results)
+        self._pending_blind_results = list(results or [])
+        if 2 in self._loaded_tabs:
+            self._loaded_tabs[2].cache_eval_results(results)
+
+    def _on_player_state_for_blind(self, path: str, playing: bool) -> None:
+        if 2 in self._loaded_tabs:
+            self._loaded_tabs[2].on_playback_state_changed(path, playing)
+
+    def _on_history_saved(self) -> None:
+        if 3 in self._loaded_tabs:
+            self._loaded_tabs[3].refresh()
 
     def _on_session_weights_changed(self, weights: dict, source: str) -> None:
         self.session.active_weights = dict(weights)
@@ -498,10 +564,17 @@ class VCEvalMainWindow(QMainWindow):
         prev_ctype = self.tab_compare.get_content_type()
         prev_speech_lang = self.tab_compare.get_language()
         prev_dev_id = self.player_bar.get_output_device_id()
-        prev_blind_trials = list(self.tab_blind.trials)
-        prev_blind_idx = self.tab_blind.cur_idx
-        prev_blind_cache = dict(self.tab_blind.eval_cache)
-        prev_blind_fit = self.tab_blind.last_fit
+        prev_blind_loaded = 2 in getattr(self, "_loaded_tabs", {})
+        if prev_blind_loaded:
+            prev_blind_trials = list(self.tab_blind.trials)
+            prev_blind_idx = self.tab_blind.cur_idx
+            prev_blind_cache = dict(self.tab_blind.eval_cache)
+            prev_blind_fit = self.tab_blind.last_fit
+        else:
+            prev_blind_trials = []
+            prev_blind_idx = 0
+            prev_blind_cache = {}
+            prev_blind_fit = None
 
         self.session.active_weights = dict(prev_weights)
         self.session.weight_source = prev_w_src
@@ -555,6 +628,7 @@ class VCEvalMainWindow(QMainWindow):
                 self.player_bar.clear_loop_range()
             if hasattr(self, "tab_compare") and getattr(self.tab_compare.timeline_widget, "_loop_range", None) is not None:
                 self.tab_compare.timeline_widget.clear_loop_range()
+        self._ensure_page_loaded(index)
         self.stack.setCurrentIndex(index)
         for i, btn in enumerate(self.nav_btns):
             active = i == index
@@ -578,13 +652,18 @@ class VCEvalMainWindow(QMainWindow):
                 self.player_bar.register_loudness(r.path, float(rms_db))
 
     def _refresh_model_pill(self) -> None:
-        items = inspect_models_status()
-        ready = sum(1 for x in items if x["ready"])
-        total = len(items)
-        key = "top.models_ready" if ready == total else "top.models_missing"
-        self.lbl_model_pill.setText(tr(key, ready=ready, total=total))
-        self.lbl_model_pill.setObjectName("StatusPillReady" if ready == total else "StatusPillWarn")
-        self.lbl_model_pill.style().polish(self.lbl_model_pill)
+        if getattr(self, "_closing", False) or not hasattr(self, "lbl_model_pill"):
+            return
+        try:
+            items = inspect_models_status()
+            ready = sum(1 for x in items if x["ready"])
+            total = len(items)
+            key = "top.models_ready" if ready == total else "top.models_missing"
+            self.lbl_model_pill.setText(tr(key, ready=ready, total=total))
+            self.lbl_model_pill.setObjectName("StatusPillReady" if ready == total else "StatusPillWarn")
+            self.lbl_model_pill.style().polish(self.lbl_model_pill)
+        except Exception:
+            pass
 
     def bring_to_front(self) -> None:
         self.setWindowState((self.windowState() & ~Qt.WindowMinimized) | Qt.WindowActive)

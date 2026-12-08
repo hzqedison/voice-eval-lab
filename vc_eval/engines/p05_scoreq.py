@@ -42,8 +42,15 @@ class SCOREQPlugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_scoreq import SCOREQMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = SCOREQMetric()
+        m, retained = get_or_load_model(
+            "scoreq|cpu",
+            lambda: SCOREQMetric(),
+            est_mb=240,
+            on_gpu=False,
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             for a, r in zip(ctx.audios, ctx.results):
                 ctx.check_cancel()
@@ -52,7 +59,8 @@ class SCOREQPlugin(BaseEnginePlugin):
                 r.raw_metrics.update(out)
                 r.timelines["scoreq"] = list(tl)
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

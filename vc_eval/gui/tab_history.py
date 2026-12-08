@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -49,8 +50,12 @@ class HistoryTab(QWidget):
         title_col.setSpacing(2)
         lbl = QLabel(tr("hist.title"))
         lbl.setObjectName("SectionTitle")
+        lbl.setWordWrap(True)
+        lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         hint = QLabel(tr("hist.hint"))
         hint.setObjectName("SubHint")
+        hint.setWordWrap(True)
+        hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         title_col.addWidget(lbl)
         title_col.addWidget(hint)
 
@@ -108,6 +113,8 @@ class HistoryTab(QWidget):
         self.inp_trend_filter.textChanged.connect(lambda _s: self._render_trend_chart())
         self.lbl_trend_empty = QLabel(tr("hist.trend_empty"))
         self.lbl_trend_empty.setObjectName("SubHint")
+        self.lbl_trend_empty.setWordWrap(True)
+        self.lbl_trend_empty.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.trend_fig = Figure(figsize=(6.4, 3.6), dpi=100)
         self.trend_canvas = FigureCanvasQTAgg(self.trend_fig)
         self.trend_canvas.setMinimumHeight(230)

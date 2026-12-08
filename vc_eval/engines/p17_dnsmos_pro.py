@@ -19,9 +19,9 @@ class DNSMOSProPlugin(BaseEnginePlugin):
         org="KTH (Interspeech)",
         upstream_repo="fcumlin/DNSMOSPro",
         order=52,
-        default_enabled=False,
+        default_enabled=True,
         languages=("all",),
-        language_badge="旗舰·抗噪伪影",
+        language_badge="全球通用",
         source_type="github_file",
         source_label="DNSMOS Pro (GitHub TorchScript)",
         repo_id="fcumlin/DNSMOSPro",
@@ -45,15 +45,24 @@ class DNSMOSProPlugin(BaseEnginePlugin):
                 tooltip="Interspeech DNSMOS Pro 概率质量评估：输出人耳 MOS 均值与预测方差，比传统 P.835 对神经降噪与声码器失真更敏感。",
             ),
         ),
-        presets=("flagship",),
+        presets=("all", "standard", "fast", "flagship"),
         supports_cuda=True,
         supports_mps=False,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_dnsmos_pro import DNSMOSProMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = DNSMOSProMetric(str(get_dnsmos_pro_weight_path()), device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        wp = str(get_dnsmos_pro_weight_path())
+        m, retained = get_or_load_model(
+            f"dnsmos_pro|{dev}|{wp}",
+            lambda: DNSMOSProMetric(wp, device=dev),
+            est_mb=120,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             for a, r in zip(ctx.audios, ctx.results):
                 ctx.check_cancel()
@@ -63,7 +72,8 @@ class DNSMOSProPlugin(BaseEnginePlugin):
                 if tl:
                     r.timelines["dnsmos_pro"] = list(tl)
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

@@ -39,15 +39,23 @@ class UTMOSv2Plugin(BaseEnginePlugin):
                 tooltip="东大 VoiceMOS 冠军自然度模型（4s 确定性滑窗均值），越低越有电音/合成味。",
             ),
         ),
-        presets=("all", "standard", "fast"),
+        presets=("all", "standard"),
         supports_cuda=True,
         supports_mps=False,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_utmos import UTMOSv2Metric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = UTMOSv2Metric(device=ctx.effective_device(self.spec), seed=ctx.seed)
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"utmos|{dev}|{ctx.seed}",
+            lambda: UTMOSv2Metric(device=dev, seed=ctx.seed),
+            est_mb=1350,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             ctx.check_cancel()
             batch_outs = m.evaluate_batch([a.waveform_16k for a in ctx.audios])
@@ -56,7 +64,8 @@ class UTMOSv2Plugin(BaseEnginePlugin):
                 r.raw_metrics.update(out)
                 r.timelines["utmos"] = list(tl)
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

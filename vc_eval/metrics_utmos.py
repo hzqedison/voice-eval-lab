@@ -149,34 +149,39 @@ class UTMOSv2Metric:
             self.model = self.model.to(device)
 
     def evaluate_batch(self, waveforms_16k: List[np.ndarray]) -> List[Dict[str, Any]]:
-        """Evaluate utterances using per-sample batched GPU inference (strictly order-invariant 0.0000 drift)."""
+        """Evaluate all samples in ONE batched GPU forward pass while preserving 0.0000 order invariance."""
+        if not waveforms_16k:
+            return []
         sr = 16000
         outputs: List[Dict[str, Any]] = []
         with _deterministic_utmos_crop(self.model), torch.no_grad():
-            for raw_wav in waveforms_16k:
-                wav = np.asarray(raw_wav, dtype=np.float32).reshape(-1)
-                wins = _extract_active_windows(wav, sr=sr)
-                with tempfile.TemporaryDirectory(prefix="vc_utmos_sample_") as tmpdir:
-                    meta_list: List[Tuple[str, float, float]] = []
+            per_sample_meta: List[List[Tuple[str, float, float]]] = []
+            with tempfile.TemporaryDirectory(prefix="vc_utmos_batch_") as tmpdir:
+                for s_idx, raw_wav in enumerate(waveforms_16k):
+                    wav = np.asarray(raw_wav, dtype=np.float32).reshape(-1)
+                    wins = _extract_active_windows(wav, sr=sr)
+                    s_meta: List[Tuple[str, float, float]] = []
                     for w_idx, (st_s, ed_s, chunk) in enumerate(wins):
-                        fname = f"w{w_idx:03d}.wav"
+                        fname = f"s{s_idx:03d}_w{w_idx:03d}.wav"
                         sf.write(os.path.join(tmpdir, fname), chunk, sr, subtype="PCM_16")
-                        meta_list.append((fname, st_s, ed_s))
+                        s_meta.append((fname, st_s, ed_s))
+                    per_sample_meta.append(s_meta)
 
-                    preds = self.model.predict(
-                        input_dir=tmpdir,
-                        device=self.device,
-                        batch_size=self.batch_size,
-                        num_workers=0,
-                        num_repetitions=1,
-                        remove_silent_section=False,
-                        verbose=False,
-                    )
-                    pred_map = {os.path.basename(str(p["file_path"])): float(p["predicted_mos"]) for p in preds}
+                preds = self.model.predict(
+                    input_dir=tmpdir,
+                    device=self.device,
+                    batch_size=self.batch_size,
+                    num_workers=0,
+                    num_repetitions=1,
+                    remove_silent_section=False,
+                    verbose=False,
+                )
+                pred_map = {os.path.basename(str(p["file_path"])): float(p["predicted_mos"]) for p in preds}
 
+            for s_meta in per_sample_meta:
                 scores: List[float] = []
                 timeline: List[Dict[str, float]] = []
-                for fname, st_s, ed_s in meta_list:
+                for fname, st_s, ed_s in s_meta:
                     sc = pred_map[fname]
                     scores.append(sc)
                     timeline.append({"start": st_s, "end": ed_s, "score": round(sc, 4)})

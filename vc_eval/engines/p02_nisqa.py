@@ -57,10 +57,15 @@ class NISQAv2Plugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_nisqa import NISQAMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = NISQAMetric(
-            str(ROOT_DIR / "vendor" / "NISQA"),
-            weights_path=str(get_nisqa_weight_path("nisqa.tar")),
+        wp = str(get_nisqa_weight_path("nisqa.tar"))
+        m, retained = get_or_load_model(
+            f"nisqa|{wp}",
+            lambda: NISQAMetric(str(ROOT_DIR / "vendor" / "NISQA"), weights_path=wp),
+            est_mb=220,
+            on_gpu=ctx.effective_device(self.spec).startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
         )
         try:
             nmap = m.evaluate_batch([a.wav48k_path for a in ctx.audios])
@@ -69,7 +74,8 @@ class NISQAv2Plugin(BaseEnginePlugin):
                 if key in nmap:
                     r.raw_metrics.update(nmap[key])
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

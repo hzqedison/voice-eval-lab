@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.32.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.32.0")
+        # 1. Version 0.33.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.33.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.32.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.32.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.33.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.33.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -862,20 +862,20 @@ class TestVCEvalCore(unittest.TestCase):
             cfg_copy["runtime"].pop("engines", None)
             tab = CompareTab(cfg_copy)
 
-            # Chinese mode: 12/12 optimal, FunASR enabled+checked, Whisper enabled+unchecked
-            self.assertIn("12/12", tab.sec_engines.btn_header.text())
+            # Chinese mode: 14/14 optimal (with promoted DistillMOS + DNSMOS Pro), FunASR enabled+checked, Whisper enabled+unchecked
+            self.assertIn("14/14", tab.sec_engines.btn_header.text())
             self.assertTrue(tab.engine_checks["asr"].isEnabled())
             self.assertTrue(tab.engine_checks["asr"].isChecked())
             self.assertTrue(tab.engine_checks["whisper"].isEnabled())
             self.assertFalse(tab.engine_checks["whisper"].isChecked())
 
-            # Switch Speech Lang to English -> 12/12 optimal, FunASR unchecked+disabled, Whisper enabled+checked
+            # Switch Speech Lang to English -> 14/14 optimal, FunASR unchecked+disabled, Whisper enabled+checked
             en_idx = tab.cmb_lang.findData("en")
             self.assertGreaterEqual(en_idx, 0)
             tab.cmb_lang.setCurrentIndex(en_idx)
             app.processEvents()
 
-            self.assertIn("12/12", tab.sec_engines.btn_header.text())
+            self.assertIn("14/14", tab.sec_engines.btn_header.text())
             self.assertFalse(tab.engine_checks["asr"].isEnabled())
             self.assertFalse(tab.engine_checks["asr"].isChecked())
             self.assertTrue(tab.engine_checks["whisper"].isEnabled())
@@ -3203,11 +3203,11 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertIn(k, keys)
             self.assertIsNotNone(get_plugin(k))
 
-        # Tiered presets: 'all' stays 12 fast core engines; 'flagship' adds DistillMOS + DNSMOS Pro + SpeechBERTScore
+        # Tiered presets (v0.33): DistillMOS & DNSMOS Pro promoted into 'all'/'standard'/'fast'; 'flagship' adds SpeechBERTScore
         std_zh = get_default_engines_for_language("zh", preset="all", content_type="speech")
         flg_zh = get_default_engines_for_language("zh", preset="flagship", content_type="speech")
-        self.assertFalse(std_zh["distillmos"])
-        self.assertFalse(std_zh["dnsmos_pro"])
+        self.assertTrue(std_zh["distillmos"])
+        self.assertTrue(std_zh["dnsmos_pro"])
         self.assertFalse(std_zh["speech_bert"])
         self.assertTrue(flg_zh["distillmos"])
         self.assertTrue(flg_zh["dnsmos_pro"])
@@ -3585,6 +3585,235 @@ class TestVCEvalCore(unittest.TestCase):
                 win.close()
             finally:
                 set_ui_language(prev_ui)
+
+    def test_v0330_runtime_cache_parallel_and_fast_preset(self) -> None:
+        """v0.33.0: VRAM-aware LRU model cache, EvalResultHashCache, CPU/GPU parallel safety & Fast-5 preset."""
+        import copy
+        from vc_eval.engines import get_default_engines_for_language
+        from vc_eval.runtime_cache import (
+            EvalResultHashCache,
+            ModelResidentCache,
+            build_eval_cache_key,
+            compute_audio_digest,
+            get_resident_budget,
+        )
+
+        # 1. Promoted default 14 speech engines + 5-engine fast screen preset
+        rec_zh = get_default_engines_for_language("zh", preset="all", content_type="speech")
+        self.assertEqual(sum(1 for v in rec_zh.values() if v), 14)
+        self.assertTrue(rec_zh["distillmos"])
+        self.assertTrue(rec_zh["dnsmos_pro"])
+
+        fast_zh = get_default_engines_for_language("zh", preset="fast", content_type="speech")
+        enabled_fast = {k for k, v in fast_zh.items() if v}
+        self.assertEqual(enabled_fast, {"distillmos", "nisqa", "audiobox", "dnsmos_pro", "speaker"})
+
+        # 2. VRAM budget tiers & LRU eviction
+        self.assertEqual(get_resident_budget("auto", vram_gb=12.0)["max_gpu_models"], 6)
+        self.assertEqual(get_resident_budget("auto", vram_gb=8.0)["max_gpu_models"], 3)
+        self.assertEqual(get_resident_budget("auto", vram_gb=4.0)["max_gpu_models"], 0)
+        self.assertEqual(get_resident_budget("off", vram_gb=12.0)["mode"], "off")
+
+        rc = ModelResidentCache()
+        loads = {"n": 0}
+        def _loader(tag: str):
+            loads["n"] += 1
+            return {"tag": tag}
+
+        m1, ret1 = rc.get_or_load("cpu_a", lambda: _loader("a"), est_mb=300, on_gpu=False, mode="auto")
+        m1_again, ret1_b = rc.get_or_load("cpu_a", lambda: _loader("a2"), est_mb=300, on_gpu=False, mode="auto")
+        self.assertTrue(ret1 and ret1_b)
+        self.assertIs(m1, m1_again)
+        self.assertEqual(loads["n"], 1)
+
+        m_off, ret_off = rc.get_or_load("cpu_b", lambda: _loader("b"), est_mb=300, on_gpu=False, mode="off")
+        self.assertFalse(ret_off)
+        self.assertEqual(loads["n"], 2)
+        rc.clear()
+
+        # 3. Persistent EvalResultHashCache roundtrip + isolation between reference-free and source-dependent keys
+        w1 = (0.2 * np.sin(2 * np.pi * 180.0 * np.linspace(0, 1.0, 16000, endpoint=False))).astype(np.float32)
+        d1 = compute_audio_digest(w1)
+        k_free1 = build_eval_cache_key("distillmos", d1, voip_profile="none")
+        k_free2 = build_eval_cache_key("distillmos", d1, voip_profile="discord_32k")
+        k_src1 = build_eval_cache_key("wavlm_sv", d1, source_digest="src_aaa")
+        k_src2 = build_eval_cache_key("wavlm_sv", d1, source_digest="src_bbb")
+        self.assertNotEqual(k_free1, k_free2)
+        self.assertNotEqual(k_src1, k_src2)
+
+        with tempfile.TemporaryDirectory() as td:
+            hc = EvalResultHashCache(cache_file=Path(td) / "eval_cache.json")
+            hc.store(k_free1, {"raw_metrics": {"distillmos_mos": 4.123}, "timelines": {"distillmos": []}}, flush=True)
+            hc2 = EvalResultHashCache(cache_file=Path(td) / "eval_cache.json")
+            hit = hc2.lookup(k_free1)
+            self.assertIsNotNone(hit)
+            self.assertAlmostEqual(hit["raw_metrics"]["distillmos_mos"], 4.123, places=3)
+
+            # Verify config.yaml runtime performance flags
+            cfg_copy = copy.deepcopy(self.cfg)
+            self.assertIn("model_cache_mode", cfg_copy.get("runtime", {}))
+            self.assertTrue(cfg_copy.get("runtime", {}).get("enable_eval_cache", False))
+            self.assertTrue(cfg_copy.get("runtime", {}).get("parallel_cpu_gpu", False))
+
+    def test_v0330_mushra_anchor_screening_web_and_pack_evolution(self) -> None:
+        """v0.33.0: ITU-R BS.1534 MUSHRA 3.5kHz anchor, assessor screening, Web MUSHRA & competitor pack evolution."""
+        import soundfile as sf
+        from vc_eval.blind_web import analyze_mushra_web_results, export_mushra_web_pack
+        from vc_eval.mushra import (
+            build_mushra_trial,
+            generate_mushra_low_anchor,
+            import_real_competitor_pack,
+            mushra_to_votes_and_mos,
+            screen_mushra_assessor,
+        )
+
+        sr = 24000
+        t = np.linspace(0, 1.5, int(1.5 * sr), endpoint=False)
+        sig = (0.20 * np.sin(2 * np.pi * 220.0 * t) + 0.15 * np.sin(2 * np.pi * 6200.0 * t)).astype(np.float32)
+        anch = generate_mushra_low_anchor(sig, sr=sr, cutoff_hz=3500.0)
+        # Verify high-band 6.2kHz energy heavily attenuated in 3.5kHz anchor
+        spec_orig = np.abs(np.fft.rfft(sig))
+        spec_anch = np.abs(np.fft.rfft(anch))
+        freqs = np.fft.rfftfreq(len(sig), d=1.0 / sr)
+        hi = freqs > 5000.0
+        self.assertLess(float(np.mean(spec_anch[hi] ** 2)), float(np.mean(spec_orig[hi] ** 2)) * 0.05)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for sname, sdir in [("Ours", root / "Ours"), ("CompA", root / "CompA"), ("source", root / "source")]:
+                sdir.mkdir(parents=True, exist_ok=True)
+                sf.write(str(sdir / "utt01.wav"), sig * (0.95 if sname != "CompA" else 0.70), sr)
+
+            pk = import_real_competitor_pack(root)
+            self.assertEqual(pk["kind"], "audio_pack_dir")
+            self.assertEqual(pk["trial_count"], 1)
+            self.assertIsNotNone(pk["source_dir"])
+
+            built = build_mushra_trial(
+                [(str(root / "Ours" / "utt01.wav"), "Ours"), (str(root / "CompA" / "utt01.wav"), "CompA")],
+                source_path=str(root / "source" / "utt01.wav"),
+                work_dir=root / "work",
+                seed=7,
+            )
+            stims = built["stimuli"]
+            self.assertEqual(len(stims), 4)  # Ours, CompA, Hidden Ref, Hidden 3.5kHz Anchor
+
+            # Good assessor screening passes; bad assessor (anchor=85 or ref=40) rejected
+            good_scores = {}
+            bad_scores = {}
+            for st in stims:
+                if st["is_anchor"]:
+                    good_scores[st["id"]] = 18.0
+                    bad_scores[st["id"]] = 85.0
+                elif st["is_reference"]:
+                    good_scores[st["id"]] = 96.0
+                    bad_scores[st["id"]] = 35.0
+                elif st["system"] == "Ours":
+                    good_scores[st["id"]] = 82.0
+                    bad_scores[st["id"]] = 80.0
+                else:
+                    good_scores[st["id"]] = 55.0
+                    bad_scores[st["id"]] = 78.0
+
+            scr_good = screen_mushra_assessor([{"stimuli": stims, "scores": good_scores}])
+            scr_bad = screen_mushra_assessor([{"stimuli": stims, "scores": bad_scores}])
+            self.assertTrue(scr_good["accepted"])
+            self.assertFalse(scr_bad["accepted"])
+
+            conv = mushra_to_votes_and_mos([{"stimuli": stims, "scores": good_scores}])
+            self.assertEqual(conv["votes_by_system"], [("Ours", "CompA", "A")] if stims[0]["system"] == "Ours" or conv["votes_by_system"][0][0] == "Ours" else [("CompA", "Ours", "B")])
+            self.assertGreater(conv["system_mos"]["Ours"]["mushra_mean"], conv["system_mos"]["CompA"]["mushra_mean"])
+
+            # Export Web MUSHRA pack & analyze results (confirming bad rater filtered)
+            web_dir = root / "web_mushra"
+            exp = export_mushra_web_pack(
+                {"Ours": str(root / "Ours"), "CompA": str(root / "CompA")},
+                str(web_dir),
+                source_dir=str(root / "source"),
+            )
+            self.assertTrue(Path(exp["html_path"]).is_file())
+            key_doc = json.loads(Path(exp["key_path"]).read_text(encoding="utf-8"))
+            tid = key_doc["trials"][0]["trial_id"]
+            stims_web = key_doc["trials"][0]["stimuli"]
+
+            def _make_sub(ok: bool) -> dict:
+                sc = {}
+                for st in stims_web:
+                    if st["is_anchor"]:
+                        sc[st["id"]] = 15.0 if ok else 88.0
+                    elif st["is_reference"]:
+                        sc[st["id"]] = 95.0 if ok else 30.0
+                    elif st["system"] == "Ours":
+                        sc[st["id"]] = 84.0
+                    else:
+                        sc[st["id"]] = 52.0
+                return {"ratings": [{"trial_id": tid, "scores": sc}]}
+
+            f_ok = root / "sub_ok.json"
+            f_bad = root / "sub_bad.json"
+            f_ok.write_text(json.dumps(_make_sub(True)), encoding="utf-8")
+            f_bad.write_text(json.dumps(_make_sub(False)), encoding="utf-8")
+            ana = analyze_mushra_web_results(exp["key_path"], [str(f_ok), str(f_bad)], out_dir=str(root / "web_ana"))
+            self.assertEqual(ana["valid_participants"], 1)
+            self.assertEqual(ana["filtered_assessors"], 1)
+            self.assertEqual(ana["mushra_leaderboard"][0]["name"], "Ours")
+
+    def test_v0330_lazy_gui_transposed_matrix_and_1280x720_zero_overflow(self) -> None:
+        """v0.33.0: Lazy tab loading, EnginePickerDialog, Vertical Matrix, Env filters, MUSHRA GUI & 1280x720 4-lang fit."""
+        import copy
+        from PySide6.QtWidgets import QApplication
+        import gui_app as gui_mod
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                # 1. Verify lazy startup only built CompareTab (index 0)
+                self.assertEqual(set(win._loaded_tabs.keys()), {0})
+
+                # 2. Verify Transposed Vertical Matrix + EnginePickerDialog in CompareTab
+                ct = win.tab_compare
+                r1 = _make_sample("ModelA", 4.1, 0.05)
+                r2 = _make_sample("ModelB", 3.6, 0.12)
+                r1.engine_scores["distillmos"] = 4.35
+                r2.engine_scores["distillmos"] = 3.20
+                ct._on_finished([r1, r2], save_history=False)
+                self.assertTrue(ct._eng_matrix_vertical)
+                self.assertEqual(ct.tbl_eng.columnCount(), 4)  # Metric | ModelA | ModelB | Spread Δ
+                ct._toggle_eng_matrix_orientation()
+                self.assertFalse(ct._eng_matrix_vertical)
+                ct._toggle_eng_matrix_orientation()
+                self.assertTrue(hasattr(ct, "engine_picker_dlg"))
+
+                # 3. Verify all 6 tabs fit <= 1250px minimumSizeHint width across all 4 UI languages
+                for idx, name in [(0, "Compare"), (1, "Batch"), (2, "Blind"), (3, "History"), (4, "Models"), (5, "Wizard")]:
+                    win._switch_page(idx)
+                    app.processEvents()
+                    mh = win.stack.widget(idx).minimumSizeHint()
+                    self.assertLessEqual(
+                        mh.width(),
+                        1250,
+                        f"Horizontal overflow at 1280x720 on lang={lang}, tab={name}: minWidth={mh.width()}",
+                    )
+
+                # 4. Verify MUSHRA toggle & Env filter pills
+                win.tab_blind.set_eval_mode("mushra")
+                self.assertEqual(win.tab_blind.aud_stack.currentIndex(), 1)
+                win.tab_env._set_model_filter("missing")
+                self.assertEqual(win.tab_env._env_filter, "missing")
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

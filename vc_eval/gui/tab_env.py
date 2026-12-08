@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -326,21 +327,23 @@ class EnvModelsTab(QWidget):
 
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(14)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(10)
 
-        # Top Environment, Mirror & Repo Update Card
+        # Top Environment, Mirror & Repo Update Card (compacted for 720p viewports)
         hw_card = QFrame()
         hw_card.setObjectName("SubtleCard")
         hl = QVBoxLayout(hw_card)
-        hl.setContentsMargins(16, 14, 16, 14)
-        hl.setSpacing(8)
+        hl.setContentsMargins(14, 10, 14, 10)
+        hl.setSpacing(6)
 
         top_hdr = QHBoxLayout()
         t = QLabel(tr("env.card_title"))
         t.setObjectName("SectionTitle")
         self.lbl_repo = QLabel(tr("env.repo_idle"))
         self.lbl_repo.setObjectName("SubHint")
+        self.lbl_repo.setWordWrap(True)
+        self.lbl_repo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.btn_pull_repo = QPushButton(tr("env.btn_pull"))
         self.btn_pull_repo.setObjectName("TonalBtn")
         self.btn_pull_repo.setVisible(False)
@@ -353,12 +356,17 @@ class EnvModelsTab(QWidget):
         top_hdr.addWidget(self.btn_guide)
 
         self.lbl_hw = QLabel("")
-        self.lbl_hw.setStyleSheet("color: #5F6368; line-height: 1.5; background: transparent;")
+        self.lbl_hw.setStyleSheet("color: #5F6368; line-height: 1.4; background: transparent;")
         self.lbl_hw.setWordWrap(True)
+        self.lbl_hw.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
+        # Mirror + Whisper Turbo (compact grid so EN 1280x720 has zero horizontal overflow)
         m_row = QHBoxLayout()
+        m_row.setSpacing(8)
         m_row.addWidget(QLabel(tr("env.mirror_label")))
         self.cmb_mirror = QComboBox()
+        self.cmb_mirror.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_mirror.setMinimumContentsLength(10)
         self.cmb_mirror.addItem(tr("env.mirror_auto"), "auto")
         self.cmb_mirror.addItem(tr("env.mirror_cn"), "mirror")
         self.cmb_mirror.addItem(tr("env.mirror_official"), "official")
@@ -373,10 +381,27 @@ class EnvModelsTab(QWidget):
         m_row.addWidget(self.cmb_mirror, 1)
         m_row.addWidget(btn_apply_m)
 
+        turbo_row = QHBoxLayout()
+        turbo_row.setSpacing(8)
+        lbl_t = QLabel(tr("env.turbo_lbl"))
+        lbl_t.setStyleSheet("font-weight: 600; color: #3C4043;")
+        self.lbl_turbo_status = QLabel(tr("env.turbo_missing"))
+        self.lbl_turbo_status.setObjectName("SubHint")
+        self.lbl_turbo_status.setWordWrap(True)
+        self.lbl_turbo_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.btn_dl_turbo = QPushButton(tr("env.btn_turbo_dl"))
+        self.btn_dl_turbo.setObjectName("MiniBtn")
+        self.btn_dl_turbo.clicked.connect(self._start_download_turbo)
+        turbo_row.addWidget(lbl_t)
+        turbo_row.addWidget(self.lbl_turbo_status, 1)
+        turbo_row.addWidget(self.btn_dl_turbo)
+
         util_row = QHBoxLayout()
         util_row.setSpacing(8)
         self.chk_lang_only = QCheckBox(tr("env.chk_lang_only"))
         self.chk_lang_only.setChecked(False)
+        self.chk_lang_only.setMinimumWidth(140)
+        self.chk_lang_only.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.btn_export_pack = QPushButton(tr("env.btn_export_pack"))
         self.btn_export_pack.setObjectName("MiniBtn")
         self.btn_export_pack.clicked.connect(self._export_pack)
@@ -387,37 +412,26 @@ class EnvModelsTab(QWidget):
         self.btn_copy_diag.setObjectName("TonalBtn")
         self.btn_copy_diag.clicked.connect(self._copy_diag_log)
 
-        util_row.addWidget(self.chk_lang_only)
-        util_row.addStretch(1)
+        util_row.addWidget(self.chk_lang_only, 1)
         util_row.addWidget(self.btn_export_pack)
         util_row.addWidget(self.btn_import_pack)
         util_row.addWidget(self.btn_copy_diag)
 
-        turbo_row = QHBoxLayout()
-        turbo_row.setSpacing(8)
-        lbl_t = QLabel(tr("env.turbo_lbl"))
-        lbl_t.setStyleSheet("font-weight: 600; color: #3C4043;")
-        self.lbl_turbo_status = QLabel(tr("env.turbo_missing"))
-        self.lbl_turbo_status.setObjectName("SubHint")
-        self.btn_dl_turbo = QPushButton(tr("env.btn_turbo_dl"))
-        self.btn_dl_turbo.setObjectName("MiniBtn")
-        self.btn_dl_turbo.clicked.connect(self._start_download_turbo)
-        turbo_row.addWidget(lbl_t)
-        turbo_row.addWidget(self.lbl_turbo_status, 1)
-        turbo_row.addWidget(self.btn_dl_turbo)
-
         hl.addLayout(top_hdr)
         hl.addWidget(self.lbl_hw)
         hl.addLayout(m_row)
-        hl.addLayout(util_row)
         hl.addLayout(turbo_row)
+        hl.addLayout(util_row)
         lay.addWidget(hw_card)
 
-        # Model Status Table Toolbar
+        # Model Status Table Toolbar + Category Filter Pills
+        self._env_filter = "all"
         act = QHBoxLayout()
         act.setSpacing(8)
         lbl_m = QLabel(tr("env.sec_models"))
         lbl_m.setObjectName("SectionTitle")
+        lbl_m.setWordWrap(True)
+        lbl_m.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
         btn_open_cache = QPushButton(tr("env.btn_open_cache"))
         btn_open_cache.setObjectName("MiniBtn")
@@ -433,7 +447,7 @@ class EnvModelsTab(QWidget):
 
         self.btn_sync = QPushButton(tr("env.btn_sync"))
         self.btn_sync.setObjectName("PrimaryBtn")
-        self.btn_sync.setFixedHeight(34)
+        self.btn_sync.setFixedHeight(32)
         self.btn_sync.clicked.connect(self._start_sync)
 
         act.addWidget(lbl_m, 1)
@@ -443,10 +457,31 @@ class EnvModelsTab(QWidget):
         act.addWidget(self.btn_sync)
         lay.addLayout(act)
 
+        flt_row = QHBoxLayout()
+        flt_row.setSpacing(6)
+        self._flt_btns: Dict[str, QPushButton] = {}
+        for fk, f_i18n in (
+            ("all", "env.flt_all"),
+            ("core", "env.flt_core"),
+            ("flagship", "env.flt_flagship"),
+            ("missing", "env.flt_missing"),
+        ):
+            fb = QPushButton(tr(f_i18n, n=0))
+            fb.setCheckable(True)
+            fb.setChecked(fk == "all")
+            fb.setObjectName("TonalBtn" if fk == "all" else "MiniBtn")
+            fb.clicked.connect(lambda _=False, key=fk: self._set_model_filter(key))
+            self._flt_btns[fk] = fb
+            flt_row.addWidget(fb)
+        flt_row.addStretch(1)
+        lay.addLayout(flt_row)
+
         self.progress = QProgressBar()
         self.progress.setVisible(False)
         self.lbl_prog = QLabel("")
         self.lbl_prog.setObjectName("SubHint")
+        self.lbl_prog.setWordWrap(True)
+        self.lbl_prog.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         lay.addWidget(self.progress)
         lay.addWidget(self.lbl_prog)
 
@@ -483,13 +518,25 @@ class EnvModelsTab(QWidget):
                 self.btn_dl_turbo.setEnabled(True)
 
         self.table.setRowCount(len(items))
+        self._model_row_meta: List[Tuple[str, bool, bool]] = []  # (key, is_flagship_or_singing, ready)
         ready_cnt = 0
+        core_cnt = 0
+        flg_cnt = 0
+        miss_cnt = 0
         updatable_cnt = 0
 
         for i, it in enumerate(items):
             key = it["key"]
+            is_flg = key in {"speech_bert", "singmos", "sing_pitch"}
             if it["ready"]:
                 ready_cnt += 1
+            else:
+                miss_cnt += 1
+            if is_flg:
+                flg_cnt += 1
+            else:
+                core_cnt += 1
+            self._model_row_meta.append((key, is_flg, bool(it["ready"])))
             st_txt = tr("env.st_ready") if it["ready"] else tr("env.st_missing")
             loc_ver = manifest.get(key, {}).get("local_version", "-")
             e_name, lang_badge, e_source = tr_engine_meta(key, it["name"], it.get("language_badge", "全球通用"), it["source"])
@@ -531,7 +578,33 @@ class EnvModelsTab(QWidget):
             if updatable_cnt:
                 extra += f" · +{updatable_cnt} updates"
         self.lbl_prog.setText(tr("env.prog_summary", ready=ready_cnt, total=len(items), extra=extra))
+        if hasattr(self, "_flt_btns"):
+            self._flt_btns["all"].setText(tr("env.flt_all", n=len(items)))
+            self._flt_btns["core"].setText(tr("env.flt_core", n=core_cnt))
+            self._flt_btns["flagship"].setText(tr("env.flt_flagship", n=flg_cnt))
+            self._flt_btns["missing"].setText(tr("env.flt_missing", n=miss_cnt))
+            self._apply_model_filter()
         self.models_changed.emit()
+
+    def _set_model_filter(self, key: str) -> None:
+        self._env_filter = key
+        for fk, fb in self._flt_btns.items():
+            fb.setChecked(fk == key)
+            fb.setObjectName("TonalBtn" if fk == key else "MiniBtn")
+            fb.style().polish(fb)
+        self._apply_model_filter()
+
+    def _apply_model_filter(self) -> None:
+        flt = getattr(self, "_env_filter", "all")
+        for row_idx, (_k, is_flg, is_ready) in enumerate(getattr(self, "_model_row_meta", [])):
+            show = True
+            if flt == "core":
+                show = not is_flg
+            elif flt == "flagship":
+                show = is_flg
+            elif flt == "missing":
+                show = not is_ready
+            self.table.setRowHidden(row_idx, not show)
 
     def _open_cache_dir(self) -> None:
         open_in_file_manager(MODELS_CACHE_DIR)

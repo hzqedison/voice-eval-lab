@@ -59,8 +59,16 @@ class WavLMSVPlugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_wavlm_sv import WavLMSpeakerMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = WavLMSpeakerMetric(device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"wavlm_sv|{dev}",
+            lambda: WavLMSpeakerMetric(device=dev),
+            est_mb=460,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             emb_cache: Dict[str, Optional[np.ndarray]] = {}
             for it in ctx.eval_items:
@@ -79,7 +87,8 @@ class WavLMSVPlugin(BaseEnginePlugin):
                 tgt_emb = emb_cache.get(tgt_p) if (tgt_p and not r.is_source) else None
                 r.raw_metrics.update(m.evaluate(a.waveform_16k, src_emb=src_emb, tgt_emb=tgt_emb))
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

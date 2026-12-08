@@ -66,14 +66,18 @@ def get_default_engines_for_language(
     for p in get_all_plugins():
         k = p.spec.key
         if is_singing:
-            in_preset = k not in {"nisqa_tts", "authenticity", "distillmos", "dnsmos_pro"}
+            in_preset = k not in {"nisqa_tts", "authenticity", "distillmos", "dnsmos_pro", "speech_bert"}
         elif preset == "flagship":
             in_preset = p.spec.presets != ("singing",)
+        elif preset == "fast":
+            in_preset = "fast" in p.spec.presets
+        elif preset == "standard":
+            in_preset = "standard" in p.spec.presets
         else:
             if p.spec.presets == ("singing",) or p.spec.presets == ("flagship",):
                 in_preset = False
             else:
-                in_preset = (preset == "all") or (preset in p.spec.presets)
+                in_preset = True
 
         # Language-specific ASR routing:
         # - zh uses FunASR Paraformer-zh by default (whisper optional / off by default to avoid double ASR)
@@ -84,6 +88,9 @@ def get_default_engines_for_language(
             lang_ok = lang != "zh"
         else:
             lang_ok = p.spec.supports_language(lang)
+        # Fast screen preset skips slow ASR models to guarantee ~3-5s turnaround
+        if preset == "fast" and k in {"asr", "whisper"}:
+            in_preset = False
         out[k] = bool(in_preset and lang_ok)
     return out
 

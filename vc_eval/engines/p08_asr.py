@@ -35,21 +35,34 @@ class FunASRZhPlugin(BaseEnginePlugin):
                 tooltip="达摩院 Paraformer-zh 中文识别字错率映射分（仅中文语境启用，支持热词），吞字越少分越高。",
             ),
         ),
-        presets=("all", "standard", "fast"),
+        presets=("all", "standard"),
         supports_cuda=True,
         supports_mps=False,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_asr import FunASRMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = FunASRMetric(device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"asr|{dev}",
+            lambda: FunASRMetric(device=dev),
+            est_mb=1200,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             auto_src_ref: Optional[str] = None
             for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
                 ctx.check_cancel()
                 manual_ref = (it.get("ref_text") or "").strip() or None
-                eff_ref = manual_ref or (auto_src_ref if (not r.is_source and auto_src_ref) else None)
+                eff_ref = manual_ref or (
+                    auto_src_ref
+                    or ((it.get("_auto_src_ref") or "").strip() or None)
+                    if not r.is_source
+                    else None
+                )
                 asr_out = m.evaluate(
                     a.wav16k_path,
                     ref_text=eff_ref,
@@ -63,7 +76,8 @@ class FunASRZhPlugin(BaseEnginePlugin):
                 if not manual_ref and eff_ref:
                     r.raw_metrics["asr_ref_mode"] = "source_asr"
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         cer = result.raw_metrics.get("asr_cer")

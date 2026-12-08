@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -145,8 +146,8 @@ class CompareTab(QWidget):
         # ================= LEFT SIDEBAR (Scrollable Controls + Permanent Sticky Footer) =================
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setMinimumWidth(416)
-        sidebar.setMaximumWidth(455)
+        sidebar.setMinimumWidth(380)
+        sidebar.setMaximumWidth(445)
         self._sidebar = sidebar
         side_root = QVBoxLayout(sidebar)
         side_root.setContentsMargins(0, 0, 0, 0)
@@ -263,77 +264,126 @@ class CompareTab(QWidget):
         self.sec_text.body_layout.addWidget(self.inp_hotwords)
         ctrl_lay.addWidget(self.sec_text)
 
-        # 5. Collapsible Drawer: Dynamically discovered N Open-Source Engines (with ASR language guard)
+        # 5. Compact Collapsible Drawer: Presets + Categorized 18-Engine Picker Dialog + VoIP/Whisper
         plugins = get_all_plugins()
         self.sec_engines = CollapsibleSection(tr("cmp.sec_engines", checked=0, total=len(plugins)), expanded=False)
-        preset_row = QHBoxLayout()
-        preset_row.setSpacing(6)
-        btn_all = QPushButton(tr("cmp.preset_all"))
+
+        preset_grid = QGridLayout()
+        preset_grid.setSpacing(6)
+        btn_all = QPushButton(tr("cmp.preset_rec14"))
         btn_all.setObjectName("MiniBtn")
         btn_all.clicked.connect(lambda: self._select_preset("all"))
-        btn_flagship = QPushButton(tr("cmp.preset_flagship"))
+        btn_flagship = QPushButton(tr("cmp.preset_flg15"))
         btn_flagship.setObjectName("TonalBtn")
         btn_flagship.clicked.connect(lambda: self._select_preset("flagship"))
-        btn_std = QPushButton(tr("cmp.preset_std"))
-        btn_std.setObjectName("MiniBtn")
-        btn_std.clicked.connect(lambda: self._select_preset("standard"))
-        btn_fast = QPushButton(tr("cmp.preset_fast"))
+        btn_fast = QPushButton(tr("cmp.preset_fast5"))
         btn_fast.setObjectName("MiniBtn")
         btn_fast.clicked.connect(lambda: self._select_preset("fast"))
-        preset_row.addWidget(btn_all)
-        preset_row.addWidget(btn_flagship)
-        preset_row.addWidget(btn_std)
-        preset_row.addWidget(btn_fast)
-        preset_row.addStretch(1)
-        self.sec_engines.body_layout.addLayout(preset_row)
+        btn_std = QPushButton(tr("cmp.preset_std8"))
+        btn_std.setObjectName("MiniBtn")
+        btn_std.clicked.connect(lambda: self._select_preset("standard"))
+        preset_grid.addWidget(btn_all, 0, 0)
+        preset_grid.addWidget(btn_flagship, 0, 1)
+        preset_grid.addWidget(btn_fast, 1, 0)
+        preset_grid.addWidget(btn_std, 1, 1)
+        preset_grid.setColumnStretch(0, 1)
+        preset_grid.setColumnStretch(1, 1)
+        self.sec_engines.body_layout.addLayout(preset_grid)
 
-        lbl_eng_hint = QLabel(tr("cmp.eng_hint"))
+        self.btn_config_engines = QPushButton(tr("cmp.btn_config_engines", n=len(plugins), checked=0))
+        self.btn_config_engines.setObjectName("TonalBtn")
+        self.btn_config_engines.setFixedHeight(32)
+        self.btn_config_engines.clicked.connect(self._open_engine_picker_dialog)
+        self.sec_engines.body_layout.addWidget(self.btn_config_engines)
+
+        # Build Categorized EnginePickerDialog holding live QCheckBox references
+        self.engine_picker_dlg = QDialog(self)
+        self.engine_picker_dlg.setWindowTitle(tr("cmp.eng_dlg_title"))
+        self.engine_picker_dlg.resize(740, 560)
+        dlg_root = QVBoxLayout(self.engine_picker_dlg)
+        dlg_root.setContentsMargins(16, 14, 16, 14)
+        dlg_root.setSpacing(10)
+
+        lbl_eng_hint = QLabel(tr("cmp.eng_dlg_hint"))
         lbl_eng_hint.setObjectName("SubHint")
         lbl_eng_hint.setWordWrap(True)
-        lbl_eng_hint.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
-        lbl_eng_hint.setMinimumHeight(34)
-        self.sec_engines.body_layout.addWidget(lbl_eng_hint)
+        dlg_root.addWidget(lbl_eng_hint)
 
-        grid = QGridLayout()
-        grid.setSpacing(6)
+        dlg_scroll = QScrollArea()
+        dlg_scroll.setWidgetResizable(True)
+        dlg_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        dlg_inner = QWidget()
+        dlg_lay = QVBoxLayout(dlg_inner)
+        dlg_lay.setContentsMargins(2, 2, 6, 2)
+        dlg_lay.setSpacing(10)
+
         self.engine_checks: Dict[str, QCheckBox] = {}
         self._engine_base_names: Dict[str, str] = {}
         init_defaults = get_default_engines_for_language(init_lang, preset="all", content_type=init_ctype)
-        asr_plugins = []
-        gen_idx = 0
+
+        # Group plugins by primary ScoreColumn group (or Singing Track)
+        cat_buckets: Dict[str, list] = {
+            "naturalness": [],
+            "acoustic": [],
+            "intelligibility": [],
+            "stability": [],
+            "singing": [],
+        }
         for plugin in plugins:
             s = plugin.spec
-            e_name, e_badge, e_src = tr_engine_meta(s.key, s.name, s.language_badge, s.desc)
-            self._engine_base_names[s.key] = e_name
-            if s.key in {"asr", "whisper"}:
-                asr_plugins.append((plugin, e_name, e_badge, e_src))
-                continue
-            cb = QCheckBox(e_name)
-            cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
-            cb.setChecked(bool(init_defaults.get(s.key, s.default_enabled)))
-            cb.stateChanged.connect(self._sync_engine_count_label)
-            self.engine_checks[s.key] = cb
-            grid.addWidget(cb, gen_idx // 2, gen_idx % 2)
-            gen_idx += 1
-        self.sec_engines.body_layout.addLayout(grid)
+            if s.presets == ("singing",):
+                cat = "singing"
+            elif s.score_columns:
+                cat = s.score_columns[0].group
+            else:
+                cat = "stability"
+            cat_buckets.setdefault(cat, []).append(plugin)
 
-        if asr_plugins:
-            sep = QFrame()
-            sep.setFrameShape(QFrame.HLine)
-            sep.setStyleSheet("background:#E8EAED;max-height:1px;border:none;margin-top:4px;")
-            self.sec_engines.body_layout.addWidget(sep)
-            lbl_asr_hdr = QLabel(tr("cmp.asr_section"))
-            lbl_asr_hdr.setStyleSheet("color:#5F6368;font-size:11.5px;font-weight:600;margin-top:2px;")
-            lbl_asr_hdr.setWordWrap(True)
-            self.sec_engines.body_layout.addWidget(lbl_asr_hdr)
-            for plugin, e_name, e_badge, e_src in asr_plugins:
+        for cat_key, hdr_i18n in (
+            ("naturalness", "cmp.eng_cat_nat"),
+            ("acoustic", "cmp.eng_cat_aco"),
+            ("intelligibility", "cmp.eng_cat_intg"),
+            ("stability", "cmp.eng_cat_stab"),
+            ("singing", "cmp.eng_cat_sing"),
+        ):
+            plist = cat_buckets.get(cat_key) or []
+            if not plist:
+                continue
+            card = QFrame()
+            card.setObjectName("SubtleCard")
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(12, 10, 12, 10)
+            cl.setSpacing(6)
+            lbl_cat = QLabel(tr(hdr_i18n))
+            lbl_cat.setObjectName("SectionTitle")
+            cl.addWidget(lbl_cat)
+            cgrid = QGridLayout()
+            cgrid.setSpacing(6)
+            for idx_p, plugin in enumerate(plist):
                 s = plugin.spec
-                cb = QCheckBox(e_name)
+                e_name, e_badge, e_src = tr_engine_meta(s.key, s.name, s.language_badge, s.desc)
+                self._engine_base_names[s.key] = e_name
+                cb = QCheckBox(f"{e_name}  [{e_badge}]" if s.key not in {"asr", "whisper"} else e_name)
                 cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
                 cb.setChecked(bool(init_defaults.get(s.key, s.default_enabled)))
                 cb.stateChanged.connect(self._sync_engine_count_label)
                 self.engine_checks[s.key] = cb
-                self.sec_engines.body_layout.addWidget(cb)
+                cgrid.addWidget(cb, idx_p // 2, idx_p % 2)
+            cgrid.setColumnStretch(0, 1)
+            cgrid.setColumnStretch(1, 1)
+            cl.addLayout(cgrid)
+            dlg_lay.addWidget(card)
+        dlg_lay.addStretch(1)
+        dlg_scroll.setWidget(dlg_inner)
+        dlg_root.addWidget(dlg_scroll, 1)
+
+        dlg_foot = QHBoxLayout()
+        dlg_foot.addStretch(1)
+        btn_dlg_ok = QPushButton(tr("btn.close"))
+        btn_dlg_ok.setObjectName("PrimaryBtn")
+        btn_dlg_ok.clicked.connect(self.engine_picker_dlg.accept)
+        dlg_foot.addWidget(btn_dlg_ok)
+        dlg_root.addLayout(dlg_foot)
 
         self._sync_asr_routing_ui()
         self._sync_engine_count_label()
@@ -439,14 +489,16 @@ class CompareTab(QWidget):
         self.lbl_headline = QLabel(tr("cmp.kpi_idle_title"))
         self.lbl_headline.setObjectName("KpiTitle")
         self.lbl_headline.setWordWrap(True)
+        self.lbl_headline.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.lbl_bullets = QLabel(tr("cmp.kpi_idle_sub"))
         self.lbl_bullets.setObjectName("SubHint")
         self.lbl_bullets.setWordWrap(True)
+        self.lbl_bullets.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         kpi_left.addWidget(self.lbl_headline)
         kpi_left.addWidget(self.lbl_bullets)
 
-        kpi_actions = QHBoxLayout()
-        kpi_actions.setSpacing(8)
+        kpi_actions = QGridLayout()
+        kpi_actions.setSpacing(6)
         self.btn_global_sidebar = QPushButton(tr("cmp.sidebar_collapse"))
         self.btn_global_sidebar.setObjectName("MiniBtn")
         self.btn_global_sidebar.clicked.connect(self.toggle_sidebar)
@@ -464,10 +516,10 @@ class CompareTab(QWidget):
         self.btn_open_dir.setObjectName("TextBtn")
         self.btn_open_dir.clicked.connect(self._open_results_dir)
 
-        kpi_actions.addWidget(self.btn_global_sidebar)
-        kpi_actions.addWidget(self.btn_copy_ai)
-        kpi_actions.addWidget(self.btn_export)
-        kpi_actions.addWidget(self.btn_open_dir)
+        kpi_actions.addWidget(self.btn_global_sidebar, 0, 0)
+        kpi_actions.addWidget(self.btn_copy_ai, 0, 1)
+        kpi_actions.addWidget(self.btn_export, 1, 0)
+        kpi_actions.addWidget(self.btn_open_dir, 1, 1)
 
         kl.addLayout(kpi_left, 1)
         kl.addLayout(kpi_actions)
@@ -476,6 +528,7 @@ class CompareTab(QWidget):
         # Clean Google Underline Sub-Tabs
         self.res_tabs = QTabWidget()
         self.res_tabs.setObjectName("SubTabs")
+        self.res_tabs.setUsesScrollButtons(True)
         self._spec_rendered = False
         self.res_tabs.currentChanged.connect(self._on_res_tab_changed)
         right_lay.addWidget(self.res_tabs, 1)
@@ -505,6 +558,8 @@ class CompareTab(QWidget):
 
         lbl_rank_hint = QLabel(tr("cmp.rank_table_hint"))
         lbl_rank_hint.setObjectName("SubHint")
+        lbl_rank_hint.setWordWrap(True)
+        lbl_rank_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         lbl_rank_hint.setStyleSheet("font-size: 11px; color: #80868B;")
 
         ov_root.addWidget(self.tbl_rank, 2)
@@ -515,9 +570,9 @@ class CompareTab(QWidget):
 
         radar_card = QFrame()
         radar_card.setObjectName("SubtleCard")
-        radar_card.setMinimumWidth(315)
-        radar_card.setMaximumWidth(375)
-        radar_card.setMinimumHeight(275)
+        radar_card.setMinimumWidth(270)
+        radar_card.setMaximumWidth(355)
+        radar_card.setMinimumHeight(255)
         rc_lay = QVBoxLayout(radar_card)
         rc_lay.setContentsMargins(6, 6, 6, 6)
         self.radar = RadarChartWidget()
@@ -576,26 +631,53 @@ class CompareTab(QWidget):
         self.tbl_ab.setMaximumHeight(185)
 
         self._score_columns = get_score_columns()
+        self._eng_matrix_vertical = True
+        self._eng_filter_key = "all"
+
+        eng_hdr_row = QHBoxLayout()
+        eng_hdr_row.setSpacing(6)
         lbl_eng = QLabel(tr("cmp.eng_title", n=len(get_all_plugins())))
         lbl_eng.setObjectName("SectionTitle")
+        lbl_eng.setWordWrap(True)
+        lbl_eng.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.btn_eng_view_toggle = QPushButton(tr("cmp.eng_view_matrix"))
+        self.btn_eng_view_toggle.setObjectName("MiniBtn")
+        self.btn_eng_view_toggle.clicked.connect(self._toggle_eng_matrix_orientation)
+        eng_hdr_row.addWidget(lbl_eng, 1)
+        eng_hdr_row.addWidget(self.btn_eng_view_toggle)
+
+        eng_flt_row = QGridLayout()
+        eng_flt_row.setSpacing(6)
+        self._eng_flt_btns: Dict[str, QPushButton] = {}
+        for idx_f, (fkey, flbl_key) in enumerate((
+            ("all", "cmp.eng_flt_all"),
+            ("naturalness", "grp.naturalness"),
+            ("acoustic", "grp.acoustic"),
+            ("intelligibility", "grp.intelligibility"),
+            ("stability", "grp.stability"),
+            ("diff", "cmp.eng_flt_diff"),
+        )):
+            bf = QPushButton(tr(flbl_key))
+            bf.setCheckable(True)
+            bf.setChecked(fkey == "all")
+            bf.setObjectName("TonalBtn" if fkey == "all" else "MiniBtn")
+            bf.clicked.connect(lambda _=False, fk=fkey: self._set_eng_filter(fk))
+            self._eng_flt_btns[fkey] = bf
+            eng_flt_row.addWidget(bf, idx_f // 3, idx_f % 3)
+        for col_f in range(3):
+            eng_flt_row.setColumnStretch(col_f, 1)
+
         self.tbl_eng = QTableWidget(0, 1 + len(self._score_columns))
         loc_cols = [tr_score_col(c.key, c.header, c.tooltip) for c in self._score_columns]
         self.tbl_eng.setHorizontalHeaderLabels([tr("cmp.eng_sample_col")] + [hdr for hdr, _ in loc_cols])
-        for idx, (_hdr, tip) in enumerate(loc_cols, 1):
-            hi = self.tbl_eng.horizontalHeaderItem(idx)
-            if hi:
-                hi.setToolTip(tip)
         self.tbl_eng.verticalHeader().setVisible(False)
-        self.tbl_eng.verticalHeader().setDefaultSectionSize(34)
+        self.tbl_eng.verticalHeader().setDefaultSectionSize(32)
         self.tbl_eng.setAlternatingRowColors(True)
-        self.tbl_eng.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
-        self.tbl_eng.setColumnWidth(0, 130)
-        for c in range(1, 1 + len(self._score_columns)):
-            self.tbl_eng.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeToContents)
 
+        det_lay.addLayout(eng_hdr_row)
+        det_lay.addLayout(eng_flt_row)
         det_lay.addWidget(lbl_ab)
         det_lay.addWidget(self.tbl_ab)
-        det_lay.addWidget(lbl_eng)
         det_lay.addWidget(self.tbl_eng, 1)
         self.res_tabs.addTab(tab_det, tr("cmp.sub_engines"))
 
@@ -630,10 +712,15 @@ class CompareTab(QWidget):
         dg_lay.addWidget(self.txt_diag, 1)
         self.res_tabs.addTab(tab_diag, tr("cmp.sub_diag"))
 
-        # --- Sub-tab 6: Real-Time Weight Sliders ---
+        # --- Sub-tab 6: Real-Time Weight Sliders (Scrollable on 720p) ---
+        tab_w_scroll = QScrollArea()
+        tab_w_scroll.setWidgetResizable(True)
+        tab_w_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        tab_w_scroll.setFrameShape(QFrame.NoFrame)
         tab_w = QWidget()
+        tab_w_scroll.setWidget(tab_w)
         wl = QVBoxLayout(tab_w)
-        wl.setContentsMargins(20, 14, 20, 14)
+        wl.setContentsMargins(18, 12, 18, 14)
         wl.setSpacing(10)
         wh_row = QHBoxLayout()
         wh_row.setSpacing(8)
@@ -747,6 +834,7 @@ class CompareTab(QWidget):
         lbl_bg_desc = QLabel(tr("cmp.w_blind_desc"))
         lbl_bg_desc.setObjectName("SubHint")
         lbl_bg_desc.setWordWrap(True)
+        lbl_bg_desc.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         bg_row = QHBoxLayout()
         bg_row.setSpacing(10)
         self.lbl_blind_ready = QLabel("")
@@ -766,7 +854,7 @@ class CompareTab(QWidget):
         self._refresh_weight_source_badge()
         self._sync_blind_bridge_card()
         wl.addStretch(1)
-        self.res_tabs.addTab(tab_w, tr("cmp.sub_weights"))
+        self.res_tabs.addTab(tab_w_scroll, tr("cmp.sub_weights"))
 
         splitter.addWidget(right_box)
         splitter.setStretchFactor(0, 0)
@@ -796,6 +884,25 @@ class CompareTab(QWidget):
             cb_wh.setText(f"{base_wh}{tr('cmp.asr_mixed_tag') if is_zh else tr('cmp.asr_rec_tag')}")
             cb_wh.blockSignals(False)
 
+    def _open_engine_picker_dialog(self) -> None:
+        if hasattr(self, "engine_picker_dlg"):
+            self.engine_picker_dlg.exec()
+
+    def _toggle_eng_matrix_orientation(self) -> None:
+        self._eng_matrix_vertical = not self._eng_matrix_vertical
+        self.btn_eng_view_toggle.setText(
+            tr("cmp.eng_view_matrix") if self._eng_matrix_vertical else tr("cmp.eng_view_table")
+        )
+        self._render_engine_breakdown_table()
+
+    def _set_eng_filter(self, flt_key: str) -> None:
+        self._eng_filter_key = flt_key
+        for k, b in self._eng_flt_btns.items():
+            b.setChecked(k == flt_key)
+            b.setObjectName("TonalBtn" if k == flt_key else "MiniBtn")
+            b.style().polish(b)
+        self._render_engine_breakdown_table()
+
     def _sync_engine_count_label(self) -> None:
         rec_map = get_default_engines_for_language(self.get_language(), preset="all", content_type=self.get_content_type())
         rec_total = max(1, sum(1 for v in rec_map.values() if v))
@@ -806,6 +913,8 @@ class CompareTab(QWidget):
         )
         key = "cmp.sec_engines_full" if is_optimal else "cmp.sec_engines"
         self.sec_engines.set_title(tr(key, checked=checked, total=rec_total))
+        if hasattr(self, "btn_config_engines"):
+            self.btn_config_engines.setText(tr("cmp.btn_config_engines", n=len(self.engine_checks), checked=checked))
 
     def _sync_target_ref_header(self) -> None:
         tp = self.target_card.file_path
@@ -1222,17 +1331,8 @@ class CompareTab(QWidget):
                         it.setFont(f)
                     self.tbl_ab.setItem(i, c, it)
 
-        eng_keys = [c.key for c in self._score_columns]
-        self.tbl_eng.setRowCount(len(display_rows))
-        for i, r in enumerate(display_rows):
-            it0 = QTableWidgetItem(r.name)
-            it0.setFlags(it0.flags() & ~Qt.ItemIsEditable)
-            self.tbl_eng.setItem(i, 0, it0)
-            for c, ek in enumerate(eng_keys, 1):
-                it = QTableWidgetItem(_fmt(r.engine_scores.get(ek), 3))
-                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
-                it.setTextAlignment(Qt.AlignCenter)
-                self.tbl_eng.setItem(i, c, it)
+        self._last_display_rows = list(display_rows)
+        self._render_engine_breakdown_table()
 
         html_parts = []
         for r in display_rows:
@@ -1373,6 +1473,121 @@ class CompareTab(QWidget):
         if self.results and not self._spec_rendered and self.res_tabs.widget(idx) is self.spec_widget:
             self.spec_widget.render_selected()
             self._spec_rendered = True
+
+    def _render_engine_breakdown_table(self) -> None:
+        display_rows = getattr(self, "_last_display_rows", None) or []
+        cols = list(self._score_columns)
+        flt = getattr(self, "_eng_filter_key", "all")
+        if flt in {"naturalness", "acoustic", "intelligibility", "stability"}:
+            cols = [c for c in cols if c.group == flt]
+
+        if not display_rows:
+            self.tbl_eng.setRowCount(0)
+            return
+
+        if not getattr(self, "_eng_matrix_vertical", True):
+            # Horizontal fallback table
+            loc_cols = [tr_score_col(c.key, c.header, c.tooltip) for c in cols]
+            self.tbl_eng.setColumnCount(1 + len(cols))
+            self.tbl_eng.setHorizontalHeaderLabels([tr("cmp.eng_sample_col")] + [h for h, _ in loc_cols])
+            for idx, (_h, tip) in enumerate(loc_cols, 1):
+                hi = self.tbl_eng.horizontalHeaderItem(idx)
+                if hi:
+                    hi.setToolTip(tip)
+            self.tbl_eng.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
+            self.tbl_eng.setColumnWidth(0, 140)
+            for c_i in range(1, 1 + len(cols)):
+                self.tbl_eng.horizontalHeader().setSectionResizeMode(c_i, QHeaderView.ResizeToContents)
+            self.tbl_eng.setRowCount(len(display_rows))
+            for i, r in enumerate(display_rows):
+                it0 = QTableWidgetItem(r.name)
+                it0.setFlags(it0.flags() & ~Qt.ItemIsEditable)
+                self.tbl_eng.setItem(i, 0, it0)
+                for c_i, col in enumerate(cols, 1):
+                    it = QTableWidgetItem(_fmt(r.engine_scores.get(col.key), 3))
+                    it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                    it.setTextAlignment(Qt.AlignCenter)
+                    self.tbl_eng.setItem(i, c_i, it)
+            return
+
+        # Transposed Vertical Comparison Matrix: Rows = Grouped Metrics, Cols = [Metric, Sample 1..K, Spread Δ]
+        headers = [tr("cmp.eng_col_metric")] + [r.name for r in display_rows] + [tr("cmp.eng_col_delta")]
+        self.tbl_eng.setColumnCount(len(headers))
+        self.tbl_eng.setHorizontalHeaderLabels(headers)
+        self.tbl_eng.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        for c_i in range(1, len(headers)):
+            self.tbl_eng.horizontalHeader().setSectionResizeMode(c_i, QHeaderView.ResizeToContents)
+
+        # Build rows grouped by dimension category
+        rows_spec: List[tuple] = []  # ("hdr", group_key) or ("metric", col_obj, vals, spread)
+        last_grp = None
+        ordered_cols = sorted(cols, key=lambda c: (["naturalness", "acoustic", "intelligibility", "stability"].index(c.group) if c.group in ["naturalness", "acoustic", "intelligibility", "stability"] else 9))
+        for col in ordered_cols:
+            vals = [r.engine_scores.get(col.key) for r in display_rows]
+            valid_f = [float(v) for v in vals if v is not None]
+            if not valid_f:
+                continue
+            spread = (max(valid_f) - min(valid_f)) if len(valid_f) >= 2 else 0.0
+            if flt == "diff" and spread < 0.15:
+                continue
+            if col.group != last_grp:
+                rows_spec.append(("hdr", col.group))
+                last_grp = col.group
+            rows_spec.append(("metric", col, vals, spread))
+
+        self.tbl_eng.setRowCount(len(rows_spec))
+        for row_idx, item in enumerate(rows_spec):
+            if item[0] == "hdr":
+                grp_lbl = tr(f"grp.{item[1]}")
+                it_h = QTableWidgetItem(f"▸ {grp_lbl}")
+                f_h = QFont()
+                f_h.setBold(True)
+                it_h.setFont(f_h)
+                it_h.setFlags(it_h.flags() & ~Qt.ItemIsEditable)
+                it_h.setBackground(QColor("#F1F3F4"))
+                it_h.setForeground(QColor("#1A73E8"))
+                self.tbl_eng.setItem(row_idx, 0, it_h)
+                for c_i in range(1, len(headers)):
+                    blank = QTableWidgetItem("")
+                    blank.setFlags(blank.flags() & ~Qt.ItemIsEditable)
+                    blank.setBackground(QColor("#F1F3F4"))
+                    self.tbl_eng.setItem(row_idx, c_i, blank)
+                continue
+
+            _, col, vals, spread = item
+            hdr_name, tip = tr_score_col(col.key, col.header, col.tooltip)
+            it_m = QTableWidgetItem(hdr_name)
+            it_m.setToolTip(tip)
+            it_m.setFlags(it_m.flags() & ~Qt.ItemIsEditable)
+            self.tbl_eng.setItem(row_idx, 0, it_m)
+
+            valid_f = [float(v) for v in vals if v is not None]
+            hi_v = max(valid_f) if len(valid_f) >= 2 else None
+            lo_v = min(valid_f) if len(valid_f) >= 2 and spread >= 0.05 else None
+            for s_i, val in enumerate(vals, start=1):
+                it_v = QTableWidgetItem(_fmt(val, 3))
+                it_v.setFlags(it_v.flags() & ~Qt.ItemIsEditable)
+                it_v.setTextAlignment(Qt.AlignCenter)
+                if val is not None and hi_v is not None and abs(float(val) - hi_v) < 1e-4 and spread >= 0.05:
+                    it_v.setBackground(QColor("#E6F4EA"))
+                    it_v.setForeground(QColor("#137333"))
+                    f_b = QFont()
+                    f_b.setBold(True)
+                    it_v.setFont(f_b)
+                elif val is not None and lo_v is not None and abs(float(val) - lo_v) < 1e-4:
+                    it_v.setBackground(QColor("#FCE8E6"))
+                    it_v.setForeground(QColor("#C5221F"))
+                self.tbl_eng.setItem(row_idx, s_i, it_v)
+
+            it_d = QTableWidgetItem(f"{spread:.3f}" if len(valid_f) >= 2 else "-")
+            it_d.setFlags(it_d.flags() & ~Qt.ItemIsEditable)
+            it_d.setTextAlignment(Qt.AlignCenter)
+            if spread >= 0.30:
+                it_d.setForeground(QColor("#1A73E8"))
+                f_d = QFont()
+                f_d.setBold(True)
+                it_d.setFont(f_d)
+            self.tbl_eng.setItem(row_idx, len(headers) - 1, it_d)
 
     def _render_insights_for_selected(self) -> None:
         if not self.results:

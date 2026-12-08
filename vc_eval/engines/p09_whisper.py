@@ -35,23 +35,37 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
                 tooltip="OpenAI Whisper-small 99 语种识别：海外英/欧美语种按词错率 WER 计分，日韩按字错率 CER 计分。",
             ),
         ),
-        presets=("all", "fast"),
+        presets=("all", "standard"),
         supports_cuda=True,
         supports_mps=False,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_whisper import WhisperMultilingualASRMetric, resolve_whisper_repo
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
         tier_pref = str(ctx.cfg.get("runtime", {}).get("whisper_model", "small"))
         tier, repo_id = resolve_whisper_repo(tier_pref)
-        m = WhisperMultilingualASRMetric(device=ctx.effective_device(self.spec), repo_id=repo_id)
+        dev = ctx.effective_device(self.spec)
+        est_mb = 2200 if "turbo" in str(repo_id).lower() else 1050
+        m, retained = get_or_load_model(
+            f"whisper|{dev}|{repo_id}",
+            lambda: WhisperMultilingualASRMetric(device=dev, repo_id=repo_id),
+            est_mb=est_mb,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             auto_src_ref: Optional[str] = None
             for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
                 ctx.check_cancel()
                 manual_ref = (it.get("ref_text") or "").strip() or None
-                eff_ref = manual_ref or (auto_src_ref if (not r.is_source and auto_src_ref) else None)
+                eff_ref = manual_ref or (
+                    auto_src_ref
+                    or ((it.get("_auto_src_ref") or "").strip() or None)
+                    if not r.is_source
+                    else None
+                )
                 out = m.evaluate(
                     a.waveform_16k,
                     ref_text=eff_ref,
@@ -71,7 +85,8 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
                 if not manual_ref and eff_ref:
                     r.raw_metrics["whisper_ref_mode"] = "source_asr"
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         err = result.raw_metrics.get("whisper_err")

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QTableWidget,
     QTableWidgetItem,
@@ -143,6 +144,8 @@ class CollapsibleSection(QFrame):
 
         self.btn_header = QPushButton()
         self.btn_header.setObjectName("AccordionHeader")
+        self.btn_header.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.btn_header.setMinimumWidth(140)
         self.btn_header.clicked.connect(self.toggle)
         lay.addWidget(self.btn_header)
 

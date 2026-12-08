@@ -53,10 +53,15 @@ class NISQATTSPlugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_nisqa_tts import NISQATTSMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = NISQATTSMetric(
-            str(ROOT_DIR / "vendor" / "NISQA"),
-            weights_path=str(get_nisqa_weight_path("nisqa_tts.tar")),
+        wp = str(get_nisqa_weight_path("nisqa_tts.tar"))
+        m, retained = get_or_load_model(
+            f"nisqa_tts|{wp}",
+            lambda: NISQATTSMetric(str(ROOT_DIR / "vendor" / "NISQA"), weights_path=wp),
+            est_mb=180,
+            on_gpu=ctx.effective_device(self.spec).startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
         )
         try:
             ntmap = m.evaluate_batch([a.wav48k_path for a in ctx.audios])
@@ -65,7 +70,8 @@ class NISQATTSPlugin(BaseEnginePlugin):
                 if key in ntmap:
                     r.raw_metrics.update(ntmap[key])
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         v = result.raw_metrics.get("nisqa_tts_mos")

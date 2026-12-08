@@ -63,8 +63,16 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_prosody import compute_prosody_preservation
         from ..metrics_speaker import SpeakerCAMPP
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = SpeakerCAMPP(device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"speaker|{dev}",
+            lambda: SpeakerCAMPP(device=dev),
+            est_mb=220,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             emb_cache: Dict[str, np.ndarray] = {}
             for it in ctx.eval_items:
@@ -88,7 +96,8 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
                 src_wav = ctx.audio_by_resolved[src_p].waveform_16k if (src_p and not r.is_source and src_p in ctx.audio_by_resolved) else None
                 r.raw_metrics.update(compute_prosody_preservation(a.waveform_16k, src_wav))
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

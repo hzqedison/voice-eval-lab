@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -57,6 +58,8 @@ class FolderDropList(QFrame):
         hdr = QHBoxLayout()
         lbl = QLabel(tr("batch.drop_hdr"))
         lbl.setObjectName("SectionTitle")
+        lbl.setWordWrap(True)
+        lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         btn_add = QPushButton(tr("batch.btn_add_dir"))
         btn_add.setObjectName("TonalBtn")
         btn_add.clicked.connect(self._browse)
@@ -72,12 +75,12 @@ class FolderDropList(QFrame):
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(tr("batch.tbl_dirs_hdrs").split("|"))
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.verticalHeader().setDefaultSectionSize(32)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.table.setColumnWidth(0, 210)
-        self.table.setColumnWidth(1, 80)
-        self.table.setColumnWidth(3, 64)
-        self.table.setMinimumHeight(140)
+        self.table.setColumnWidth(0, 190)
+        self.table.setColumnWidth(1, 72)
+        self.table.setColumnWidth(3, 56)
+        self.table.setMinimumHeight(96)
 
         lay.addLayout(hdr)
         lay.addWidget(self.table)
@@ -273,6 +276,8 @@ class BatchTab(QWidget):
         self.progress = QProgressBar()
         self.lbl_status = QLabel(tr("batch.status_idle"))
         self.lbl_status.setObjectName("SubHint")
+        self.lbl_status.setWordWrap(True)
+        self.lbl_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         lay.addWidget(self.progress)
         lay.addWidget(self.lbl_status)
 
@@ -297,6 +302,8 @@ class BatchTab(QWidget):
         ml.setContentsMargins(6, 6, 6, 6)
         self.lbl_matrix_hint = QLabel(tr("batch.matrix_empty"))
         self.lbl_matrix_hint.setObjectName("SubHint")
+        self.lbl_matrix_hint.setWordWrap(True)
+        self.lbl_matrix_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.tbl_matrix = QTableWidget(0, 2)
         self.tbl_matrix.verticalHeader().setVisible(False)
         self.tbl_matrix.verticalHeader().setDefaultSectionSize(30)
@@ -313,6 +320,7 @@ class BatchTab(QWidget):
         self.lbl_pareto_hint = QLabel(tr("batch.pareto_hint"))
         self.lbl_pareto_hint.setObjectName("SubHint")
         self.lbl_pareto_hint.setWordWrap(True)
+        self.lbl_pareto_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.pareto_fig = Figure(figsize=(7.5, 3.2), dpi=100)
         self.pareto_canvas = FigureCanvasQTAgg(self.pareto_fig)
         self.pareto_canvas.setMinimumHeight(210)

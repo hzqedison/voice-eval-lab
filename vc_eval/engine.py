@@ -40,6 +40,11 @@ from .net_env import (
     inspect_models_status,
     local_hf_offline_guard,
 )
+from .runtime_cache import (
+    build_eval_cache_key,
+    compute_audio_digest,
+    get_eval_cache,
+)
 from .scoring import SampleEvalResult, compute_scores
 
 configure_local_model_cache()
@@ -108,6 +113,10 @@ class SerialMultiEngineEvaluator:
         self.language = resolve_speech_language(language if language else raw_rt_lang)
         self.content_type = str(rt.get("content_type", "speech")).lower()
         self.voip_profile = str(rt.get("voip_profile", "none")).strip().lower() or "none"
+        self.whisper_model = str(rt.get("whisper_model", "small")).strip().lower() or "small"
+        self.model_cache_mode = str(rt.get("model_cache_mode", "auto")).strip().lower() or "auto"
+        self.enable_eval_cache = bool(rt.get("enable_eval_cache", True))
+        self.parallel_cpu_gpu = bool(rt.get("parallel_cpu_gpu", True))
         self.profile = get_optimal_inference_profile(self.device)
         if not str(self.device).startswith("cuda"):
             try:
@@ -271,26 +280,120 @@ class SerialMultiEngineEvaluator:
                 _check_cancel()
                 audio_by_resolved[res_p] = prepare_audio(res_p, work_dir)
 
-            total_active = len(active_plugins)
+            # Content digests for O(1) incremental cross-run sample caching
+            digest_by_resolved: Dict[str, str] = {
+                res_p: compute_audio_digest(a.waveform_16k, a.path) for res_p, a in audio_by_resolved.items()
+            }
+            item_digests: List[str] = [compute_audio_digest(a.waveform_16k, a.path) for a in audios]
+            eval_cache = get_eval_cache() if self.enable_eval_cache else None
+
+            def _item_cache_key(plugin_key: str, idx_item: int) -> str:
+                it = eval_items[idx_item]
+                r_obj = results[idx_item]
+                sp = str(Path(str(it["source_path"])).resolve()) if it.get("source_path") else None
+                tp = str(Path(str(it["target_path"])).resolve()) if it.get("target_path") else None
+                return build_eval_cache_key(
+                    plugin_key=plugin_key,
+                    audio_digest=item_digests[idx_item],
+                    voip_profile=self.voip_profile,
+                    language=self.language,
+                    whisper_model=self.whisper_model,
+                    ref_text=it.get("ref_text"),
+                    hotwords=it.get("hotwords"),
+                    source_digest=digest_by_resolved.get(sp) if sp else None,
+                    target_digest=digest_by_resolved.get(tp) if tp else None,
+                    is_source=r_obj.is_source,
+                )
+
+            results_lock = threading.Lock()
+            cache_dirty = False
             stage_timings: Dict[str, float] = {}
-            for idx, plugin in enumerate(active_plugins, start=1):
+            stage_cache_hits: Dict[str, int] = {}
+            completed_count = 0
+            emit_lock = threading.Lock()
+            total_active = len(active_plugins)
+
+            def _run_one_plugin(plugin, use_shadow: bool = False) -> None:
+                nonlocal cache_dirty, completed_count
                 _check_cancel()
-                pct = int(idx / total_steps * 95)
-                _emit(pct, f"运行引擎 [{idx}/{total_active}] {plugin.spec.name}（{plugin.spec.desc}）...")
+                pkey = plugin.spec.key
+                with emit_lock:
+                    pct = int((completed_count + 1) / total_steps * 95)
+                    _emit(pct, f"运行引擎 {plugin.spec.name}（{plugin.spec.desc}）...")
+
+                miss_indices: List[int] = []
+                hits = 0
+                cache_keys: Dict[int, str] = {}
+                for i_item in range(len(eval_items)):
+                    if eval_cache is not None:
+                        ck = _item_cache_key(pkey, i_item)
+                        cache_keys[i_item] = ck
+                        cached_payload = eval_cache.lookup(ck)
+                        if cached_payload is not None:
+                            with results_lock:
+                                target_r = results[i_item]
+                                target_r.raw_metrics.update(cached_payload.get("raw_metrics", {}))
+                                for tk, tv in (cached_payload.get("timelines") or {}).items():
+                                    target_r.timelines[tk] = list(tv)
+                                if cached_payload.get("asr_text") and not target_r.asr_text:
+                                    target_r.asr_text = str(cached_payload["asr_text"])
+                                if cached_payload.get("asr_diff") and not target_r.asr_diff:
+                                    target_r.asr_diff = list(cached_payload["asr_diff"])
+                            hits += 1
+                            continue
+                    miss_indices.append(i_item)
+
+                stage_cache_hits[pkey] = hits
+                if not miss_indices:
+                    stage_timings[pkey] = 0.0
+                    with emit_lock:
+                        completed_count += 1
+                        pct_done = int(completed_count / total_steps * 95)
+                        _emit(pct_done, f"命中缓存 [{completed_count}/{total_active}] {plugin.spec.name} ({hits}/{len(eval_items)} 条秒过 0.0s)")
+                    return
+
+                # Always build isolated per-stage result shadows on misses so we know exact delta keys & stay thread-safe
+                sub_items = [dict(eval_items[i]) for i in miss_indices]
+                if pkey in {"asr", "whisper"}:
+                    cached_src_txt = next(
+                        (
+                            str(results[idx_s].asr_text).strip()
+                            for idx_s, rs in enumerate(results)
+                            if rs.is_source and str(rs.asr_text or "").strip()
+                        ),
+                        "",
+                    )
+                    if cached_src_txt:
+                        for si in sub_items:
+                            if not si.get("is_source") and not si.get("ref_text"):
+                                si["_auto_src_ref"] = cached_src_txt
+                sub_audios = [audios[i] for i in miss_indices]
+                sub_shadows: List[SampleEvalResult] = []
+                for i in miss_indices:
+                    orig_r = results[i]
+                    sh = SampleEvalResult(
+                        name=orig_r.name,
+                        path=orig_r.path,
+                        group=orig_r.group,
+                        is_source=orig_r.is_source,
+                        dsp=dict(orig_r.dsp),
+                    )
+                    sub_shadows.append(sh)
+
                 ctx = EvalStageContext(
                     cfg=self.cfg,
                     device=self.device,
                     seed=self.seed,
                     language=self.language,
-                    eval_items=eval_items,
-                    audios=audios,
-                    results=results,
+                    eval_items=sub_items,
+                    audios=sub_audios,
+                    results=sub_shadows,
                     audio_by_resolved=audio_by_resolved,
                     check_cancel=_check_cancel,
-                    emit=lambda m, p=pct: _emit(p, m),
+                    emit=lambda m: _emit(int(completed_count / total_steps * 95), m),
                 )
                 t0 = time.perf_counter()
-                is_cached = bool(self._status_map.get(plugin.spec.key, False))
+                is_cached = bool(self._status_map.get(pkey, False))
                 try:
                     try:
                         with local_hf_offline_guard(is_cached):
@@ -305,19 +408,83 @@ class SerialMultiEngineEvaluator:
                                 plugin.run_stage(ctx)
                         else:
                             raise
-                    stage_timings[plugin.spec.key] = round(time.perf_counter() - t0, 2)
-                    _emit(pct, f"完成引擎 [{idx}/{total_active}] {plugin.spec.name} ({stage_timings[plugin.spec.key]:.1f}s)")
+
+                    # Merge shadow delta into live results + persist per-sample cache payloads
+                    with results_lock:
+                        for i_orig, sh in zip(miss_indices, sub_shadows):
+                            target_r = results[i_orig]
+                            target_r.raw_metrics.update(sh.raw_metrics)
+                            for tk, tv in sh.timelines.items():
+                                target_r.timelines[tk] = list(tv)
+                            if sh.asr_text and not target_r.asr_text:
+                                target_r.asr_text = sh.asr_text
+                            if sh.asr_diff and not target_r.asr_diff:
+                                target_r.asr_diff = list(sh.asr_diff)
+                            if eval_cache is not None and i_orig in cache_keys:
+                                eval_cache.store(
+                                    cache_keys[i_orig],
+                                    {
+                                        "raw_metrics": sh.raw_metrics,
+                                        "timelines": sh.timelines,
+                                        "asr_text": sh.asr_text,
+                                        "asr_diff": sh.asr_diff,
+                                    },
+                                    flush=False,
+                                )
+                                cache_dirty = True
+
+                    stage_timings[pkey] = round(time.perf_counter() - t0, 2)
+                    with emit_lock:
+                        completed_count += 1
+                        pct_done = int(completed_count / total_steps * 95)
+                        hit_txt = f", 缓存命中 {hits}" if hits else ""
+                        _emit(pct_done, f"完成引擎 [{completed_count}/{total_active}] {plugin.spec.name} ({stage_timings[pkey]:.1f}s{hit_txt})")
                 except Exception as exc:
-                    stage_timings[plugin.spec.key] = round(time.perf_counter() - t0, 2)
-                    _emit(pct, f"[警告] {plugin.spec.name} 跳过: {exc}")
+                    stage_timings[pkey] = round(time.perf_counter() - t0, 2)
+                    with emit_lock:
+                        completed_count += 1
+                        pct_done = int(completed_count / total_steps * 95)
+                        _emit(pct_done, f"[警告] {plugin.spec.name} 跳过: {exc}")
                 finally:
-                    if self.vram_safe:
+                    if not use_shadow and self.vram_safe and self.model_cache_mode == "off":
                         _release_device_memory()
+
+            use_parallel = self.parallel_cpu_gpu and str(self.device).startswith("cuda") and len(active_plugins) > 1
+            if use_parallel:
+                cpu_plugins = [p for p in active_plugins if not p.spec.supports_cuda]
+                gpu_plugins = [p for p in active_plugins if p.spec.supports_cuda]
+            else:
+                cpu_plugins = []
+                gpu_plugins = list(active_plugins)
+
+            cpu_futs = []
+            bg_pool: Optional[ThreadPoolExecutor] = None
+            if cpu_plugins:
+                bg_pool = ThreadPoolExecutor(max_workers=min(2, len(cpu_plugins)))
+                cpu_futs = [bg_pool.submit(_run_one_plugin, p, True) for p in cpu_plugins]
+
+            try:
+                for gp in gpu_plugins:
+                    _run_one_plugin(gp, False)
+                for fut in cpu_futs:
+                    fut.result()
+            finally:
+                if bg_pool is not None:
+                    bg_pool.shutdown(wait=True)
+
+            if cache_dirty and eval_cache is not None:
+                try:
+                    eval_cache.flush()
+                except Exception:
+                    pass
 
             _emit(98, f"汇总 {total_active} 引擎指标并计算加权综合评分...")
             for r in results:
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
+                r.dsp["eval_cache_hits"] = dict(stage_cache_hits)
                 compute_scores(r, self.cfg)
             tot_s = round(sum(stage_timings.values()), 1)
-            _emit(100, f"全部 {total_active} 个开源评测引擎运行完成（总推理 {tot_s:.1f}s）！")
+            tot_hits = sum(stage_cache_hits.values())
+            hit_summary = f"，命中跨轮缓存 {tot_hits} 项" if tot_hits else ""
+            _emit(100, f"全部 {total_active} 个开源评测引擎运行完成（分项累计 {tot_s:.1f}s{hit_summary}）！")
             return results

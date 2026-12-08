@@ -46,14 +46,23 @@ class SQUIMPlugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_squim import SQUIMMetric
+        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
-        m = SQUIMMetric(device=ctx.effective_device(self.spec))
+        dev = ctx.effective_device(self.spec)
+        m, retained = get_or_load_model(
+            f"squim|{dev}",
+            lambda: SQUIMMetric(device=dev),
+            est_mb=280,
+            on_gpu=dev.startswith("cuda"),
+            mode=get_cache_mode_from_ctx(ctx),
+        )
         try:
             for a, r in zip(ctx.audios, ctx.results):
                 ctx.check_cancel()
                 r.raw_metrics.update(m.evaluate(a.waveform_16k))
         finally:
-            del m
+            if not retained:
+                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics
