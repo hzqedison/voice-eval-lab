@@ -235,9 +235,65 @@ QLabel#StatusPillWarn {
     background-color: #FEF7E0;
     color: #B06000;
     border-radius: 13px;
-    padding: 0px 12px;
+    padding: 0px 10px;
     font-size: 12px;
     font-weight: 600;
+}
+
+QPushButton#WeightPillDefault {
+    background-color: #E8F0FE;
+    color: #1967D2;
+    border: 1px solid #D2E3FC;
+    border-radius: 13px;
+    padding: 0px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#WeightPillDefault:hover {
+    background-color: #D2E3FC;
+    border-color: #AECBFA;
+}
+
+QPushButton#WeightPillCalibrated {
+    background-color: #E6F4EA;
+    color: #137333;
+    border: 1px solid #CEEAD6;
+    border-radius: 13px;
+    padding: 0px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#WeightPillCalibrated:hover {
+    background-color: #CEEAD6;
+    border-color: #A8DAB5;
+}
+
+QPushButton#WeightPillCustom {
+    background-color: #FEF7E0;
+    color: #B06000;
+    border: 1px solid #FDE293;
+    border-radius: 13px;
+    padding: 0px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#WeightPillCustom:hover {
+    background-color: #FEEFC3;
+    border-color: #FDD663;
+}
+
+QPushButton#WeightPillSinging {
+    background-color: #FCE8E6;
+    color: #C5221F;
+    border: 1px solid #FAD2CF;
+    border-radius: 13px;
+    padding: 0px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#WeightPillSinging:hover {
+    background-color: #FAD2CF;
+    border-color: #F6AEA9;
 }
 
 /* ===== Material 3 Buttons ===== */

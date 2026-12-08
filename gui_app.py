@@ -63,21 +63,28 @@ _SPLASH_PROC = _launch_fast_splash() if __name__ == "__main__" else None
 import torch  # noqa: E402, F401
 import yaml  # noqa: E402
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl  # noqa: E402
-from PySide6.QtGui import QIcon  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QComboBox,
     QDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
     QTextBrowser,
     QTextEdit,
     QVBoxLayout,
@@ -101,11 +108,18 @@ from vc_eval.i18n import (  # noqa: E402
     set_ui_language,
     tr,
     tr_metric_guide_items,
+    tr_score_col,
 )
 
 USER_PREFS_PATH = ROOT_DIR / "results" / ".user_prefs.json"
+from vc_eval.human_aligner import load_evolution_history, load_vote_bank  # noqa: E402
 from vc_eval.net_env import configure_hf_mirror, inspect_models_status  # noqa: E402
-from vc_eval.scoring import GRADE_BANDS, METRIC_TOOLTIPS  # noqa: E402
+from vc_eval.scoring import (  # noqa: E402
+    GRADE_BANDS,
+    METRIC_TOOLTIPS,
+    PERCEPTUAL_VETO_RULES,
+    compute_effective_weight_breakdown,
+)
 
 
 def _close_splash() -> None:
@@ -118,42 +132,324 @@ def _close_splash() -> None:
         _SPLASH_PROC = None
 
 
-class ScoringGuideDialog(QDialog):
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(tr("guide.title"))
-        self.resize(660, 500)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 16)
+def _weight_source_pill_meta(source: str, content_type: str = "speech") -> tuple[str, str]:
+    """Return `(short_label, qss_object_name)` for the global top-right weight pill."""
+    src = (source or "default").strip().lower()
+    short_map = {
+        "default": "top.wpill_default",
+        "preset:balanced": "top.wpill_balanced",
+        "preset:gaming": "top.wpill_gaming",
+        "preset:entertainment": "top.wpill_ent",
+        "preset:singing": "top.wpill_singing",
+        "preset:us_eu_gaming": "top.wpill_us_eu",
+        "preset:jp_kr_vtuber": "top.wpill_jp_kr",
+        "preset:cn_voiceroom": "top.wpill_cn_vr",
+        "preset:sea_mobile_voip": "top.wpill_sea",
+        "blind": "top.wpill_blind",
+        "saved": "top.wpill_saved",
+        "manual": "top.wpill_manual",
+    }
+    lbl = tr(short_map.get(src, "top.wpill_manual"))
+    if src == "preset:singing" or (content_type == "singing" and src == "default"):
+        obj = "WeightPillSinging"
+    elif src in ("blind", "saved"):
+        obj = "WeightPillCalibrated"
+    elif src == "manual":
+        obj = "WeightPillCustom"
+    else:
+        obj = "WeightPillDefault"
+    return lbl, obj
 
+
+class ScoringRulesAndWeightsDialog(QDialog):
+    """3-Tab transparent global dashboard: Active Weights & Real Engine Shares, Veto Rules, 18 Engines & Evolution."""
+
+    def __init__(
+        self,
+        parent=None,
+        cfg: dict | None = None,
+        get_state_fn=None,
+        on_apply_preset=None,
+        on_open_sliders=None,
+        on_open_blind=None,
+    ) -> None:
+        super().__init__(parent)
+        self.cfg = cfg if cfg is not None else (getattr(parent, "cfg", None) or {})
+        self.get_state_fn = get_state_fn
+        self.on_apply_preset = on_apply_preset
+        self.on_open_sliders = on_open_sliders
+        self.on_open_blind = on_open_blind
+
+        self.setWindowTitle(tr("guide.dlg_title"))
+        self.resize(780, 600)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
+
+        self.tabs = QTabWidget()
+        lay.addWidget(self.tabs, 1)
+
+        # ---- Tab 1: Active Weights & Real Per-Engine Contribution ----
+        t1 = QWidget()
+        t1_l = QVBoxLayout(t1)
+        t1_l.setContentsMargins(10, 10, 10, 10)
+        t1_l.setSpacing(8)
+
+        self.lbl_state = QLabel("")
+        self.lbl_state.setTextFormat(Qt.RichText)
+        self.lbl_state.setWordWrap(True)
+        t1_l.addWidget(self.lbl_state)
+
+        # 4-Dimension visual percentage bars
+        bars_card = QFrame()
+        bars_card.setObjectName("SubtleCard")
+        bl = QGridLayout(bars_card)
+        bl.setContentsMargins(12, 8, 12, 8)
+        bl.setSpacing(6)
+        self._dim_bars: dict[str, tuple[QProgressBar, QLabel]] = {}
+        bar_colors = {
+            "naturalness": "#1A73E8",
+            "acoustic": "#137333",
+            "intelligibility": "#9334E6",
+            "stability": "#E37400",
+        }
+        for r_i, gkey in enumerate(("naturalness", "acoustic", "intelligibility", "stability")):
+            lbl_g = QLabel(f"<b>{tr('grp.' + gkey)}</b>")
+            bar = QProgressBar()
+            bar.setRange(0, 100)
+            bar.setTextVisible(False)
+            bar.setFixedHeight(10)
+            col_hex = bar_colors[gkey]
+            bar.setStyleSheet(
+                f"QProgressBar {{ background:#E8EAED; border:none; border-radius:5px; }}"
+                f"QProgressBar::chunk {{ background:{col_hex}; border-radius:5px; }}"
+            )
+            lbl_v = QLabel("25%")
+            lbl_v.setFixedWidth(44)
+            lbl_v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            lbl_v.setStyleSheet(f"font-weight:700; color:{col_hex};")
+            bl.addWidget(lbl_g, r_i, 0)
+            bl.addWidget(bar, r_i, 1)
+            bl.addWidget(lbl_v, r_i, 2)
+            self._dim_bars[gkey] = (bar, lbl_v)
+        bl.setColumnStretch(1, 1)
+        t1_l.addWidget(bars_card)
+
+        # Quick 1-click preset switcher
+        if self.on_apply_preset is not None:
+            lbl_qp = QLabel(tr("guide.quick_presets_lbl"))
+            lbl_qp.setStyleSheet("font-weight:600; color:#3C4043; font-size:12px;")
+            t1_l.addWidget(lbl_qp)
+            qp_grid = QGridLayout()
+            qp_grid.setSpacing(6)
+            presets_spec = [
+                ("balanced", "top.wpill_balanced"),
+                ("gaming", "top.wpill_gaming"),
+                ("entertainment", "top.wpill_ent"),
+                ("singing", "top.wpill_singing"),
+                ("us_eu_gaming", "top.wpill_us_eu"),
+                ("jp_kr_vtuber", "top.wpill_jp_kr"),
+                ("cn_voiceroom", "top.wpill_cn_vr"),
+                ("sea_mobile_voip", "top.wpill_sea"),
+            ]
+            for idx_p, (pk, lk) in enumerate(presets_spec):
+                bp = QPushButton(tr(lk))
+                bp.setObjectName("MiniBtn")
+                bp.clicked.connect(lambda _=False, key=pk: self._apply_preset_and_refresh(key))
+                qp_grid.addWidget(bp, idx_p // 4, idx_p % 4)
+            t1_l.addLayout(qp_grid)
+
+        self.tbl_eff = QTableWidget(0, 5)
+        self.tbl_eff.setHorizontalHeaderLabels(tr("guide.tbl_eff_hdrs").split("|"))
+        self.tbl_eff.verticalHeader().setVisible(False)
+        self.tbl_eff.verticalHeader().setDefaultSectionSize(28)
+        self.tbl_eff.setAlternatingRowColors(True)
+        self.tbl_eff.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.tbl_eff.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        for c_i, w_px in [(0, 125), (2, 72), (3, 88), (4, 118)]:
+            self.tbl_eff.setColumnWidth(c_i, w_px)
+        t1_l.addWidget(self.tbl_eff, 1)
+
+        self.lbl_eff_note = QLabel("")
+        self.lbl_eff_note.setObjectName("SubHint")
+        self.lbl_eff_note.setWordWrap(True)
+        t1_l.addWidget(self.lbl_eff_note)
+        self.tabs.addTab(t1, tr("guide.tab_weights"))
+
+        # ---- Tab 2: Grade Bands & Perceptual Veto Rules ----
+        t2 = QWidget()
+        t2_l = QVBoxLayout(t2)
+        t2_l.setContentsMargins(10, 10, 10, 10)
+        self.txt_rules = QTextBrowser()
+        self.txt_rules.setStyleSheet("border: none;")
+        t2_l.addWidget(self.txt_rules, 1)
+        self.tabs.addTab(t2, tr("guide.tab_rules"))
+
+        # ---- Tab 3: 18 Engines Encyclopedia & Self-Evolution Status ----
+        t3 = QWidget()
+        t3_l = QVBoxLayout(t3)
+        t3_l.setContentsMargins(10, 10, 10, 10)
+        self.txt_engines = QTextBrowser()
+        self.txt_engines.setStyleSheet("border: none;")
+        t3_l.addWidget(self.txt_engines, 1)
+        self.tabs.addTab(t3, tr("guide.tab_engines"))
+
+        # Footer deep links + Close
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        if self.on_open_sliders is not None:
+            btn_sl = QPushButton(tr("guide.btn_go_sliders"))
+            btn_sl.setObjectName("TonalBtn")
+            btn_sl.clicked.connect(lambda: (self.accept(), self.on_open_sliders()))
+            foot.addWidget(btn_sl)
+        if self.on_open_blind is not None:
+            btn_bl = QPushButton(tr("guide.btn_go_blind"))
+            btn_bl.setObjectName("TonalBtn")
+            btn_bl.clicked.connect(lambda: (self.accept(), self.on_open_blind()))
+            foot.addWidget(btn_bl)
+        foot.addStretch(1)
+        btn_ok = QPushButton(tr("btn.close"))
+        btn_ok.setObjectName("PrimaryBtn")
+        btn_ok.clicked.connect(self.accept)
+        foot.addWidget(btn_ok)
+        lay.addLayout(foot)
+
+        self.refresh_contents()
+
+    def _current_state(self) -> dict:
+        if callable(self.get_state_fn):
+            return self.get_state_fn()
+        return {
+            "weights": dict(self.cfg.get("weights", DEFAULT_WEIGHTS)),
+            "source": "default",
+            "selected_engines": None,
+            "content_type": str(self.cfg.get("runtime", {}).get("content_type", "speech")),
+        }
+
+    def _apply_preset_and_refresh(self, preset_key: str) -> None:
+        if callable(self.on_apply_preset):
+            self.on_apply_preset(preset_key)
+        self.refresh_contents()
+
+    def refresh_contents(self) -> None:
+        st = self._current_state()
+        bd = compute_effective_weight_breakdown(
+            self.cfg,
+            selected_engines=st.get("selected_engines"),
+            weights_override=st.get("weights"),
+            content_type=st.get("content_type", "speech"),
+        )
+        src_lbl, _ = _weight_source_pill_meta(st.get("source", "default"), st.get("content_type", "speech"))
+        ctype_lbl = tr("cmp.content_singing") if bd["content_type"] == "singing" else tr("cmp.content_speech")
+        self.lbl_state.setText(
+            tr(
+                "guide.active_state_line",
+                src=src_lbl,
+                ctype=ctype_lbl,
+                en=bd["active_engine_count"],
+                tot=bd["total_engine_count"],
+            )
+        )
+
+        gw = bd["group_weights"]
+        for gkey, (bar, lbl_v) in self._dim_bars.items():
+            pct = int(round(float(gw.get(gkey, 0.0)) * 100.0))
+            bar.setValue(pct)
+            lbl_v.setText(f"{pct}%")
+
+        rows = bd["rows"]
+        self.tbl_eff.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            grp_txt = tr("grp." + row["group"])
+            eng_hdr, eng_tip = tr_score_col(row["col_key"], row["header"], row["tooltip"])
+            st_txt = tr("guide.status_on") if row["enabled"] else tr("guide.status_off")
+            in_g = f"{row['group_share_pct']:.1f}%" if row["enabled"] else "-"
+            tot_s = f"{row['total_share_pct']:.1f}%" if row["enabled"] else "-"
+            for c_i, txt in enumerate([grp_txt, eng_hdr, st_txt, in_g, tot_s]):
+                it = QTableWidgetItem(txt)
+                it.setToolTip(eng_tip)
+                if c_i in (2, 3, 4):
+                    it.setTextAlignment(Qt.AlignCenter)
+                if not row["enabled"]:
+                    it.setForeground(QColor("#9AA0A6"))
+                elif c_i == 2:
+                    it.setForeground(QColor("#137333"))
+                    f = QFont()
+                    f.setBold(True)
+                    it.setFont(f)
+                elif c_i == 4:
+                    it.setForeground(QColor("#1A73E8"))
+                    f = QFont()
+                    f.setBold(True)
+                    it.setFont(f)
+                self.tbl_eff.setItem(i, c_i, it)
+
+        self.lbl_eff_note.setText(tr("guide.eff_note", g3_dsp=bd["g3_acoustic_clarity_total_pct"]))
+
+        # Tab 2 HTML: Grades + Exact Perceptual Veto Rules
         grade_rows = "".join(
-            f"<tr><td><span style='background:{bg};color:{fg};padding:2px 8px;border-radius:10px;font-weight:600;'>{tr('diag.grade_badge', g=g)}</span></td>"
-            f"<td><b>≥ {th:.2f}</b></td><td>{tr('grade.' + g)}</td></tr>"
+            f"<tr><td style='padding:5px 8px;'><span style='background:{bg};color:{fg};padding:2px 8px;border-radius:10px;font-weight:600;'>{tr('diag.grade_badge', g=g)}</span></td>"
+            f"<td style='padding:5px 8px;'><b>≥ {th:.2f}</b></td><td style='padding:5px 8px;'>{tr('grade.' + g)}</td></tr>"
             for g, th, desc, fg, bg in GRADE_BANDS
         )
-        tip_rows = "".join(f"<li><b>{k}</b>: {v}</li>" for k, v in tr_metric_guide_items())
+        v_cols = tr("guide.veto_cols").split("|")
+        veto_rows = "".join(
+            f"<tr><td style='padding:5px 8px;'><b>{tr('guide.veto_' + vr['key'])}</b></td>"
+            f"<td style='padding:5px 8px;color:#3C4043;'><code>{vr['trigger']}</code></td>"
+            f"<td style='padding:5px 8px;'>{' + '.join(tr('grp.' + g) for g in vr['groups'])}</td>"
+            f"<td style='padding:5px 8px;color:#C5221F;font-weight:600;'>{vr['max_penalty']}</td></tr>"
+            for vr in PERCEPTUAL_VETO_RULES
+        )
+        self.txt_rules.setHtml(
+            f"<h3 style='color:#202124;margin-top:0;'>{tr('guide.grades_hdr')}</h3>"
+            f"<table border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;width:100%;font-size:12.5px;'>"
+            f"<tr style='background:#F8F9FA;'><th style='padding:6px;'>{tr('guide.th_grade')}</th><th>{tr('guide.th_threshold')}</th><th>{tr('guide.th_desc')}</th></tr>"
+            f"{grade_rows}</table>"
+            f"<h3 style='color:#202124;margin-top:14px;'>{tr('guide.veto_hdr')}</h3>"
+            f"<table border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;width:100%;font-size:12px;'>"
+            f"<tr style='background:#FCE8E6;color:#C5221F;'><th style='padding:6px;text-align:left;'>{v_cols[0]}</th>"
+            f"<th style='padding:6px;text-align:left;'>{v_cols[1]}</th><th style='padding:6px;text-align:left;'>{v_cols[2]}</th>"
+            f"<th style='padding:6px;text-align:left;'>{v_cols[3]}</th></tr>{veto_rows}</table>"
+            f"<p style='color:#5F6368;margin-top:10px;font-size:12px;'>{tr('guide.deid_hint')}<br>{tr('guide.debug_hint')}</p>"
+        )
 
-        html = f"""
-        <h3 style="color:#202124;margin-top:0;">{tr('guide.grades_hdr')}</h3>
-        <table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;border-color:#E8EAED;width:100%;">
-          <tr style="background:#F8F9FA;"><th>{tr('guide.th_grade')}</th><th>{tr('guide.th_threshold')}</th><th>{tr('guide.th_desc')}</th></tr>
-          {grade_rows}
-        </table>
-        <p style="color:#5F6368;margin-top:10px;">
-          {tr('guide.deid_hint')}<br>
-          {tr('guide.debug_hint')}
-        </p>
-        <h3 style="color:#202124;">{tr('guide.engines_hdr')}</h3>
-        <ul>{tip_rows}</ul>
-        """
-        browser = QTextBrowser()
-        browser.setStyleSheet("border: none;")
-        browser.setHtml(html)
-        btn_ok = QPushButton(tr("btn.close"))
-        btn_ok.setObjectName("TonalBtn")
-        btn_ok.clicked.connect(self.accept)
-        lay.addWidget(browser, 1)
-        lay.addWidget(btn_ok, alignment=Qt.AlignRight)
+        # Tab 3 HTML: Self-Evolution Bank + 18 Engines Encyclopedia
+        votes_bank = load_vote_bank()
+        evo_hist = load_evolution_history()
+        if votes_bank or evo_hist:
+            last_ev = evo_hist[-1] if evo_hist else {}
+            evo_html = tr(
+                "guide.evo_summary",
+                votes=len(votes_bank),
+                runs=len(evo_hist),
+                gate=("PASS" if last_ev.get("promoted") else "HOLD"),
+                srcc=float(last_ev.get("srcc_after", 0.0) or 0.0),
+            )
+        else:
+            evo_html = tr("guide.evo_empty")
+
+        en_map = {r["header"]: r["enabled"] for r in rows}
+        tip_rows = []
+        for k, v in tr_metric_guide_items():
+            is_on = en_map.get(k)
+            if is_on is True:
+                b = f"<span style='background:#E6F4EA;color:#137333;padding:1px 6px;border-radius:8px;font-size:11px;font-weight:600;'>{tr('guide.status_on')}</span> "
+            elif is_on is False:
+                b = f"<span style='background:#F1F3F4;color:#80868B;padding:1px 6px;border-radius:8px;font-size:11px;'>{tr('guide.status_off')}</span> "
+            else:
+                b = ""
+            tip_rows.append(f"<li style='margin-bottom:4px;'>{b}<b>{k}</b>: {v}</li>")
+
+        self.txt_engines.setHtml(
+            f"<div style='background:#F8F9FA;border:1px solid #E8EAED;border-radius:8px;padding:10px 12px;margin-bottom:10px;'>"
+            f"<div style='font-weight:700;color:#202124;margin-bottom:4px;'>{tr('guide.evo_hdr')}</div>"
+            f"<div style='color:#3C4043;font-size:12.5px;'>{evo_html}</div></div>"
+            f"<h3 style='color:#202124;margin-top:4px;'>{tr('guide.engines_hdr')}</h3>"
+            f"<ul style='font-size:12.5px;'>{''.join(tip_rows)}</ul>"
+        )
+
+
+ScoringGuideDialog = ScoringRulesAndWeightsDialog
 
 
 class VCEvalMainWindow(QMainWindow):
@@ -312,11 +608,11 @@ class VCEvalMainWindow(QMainWindow):
         topbar.setObjectName("TopBar")
         topbar.setFixedHeight(50)
         tl = QHBoxLayout(topbar)
-        tl.setContentsMargins(18, 0, 16, 0)
-        tl.setSpacing(14)
+        tl.setContentsMargins(12, 0, 12, 0)
+        tl.setSpacing(8)
 
         brand_wrap = QHBoxLayout()
-        brand_wrap.setSpacing(6)
+        brand_wrap.setSpacing(5)
         dot = QLabel("●")
         dot.setStyleSheet("color: #1A73E8; font-size: 13px;")
         title = QLabel("Voice Eval Lab")
@@ -335,7 +631,7 @@ class VCEvalMainWindow(QMainWindow):
             tr("nav.wizard"),
         ]
         nav_row = QHBoxLayout()
-        nav_row.setSpacing(2)
+        nav_row.setSpacing(1)
         for idx, label in enumerate(nav_labels):
             btn = QPushButton(label)
             btn.setCheckable(True)
@@ -347,7 +643,13 @@ class VCEvalMainWindow(QMainWindow):
         tl.addLayout(nav_row)
         tl.addStretch(1)
 
-        # Right status pill + global UI language switcher + guide button
+        # Right status pills: Global Active Weight & Rules Pill + Model Cache Pill + UI Language
+        self.btn_weight_pill = QPushButton("")
+        self.btn_weight_pill.setFixedHeight(26)
+        self.btn_weight_pill.setCursor(Qt.PointingHandCursor)
+        self.btn_weight_pill.setObjectName("WeightPillDefault")
+        self.btn_weight_pill.clicked.connect(self._open_rules_and_weights_dialog)
+
         self.lbl_model_pill = QLabel(tr("env.pill_scanning"))
         self.lbl_model_pill.setFixedHeight(26)
         self.lbl_model_pill.setAlignment(Qt.AlignCenter)
@@ -359,20 +661,16 @@ class VCEvalMainWindow(QMainWindow):
         self.cmb_ui_lang = QComboBox()
         self.cmb_ui_lang.setObjectName("TopLangCombo")
         self.cmb_ui_lang.setFixedHeight(28)
-        self.cmb_ui_lang.setFixedWidth(124)
+        self.cmb_ui_lang.setFixedWidth(104)
         self.cmb_ui_lang.addItem(tr("top.lang_auto"), "auto")
         for code, lbl in UI_LANGUAGES:
             self.cmb_ui_lang.addItem(lbl, code)
         self._sync_ui_lang_combo()
         self.cmb_ui_lang.currentIndexChanged.connect(self._on_ui_lang_changed)
 
-        btn_guide = QPushButton(tr("top.guide"))
-        btn_guide.setObjectName("TextBtn")
-        btn_guide.clicked.connect(lambda: ScoringGuideDialog(self).exec())
-
+        tl.addWidget(self.btn_weight_pill)
         tl.addWidget(self.lbl_model_pill)
         tl.addWidget(self.cmb_ui_lang)
-        tl.addWidget(btn_guide)
         main_lay.addWidget(topbar)
 
         # ===== Main Stacked Pages (Lazy-loaded tabs 1..5 for fast startup) =====
@@ -401,6 +699,7 @@ class VCEvalMainWindow(QMainWindow):
         )
         self.tab_compare.open_blind_requested.connect(self._on_open_blind_from_weights)
         self.tab_compare.weights_changed.connect(self._on_session_weights_changed)
+        self.tab_compare.engines_changed.connect(lambda _m: self._refresh_weight_pill())
         self.player_bar.position_updated.connect(self.tab_compare.timeline_widget.set_playhead_position)
         self.player_bar.playback_state_changed.connect(self._on_player_state_for_blind)
         self.tab_compare.results_updated.connect(self._on_eval_results_for_blind_and_player)
@@ -408,6 +707,7 @@ class VCEvalMainWindow(QMainWindow):
 
         if active_page != 0:
             self._ensure_page_loaded(active_page)
+        self._refresh_weight_pill()
         self._switch_page(active_page)
 
     @property
@@ -507,6 +807,57 @@ class VCEvalMainWindow(QMainWindow):
     def _on_session_weights_changed(self, weights: dict, source: str) -> None:
         self.session.active_weights = dict(weights)
         self.session.weight_source = str(source)
+        self._refresh_weight_pill()
+
+    def _get_live_weight_state(self) -> dict:
+        if hasattr(self, "tab_compare"):
+            return {
+                "weights": self.tab_compare.get_current_weights(),
+                "source": self.tab_compare.get_weight_source(),
+                "selected_engines": self.tab_compare.get_selected_engines(),
+                "content_type": self.tab_compare.get_content_type(),
+            }
+        return {
+            "weights": dict(self.session.active_weights),
+            "source": str(self.session.weight_source),
+            "selected_engines": None,
+            "content_type": str(self.cfg.get("runtime", {}).get("content_type", "speech")),
+        }
+
+    def _refresh_weight_pill(self) -> None:
+        if getattr(self, "_closing", False) or not hasattr(self, "btn_weight_pill"):
+            return
+        st = self._get_live_weight_state()
+        w = st["weights"]
+        n_p = int(round(float(w.get("naturalness", 0.30)) * 100))
+        a_p = int(round(float(w.get("acoustic", 0.30)) * 100))
+        i_p = int(round(float(w.get("intelligibility", 0.20)) * 100))
+        s_p = int(round(float(w.get("stability", 0.20)) * 100))
+        lbl_src, obj_name = _weight_source_pill_meta(st["source"], st["content_type"])
+        sel = st.get("selected_engines") or {}
+        en_cnt = sum(1 for v in sel.values() if v)
+        tot_cnt = len(sel) if sel else 18
+
+        self.btn_weight_pill.setText(f"⚖ {lbl_src} {n_p}/{a_p}/{i_p}/{s_p}")
+        if self.btn_weight_pill.objectName() != obj_name:
+            self.btn_weight_pill.setObjectName(obj_name)
+            self.btn_weight_pill.style().unpolish(self.btn_weight_pill)
+            self.btn_weight_pill.style().polish(self.btn_weight_pill)
+            self.btn_weight_pill.update()
+        self.btn_weight_pill.setToolTip(
+            tr("top.wpill_tip", src=lbl_src, n=n_p, a=a_p, i=i_p, s=s_p, en=en_cnt, tot=tot_cnt)
+        )
+
+    def _open_rules_and_weights_dialog(self) -> None:
+        dlg = ScoringRulesAndWeightsDialog(
+            parent=self,
+            cfg=self.cfg,
+            get_state_fn=self._get_live_weight_state,
+            on_apply_preset=lambda pk: self.tab_compare.apply_preset(pk),
+            on_open_sliders=lambda: (self._switch_page(0), self.tab_compare.open_weight_tuning_tab()),
+            on_open_blind=lambda: self._switch_page(2),
+        )
+        dlg.exec()
 
     def _on_open_blind_from_weights(self, auto_import: bool) -> None:
         if auto_import:
@@ -630,18 +981,19 @@ class VCEvalMainWindow(QMainWindow):
                 self.tab_compare.timeline_widget.clear_loop_range()
         self._ensure_page_loaded(index)
         self.stack.setCurrentIndex(index)
+        pad_h = "8px" if get_ui_language() == "en" else "11px"
         for i, btn in enumerate(self.nav_btns):
             active = i == index
             btn.setChecked(active)
             if active:
                 btn.setStyleSheet(
                     "QPushButton { background: transparent; color: #1A73E8; border: none; "
-                    "border-bottom: 2.5px solid #1A73E8; border-radius: 0px; padding: 0 14px; font-weight: 600; }"
+                    f"border-bottom: 2.5px solid #1A73E8; border-radius: 0px; padding: 0 {pad_h}; font-weight: 600; }}"
                 )
             else:
                 btn.setStyleSheet(
                     "QPushButton { background: transparent; color: #5F6368; border: none; "
-                    "border-bottom: 2.5px solid transparent; border-radius: 0px; padding: 0 14px; font-weight: 500; }"
+                    f"border-bottom: 2.5px solid transparent; border-radius: 0px; padding: 0 {pad_h}; font-weight: 500; }}"
                     "QPushButton:hover { color: #202124; background: #F1F3F4; }"
                 )
 

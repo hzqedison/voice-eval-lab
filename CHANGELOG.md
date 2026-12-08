@@ -8,6 +8,21 @@
 
 ---
 
+## [v0.34.0] - 2026-12-09
+
+### Global Top-Right Scoring Weights & Rules Pill + Transparent 3-Tab Dashboard
+- **Live Global Weight & Rules Pill (`gui_app.py`, `vc_eval/gui/styles.py`, `vc_eval/gui/tab_compare.py`)**:
+  - Upgraded the persistent TopBar right-side entry into a live, color-coded clickable status pill (`⚖ <Profile> <N>/<A>/<I>/<S>`, e.g. `⚖ 均衡 30/30/20/20`) visible across all 6 workspaces (`Compare`, `Batch`, `Blind`, `History`, `Models`, `Wizard`).
+  - Automatic semantic styling by active state: Blue (`WeightPillDefault`) for built-in presets, Green (`WeightPillCalibrated`) for Human Blind-Test / Saved calibrated weights, Amber (`WeightPillCustom`) for manual slider overrides, and Rose (`WeightPillSinging`) for Singing VC mode.
+  - Real-time 2-way synchronization whenever weights, presets, content type, or active engine toggles change (`weights_changed` & `engines_changed` signals), with hover tooltips showing exact 4-dimension percentages and active engine count (`N/18`).
+- **3-Tab Transparent Scoring Rules & Weights Dashboard (`ScoringRulesAndWeightsDialog`, `vc_eval/scoring.py`)**:
+  - **Tab 1 — Active Weights & Real Per-Engine Contribution**: displays live 4-dimension percentage bars, 1-click 8-preset switcher (including global regional presets), and a dynamically computed **Effective Weight Share Table** (`compute_effective_weight_breakdown()`) showing exact in-group share and real total-score share (`%`) after re-normalizing disabled engines and accounting for the G3 60% ASR + 40% Acoustic Clarity blend.
+  - **Tab 2 — Grade Bands & Perceptual Veto Rules**: exposes all 9 active anti-inflation perceptual veto rules (`PERCEPTUAL_VETO_RULES`: metallic harshness, vocoder buzz, F0 octave glitch, formant mismatch, streaming clicks, bandwidth/liveness loss, mid-band HNR, wet smear, tail decay) with exact trigger thresholds, target dimensions, and maximum deductions.
+  - **Tab 3 — 18 Engines & Self-Evolution Status**: surfaces live persistent Human Alignment Bank status (accumulated votes, evolution runs, latest PASS/HOLD gate & SRCC) plus the full 18-engine encyclopedia with live `ON` / `OFF` status badges.
+  - Footer 1-click deep links straight to **Weight Tuning Sliders** and **Human Blind Test / MUSHRA Calibration**, with full 4-language (`en`/`zh`/`ja`/`ko`) parity and `1280×720` TopBar fit.
+
+---
+
 ## [v0.33.0] - 2026-12-09
 
 ### 4-Level Speed Architecture, 18-Engine UI Redesign, ITU MUSHRA & Default Perceptual Promotion

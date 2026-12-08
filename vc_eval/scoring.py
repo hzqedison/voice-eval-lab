@@ -73,6 +73,185 @@ def assign_grade(score: float) -> Tuple[str, str, str, str]:
     return "C", "需重点优化", "#B91C1C", "#FEE2E2"
 
 
+# Transparent registry of perceptual veto & anti-inflation guards actually executed in `compute_scores`
+PERCEPTUAL_VETO_RULES: List[Dict[str, Any]] = [
+    {
+        "key": "metallic",
+        "trigger": "MetalIdx ≥ 48 / 100",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.50 (G1) / -0.23 (G2)",
+    },
+    {
+        "key": "buzz",
+        "trigger": "VocoderBuzz ≥ 38 / 100",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.60 (G1) / -0.27 (G2)",
+    },
+    {
+        "key": "pitch_glitch",
+        "trigger": "F0 Octave Glitch > 2.5% or ≥ 3",
+        "groups": ("naturalness", "stability"),
+        "max_penalty": "-0.22 (G1) / -0.28 (G4)",
+    },
+    {
+        "key": "formant",
+        "trigger": "Cross-gender Formant / Chest Leak",
+        "groups": ("naturalness", "stability"),
+        "max_penalty": "-0.22 (G1) / -0.18 (G4)",
+    },
+    {
+        "key": "clicks",
+        "trigger": "Streaming Chunk Clicks ≥ 3",
+        "groups": ("acoustic",),
+        "max_penalty": "-0.30 (G2)",
+    },
+    {
+        "key": "bandwidth",
+        "trigger": "98% Energy BW < 5200 Hz",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.17 (G1) / -0.55 (G2)",
+    },
+    {
+        "key": "mid_hnr",
+        "trigger": "0.7–3.5 kHz MidHNR < 0.5 dB",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.20 (G1) / -0.38 (G2)",
+    },
+    {
+        "key": "wet_smear",
+        "trigger": "Wet/Phlegm Smear > 20% (35% singing)",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.14 (G1) / -0.26 (G2)",
+    },
+    {
+        "key": "tail_dip",
+        "trigger": "UTMOSv2 Min Window < 1.50",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.15 (G1) / -0.30 (G2)",
+    },
+]
+
+
+def compute_effective_weight_breakdown(
+    cfg: dict,
+    selected_engines: Optional[Dict[str, bool]] = None,
+    weights_override: Optional[Dict[str, float]] = None,
+    content_type: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Compute live normalized 4-group weights & each engine's effective share of Total Score.
+
+    Mirrors `compute_scores()` exactly so GUI dashboards and reports show true effective weights
+    for whatever subset of engines (Recommended 14, Fast 5, Flagship 15, Singing, Custom) is active.
+    """
+    from .engines import get_all_plugins
+
+    plugins = get_all_plugins()
+    rt = cfg.get("runtime", {})
+    ctype = str(content_type if content_type is not None else rt.get("content_type", "speech")).lower()
+    is_singing = ctype == "singing"
+
+    sw = dict(cfg.get("sub_weights", {}))
+    if is_singing:
+        sing_sw = {
+            "g1_singmos": 0.42,
+            "g1_audiobox": 0.28,
+            "g1_utmos": 0.12,
+            "g1_scoreq": 0.10,
+            "g1_nisqa_tts": 0.05,
+            "g1_authenticity": 0.03,
+            "g4_sing_pitch": 0.40,
+            "g4_campp": 0.25,
+            "g4_wavlm_sv": 0.20,
+            "g4_prosody": 0.10,
+            "g4_emotion": 0.05,
+        }
+        for sk, sv in sing_sw.items():
+            sw.setdefault(sk, sv)
+        if abs(float(sw.get("g1_utmos", 0.32)) - 0.32) < 1e-4:
+            sw.update(sing_sw)
+
+    raw_w = weights_override if weights_override is not None else cfg.get("weights", {})
+    if weights_override is None and is_singing:
+        raw_w = {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
+
+    groups_order = ("naturalness", "acoustic", "intelligibility", "stability")
+    g_raw = {g: max(0.0, float(raw_w.get(g, 0.25))) for g in groups_order}
+    g_sum = sum(g_raw.values()) or 1.0
+    group_weights = {g: round(g_raw[g] / g_sum, 4) for g in groups_order}
+
+    cfg_eng = rt.get("engines", {})
+    eff_sel: Dict[str, bool] = {}
+    for p in plugins:
+        k = p.spec.key
+        if selected_engines is not None and k in selected_engines:
+            eff_sel[k] = bool(selected_engines[k])
+        elif k in cfg_eng:
+            eff_sel[k] = bool(cfg_eng[k])
+        else:
+            eff_sel[k] = bool(p.spec.default_enabled)
+
+    # Sum active sub-weights per capability group
+    group_sub_sums: Dict[str, float] = {g: 0.0 for g in groups_order}
+    rows: List[Dict[str, Any]] = []
+    for p in plugins:
+        en = eff_sel.get(p.spec.key, False)
+        for col in p.spec.score_columns:
+            sub_w = max(0.0, float(sw.get(col.sub_weight_key, col.default_sub_weight)))
+            if en and col.group in group_sub_sums:
+                group_sub_sums[col.group] += sub_w
+            rows.append({
+                "group": col.group,
+                "engine_key": p.spec.key,
+                "engine_name": p.spec.name,
+                "col_key": col.key,
+                "header": col.header,
+                "tooltip": col.tooltip,
+                "enabled": en,
+                "raw_sub_weight": round(sub_w, 4),
+                "group_share_pct": 0.0,
+                "total_share_pct": 0.0,
+            })
+
+    # Re-normalize across active groups (a group with zero enabled engines still gets G3 acoustic fallback if acoustic clarity active)
+    active_group_has_signal = {g: group_sub_sums[g] > 0.0 for g in groups_order}
+    # G3 always has DSP MidHNR / acoustic clarity fallback even when ASR is off (e.g., Fast-5)
+    active_group_has_signal["intelligibility"] = True
+    eff_g_sum = sum(group_weights[g] for g in groups_order if active_group_has_signal[g]) or 1.0
+    effective_group_weights = {
+        g: round((group_weights[g] / eff_g_sum) if active_group_has_signal[g] else 0.0, 4)
+        for g in groups_order
+    }
+
+    for r in rows:
+        g = r["group"]
+        if not r["enabled"] or group_sub_sums.get(g, 0.0) <= 0.0:
+            continue
+        in_grp = r["raw_sub_weight"] / group_sub_sums[g]
+        # Inside G3 (intelligibility), ASR/SpeechBERT accounts for 60% and acoustic clarity (SIG/STOI/MidHNR) 40%
+        g_factor = 0.60 if g == "intelligibility" else 1.0
+        r["group_share_pct"] = round(in_grp * g_factor * 100.0, 1)
+        r["total_share_pct"] = round(in_grp * g_factor * effective_group_weights.get(g, 0.0) * 100.0, 2)
+
+    # Sort rows cleanly by capability group order, enabled first, then descending total share
+    g_rank = {g: i for i, g in enumerate(groups_order)}
+    rows.sort(key=lambda x: (g_rank.get(x["group"], 9), not x["enabled"], -x["total_share_pct"], x["header"]))
+
+    return {
+        "content_type": ctype,
+        "group_weights": group_weights,
+        "effective_group_weights": effective_group_weights,
+        "active_engine_count": sum(1 for v in eff_sel.values() if v),
+        "total_engine_count": len(plugins),
+        "g3_has_asr": group_sub_sums["intelligibility"] > 0.0,
+        "g3_acoustic_clarity_total_pct": round(
+            effective_group_weights["intelligibility"] * (0.40 if group_sub_sums["intelligibility"] > 0.0 else 1.0) * 100.0,
+            2,
+        ),
+        "rows": rows,
+        "veto_rules": list(PERCEPTUAL_VETO_RULES),
+    }
+
+
 @dataclass
 class SampleEvalResult:
     name: str

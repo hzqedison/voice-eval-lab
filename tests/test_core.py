@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.33.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.33.0")
+        # 1. Version 0.34.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.34.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.33.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.33.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.34.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.34.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -3810,6 +3810,128 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertEqual(win.tab_blind.aud_stack.currentIndex(), 1)
                 win.tab_env._set_model_filter("missing")
                 self.assertEqual(win.tab_env._env_filter, "missing")
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0340_global_weight_pill_rules_dialog_and_effective_shares(self) -> None:
+        """v0.34.0: Global top-right weight pill, live 2-way sync, 3-tab rules dialog & exact effective engine share math."""
+        import copy
+        from PySide6.QtWidgets import QApplication
+        import gui_app as gui_mod
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.engines import get_default_engines_for_language
+        from vc_eval.scoring import PERCEPTUAL_VETO_RULES, compute_effective_weight_breakdown
+
+        # 1. Exact effective weight math across default 14 engines, Fast 5, and Singing domain
+        self.assertEqual(len(PERCEPTUAL_VETO_RULES), 9)
+        for preset, ctype in [("all", "speech"), ("fast", "speech"), ("singing", "singing")]:
+            sel = get_default_engines_for_language("zh", preset=preset, content_type=ctype)
+            bd = compute_effective_weight_breakdown(self.cfg, selected_engines=sel, content_type=ctype)
+            self.assertEqual(bd["content_type"], ctype)
+            self.assertGreater(bd["active_engine_count"], 0)
+            enabled_sum = sum(r["total_share_pct"] for r in bd["rows"] if r["enabled"])
+            # Sum of enabled engine shares + G3 acoustic clarity share (+ any empty group's DSP fallback)
+            non_empty_group_sum = sum(
+                bd["group_weights"][g] * 100.0
+                for g in ("naturalness", "acoustic", "intelligibility", "stability")
+                if any(r["enabled"] for r in bd["rows"] if r["group"] == g) or g == "intelligibility"
+            )
+            self.assertAlmostEqual(
+                enabled_sum + bd["g3_acoustic_clarity_total_pct"],
+                non_empty_group_sum,
+                delta=0.35,
+                msg=f"Effective share mismatch for preset={preset}, ctype={ctype}",
+            )
+            if preset == "fast":
+                # Fast 5 disables ASR, so G3 falls back 100% to acoustic clarity
+                self.assertAlmostEqual(
+                    bd["g3_acoustic_clarity_total_pct"],
+                    bd["group_weights"]["intelligibility"] * 100.0,
+                    delta=0.2,
+                )
+
+        # 2. Live TopBar weight pill + 3-tab ScoringRulesAndWeightsDialog 2-way sync across all 4 languages
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                # Initial default pill state: 30/30/20/20 + WeightPillDefault
+                self.assertIn("30/30/20/20", win.btn_weight_pill.text())
+                self.assertEqual(win.btn_weight_pill.objectName(), "WeightPillDefault")
+
+                # Verify TopBar zero overflow at 1280x720 even on widest preset + model pill
+                from vc_eval.i18n import tr as _tr
+                win.lbl_model_pill.setText(_tr("top.models_missing", ok=15, total=18, miss=3))
+                win.tab_compare.apply_preset("sea_mobile_voip")
+                app.processEvents()
+                tb = win.findChild(gui_mod.QFrame, "TopBar")
+                self.assertLessEqual(
+                    tb.minimumSizeHint().width(),
+                    1240,
+                    f"TopBar overflow on lang={lang}: minW={tb.minimumSizeHint().width()}",
+                )
+
+                # Preset Singing -> WeightPillSinging (35/25/10/30)
+                win.tab_compare.apply_preset("singing")
+                app.processEvents()
+                self.assertEqual(win.btn_weight_pill.objectName(), "WeightPillSinging")
+                self.assertIn("35/25/10/30", win.btn_weight_pill.text())
+
+                # Blind Calibration -> WeightPillCalibrated
+                win.tab_compare.apply_external_weights(
+                    {"naturalness": 0.40, "acoustic": 0.25, "intelligibility": 0.15, "stability": 0.20},
+                    source="blind",
+                )
+                app.processEvents()
+                self.assertEqual(win.btn_weight_pill.objectName(), "WeightPillCalibrated")
+                self.assertIn("40/25/15/20", win.btn_weight_pill.text())
+
+                # Manual slider override -> WeightPillCustom
+                win.tab_compare.apply_external_weights(
+                    {"naturalness": 0.25, "acoustic": 0.25, "intelligibility": 0.25, "stability": 0.25},
+                    source="manual",
+                )
+                app.processEvents()
+                self.assertEqual(win.btn_weight_pill.objectName(), "WeightPillCustom")
+                self.assertIn("25/25/25/25", win.btn_weight_pill.text())
+
+                # Switching engines to Fast 5 refreshes tooltip active engine count immediately
+                win.tab_compare._select_preset("fast")
+                app.processEvents()
+                self.assertIn("5/18", win.btn_weight_pill.toolTip())
+
+                # 3-Tab ScoringRulesAndWeightsDialog live sync back into MainWindow TopBar pill
+                dlg = gui_mod.ScoringRulesAndWeightsDialog(
+                    parent=win,
+                    cfg=win.cfg,
+                    get_state_fn=win._get_live_weight_state,
+                    on_apply_preset=lambda pk: win.tab_compare.apply_preset(pk),
+                    on_open_sliders=lambda: (win._switch_page(0), win.tab_compare.open_weight_tuning_tab()),
+                    on_open_blind=lambda: win._switch_page(2),
+                )
+                self.assertEqual(dlg.tabs.count(), 3)
+                self.assertGreater(dlg.tbl_eff.rowCount(), 10)
+                dlg._apply_preset_and_refresh("us_eu_gaming")
+                app.processEvents()
+                self.assertEqual(win.btn_weight_pill.objectName(), "WeightPillDefault")
+                self.assertIn("28/32/22/18", win.btn_weight_pill.text())
+                self.assertEqual(dlg._dim_bars["intelligibility"][1].text(), "22%")
+                dlg.close()
+
+                # Deep-link helper jumps directly to Weight Tuning sub-tab
+                win.tab_compare.open_weight_tuning_tab()
+                self.assertEqual(win.tab_compare.res_tabs.currentIndex(), 5)
+
                 win.player_bar.stop()
                 win.close()
         finally:

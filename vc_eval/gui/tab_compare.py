@@ -108,6 +108,7 @@ class CompareTab(QWidget):
     history_saved = Signal()
     weights_saved = Signal(dict)
     weights_changed = Signal(dict, str)
+    engines_changed = Signal(dict)
     open_blind_requested = Signal(bool)
 
     def __init__(self, cfg: dict, parent=None) -> None:
@@ -915,6 +916,11 @@ class CompareTab(QWidget):
         self.sec_engines.set_title(tr(key, checked=checked, total=rec_total))
         if hasattr(self, "btn_config_engines"):
             self.btn_config_engines.setText(tr("cmp.btn_config_engines", n=len(self.engine_checks), checked=checked))
+        self.engines_changed.emit(self.get_selected_engines())
+
+    def open_weight_tuning_tab(self) -> None:
+        if hasattr(self, "res_tabs") and self.res_tabs.count() >= 6:
+            self.res_tabs.setCurrentIndex(5)
 
     def _sync_target_ref_header(self) -> None:
         tp = self.target_card.file_path
