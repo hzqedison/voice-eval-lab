@@ -69,7 +69,7 @@ class FunASRZhPlugin(BaseEnginePlugin):
         cer = result.raw_metrics.get("asr_cer")
         if cer is None:
             return {"asr": None}
-        scale = float(cfg.get("sub_weights", {}).get("cer_penalty_scale", 2.5))
+        scale = float(cfg.get("sub_weights", {}).get("cer_penalty_scale", 4.0))
         return {"asr": round(float(np.clip(5.0 * (1.0 - float(cer) * scale), 1.0, 5.0)), 4)}
 
     def check_diagnostics(self, result: SampleEvalResult) -> List[str]:

@@ -45,7 +45,7 @@ sub_weights:
   # G3 清晰度组（中文 CER / 海外 WER 惩罚系数）
   g3_asr: 1.0
   g3_whisper: 1.0
-  cer_penalty_scale: 2.5
+  cer_penalty_scale: 4.0
   # G4 稳定、去原声/目标匹配、韵律与情感保真
   g4_campp: 0.35
   g4_wavlm_sv: 0.25

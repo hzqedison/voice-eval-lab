@@ -119,7 +119,7 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
 
         e_prosody: Optional[float] = None
         if m.get("prosody_f0_corr") is not None and m.get("prosody_energy_corr") is not None and not result.is_source:
-            raw_p = 0.50 * float(m["prosody_f0_corr"]) + 0.50 * float(m["prosody_energy_corr"])
+            raw_p = 0.80 * float(m["prosody_f0_corr"]) + 0.20 * float(m["prosody_energy_corr"])
             e_prosody = round(_scale_to_5(raw_p, 0.0, 0.90), 4)
 
         return {"campp": e_campp, "prosody": e_prosody}
@@ -136,6 +136,6 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
             out.append(f"与目标参考音色相似度偏低 (CAM++ 目标相似度={float(tgt_sim):.3f})")
         if self_min is not None and float(self_min) < 0.65:
             out.append(f"中途音色波动较大 (段内最低一致性={float(self_min):.3f})")
-        if m.get("prosody_f0_corr") is not None and not result.is_source and float(m["prosody_f0_corr"]) < 0.30:
-            out.append(f"语调起伏偏离原声 (F0 相关性={float(m['prosody_f0_corr']):.2f})")
+        if m.get("prosody_f0_corr") is not None and not result.is_source and float(m["prosody_f0_corr"]) < 0.42:
+            out.append(f"语调/声调偏离原声，疑似洋腔或语调失真 (F0 相关性={float(m['prosody_f0_corr']):.2f})")
         return out

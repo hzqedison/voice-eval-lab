@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.21.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.21.0")
+        # 1. Version 0.22.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.22.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.21.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.21.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.22.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.22.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -848,6 +848,7 @@ class TestVCEvalCore(unittest.TestCase):
 
     def test_v0100_engine_selector_language_routing_ux(self) -> None:
         import copy
+        from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication
         from vc_eval.gui.tab_compare import CompareTab
         from vc_eval.i18n import get_ui_language, set_ui_language
@@ -996,6 +997,7 @@ class TestVCEvalCore(unittest.TestCase):
     def test_v0130_millisecond_playhead_timeline_sync(self):
         """v0.13.0: Bottom player bar & 3-track timeline share exact 0..dur X-axis and MM:SS.mmm playhead."""
         import copy
+        from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication
         from vc_eval.gui.widgets import _fmt_ms
         from vc_eval.gui.debug_charts import TimelineChartWidget, _fmt_tl_sec
@@ -1363,7 +1365,7 @@ class TestVCEvalCore(unittest.TestCase):
             recs = build_actionable_recommendations(vc_a, source=src, peer=vc_b)
             titles = " | ".join(r["title"] for r in recs)
             self.assertIn("低频淤积", titles)
-            self.assertIn("F0 语调压扁", titles)
+            self.assertIn("修复 F0 语调", titles)
             self.assertIn("带宽", titles)
             self.assertIn("局部低谷", titles)
             self.assertEqual(recs[0]["severity"], "high")
@@ -1407,15 +1409,15 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertEqual(r_vc.raw_metrics.get("asr_cer"), 0.25)
             self.assertEqual(r_vc.raw_metrics.get("asr_ref_mode"), "source_asr")
 
-            # 4. Overview Tab renders 10 columns with relative delta, tuning cards, and Timeline jump button
+            # 4. Overview Tab renders 9 columns (Plan A: no redundant Play column) with relative delta, tuning cards, and Timeline jump button
             cfg_copy = copy.deepcopy(self.cfg)
             tab = CompareTab(cfg_copy)
             tab.results = [src, vc_a, vc_b]
             tab._render_results()
             app.processEvents()
-            self.assertEqual(tab.tbl_rank.columnCount(), 10)
-            self.assertEqual(tab.tbl_rank.item(0, 9).text(), "基准 (100%)")
-            self.assertIn("%)", tab.tbl_rank.item(1, 9).text())
+            self.assertEqual(tab.tbl_rank.columnCount(), 9)
+            self.assertEqual(tab.tbl_rank.item(0, 8).text(), "基准 (100%)")
+            self.assertIn("%)", tab.tbl_rank.item(1, 8).text())
             self.assertGreaterEqual(tab.cmb_insight_target.count(), 2)
             idx_cal = tab.cmb_insight_target.findText("Calibrated")
             self.assertGreaterEqual(idx_cal, 0)
@@ -1605,6 +1607,7 @@ class TestVCEvalCore(unittest.TestCase):
     def test_v0190_ui_no_clipping_and_scroll_clearance(self) -> None:
         """v0.19.0: Horizontal scrollbars never occlude timeline pills/anomaly chips and tables have anti-clipping widths."""
         import copy
+        from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication
 
         from vc_eval.gui.debug_charts import TimelineChartWidget
@@ -1855,6 +1858,134 @@ class TestVCEvalCore(unittest.TestCase):
         r_robot.raw_metrics.update({"emotion_src_sim": 0.155, "emotion_consistency": 0.394, "prosody_energy_corr": 0.30})
         s_robot = emo_p.normalize_scores(r_robot, self.cfg)["emotion"]
         self.assertLess(s_robot, 1.5)
+
+    def test_v0220_overview_layout_sync_and_voicemod_calibration(self) -> None:
+        """v0.22.0: Plan A full-width table, two-way sync, global sidebar toggle, and accent/glitch penalties."""
+        import copy
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+        import soundfile as sf
+
+        from vc_eval.audio_io import AudioData, compute_dsp_stats
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.scoring import assign_grade, build_actionable_recommendations, compute_scores
+
+        # 1. Verify hf_glitch_per_10s DSP detector catches HF impulse spikes vs clean tone
+        sr = 16000
+        t = np.linspace(0, 2.0, sr * 2, endpoint=False, dtype=np.float32)
+        clean_wav = (0.15 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+        glitch_wav = clean_wav.copy()
+        for idx in range(4000, len(glitch_wav) - 100, 3200):
+            glitch_wav[idx : idx + 20] += (0.35 * np.sin(2 * np.pi * 6200 * t[:20])).astype(np.float32)
+        with tempfile.TemporaryDirectory() as tmp:
+            p_clean = Path(tmp) / "clean_voice.wav"
+            p_glitch = Path(tmp) / "glitch_voice.wav"
+            sf.write(str(p_clean), clean_wav, sr, subtype="PCM_16")
+            sf.write(str(p_glitch), np.clip(glitch_wav, -1.0, 1.0), sr, subtype="PCM_16")
+            st_clean = compute_dsp_stats(AudioData(str(p_clean), "clean", clean_wav, clean_wav, sr, 2.0, str(p_clean), str(p_clean)))
+            st_glitch = compute_dsp_stats(AudioData(str(p_glitch), "glitch", glitch_wav, glitch_wav, sr, 2.0, str(p_glitch), str(p_glitch)))
+            self.assertGreater(st_glitch["hf_glitch_per_10s"], st_clean["hf_glitch_per_10s"] + 15.0)
+
+            # 2. Scoring calibration: accent drift + 10% CER + local dip + noisy/limiter must pull bad sample below clean calibrated VC
+            src = _make_sample("SourceRef_Original", 3.9, 0.0, is_source=True)
+            src.audio_path = str(p_clean)
+            src.path = str(p_clean)
+            src.asr_text = "我们一起测试语音清晰度"
+            src.raw_metrics.pop("asr_cer", None)
+            src.dsp.update({"effective_bw98_hz": 7523.0, "mid_hnr_db": 2.0, "band_low_60_300_pct": 35.8, "peak_db": -10.6})
+            compute_scores(src, self.cfg)
+
+            vc_good = _make_sample("Calibrated_LongSample_Good", 3.7, 0.02)
+            vc_good.path = str(p_clean)
+            vc_good.raw_metrics.update({
+                "utmosv2_mos": 2.81, "utmosv2_p20": 2.40, "utmosv2_min": 2.10,
+                "auth_real_prob": 1.0, "auth_real_p20": 1.0, "auth_real_min": 1.0,
+                "dns_bak": 4.20, "prosody_f0_corr": 0.55, "prosody_energy_corr": 0.92,
+                "emotion_src_sim": 0.80, "emotion_consistency": 0.85,
+            })
+            vc_good.dsp.update({"effective_bw98_hz": 5500.0, "mid_hnr_db": 1.2, "band_low_60_300_pct": 52.0, "peak_db": -9.0})
+            compute_scores(vc_good, self.cfg)
+
+            vc_accent_noisy = _make_sample("AccentNoisy_Mod_SuperLongFilenameTest", 3.7, 0.10)
+            vc_accent_noisy.path = str(p_glitch)
+            vc_accent_noisy.raw_metrics.update({
+                "utmosv2_mos": 2.48, "utmosv2_p20": 1.47, "utmosv2_min": 0.87,
+                "nisqa_tts_mos": 3.68, "auth_real_prob": 0.909, "auth_real_p20": 1.0, "auth_real_min": 0.0,
+                "dns_sig": 3.59, "dns_bak": 3.89, "squim_stoi": 0.99,
+                "prosody_f0_corr": 0.33, "prosody_energy_corr": 0.93,
+                "emotion_src_sim": 0.84, "emotion_consistency": 0.88,
+            })
+            vc_accent_noisy.dsp.update({
+                "effective_bw98_hz": 4565.0, "mid_hnr_db": 2.99, "band_low_60_300_pct": 57.0,
+                "peak_db": -0.11, "hf_glitch_per_10s": 25.0,
+            })
+            compute_scores(vc_accent_noisy, self.cfg)
+
+            self.assertLess(vc_accent_noisy.engine_scores["asr"], 3.1)
+            self.assertLessEqual(vc_accent_noisy.dim_scores["intelligibility"], vc_accent_noisy.engine_scores["asr"] + 0.25)
+            self.assertLess(vc_accent_noisy.engine_scores["prosody"], 3.15)
+            self.assertGreater(vc_good.total_score, vc_accent_noisy.total_score + 0.45)
+            self.assertEqual(assign_grade(vc_accent_noisy.total_score)[0], "C")
+            recs = build_actionable_recommendations(vc_accent_noisy, source=src)
+            titles = " | ".join(r["title"] for r in recs)
+            self.assertTrue("口音" in titles or "Accent" in titles)
+            self.assertTrue("杂音" in titles or "Micro-Noise" in titles)
+
+            # 3. GUI Plan A verification: 9-col full-width table, double-click play, two-way sync, sort_by_rank, global sidebar toggle
+            app = QApplication.instance() or QApplication([])
+            prev_ui = get_ui_language()
+            set_ui_language("zh")
+            try:
+                tab = CompareTab(copy.deepcopy(self.cfg))
+                tab.resize(1280, 820)
+                # Load VC list in reverse order (AccentNoisy first, Calibrated second)
+                tab.vc_list.add_paths([str(p_glitch), str(p_clean)])
+                tab.results = [src, vc_accent_noisy, vc_good]
+                tab.show()
+                tab._render_results()
+                for _ in range(4):
+                    app.processEvents()
+
+                self.assertEqual(tab.tbl_rank.columnCount(), 9)
+                self.assertGreaterEqual(tab.tbl_rank.columnWidth(1), 200)
+                self.assertTrue(tab.vc_list.btn_sort_rank.isEnabled())
+
+                # Double-click rank row triggers play_requested
+                played = []
+                tab.play_requested.connect(lambda p, n: played.append((p, n)))
+                tab.tbl_rank.cellDoubleClicked.emit(1, 1)
+                self.assertEqual(len(played), 1)
+                self.assertEqual(played[0][1], vc_good.name)
+
+                # Right table row selection syncs left list + insight combobox
+                tab.tbl_rank.selectRow(2)  # vc_accent_noisy
+                app.processEvents()
+                sel_left = tab.vc_list.table.selectionModel().selectedRows()
+                self.assertTrue(sel_left)
+                self.assertEqual(
+                    Path(tab.vc_list.table.item(sel_left[0].row(), 0).data(Qt.UserRole)).resolve(),
+                    Path(p_glitch).resolve(),
+                )
+                self.assertEqual(tab.cmb_insight_target.currentText(), vc_accent_noisy.name)
+
+                # Sort sidebar by rank (#1 Calibrated_LongSample_Good first)
+                tab.vc_list.sort_by_rank()
+                items_after = tab.vc_list.get_items()
+                self.assertEqual(Path(items_after[0][0]).resolve(), Path(p_clean).resolve())
+
+                # Global sidebar toggle works across any sub-tab
+                self.assertTrue(tab._sidebar.isVisible())
+                tab.btn_global_sidebar.click()
+                app.processEvents()
+                self.assertFalse(tab._sidebar.isVisible())
+                self.assertIn("展开", tab.btn_global_sidebar.text())
+                tab.btn_global_sidebar.click()
+                app.processEvents()
+                self.assertTrue(tab._sidebar.isVisible())
+                tab.close()
+            finally:
+                set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,20 @@
 
 ---
 
+## [v0.22.0] - 2026-12-08
+
+### Overview UX Redesign (Plan A) & Accent/Micro-Noise Scoring Calibration
+- **Full-Width Overview Table, Two-Way Sidebar Sync & Global Sidebar Toggle (`vc_eval/gui/tab_compare.py`, `vc_eval/gui/widgets.py`, `vc_eval/i18n.py`)**:
+  - Replaced the cramped top ranking-vs-radar split with a full-width 9-column ranking table at the top (giving sample filenames full breathing room without ellipsis truncation) paired below with a side-by-side Radar Chart and R&D Tuning Insights panel.
+  - Removed the redundant per-row "Play" button column from the results table in favor of double-click row audition (`Double-Click -> Play`) plus left-sidebar `[Listen]` controls.
+  - Added color-coded `#1/#2/...` rank pill icons on sidebar rows with one-click **`By Rank`** sorting, live two-way selection sync across Sidebar ↔ Rank Table ↔ Tuning Insights, non-clipped adaptive single-column radar legends, and a global top-bar **`Hide/Show Sidebar`** toggle available across all workspace sub-tabs.
+- **Chinese Tone/Accent Drift, High-CER Cap, Local Breakdown & HF Glitch Calibration (`vc_eval/audio_io.py`, `vc_eval/scoring.py`, `vc_eval/engines/`, `config.yaml`)**:
+  - Reweighted `SpeakerCAMPPPlugin` prosody scoring from `0.50 F0 + 0.50 Energy` to **`0.80 F0 + 0.20 Energy`**, added G1 pitch/accent drift penalties (`prosody_f0_corr < 0.42`), and raised prosody diagnostic alerts for non-native intonation drift.
+  - Tightened `cer_penalty_scale` (`2.5 -> 4.0`) and prevented bright acoustic clarity from pulling G3 above `asr + 0.25` when `CER/WER >= 5%`.
+  - Added local worst-window penalties (`utmosv2_min < 1.60` / `< 1.50` and non-source `auth_real_min < 0.20`), background micro-noise / limiter stress penalties (`dns_bak < 4.05`, `peak_db > -0.8 dBFS`), and deterministic `hf_glitch_per_10s` DSP detection surfaced in R&D tuning cards & AI debug logs.
+
+---
+
 ## [v0.21.0] - 2026-12-08
 
 ### Performance, UX Polish & Calibration

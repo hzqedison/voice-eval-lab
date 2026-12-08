@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import matplotlib
 import numpy as np
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDragEnterEvent, QDropEvent
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -46,6 +46,47 @@ VIDEO_FILTER = "视频文件 (*.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v *.
 
 # Official Google Data Visualization palette
 GOOGLE_PALETTE = ["#1A73E8", "#1E8E3E", "#F9AB00", "#D93025", "#9334E6", "#00897B"]
+
+
+def make_rank_badge_icon(color_hex: str, rank_text: str = "") -> QIcon:
+    """Create a crisp color dot icon (or pill with rank label like '#1') for sample alignment."""
+    col = QColor(color_hex)
+    if not rank_text:
+        pm = QPixmap(14, 14)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        p.drawEllipse(2, 2, 10, 10)
+        p.end()
+        return QIcon(pm)
+
+    w, h = 40, 18
+    pm = QPixmap(w, h)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    bg = QColor(col)
+    bg.setAlpha(28)
+    bd = QColor(col)
+    bd.setAlpha(135)
+    p.setPen(QPen(bd, 1.0))
+    p.setBrush(bg)
+    p.drawRoundedRect(1, 1, w - 2, h - 2, 8.0, 8.0)
+
+    p.setPen(Qt.NoPen)
+    p.setBrush(col)
+    p.drawEllipse(6, 6, 6, 6)
+
+    p.setPen(col.darker(115))
+    f = QFont()
+    f.setPointSize(8)
+    f.setBold(True)
+    p.setFont(f)
+    p.drawText(14, 0, w - 16, h, Qt.AlignCenter, rank_text[:3])
+    p.end()
+    return QIcon(pm)
 
 
 def _fmt_ms(ms: int) -> str:
@@ -505,19 +546,21 @@ class MultiAudioDropList(QFrame):
 
     play_requested = Signal(str, str)
     changed = Signal()
+    sample_selected = Signal(str, str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("DropZone")
         self.setAcceptDrops(True)
         self._paths: List[str] = []
+        self._rank_order_map: Dict[str, Tuple[int, str, str]] = {}
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(6)
 
         hdr = QHBoxLayout()
-        hdr.setSpacing(6)
+        hdr.setSpacing(4)
         self.lbl_title = QLabel(tr("drop.target_title", n=0))
         self.lbl_title.setStyleSheet("font-weight: 600; color: #202124;")
         self.btn_extract_vid = QPushButton(tr("drop.extract_video"))
@@ -527,12 +570,20 @@ class MultiAudioDropList(QFrame):
         self.btn_add = QPushButton(tr("drop.add"))
         self.btn_add.setObjectName("MiniBtn")
         self.btn_add.clicked.connect(self._browse)
+        self.btn_sort_rank = QPushButton(tr("drop.sort_rank"))
+        self.btn_sort_rank.setObjectName("MiniBtn")
+        self.btn_sort_rank.setToolTip(tr("drop.sort_rank_tip"))
+        self.btn_sort_rank.setEnabled(False)
+        self.btn_sort_rank.clicked.connect(self.sort_by_rank)
         self.btn_clear = QPushButton(tr("drop.clear"))
         self.btn_clear.setObjectName("MiniBtn")
         self.btn_clear.clicked.connect(self.clear)
+        for _hb in (self.btn_extract_vid, self.btn_add, self.btn_sort_rank, self.btn_clear):
+            _hb.setStyleSheet("padding: 3px 7px;")
         hdr.addWidget(self.lbl_title, 1)
         hdr.addWidget(self.btn_extract_vid)
         hdr.addWidget(self.btn_add)
+        hdr.addWidget(self.btn_sort_rank)
         hdr.addWidget(self.btn_clear)
 
         self.table = QTableWidget(0, 3)
@@ -546,6 +597,10 @@ class MultiAudioDropList(QFrame):
         self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setMinimumHeight(105)
         self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SingleSelection)
+        self.table.setIconSize(QSize(40, 18))
+        self.table.itemSelectionChanged.connect(self._on_selection_changed)
 
         self.lbl_empty = QLabel(tr("drop.multi_hint"))
         self.lbl_empty.setObjectName("SubHint")
@@ -615,9 +670,74 @@ class MultiAudioDropList(QFrame):
                 self.table.removeRow(r)
                 if path in self._paths:
                     self._paths.remove(path)
+                self._rank_order_map.pop(str(Path(path).resolve()), None)
+                self.btn_sort_rank.setEnabled(bool(self._rank_order_map and self.table.rowCount() > 1))
                 self._sync_count()
                 self.changed.emit()
                 return
+
+    def _on_selection_changed(self) -> None:
+        rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
+        if not rows:
+            return
+        it = self.table.item(rows[0].row(), 0)
+        if it:
+            p = str(it.data(Qt.UserRole) or "")
+            name = it.text().strip() or Path(p).stem
+            if p:
+                self.sample_selected.emit(p, name)
+
+    def set_rank_badges(self, rank_map: Dict[str, Tuple[int, str, str]]) -> None:
+        """Attach unified color-coded rank pills (e.g. '#1') to candidate rows."""
+        self._rank_order_map = dict(rank_map or {})
+        matched = 0
+        self.table.blockSignals(True)
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, 0)
+            if not it:
+                continue
+            p_res = str(Path(str(it.data(Qt.UserRole) or "")).resolve())
+            info = self._rank_order_map.get(p_res)
+            if info:
+                _ord, badge_txt, color_hex = info
+                it.setIcon(make_rank_badge_icon(color_hex, badge_txt))
+                matched += 1
+            else:
+                it.setIcon(QIcon())
+        self.table.blockSignals(False)
+        self.btn_sort_rank.setEnabled(matched > 0 and self.table.rowCount() > 1)
+
+    def select_by_path(self, path: str) -> None:
+        """Highlight the candidate matching path without re-emitting selection signals."""
+        target_res = str(Path(path).resolve()) if path else ""
+        self.table.blockSignals(True)
+        try:
+            for r in range(self.table.rowCount()):
+                it = self.table.item(r, 0)
+                if it and str(Path(str(it.data(Qt.UserRole) or "")).resolve()) == target_res:
+                    self.table.selectRow(r)
+                    self.table.scrollToItem(it)
+                    return
+            self.table.clearSelection()
+        finally:
+            self.table.blockSignals(False)
+
+    def sort_by_rank(self) -> None:
+        """Reorder sidebar candidates by the latest evaluation rank (#1 first)."""
+        items = self.get_items()
+        if not items or not self._rank_order_map:
+            return
+        items_sorted = sorted(
+            items,
+            key=lambda pn: self._rank_order_map.get(str(Path(pn[0]).resolve()), (999999, "", ""))[0],
+        )
+        self.table.blockSignals(True)
+        self.table.setRowCount(0)
+        self._paths = [p for p, _n in items_sorted]
+        for p, n in items_sorted:
+            self._append_row(p, n)
+        self.table.blockSignals(False)
+        self.set_rank_badges(self._rank_order_map)
 
     def get_items(self) -> List[Tuple[str, str]]:
         out: List[Tuple[str, str]] = []
@@ -632,6 +752,8 @@ class MultiAudioDropList(QFrame):
     def clear(self) -> None:
         self.table.setRowCount(0)
         self._paths.clear()
+        self._rank_order_map.clear()
+        self.btn_sort_rank.setEnabled(False)
         self._sync_count()
         self.changed.emit()
 
@@ -742,6 +864,13 @@ class RadarChartWidget(QWidget):
                 ax.fill(angles, vals, color=color, alpha=0.10)
                 vc_idx += 1
 
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.34), ncol=2, frameon=False, fontsize=8.5)
-        self.fig.subplots_adjust(top=0.82, bottom=0.28, left=0.26, right=0.74)
+        ax.legend(
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.32),
+            ncol=1 if (len(results) >= 4 or any(len(str(r.name)) > 10 for r in results)) else 2,
+            frameon=False,
+            fontsize=8.2,
+        )
+        bottom_margin = min(0.44, 0.25 + 0.042 * max(1, len(results)))
+        self.fig.subplots_adjust(top=0.84, bottom=bottom_margin, left=0.25, right=0.75)
         self.canvas.draw()

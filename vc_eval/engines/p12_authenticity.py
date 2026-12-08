@@ -66,6 +66,9 @@ class AuthenticityPlugin(BaseEnginePlugin):
         real_p20 = m.get("auth_real_p20", real_mean)
         blended = 0.78 * float(real_mean) + 0.22 * float(real_p20)
         score = float(np.clip(1.0 + 4.0 * blended, 1.0, 5.0))
+        real_min = m.get("auth_real_min")
+        if not result.is_source and real_min is not None and float(real_min) < 0.20:
+            score = float(np.clip(score - min(1.20, (0.20 - float(real_min)) * 6.0), 1.0, 5.0))
         return {"authenticity": round(score, 4)}
 
     def check_diagnostics(self, result: SampleEvalResult) -> List[str]:

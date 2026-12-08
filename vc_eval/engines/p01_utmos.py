@@ -66,4 +66,7 @@ class UTMOSv2Plugin(BaseEnginePlugin):
         v_p20 = m.get("utmosv2_p20")
         # Psychoacoustic tail blend: brief metallic glitches hurt human perception more than naive mean
         eff = (0.78 * float(v_mean) + 0.22 * float(v_p20)) if v_p20 is not None else float(v_mean)
+        v_min = m.get("utmosv2_min")
+        if v_min is not None and float(v_min) < 1.60:
+            eff -= min(0.55, (1.60 - float(v_min)) * 0.55)
         return {"utmos": round(_clip(eff), 4)}

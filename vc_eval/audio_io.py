@@ -347,6 +347,29 @@ def compute_dsp_stats(audio: AudioData, edge_window_sec: float = 1.5) -> dict:
     if tail_trail_sec >= 0.20 and tail_noise_db > -45.0:
         edge_flags.append(f"句尾后 {tail_trail_sec:.2f}s 存在按键/环境杂音峰值 ({tail_noise_db:.1f} dBFS)")
 
+    # 4kHz-8kHz high-frequency impulse/crackle glitch density (spikes >10 dB above 9-frame local median)
+    hf_glitch_per_10s = 0.0
+    if len(wav) >= 512:
+        n_fft_g, hop_g = 512, 128
+        n_fg = 1 + (len(wav) - n_fft_g) // hop_g
+        if n_fg >= 9:
+            g_idx = np.arange(n_fft_g)[None, :] + (np.arange(n_fg) * hop_g)[:, None]
+            g_frames = wav[g_idx]
+            g_win = np.hanning(n_fft_g).astype(np.float32)
+            g_spec = np.abs(np.fft.rfft(g_frames * g_win[None, :], axis=1))
+            g_freqs = np.fft.rfftfreq(n_fft_g, 1.0 / sr)
+            hf_mask = g_freqs >= 4000.0
+            if np.any(hf_mask):
+                hf_e = np.mean(g_spec[:, hf_mask], axis=1) + 1e-8
+                hf_db = 20.0 * np.log10(hf_e)
+                padded = np.pad(hf_db, (4, 4), mode="edge")
+                med_local = np.median(np.stack([padded[k : k + n_fg] for k in range(9)], axis=1), axis=1)
+                f_g_rms = np.sqrt(np.mean(g_frames ** 2, axis=1) + eps)
+                non_silent = f_g_rms > max(rms * 0.05, 1e-4)
+                hf_spikes = int(np.sum(((hf_db - med_local) > 10.0) & non_silent))
+                active_dur_sec = max(1.0, (speech_ratio / 100.0) * (len(wav) / float(sr)))
+                hf_glitch_per_10s = float(round((hf_spikes / active_dur_sec) * 10.0, 1))
+
     stats = {
         "orig_sr": int(audio.orig_sr),
         "duration_sec": float(audio.duration_sec),
@@ -356,6 +379,7 @@ def compute_dsp_stats(audio: AudioData, edge_window_sec: float = 1.5) -> dict:
         "clip_pct": clip_ratio,
         "noise_floor_db": noise_floor_db,
         "speech_ratio_pct": speech_ratio,
+        "hf_glitch_per_10s": hf_glitch_per_10s,
         "head_lead_sec": head_lead_sec,
         "head_noise_peak_db": head_noise_db,
         "tail_trail_sec": tail_trail_sec,

@@ -482,11 +482,12 @@ def build_ai_debug_markdown(
         if extra_v18:
             lines.append(f"- **AI 拟真与跨语声纹 / 目标匹配**：{' | '.join(extra_v18)}")
         dsp = s["dsp_and_spectral"]
+        hf_g_str = f" | HF毛刺脉冲 `{dsp['hf_glitch_per_10s']}/10s`" if dsp.get("hf_glitch_per_10s") is not None else ""
         lines.append(
             f"- **频段能量与声学**：时长 `{dsp.get('duration_sec')}s` | 有效人声响度 `{dsp.get('active_rms_db', dsp.get('rms_db'))} dBFS` | "
-            f"底噪 `{dsp.get('noise_floor_db')} dBFS` | 有效带宽(98%) `{dsp.get('effective_bw98_hz', 'N/A')} Hz` | "
+            f"峰值 `{dsp.get('peak_db', 'N/A')} dBFS` | 底噪 `{dsp.get('noise_floor_db')} dBFS` | 有效带宽(98%) `{dsp.get('effective_bw98_hz', 'N/A')} Hz` | "
             f"低/中/高频 `{dsp.get('band_low_60_300_pct')}% / {dsp.get('band_mid_300_3k_pct')}% / {dsp.get('band_high_3k_7k5_pct')}%` | "
-            f"空气感(7.5-16k) `{dsp.get('band_air_7k5_16k_pct', 0)}%` | 语调动态 `{dsp.get('f0_dynamic_std_st', 'N/A')} 半音`"
+            f"空气感(7.5-16k) `{dsp.get('band_air_7k5_16k_pct', 0)}%` | 语调动态 `{dsp.get('f0_dynamic_std_st', 'N/A')} 半音`{hf_g_str}"
         )
         if s["asr_transcription"]:
             lines.append(f"- **ASR 转写**：`{s['asr_transcription']}`")

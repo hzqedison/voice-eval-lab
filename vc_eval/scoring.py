@@ -142,6 +142,9 @@ def compute_scores(
         diags.append(
             f"局部自然度严重崩坏 (UTMOSv2 最低窗 {float(m['utmosv2_min']):.2f}，存在明显电音或咬字含糊段落)"
         )
+    peak_chk = result.dsp.get("peak_db")
+    if not result.is_source and peak_chk is not None and float(peak_chk) > -0.5:
+        diags.append("峰值逼近 0 dBFS 硬限幅临界，易产生毛刺与削波听感")
 
     for plugin in plugins:
         col_vals = plugin.normalize_scores(result, cfg)
@@ -181,10 +184,17 @@ def compute_scores(
     else:
         g3 = asr_g3 if asr_g3 is not None else ac_clarity
 
+    cer_val = m.get("asr_cer")
+    werr_val = m.get("whisper_err")
+    high_err = (cer_val is not None and float(cer_val) >= 0.05) or (werr_val is not None and float(werr_val) >= 0.05)
+    if high_err and asr_g3 is not None and g3 is not None:
+        g3 = round(min(float(g3), float(asr_g3) + 0.25), 4)
+
     # G4 stability: combine campp + wavlm_sv + prosody + emotion dynamically
     g4 = _weighted_avg(group_parts["stability"])
 
-    # Anti-inflation guards: penalize HF bandwidth cutoff, muddy 0.7-3.5kHz harmonics, low-end boom, & excessive wet smear
+    # Anti-inflation guards: penalize HF bandwidth cutoff, muddy 0.7-3.5kHz harmonics, low-end boom, wet smear,
+    # plus non-source F0 accent drift, background noise/glitch bursts, 0dBFS limiter stress, & local dip breakdown.
     low_pct = result.dsp.get("band_low_60_300_pct")
     bw_pen = (
         min(0.55, (5200.0 - float(bw98)) / 2200.0 * 0.55)
@@ -206,8 +216,34 @@ def compute_scores(
         if (low_pct is not None and float(low_pct) > 58.0)
         else 0.0
     )
-    g1_pen = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen
-    g2_pen = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen
+
+    f0_c = m.get("prosody_f0_corr")
+    f0_pen = (
+        min(0.40, (0.42 - float(f0_c)) * 2.2)
+        if (not result.is_source and f0_c is not None and float(f0_c) < 0.42)
+        else 0.0
+    )
+    dns_bak = m.get("dns_bak") if m.get("dns_bak") is not None else m.get("dnsmos_bak")
+    bak_pen = (
+        min(0.35, (4.05 - float(dns_bak)) * 1.1)
+        if (not result.is_source and dns_bak is not None and float(dns_bak) < 4.05)
+        else 0.0
+    )
+    peak_db = result.dsp.get("peak_db")
+    peak_pen = (
+        min(0.18, (float(peak_db) - (-0.8)) * 0.25)
+        if (not result.is_source and peak_db is not None and float(peak_db) > -0.8)
+        else 0.0
+    )
+    u_min = m.get("utmosv2_min")
+    local_pen = (
+        min(0.30, (1.50 - float(u_min)) * 0.40)
+        if (not result.is_source and u_min is not None and float(u_min) < 1.50)
+        else 0.0
+    )
+
+    g1_pen = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + 0.50 * local_pen
+    g2_pen = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen
     if g1 is not None and g1_pen > 0.0:
         g1 = round(float(np.clip(g1 - g1_pen, 1.0, 5.0)), 4)
     if g2 is not None and g2_pen > 0.0:
@@ -340,18 +376,28 @@ def build_actionable_recommendations(
             parts.append(f"F0 韵律相关 {float(f0_corr):.3f}")
         ev = "，".join(parts)
         if is_zh:
+            title_f0 = (
+                "修复 F0 语调跑偏与口音/情绪失真"
+                if (f0_corr is not None and float(f0_corr) < 0.42)
+                else "修复 F0 语调压扁与情绪偏离"
+            )
             recs.append({
                 "severity": "high",
                 "tag": "高优必改",
-                "title": "修复 F0 语调压扁与情绪偏离",
+                "title": title_f0,
                 "evidence": ev,
-                "action": "排查音高提取或风格校准是否过度平滑了基频动态范围，建议放宽 F0 起伏跟踪（目标相关性 ≥ 0.65）。",
+                "action": "排查音高提取或风格校准是否过度平滑/拉偏了声调起伏（中文老外口音感常因 F0 相关 < 0.42），建议放宽基频动态跟踪（目标 ≥ 0.65）。",
             })
         else:
+            title_f0_en = (
+                "Fix F0 Pitch Drift & Accent/Emotion Distortion"
+                if (f0_corr is not None and float(f0_corr) < 0.42)
+                else "Restore F0 Intonation & Emotion Fidelity"
+            )
             recs.append({
                 "severity": "high",
                 "tag": "HIGH PRIORITY",
-                "title": "Restore F0 Intonation & Emotion Fidelity",
+                "title": title_f0_en,
                 "evidence": ev,
                 "action": "Check pitch predictor / calibration smoothing so F0 contour dynamics match the speaker (target ≥ 0.65).",
             })
@@ -398,6 +444,40 @@ def build_actionable_recommendations(
                 "title": "Tighten Speaker Anonymization (Source Leakage)",
                 "evidence": f"Source speaker cosine similarity too high ({float(src_spk):.3f})",
                 "action": "Tighten speaker disentanglement bottleneck to suppress source timbre leakage.",
+            })
+
+    # 4b. Background micro-noise, HF glitches & 0dBFS hard-limiter overload
+    dns_bak_rec = m.get("dns_bak") if m.get("dns_bak") is not None else m.get("dnsmos_bak")
+    peak_rec = dsp.get("peak_db")
+    hf_g = dsp.get("hf_glitch_per_10s")
+    if not target.is_source and (
+        (dns_bak_rec is not None and float(dns_bak_rec) < 4.05)
+        or (peak_rec is not None and float(peak_rec) > -0.5)
+    ):
+        ev_parts = []
+        if dns_bak_rec is not None:
+            ev_parts.append(f"DNSMOS BAK {float(dns_bak_rec):.2f}")
+        if peak_rec is not None:
+            ev_parts.append(f"峰值 {float(peak_rec):.2f} dBFS" if is_zh else f"Peak {float(peak_rec):.2f} dBFS")
+        if hf_g is not None and float(hf_g) > 0:
+            ev_parts.append(f"HF毛刺 {float(hf_g):.1f}/10s" if is_zh else f"HF Glitches {float(hf_g):.1f}/10s")
+        ev_str = " · ".join(ev_parts)
+        sev_n = "high" if (dns_bak_rec is not None and float(dns_bak_rec) < 3.95 and peak_rec is not None and float(peak_rec) > -0.5) else "medium"
+        if is_zh:
+            recs.append({
+                "severity": sev_n,
+                "tag": "高优必改" if sev_n == "high" else "建议优化",
+                "title": "抑制高频小杂音/毛刺并预留削波余量",
+                "evidence": ev_str,
+                "action": "建议检查后级降噪与重采样抗混叠滤波以消除间隙微噪与毛刺，并将输出峰值控制留出 -3 dBFS headroom 避免硬限幅擦音。",
+            })
+        else:
+            recs.append({
+                "severity": sev_n,
+                "tag": "HIGH PRIORITY" if sev_n == "high" else "OPTIMIZE",
+                "title": "Suppress Micro-Noise Glitches & Peak Limiting",
+                "evidence": ev_str,
+                "action": "Inspect post-filter denoising / anti-aliasing and keep ≥3 dB peak headroom below 0 dBFS to avoid limiter crackle.",
             })
 
     # 5. HF bandwidth cutoff / lack of air

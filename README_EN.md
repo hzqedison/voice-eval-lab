@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.21.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.22.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-13-built-in-open-source-evaluation-engines)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-quick-start-windows--macos)
 [![UI Languages](https://img.shields.io/badge/UI%20i18n-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-4285F4?style=flat-square)](#3-desktop-studio-visual-tour)
@@ -35,8 +35,8 @@
 - **Psychoacoustic Human-Ear Alignment**:
   - **Active Speech Frame Gating**: Every sliding-window engine skips leading/trailing silence so pauses never trigger bogus `0.40` MOS dips.
   - **Worst-20% Tail Penalty (`p20`)**: Blends `0.78 × mean + 0.22 × p20` on `UTMOSv2` and `SCOREQ` to surface brief metallic glitches.
-  - **Effective Bandwidth, Vocal Clarity & Phlegm-Smear Detection**: Computes 98% spectral bandwidth (`effective_bw98_hz`), F0 dynamic range (`f0_dynamic_std_st`), `0.7–3.5 kHz` mid-band HNR (`mid_hnr_db`), and wet-breath smear on a 0.5-second grid (`0.0000` drift).
-  - **DAW-Grade Millisecond Playhead Sync & In-Place A/B Switching**: Audition bar (`MM:SS.mmm` with zero-drift PCM caching for VBR MP3/M4A/video) locks 1:1 with the 3-track timeline; supports **Prev/Next Dip quick-jump**, **drag-select A-B loop**, **click pill / press `1–9` / `Tab` for seamless in-place model flipping**, and collapsible sidebar focus mode.
+  - **Effective Bandwidth, Pitch/Accent Drift & Micro-Glitch Detection**: Computes 98% spectral bandwidth (`effective_bw98_hz`), `0.80 F0 + 0.20 Energy` prosody fidelity (`prosody_f0_corr`), `0.7–3.5 kHz` mid-band HNR (`mid_hnr_db`), wet-breath smear, `4kHz+` impulse glitches (`hf_glitch_per_10s`), and near-0 dBFS limiter stress (`0.0000` drift).
+  - **Full-Width Overview Table, Two-Way Sidebar Sync & Global Focus Mode**: Full-width 9-column ranking table eliminates truncated filenames (double-click any row to audition), aligns with left-sidebar color rank badges & one-click **`By Rank`** sorting, pairs cleanly with the Radar Chart + R&D Insights split below, and adds a global **`Hide/Show Sidebar`** toggle across all views.
   - **Actionable R&D Tuning Insights, Optional Target Reference Voice Slot & Relative Delta (`vs Ref Δ`)**: Overview highlights severe regressions (`Δ ≤ -0.35`) in red, supports an optional **Target Reference Voice** drop slot (scored jointly by CAM++ & WavLM-SV), auto-extracts prioritized vocoder/naturalness/bandwidth/target-match recommendations, and uses Source ASR transcripts automatically when manual `ref_text` is omitted.
 - **Fast Model Sync & Team Offline Pack**: Real byte-range endpoint speed benchmarking (disabling `hf_xet` bypass on mirrors), 3-lane concurrent model sync, sanitized download diagnostic logs, and one-click `models_cache.zip` offline pack export/import.
 - **Bit-Exact `0.0000` Reproducibility & Pluggable N-Engine Design**: Pure-ASCII repo, live UI switching across **English / 简体中文 / 日本語 / 한국어**, native **Windows** & **macOS** launchers, and 1-file plugin auto-discovery under [`vc_eval/engines/`](vc_eval/engines/).

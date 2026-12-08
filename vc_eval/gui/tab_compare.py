@@ -6,10 +6,11 @@ import copy
 import html as html_lib
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Optional
 
 import yaml
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -61,7 +62,14 @@ from ..scoring import (
     recompute_all,
 )
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
-from .widgets import CollapsibleSection, MultiAudioDropList, RadarChartWidget, SingleAudioDropCard
+from .widgets import (
+    GOOGLE_PALETTE,
+    CollapsibleSection,
+    MultiAudioDropList,
+    RadarChartWidget,
+    SingleAudioDropCard,
+    make_rank_badge_icon,
+)
 from .workers import EvalWorker
 
 
@@ -98,6 +106,8 @@ class CompareTab(QWidget):
         self._last_source_path: Optional[str] = None
         self._updating_sliders = False
         self._sidebar_collapsed = False
+        self._syncing_selection = False
+        self._rank_display_rows: List[SampleEvalResult] = []
 
         self._build_ui()
         self._set_mode(1)
@@ -187,6 +197,7 @@ class CompareTab(QWidget):
         # 3. Multi Audio Drop List (stretches to fill viewport cleanly)
         self.vc_list = MultiAudioDropList()
         self.vc_list.play_requested.connect(self.play_requested.emit)
+        self.vc_list.sample_selected.connect(self._on_sidebar_sample_selected)
         ctrl_lay.addWidget(self.vc_list, 1)
 
         # 4. Collapsible Drawer: Optional Target Reference Voice (Mode 1 & Mode 2)
@@ -351,6 +362,10 @@ class CompareTab(QWidget):
 
         kpi_actions = QHBoxLayout()
         kpi_actions.setSpacing(8)
+        self.btn_global_sidebar = QPushButton(tr("cmp.sidebar_collapse"))
+        self.btn_global_sidebar.setObjectName("MiniBtn")
+        self.btn_global_sidebar.clicked.connect(self.toggle_sidebar)
+
         self.btn_copy_ai = QPushButton(tr("cmp.btn_copy_ai"))
         self.btn_copy_ai.setObjectName("TonalBtn")
         self.btn_copy_ai.setEnabled(False)
@@ -364,6 +379,7 @@ class CompareTab(QWidget):
         self.btn_open_dir.setObjectName("TextBtn")
         self.btn_open_dir.clicked.connect(self._open_results_dir)
 
+        kpi_actions.addWidget(self.btn_global_sidebar)
         kpi_actions.addWidget(self.btn_copy_ai)
         kpi_actions.addWidget(self.btn_export)
         kpi_actions.addWidget(self.btn_open_dir)
@@ -379,37 +395,52 @@ class CompareTab(QWidget):
         self.res_tabs.currentChanged.connect(self._on_res_tab_changed)
         right_lay.addWidget(self.res_tabs, 1)
 
-        # --- Sub-tab 1: Overview Ranking + Radar + Actionable R&D Tuning Insights ---
+        # --- Sub-tab 1: Full-Width Overview Ranking (top) + Radar & R&D Tuning Insights (bottom) ---
         tab_ov = QWidget()
         ov_root = QVBoxLayout(tab_ov)
-        ov_root.setContentsMargins(14, 12, 14, 12)
-        ov_root.setSpacing(10)
+        ov_root.setContentsMargins(14, 10, 14, 12)
+        ov_root.setSpacing(8)
 
-        ov_top = QHBoxLayout()
-        ov_top.setSpacing(14)
-
-        self.tbl_rank = QTableWidget(0, 10)
+        self.tbl_rank = QTableWidget(0, 9)
         self.tbl_rank.setHorizontalHeaderLabels(tr("cmp.rank_headers").split("|"))
         _apply_header_tooltips(self.tbl_rank)
         self.tbl_rank.verticalHeader().setVisible(False)
         self.tbl_rank.verticalHeader().setDefaultSectionSize(34)
         self.tbl_rank.setAlternatingRowColors(True)
+        self.tbl_rank.setSelectionBehavior(QTableWidget.SelectRows)
+        self.tbl_rank.setSelectionMode(QTableWidget.SingleSelection)
+        self.tbl_rank.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.tbl_rank.setIconSize(QSize(14, 14))
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for col, w in [(0, 58), (2, 52), (3, 52), (4, 64), (5, 64), (6, 62), (7, 66), (8, 64), (9, 114)]:
+        for col, w in [(0, 58), (2, 54), (3, 64), (4, 64), (5, 62), (6, 66), (7, 68), (8, 116)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
             self.tbl_rank.setColumnWidth(col, w)
+        self.tbl_rank.itemSelectionChanged.connect(self._on_rank_row_selected)
+        self.tbl_rank.cellDoubleClicked.connect(self._on_rank_row_double_clicked)
 
+        lbl_rank_hint = QLabel(tr("cmp.rank_table_hint"))
+        lbl_rank_hint.setObjectName("SubHint")
+        lbl_rank_hint.setStyleSheet("font-size: 11px; color: #80868B;")
+
+        ov_root.addWidget(self.tbl_rank, 2)
+        ov_root.addWidget(lbl_rank_hint)
+
+        ov_bottom = QHBoxLayout()
+        ov_bottom.setSpacing(12)
+
+        radar_card = QFrame()
+        radar_card.setObjectName("SubtleCard")
+        radar_card.setMinimumWidth(315)
+        radar_card.setMaximumWidth(375)
+        radar_card.setMinimumHeight(275)
+        rc_lay = QVBoxLayout(radar_card)
+        rc_lay.setContentsMargins(6, 6, 6, 6)
         self.radar = RadarChartWidget()
-        self.radar.setMinimumWidth(260)
-        self.radar.setMaximumWidth(300)
-
-        ov_top.addWidget(self.tbl_rank, 5)
-        ov_top.addWidget(self.radar, 2)
-        ov_root.addLayout(ov_top, 3)
+        rc_lay.addWidget(self.radar)
 
         self.insights_card = QFrame()
         self.insights_card.setObjectName("SubtleCard")
-        self.insights_card.setMinimumHeight(165)
+        self.insights_card.setMinimumHeight(275)
         ic_lay = QVBoxLayout(self.insights_card)
         ic_lay.setContentsMargins(12, 10, 12, 10)
         ic_lay.setSpacing(6)
@@ -437,7 +468,9 @@ class CompareTab(QWidget):
 
         ic_lay.addLayout(ic_hdr)
         ic_lay.addWidget(self.txt_insights, 1)
-        ov_root.addWidget(self.insights_card, 2)
+        ov_bottom.addWidget(radar_card, 2)
+        ov_bottom.addWidget(self.insights_card, 3)
+        ov_root.addLayout(ov_bottom, 4)
         self.res_tabs.addTab(tab_ov, tr("cmp.sub_overview"))
 
         # --- Sub-tab 2: A/B Matrix & N-Engine Raw Scores ---
@@ -792,12 +825,21 @@ class CompareTab(QWidget):
         src_rows = [r for r in self.results if r.is_source]
         vc_ranked = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
         display_rows = src_rows + vc_ranked
+        self._rank_display_rows = display_rows
         src_ref = src_rows[0] if src_rows else None
         top_ref = vc_ranked[0] if vc_ranked else None
 
+        self.tbl_rank.blockSignals(True)
         self.tbl_rank.setRowCount(len(display_rows))
+        vc_color_idx = 0
+        sidebar_rank_map = {}
         for row_idx, r in enumerate(display_rows):
-            rank_str = tr("cmp.rank_source") if r.is_source else f"#{row_idx - len(src_rows) + 1}"
+            rank_num = row_idx - len(src_rows) + 1
+            rank_str = tr("cmp.rank_source") if r.is_source else f"#{rank_num}"
+            color_hex = "#80868B" if r.is_source else GOOGLE_PALETTE[vc_color_idx % len(GOOGLE_PALETTE)]
+            if not r.is_source:
+                vc_color_idx += 1
+                sidebar_rank_map[str(Path(r.path).resolve())] = (rank_num, rank_str, color_hex)
             grade_letter, grade_desc, g_fg, g_bg = assign_grade(r.total_score)
 
             if src_ref is not None:
@@ -818,7 +860,6 @@ class CompareTab(QWidget):
             vals = [
                 rank_str,
                 r.name,
-                "",
                 grade_letter,
                 _fmt(r.dim_scores.get("naturalness"), 2),
                 _fmt(r.dim_scores.get("acoustic"), 2),
@@ -827,26 +868,24 @@ class CompareTab(QWidget):
                 _fmt(r.total_score, 3),
                 delta_txt,
             ]
-            dim_keys = [None, None, None, None, "naturalness", "acoustic", "intelligibility", "stability", None, None]
+            dim_keys = [None, None, None, "naturalness", "acoustic", "intelligibility", "stability", None, None]
             for c, val in enumerate(vals):
-                if c == 2:
-                    btn = QPushButton(tr("drop.listen"))
-                    btn.setObjectName("CellBtn")
-                    btn.clicked.connect(lambda _=False, p=r.path, n=r.name: self.play_requested.emit(p, n))
-                    self.tbl_rank.setCellWidget(row_idx, c, btn)
-                    continue
                 item = QTableWidgetItem(val)
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 if c != 1:
                     item.setTextAlignment(Qt.AlignCenter)
-                if c == 3:
+                if c == 1:
+                    item.setIcon(make_rank_badge_icon(color_hex))
+                    item.setData(Qt.UserRole, str(r.path))
+                    item.setToolTip(f"{r.name}\n{r.path}")
+                if c == 2:
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
                     item.setForeground(QColor(g_fg))
                     item.setBackground(QColor(g_bg))
                     item.setToolTip(f"{grade_letter} 级：{grade_desc}")
-                elif c == 9:
+                elif c == 8:
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
@@ -870,12 +909,14 @@ class CompareTab(QWidget):
                             f.setBold(True)
                             item.setFont(f)
                             item.setForeground(QColor("#C5221F"))
-                elif row_idx == len(src_rows) and c in (0, 1, 8):
+                elif row_idx == len(src_rows) and c in (0, 1, 7):
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
                     item.setForeground(QColor("#1A73E8"))
                 self.tbl_rank.setItem(row_idx, c, item)
+        self.tbl_rank.blockSignals(False)
+        self.vc_list.set_rank_badges(sidebar_rank_map)
 
         self.cmb_insight_target.blockSignals(True)
         self.cmb_insight_target.clear()
@@ -1084,9 +1125,52 @@ class CompareTab(QWidget):
         if target_name:
             self.timeline_widget.switch_to_sample_name(target_name)
 
+    def _on_rank_row_selected(self) -> None:
+        if self._syncing_selection or not self._rank_display_rows:
+            return
+        rows = self.tbl_rank.selectionModel().selectedRows() if self.tbl_rank.selectionModel() else []
+        if not rows:
+            return
+        idx = rows[0].row()
+        if not (0 <= idx < len(self._rank_display_rows)):
+            return
+        r = self._rank_display_rows[idx]
+        self._syncing_selection = True
+        try:
+            self.vc_list.select_by_path("" if r.is_source else r.path)
+            c_idx = self.cmb_insight_target.findText(r.name)
+            if c_idx >= 0 and self.cmb_insight_target.currentIndex() != c_idx:
+                self.cmb_insight_target.setCurrentIndex(c_idx)
+        finally:
+            self._syncing_selection = False
+
+    def _on_rank_row_double_clicked(self, row: int, _col: int) -> None:
+        if 0 <= row < len(self._rank_display_rows):
+            r = self._rank_display_rows[row]
+            self.play_requested.emit(r.path, r.name)
+
+    def _on_sidebar_sample_selected(self, path: str, _name: str) -> None:
+        if self._syncing_selection or not self._rank_display_rows:
+            return
+        target_res = str(Path(path).resolve()) if path else ""
+        self._syncing_selection = True
+        try:
+            for row_idx, r in enumerate(self._rank_display_rows):
+                if str(Path(r.path).resolve()) == target_res:
+                    self.tbl_rank.blockSignals(True)
+                    self.tbl_rank.selectRow(row_idx)
+                    self.tbl_rank.blockSignals(False)
+                    c_idx = self.cmb_insight_target.findText(r.name)
+                    if c_idx >= 0 and self.cmb_insight_target.currentIndex() != c_idx:
+                        self.cmb_insight_target.setCurrentIndex(c_idx)
+                    break
+        finally:
+            self._syncing_selection = False
+
     def toggle_sidebar(self) -> None:
         self._sidebar_collapsed = not self._sidebar_collapsed
         self._sidebar.setVisible(not self._sidebar_collapsed)
+        self.btn_global_sidebar.setText(tr("cmp.sidebar_expand") if self._sidebar_collapsed else tr("cmp.sidebar_collapse"))
         self.timeline_widget.set_sidebar_collapsed_state(self._sidebar_collapsed)
 
     def _open_results_dir(self) -> None:
