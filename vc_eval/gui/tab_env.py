@@ -77,7 +77,7 @@ class ModelSyncWorker(QThread):
             ep = configure_hf_mirror(self.mirror_mode)
             if not self.target_keys:
                 self.progress.emit(100, "全部模型均已本地就绪且为最新，无需重复下载。")
-                self.done.emit("全部 8 个引擎均已本地就绪且为最新版本！")
+                self.done.emit("全部评测引擎均已本地就绪且为最新版本！")
                 return
 
             self.progress.emit(5, f"下载源：{ep}，准备同步 {len(self.target_keys)} 个引擎...")

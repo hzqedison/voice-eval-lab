@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import html as html_lib
 import os
 from datetime import datetime
 from typing import Dict, List, Optional
@@ -749,21 +750,21 @@ class CompareTab(QWidget):
                 f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>时长 {dsp.get('duration_sec')}s · 有效响度 {dsp.get('active_rms_db', dsp.get('rms_db'))} dBFS · 底噪 {dsp.get('noise_floor_db')} dBFS{bw_txt}{f0d_txt}{src_sim_txt}{f0_txt}{emo_txt}{band_txt}</p>"
             )
             if r.asr_text:
-                html_parts.append(f"<p><b>ASR 转写：</b><code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{r.asr_text}</code></p>")
+                html_parts.append(f"<p><b>ASR 转写：</b><code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{html_lib.escape(str(r.asr_text))}</code></p>")
             if r.asr_diff:
                 diff_html = " &nbsp; ".join(
-                    f"<span style='background:#FCE8E6;color:#C5221F;padding:2px 7px;border-radius:10px;font-weight:600;'>{d}</span>"
+                    f"<span style='background:#FCE8E6;color:#C5221F;padding:2px 7px;border-radius:10px;font-weight:600;'>{html_lib.escape(str(d))}</span>"
                     for d in r.asr_diff
                 )
                 html_parts.append(f"<p><b>吞字/错音：</b>{diff_html}</p>")
 
             anoms = detect_timeline_anomalies(r)
             if r.diagnostics:
-                d_li = "".join(f"<li style='color:#C5221F;'>{d}</li>" for d in r.diagnostics)
+                d_li = "".join(f"<li style='color:#C5221F;'>{html_lib.escape(str(d))}</li>" for d in r.diagnostics)
                 html_parts.append(f"<p><b>声学与听感告警：</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
             if anoms:
                 li = "".join(
-                    f"<li style='color:#B06000;'><code>{a['time_range']}</code> <b>{a['type']}</b> ({a['value']}) — {a['hint']}</li>"
+                    f"<li style='color:#B06000;'><code>{html_lib.escape(str(a['time_range']))}</code> <b>{html_lib.escape(str(a['type']))}</b> ({html_lib.escape(str(a['value']))}) — {html_lib.escape(str(a['hint']))}</li>"
                     for a in anoms
                 )
                 html_parts.append(f"<p><b>秒级异常切片（可在【秒级排障曲线】点低谷跳听）：</b></p><ul style='margin-top:2px;'>{li}</ul>")
