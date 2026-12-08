@@ -21,6 +21,9 @@ from ..scoring import SampleEvalResult
 LANGUAGE_PROFILES: List[Tuple[str, str, str]] = [
     ("zh", "中文 (zh)", "启用中文专用 Paraformer ASR（字错率 CER）+ 全球通用引擎"),
     ("en", "英语 (en)", "关闭中文 ASR，启用 Whisper 英语 ASR（词错率 WER）+ 全球引擎"),
+    ("ru", "俄语 (ru)", "关闭中文 ASR，启用 Whisper 俄语 ASR（西里尔词错率 WER，支持 ё/е 归一化）+ 全球引擎"),
+    ("pt", "葡萄牙语 / 巴西 (pt)", "关闭中文 ASR，启用 Whisper 葡语 ASR（拉丁变音词错率 WER）+ 全球引擎"),
+    ("es", "西班牙语 (es)", "关闭中文 ASR，启用 Whisper 西语 ASR（词错率 WER）+ 全球引擎"),
     ("ja", "日语 (ja)", "关闭中文 ASR，启用 Whisper 日语 ASR（字错率 CER）+ 全球引擎"),
     ("ko", "韩语 (ko)", "关闭中文 ASR，启用 Whisper 韩语 ASR（字错率 CER）+ 全球引擎"),
     ("global", "海外多语 / 混读 (global)", "自动语种识别 Whisper（99 语种）+ 全部语言无关引擎"),

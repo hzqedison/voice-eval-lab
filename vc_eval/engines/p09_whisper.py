@@ -19,7 +19,7 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
         upstream_repo="openai/whisper-small",
         order=75,
         default_enabled=False,  # Auto-enabled whenever user selects en / ja / ko / global!
-        languages=("en", "ja", "ko", "global", "zh"),
+        languages=("all",),
         language_badge="海外 99 语种",
         source_type="huggingface",
         source_label="海外多语 ASR（HuggingFace）",
@@ -51,6 +51,7 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
                     a.waveform_16k,
                     ref_text=it.get("ref_text"),
                     language=ctx.language,
+                    hotwords=it.get("hotwords"),
                 )
                 if not r.asr_text:
                     r.asr_text = str(out.get("whisper_text") or "")

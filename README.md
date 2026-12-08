@@ -152,11 +152,14 @@ Switch the **Speech Lang** selector in the left sidebar to adapt automatically a
 
 | Profile | Code | Active ASR Engine | Error Metric | Default Engines | Best For |
 | :--- | :---: | :--- | :---: | :---: | :--- |
-| **English** | `en` | OpenAI Whisper-small | Word Error Rate (**WER**) | 10 / 11 | Global English VC, dubbing, voice agents |
 | **Chinese** | `zh` | FunASR Paraformer-zh | Char Error Rate (**CER**) | 10 / 11 | Real-time Chinese VC, livestreaming, TTS |
+| **English** | `en` | OpenAI Whisper-small | Word Error Rate (**WER**) | 10 / 11 | Global English VC, dubbing, voice agents |
+| **Russian** | `ru` | OpenAI Whisper-small | Word Error Rate (**WER**, `ё/е`-norm) | 10 / 11 | CIS/Russian FPS gaming VC & voice chat |
+| **Portuguese (Brazil)** | `pt` | OpenAI Whisper-small | Word Error Rate (**WER**, NFC-norm) | 10 / 11 | Brazil gaming VC, GTA RP & dubbing |
+| **Spanish** | `es` | OpenAI Whisper-small | Word Error Rate (**WER**, NFC-norm) | 10 / 11 | LATAM & Spanish gaming VC / TTS |
 | **Japanese** | `ja` | OpenAI Whisper-small | Char Error Rate (**CER**) | 10 / 11 | Japanese VC, VTuber & anime voice tech |
 | **Korean** | `ko` | OpenAI Whisper-small | Char Error Rate (**CER**) | 10 / 11 | Korean VC & conversational TTS |
-| **Multilingual / Global** | `global` | OpenAI Whisper-small (Auto) | **WER** | 10 / 11 | Spanish, French, German, SEA & mixed 99-language clips |
+| **Multilingual / Global** | `global` | OpenAI Whisper-small (Auto) | **WER / CER** | 10 / 11 | French, German, SEA & mixed 99-language clips |
 
 ---
 

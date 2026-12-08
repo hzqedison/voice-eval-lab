@@ -123,9 +123,12 @@ flowchart LR
 | :--- | :---: | :--- | :---: | :---: | :--- |
 | **中文** | `zh` | FunASR Paraformer-zh | 字错率 **CER** | 10 / 11 | 国内实时变声、直播/游戏语音、中文 TTS |
 | **英语** | `en` | OpenAI Whisper-small | 词错率 **WER** | 10 / 11 | 欧美海外版变声、英文配音/客服合成 |
+| **俄语** | `ru` | OpenAI Whisper-small | 词错率 **WER**（`ё/е` 归一） | 10 / 11 | 俄罗斯/独联体游戏语音与开黑变声 |
+| **葡萄牙语（巴西）** | `pt` | OpenAI Whisper-small | 词错率 **WER**（NFC 归一） | 10 / 11 | 巴西游戏玩家、GTA RP 与娱乐连麦 |
+| **西班牙语** | `es` | OpenAI Whisper-small | 词错率 **WER**（NFC 归一） | 10 / 11 | 拉美/西语区游戏语音与 TTS |
 | **日语** | `ja` | OpenAI Whisper-small | 字错率 **CER** | 10 / 11 | 日区语音产品、二次元/VTuber 变声 |
 | **韩语** | `ko` | OpenAI Whisper-small | 字错率 **CER** | 10 / 11 | 韩区语音产品与实时变声 |
-| **海外多语** | `global` | OpenAI Whisper-small (Auto) | **WER** | 10 / 11 | 西/法/德/葡/东南亚等 99 语种混测 |
+| **海外多语** | `global` | OpenAI Whisper-small (Auto) | **WER / CER** | 10 / 11 | 法/德/东南亚等 99 语种混测 |
 
 ---
 

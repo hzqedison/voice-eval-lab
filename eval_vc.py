@@ -14,6 +14,7 @@ from vc_eval.net_env import configure_local_model_cache
 
 configure_local_model_cache()
 from vc_eval.engine import SerialMultiEngineEvaluator
+from vc_eval.engines import LANGUAGE_PROFILES
 from vc_eval.report import export_artifacts, print_console_summary
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -154,7 +155,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="多引擎跨语种语音客观标准化评测工具 (Voice Eval Lab)")
     parser.add_argument("--config", default=str(ROOT_DIR / "config.yaml"), help="配置文件路径")
     parser.add_argument("--device", default=None, help="覆盖设备设置 (auto | cuda:0 | mps | cpu)")
-    parser.add_argument("--lang", default=None, choices=["zh", "en", "ja", "ko", "global"], help="测评语种（zh 中文 / en 英语 / ja 日语 / ko 韩语 / global 海外多语）")
+    p_lang_codes = [code for code, _, _ in LANGUAGE_PROFILES]
+    parser.add_argument(
+        "--lang",
+        default=None,
+        choices=p_lang_codes,
+        help=f"测评语种 ({' / '.join(p_lang_codes)})",
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_cmp = sub.add_parser("compare", help="模式一（原声 vs 多变声）或模式二（多变声 PK）")

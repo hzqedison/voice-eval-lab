@@ -10,12 +10,14 @@ inside `<project_root>/models_cache/huggingface/hub/`, runs deterministically (g
 from __future__ import annotations
 
 import re
+import unicodedata
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
 
+from .i18n import get_ui_language
 from .net_env import configure_local_model_cache
 
 WHISPER_REPO_ID = "openai/whisper-small"
@@ -23,11 +25,14 @@ WHISPER_REPO_ID = "openai/whisper-small"
 # Map our Language Profile codes to Whisper language hints (None = auto-detect)
 WHISPER_LANG_MAP = {
     "en": "english",
-    "ja": "japanese",
-    "ko": "korean",
+    "ru": "russian",
+    "pt": "portuguese",
+    "pt-br": "portuguese",
     "es": "spanish",
     "fr": "french",
     "de": "german",
+    "ja": "japanese",
+    "ko": "korean",
     "zh": "chinese",
     "global": None,
 }
@@ -35,13 +40,18 @@ WHISPER_LANG_MAP = {
 CJK_LANGS = {"zh", "ja", "ko"}
 
 
-def _norm_words(text: str) -> List[str]:
-    clean = re.sub(r"[^\w\s']", " ", (text or "").lower())
+def _norm_words(text: str, language: str = "en") -> List[str]:
+    norm = unicodedata.normalize("NFC", text or "").lower()
+    if (language or "").lower() == "ru":
+        # Russian orthography treats ё and е identically in casual speech/ASR transcripts
+        norm = norm.replace("ё", "е")
+    clean = re.sub(r"[^\w\s']", " ", norm)
     return [w for w in clean.split() if w]
 
 
 def _norm_chars(text: str) -> str:
-    return re.sub(r"[\s，。！？、；：\"'‘’“”（）()【】\[\]《》<>—\-·.,!?;:/\\]+", "", (text or "").lower())
+    norm = unicodedata.normalize("NFC", text or "").lower()
+    return re.sub(r"[\s，。！？、；：\"'‘’“”（）()【】\[\]《》<>—\-·.,!?;:/\\]+", "", norm)
 
 
 def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") -> Tuple[float, List[str], str]:
@@ -50,6 +60,7 @@ def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") 
     Returns: (error_rate, diff_list, metric_kind 'WER'|'CER')
     """
     lang = (language or "en").lower()
+    is_zh_ui = get_ui_language() == "zh"
     # If global mode and ref_text contains mostly CJK chars, automatically use CER
     is_cjk = lang in CJK_LANGS or (
         lang == "global" and sum(1 for ch in ref_text if "\u4e00" <= ch <= "\u9fff" or "\u3040" <= ch <= "\u30ff") > len(ref_text) * 0.25
@@ -69,17 +80,17 @@ def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") 
             rs, hs = r[i1:i2], h[j1:j2]
             if tag == "delete":
                 errs += len(rs)
-                diffs.append(f"吞字[{rs}]")
+                diffs.append(f"吞字[{rs}]" if is_zh_ui else f"Omit[{rs}]")
             elif tag == "insert":
                 errs += len(hs)
-                diffs.append(f"多字[{hs}]")
+                diffs.append(f"多字[{hs}]" if is_zh_ui else f"Extra[{hs}]")
             elif tag == "replace":
                 errs += max(len(rs), len(hs))
-                diffs.append(f"错音[{rs}→{hs}]")
+                diffs.append(f"错音[{rs}→{hs}]" if is_zh_ui else f"Sub[{rs} -> {hs}]")
         return round(min(1.0, errs / max(1, len(r))), 4), diffs[:12], "CER"
 
-    rw = _norm_words(ref_text)
-    hw = _norm_words(hyp_text)
+    rw = _norm_words(ref_text, language=lang)
+    hw = _norm_words(hyp_text, language=lang)
     if not rw:
         return 0.0, [], "WER"
     sm = SequenceMatcher(None, rw, hw)
@@ -92,13 +103,13 @@ def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") 
         hs = " ".join(hw[j1:j2])
         if tag == "delete":
             errs += i2 - i1
-            diffs.append(f"漏词[{rs}]")
+            diffs.append(f"漏词[{rs}]" if is_zh_ui else f"Omit[{rs}]")
         elif tag == "insert":
             errs += j2 - j1
-            diffs.append(f"多词[{hs}]")
+            diffs.append(f"多词[{hs}]" if is_zh_ui else f"Extra[{hs}]")
         elif tag == "replace":
             errs += max(i2 - i1, j2 - j1)
-            diffs.append(f"错词[{rs}→{hs}]")
+            diffs.append(f"错词[{rs}→{hs}]" if is_zh_ui else f"Sub[{rs} -> {hs}]")
     return round(min(1.0, errs / max(1, len(rw))), 4), diffs[:12], "WER"
 
 
@@ -111,10 +122,23 @@ class WhisperMultilingualASRMetric:
         self.processor = AutoProcessor.from_pretrained(repo_id)
         self.model = AutoModelForSpeechSeq2Seq.from_pretrained(repo_id).to(self.device).eval()
 
-    def transcribe(self, waveform_16k: np.ndarray, sr: int = 16000, language: str = "en") -> str:
+    def transcribe(
+        self,
+        waveform_16k: np.ndarray,
+        sr: int = 16000,
+        language: str = "en",
+        hotwords: Optional[str] = None,
+    ) -> str:
         wav = np.asarray(waveform_16k, dtype=np.float32)
         chunk_len = int(28.0 * sr)  # Keep safely under Whisper's 30s receptive window
         lang_hint = WHISPER_LANG_MAP.get((language or "global").lower())
+
+        prompt_ids = None
+        if hotwords and hotwords.strip() and hasattr(self.processor, "get_prompt_ids"):
+            try:
+                prompt_ids = self.processor.get_prompt_ids(hotwords.strip(), return_tensors="pt").to(self.device)
+            except Exception:
+                prompt_ids = None
 
         texts: List[str] = []
         for s in range(0, max(1, len(wav)), chunk_len):
@@ -130,6 +154,8 @@ class WhisperMultilingualASRMetric:
             }
             if lang_hint:
                 gen_kwargs["language"] = lang_hint
+            if prompt_ids is not None:
+                gen_kwargs["prompt_ids"] = prompt_ids
             with torch.no_grad():
                 pred_ids = self.model.generate(feats, **gen_kwargs)
             txt = self.processor.batch_decode(pred_ids, skip_special_tokens=True)[0].strip()
@@ -142,8 +168,9 @@ class WhisperMultilingualASRMetric:
         waveform_16k: np.ndarray,
         ref_text: Optional[str] = None,
         language: str = "en",
+        hotwords: Optional[str] = None,
     ) -> Dict[str, Any]:
-        hyp = self.transcribe(waveform_16k, language=language)
+        hyp = self.transcribe(waveform_16k, language=language, hotwords=hotwords)
         err_rate: Optional[float] = None
         diffs: List[str] = []
         kind = "WER"

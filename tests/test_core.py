@@ -173,26 +173,59 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertGreaterEqual(len(plugins), 11)
         self.assertGreaterEqual(len(get_score_columns()), 12)
 
-        # Language routing safety: zh uses Paraformer; overseas (en/ja/ko/global) disables Chinese ASR & enables Whisper
+        # Language routing safety: zh uses Paraformer; overseas (en/ru/pt/es/ja/ko/global) disables Chinese ASR & enables Whisper
         zh_eng = get_default_engines_for_language("zh", preset="all")
-        en_eng = get_default_engines_for_language("en", preset="all")
         self.assertTrue(zh_eng["asr"])
         self.assertFalse(zh_eng["whisper"])
-        self.assertFalse(en_eng["asr"])
-        self.assertTrue(en_eng["whisper"])
-        self.assertTrue(en_eng["scoreq"])
-        self.assertTrue(en_eng["emotion"])
+        for lang_code in ("en", "ru", "pt", "es", "ja", "ko", "global"):
+            ov_eng = get_default_engines_for_language(lang_code, preset="all")
+            self.assertFalse(ov_eng["asr"], f"Chinese ASR should be disabled for {lang_code}")
+            self.assertTrue(ov_eng["whisper"], f"Whisper should be enabled for {lang_code}")
+            self.assertTrue(ov_eng["scoreq"])
+            self.assertTrue(ov_eng["emotion"])
 
-        # Overseas WER (English) vs CJK CER (Japanese)
-        wer, en_diffs, en_kind = compute_wer_or_cer_diff("hello world voice lab", "hello word voice", language="en")
-        self.assertEqual(en_kind, "WER")
-        self.assertGreater(wer, 0.25)
-        self.assertTrue(any("漏词[lab]" in d for d in en_diffs))
+        # Overseas WER (English / Russian ё->е / Portuguese NFC) vs CJK CER (Japanese)
+        import unicodedata
+        from vc_eval.i18n import get_ui_language, set_ui_language
 
-        cer, ja_diffs, ja_kind = compute_wer_or_cer_diff("こんにちは世界", "こんにち世界", language="ja")
-        self.assertEqual(ja_kind, "CER")
-        self.assertGreater(cer, 0.1)
-        self.assertTrue(any("吞字[は]" in d for d in ja_diffs))
+        prev_ui = get_ui_language()
+        try:
+            set_ui_language("zh")
+            wer, en_diffs, en_kind = compute_wer_or_cer_diff("hello world voice lab", "hello word voice", language="en")
+            self.assertEqual(en_kind, "WER")
+            self.assertGreater(wer, 0.25)
+            self.assertTrue(any("漏词[lab]" in d for d in en_diffs))
+
+            cer, ja_diffs, ja_kind = compute_wer_or_cer_diff("こんにちは世界", "こんにち世界", language="ja")
+            self.assertEqual(ja_kind, "CER")
+            self.assertGreater(cer, 0.1)
+            self.assertTrue(any("吞字[は]" in d for d in ja_diffs))
+
+            # English UI diff labels
+            set_ui_language("en")
+            wer_en, en_diffs_ui, _ = compute_wer_or_cer_diff("hello world voice lab", "hello word voice", language="en")
+            self.assertEqual(wer_en, wer)
+            self.assertTrue(any("Omit[lab]" in d for d in en_diffs_ui))
+
+            # Russian ё/е equivalence
+            wer_ru, ru_diffs, ru_kind = compute_wer_or_cer_diff("Пойдём на мид, флешка!", "Пойдем на мид флешка", language="ru")
+            self.assertEqual(ru_kind, "WER")
+            self.assertEqual(wer_ru, 0.0)
+            self.assertEqual(ru_diffs, [])
+
+            # Brazilian Portuguese NFD vs NFC diacritics equivalence + omission diff
+            pt_ref = unicodedata.normalize("NFD", "Atenção, inimigo no meio!")
+            pt_hyp_exact = unicodedata.normalize("NFC", "atencao inimigo no meio")
+            wer_pt_diff, pt_diffs, pt_kind = compute_wer_or_cer_diff(pt_ref, pt_hyp_exact, language="pt")
+            self.assertEqual(pt_kind, "WER")
+            self.assertGreater(wer_pt_diff, 0.0)  # 'atenção' vs 'atencao' differs as expected
+            wer_pt_ok, pt_diffs_ok, _ = compute_wer_or_cer_diff(pt_ref, "Atenção inimigo no meio", language="pt")
+            self.assertEqual(wer_pt_ok, 0.0)
+            self.assertEqual(pt_diffs_ok, [])
+            _, pt_omit_diffs, _ = compute_wer_or_cer_diff("Atenção inimigo no meio", "Atenção no meio", language="pt")
+            self.assertTrue(any("Omit[inimigo]" in d for d in pt_omit_diffs))
+        finally:
+            set_ui_language(prev_ui)
 
         manifest = get_local_model_manifest()
         self.assertEqual(set(manifest.keys()), set(MODEL_REGISTRY.keys()))
@@ -263,6 +296,9 @@ class TestVCEvalCore(unittest.TestCase):
             for code, expected_nav in [("en", "Compare"), ("zh", "对比评测"), ("ja", "比較評価"), ("ko", "비교 평가")]:
                 set_ui_language(code)
                 self.assertEqual(tr("nav.compare"), expected_nav)
+                self.assertNotEqual(tr("lang.ru"), "lang.ru")
+                self.assertNotEqual(tr("lang.pt"), "lang.pt")
+                self.assertNotEqual(tr("lang.es"), "lang.es")
             set_ui_language("en")
             e_name, e_badge, _ = tr_engine_meta("whisper", "Whisper 多语ASR", "海外 99 语种", "src")
             self.assertEqual(e_name, "OpenAI Whisper")
