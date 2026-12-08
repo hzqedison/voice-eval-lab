@@ -13,6 +13,7 @@ from ..engine import SerialMultiEngineEvaluator
 
 class EvalWorker(QThread):
     progress = Signal(int, str)
+    stage_event = Signal(dict)
     finished_ok = Signal(list)
     failed = Signal(str)
 
@@ -48,6 +49,7 @@ class EvalWorker(QThread):
                 progress_cb=lambda pct, msg: self.progress.emit(pct, msg),
                 cancel_event=self.cancel_event,
                 include_source_baseline=self.include_source_baseline,
+                event_cb=lambda ev: self.stage_event.emit(ev),
             )
             self.finished_ok.emit(results)
         except InterruptedError as exc:

@@ -8,6 +8,19 @@
 
 ---
 
+## [v0.35.0] - 2026-12-09
+
+### AI Aurora Acoustic-Wave Startup Splash & Anti-Anxiety Live Evaluation Console
+- **Cold-Start AI Aurora Splash (`vc_eval/gui/splash.py`, `gui_app.py`)**:
+  - Replaced the static 3-dot startup popup with a lightweight (`~0.15s`, stdlib `tkinter` zero-bloat) `480×248` Light-Aurora acoustic wave splash card featuring 3 layered flowing sine waves, 28 animated spectrum bars, a smooth gradient shimmer progress bar, and a 4-stage milestone strip (`Cache → PyTorch → Workspace → Ready`) localized across `zh / en / ja / ko`.
+  - Connected `gui_app.py` to push real initialization milestones (`12% → 30% → 64% → 82% → 100%`) via atomic JSON state IPC so progress reflects real PyTorch/CUDA and UI readiness with zero frozen states.
+- **Homepage Fluid Progress Bar & Real-Time Evaluation Stage (`vc_eval/gui/eval_stage.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/engine.py`, `vc_eval/gui/workers.py`)**:
+  - Upgraded CompareTab's sticky footer bar into `FluidWaveProgressBar` (`QPainter` 30fps Aurora blue-indigo-cyan shimmer gradient + live 3-bar equalizer pulse + mint-cyan cache-hit spark + zero background CPU when idle).
+  - Added `LiveEvalStageWidget` on CompareTab's right canvas (`right_stack`): automatically presented when an evaluation starts and returns to the leaderboard on completion, with a 1-click **View Previous Results / Return to Live Progress** toggle (`btn_peek_results` / `btn_back_to_stage`).
+  - Displays a 30fps `AuroraWaveCanvas`, real-time elapsed timer + smart ETA, human-friendly **"What AI is listening for right now"** guidance mapped to all 18 engines, a gentle 10-second warmup reassurance tip, and a live 3-column **Engine Pipeline Wall** driven by structured `event_cb` / `EvalWorker.stage_event` telemetry (`queued → running [parallel] → ✓ done / ⚡ cached`).
+
+---
+
 ## [v0.34.0] - 2026-12-09
 
 ### Global Top-Right Scoring Weights & Rules Pill + Transparent 3-Tab Dashboard

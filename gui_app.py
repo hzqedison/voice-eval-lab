@@ -38,6 +38,20 @@ def _setup_windowless_streams() -> Path:
     return log_path
 
 
+_SPLASH_STATE_PATH = ROOT_DIR / "results" / ".splash_state.json"
+
+
+def _update_splash_state(pct: int, stage: str, close: bool = False) -> None:
+    if _SPLASH_PROC is None:
+        return
+    try:
+        from vc_eval.gui.splash import write_splash_state
+
+        write_splash_state(_SPLASH_STATE_PATH, pct=pct, stage=stage, close=close)
+    except Exception:
+        pass
+
+
 def _launch_fast_splash() -> subprocess.Popen | None:
     if (
         sys.platform == "darwin"
@@ -46,9 +60,20 @@ def _launch_fast_splash() -> subprocess.Popen | None:
     ):
         return None
     try:
+        from vc_eval.gui.splash import write_splash_state
+
+        write_splash_state(_SPLASH_STATE_PATH, pct=12, stage="checking_env", close=False)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         return subprocess.Popen(
-            [sys.executable, "-m", "vc_eval.gui.splash"],
+            [
+                sys.executable,
+                "-m",
+                "vc_eval.gui.splash",
+                "--state",
+                str(_SPLASH_STATE_PATH),
+                "--version",
+                __version__,
+            ],
             cwd=str(ROOT_DIR),
             creationflags=creationflags,
         )
@@ -58,9 +83,11 @@ def _launch_fast_splash() -> subprocess.Popen | None:
 
 _LOG_PATH = _setup_windowless_streams()
 _SPLASH_PROC = _launch_fast_splash() if __name__ == "__main__" else None
+_update_splash_state(30, "loading_torch")
 
 # CRITICAL on Windows: import torch BEFORE PySide6 to prevent Qt/CUDA DLL loader deadlock
 import torch  # noqa: E402, F401
+_update_splash_state(64, "building_ui")
 import yaml  # noqa: E402
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QIcon  # noqa: E402
@@ -122,14 +149,26 @@ from vc_eval.scoring import (  # noqa: E402
 )
 
 
-def _close_splash() -> None:
+def _close_splash(graceful: bool = False) -> None:
     global _SPLASH_PROC
     if _SPLASH_PROC is not None:
+        if graceful:
+            _update_splash_state(100, "ready", close=True)
+            try:
+                _SPLASH_PROC.wait(timeout=0.35)
+            except Exception:
+                pass
         try:
-            _SPLASH_PROC.terminate()
+            if _SPLASH_PROC.poll() is None:
+                _SPLASH_PROC.terminate()
         except Exception:
             pass
         _SPLASH_PROC = None
+    try:
+        if _SPLASH_STATE_PATH.exists():
+            _SPLASH_STATE_PATH.unlink()
+    except Exception:
+        pass
 
 
 def _weight_source_pill_meta(source: str, content_type: str = "speech") -> tuple[str, str]:
@@ -483,6 +522,12 @@ class VCEvalMainWindow(QMainWindow):
                 pass
 
         loaded = getattr(self, "_loaded_tabs", {})
+        cmp_tab = loaded.get(0)
+        if cmp_tab is not None and hasattr(cmp_tab, "stop_animations"):
+            try:
+                cmp_tab.stop_animations()
+            except Exception:
+                pass
         wiz = loaded.get(5)
         if wiz is not None:
             if getattr(wiz, "_rec_stream", None) is not None:
@@ -544,6 +589,7 @@ class VCEvalMainWindow(QMainWindow):
             if (
                 hasattr(self, "stack")
                 and self.stack.currentIndex() == 0
+                and self.tab_compare.right_stack.currentIndex() == 0
                 and self.tab_compare.res_tabs.currentWidget() is self.tab_compare.timeline_widget
             ):
                 fw = QApplication.focusWidget()
@@ -1099,6 +1145,7 @@ def main() -> None:
         saved_pref = load_user_ui_language_pref(USER_PREFS_PATH)
         if saved_pref:
             cfg.setdefault("runtime", {})["ui_language"] = saved_pref
+        _update_splash_state(82, "building_ui")
         win = VCEvalMainWindow(cfg, initial_page=5 if open_wizard else 0)
         win._single_instance_server = server
         if ico_path.exists():
@@ -1130,7 +1177,7 @@ def main() -> None:
                 conn.close()
 
         server.newConnection.connect(_on_new_conn)
-        _close_splash()
+        _close_splash(graceful=True)
         win.bring_to_front()
 
         mirror_mode = str(cfg.get("runtime", {}).get("hf_mirror", "auto"))

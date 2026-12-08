@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.34.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.34.0")
+        # 1. Version 0.35.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.35.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.34.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.34.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.35.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.35.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -3931,6 +3931,143 @@ class TestVCEvalCore(unittest.TestCase):
                 # Deep-link helper jumps directly to Weight Tuning sub-tab
                 win.tab_compare.open_weight_tuning_tab()
                 self.assertEqual(win.tab_compare.res_tabs.currentIndex(), 5)
+
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0350_aurora_splash_and_live_eval_stage(self) -> None:
+        """v0.35.0: AI Aurora cold-start splash IPC, structured engine events, FluidWaveProgressBar & LiveEvalStageWidget."""
+        import copy
+        from unittest import mock
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication
+        import gui_app as gui_mod
+        from vc_eval.engine import SerialMultiEngineEvaluator
+        from vc_eval.engines import get_all_plugins
+        from vc_eval.gui.eval_stage import FluidWaveProgressBar, LiveEvalStageWidget
+        from vc_eval.gui.splash import (
+            build_splash_stage_spec,
+            detect_splash_language,
+            read_splash_state,
+            write_splash_state,
+        )
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        # 1. Cold-start splash 4-language spec & atomic JSON IPC state roundtrip
+        for lang in ("zh", "en", "ja", "ko"):
+            sp = build_splash_stage_spec(lang)
+            self.assertTrue(sp.get("subtitle"))
+            self.assertEqual(len(sp["stages"]), 4)
+            self.assertEqual(detect_splash_language(explicit_lang=lang), lang)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            st_file = Path(tmp) / "splash_state.json"
+            write_splash_state(st_file, pct=64, stage="building_ui", close=False)
+            loaded = read_splash_state(st_file)
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded["pct"], 64)
+            self.assertEqual(loaded["stage"], "building_ui")
+            self.assertFalse(loaded["close"])
+
+            # 2. Engine structured event_cb emits run_start -> preprocess -> engine_start -> engine_done -> scoring -> run_done
+            wav_p = Path(tmp) / "tone.wav"
+            sr = 16000
+            t = np.linspace(0.0, 1.5, int(sr * 1.5), endpoint=False, dtype=np.float32)
+            sf.write(str(wav_p), 0.25 * np.sin(2 * np.pi * 220.0 * t), sr, subtype="PCM_16")
+
+            fake_plugin = mock.MagicMock()
+            fake_plugin.spec.key = "distillmos"
+            fake_plugin.spec.name = "DistillMOS"
+            fake_plugin.spec.desc = "Mock MOS"
+            fake_plugin.spec.supports_cuda = True
+            fake_plugin.spec.default_enabled = True
+            fake_plugin.run_stage.side_effect = lambda ctx: [
+                r.raw_metrics.update({"distillmos_mos": 4.2}) for r in ctx.results
+            ]
+
+            ev_list = []
+            cfg_fast = copy.deepcopy(self.cfg)
+            cfg_fast.setdefault("runtime", {})["enable_eval_cache"] = False
+            with mock.patch("vc_eval.engine.get_all_plugins", return_value=[fake_plugin]):
+                ev = SerialMultiEngineEvaluator(cfg_fast, selected_engines={"distillmos": True}, language="zh")
+                ev.evaluate_items(
+                    [{"path": str(wav_p), "name": "Demo", "group": "Demo", "is_source": False}],
+                    include_source_baseline=False,
+                    event_cb=lambda e: ev_list.append(e),
+                )
+            ev_types = [e["type"] for e in ev_list]
+            for req_t in ("run_start", "stage_preprocess", "engine_start", "engine_done", "stage_scoring", "run_done"):
+                self.assertIn(req_t, ev_types, f"Missing stage event {req_t}: {ev_types}")
+
+        # 3. FluidWaveProgressBar + LiveEvalStageWidget + CompareTab right_stack across all 4 languages at 1280x720
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            sample_specs = [
+                {"key": p.spec.key, "name": p.spec.name, "desc": p.spec.desc, "cuda": bool(p.spec.supports_cuda)}
+                for p in get_all_plugins()[:6]
+            ]
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                ct = win.tab_compare
+                self.assertIsInstance(ct.progress, FluidWaveProgressBar)
+                self.assertIsInstance(ct.eval_stage, LiveEvalStageWidget)
+                self.assertEqual(ct.right_stack.currentIndex(), 0)
+                self.assertFalse(ct.btn_back_to_stage.isVisible())
+
+                # Simulate live multi-engine evaluation run with parallel CPU+GPU + cache hit
+                ct._eval_running = True
+                ct.progress.set_state("running")
+                ct.progress.setValue(8)
+                ct.eval_stage.start_run(sample_specs, sample_count=3, has_prev_results=True)
+                ct.right_stack.setCurrentIndex(1)
+                ct._on_stage_event(
+                    {"type": "run_start", "total_engines": len(sample_specs), "sample_count": 3, "device": "cuda", "parallel": True, "engines": sample_specs}
+                )
+                ct._on_stage_event({"type": "engine_start", "key": sample_specs[0]["key"], "pct": 20})
+                ct._on_stage_event({"type": "engine_start", "key": sample_specs[1]["key"], "pct": 25})
+                self.assertEqual(len(ct.eval_stage._running_keys), 2)
+                ct._on_stage_event({"type": "engine_done", "key": sample_specs[0]["key"], "status": "cached", "elapsed_sec": 0.0, "completed": 1, "total": len(sample_specs), "pct": 42})
+                ct._on_stage_event({"type": "engine_done", "key": sample_specs[1]["key"], "status": "done", "elapsed_sec": 1.4, "completed": 2, "total": len(sample_specs), "pct": 64})
+                app.processEvents()
+
+                # Verify zero horizontal overflow at 1280x720 while Live Eval Stage is visible
+                self.assertLessEqual(
+                    ct.minimumSizeHint().width(),
+                    1250,
+                    f"CompareTab LiveEvalStage overflow on lang={lang}: minW={ct.minimumSizeHint().width()}",
+                )
+
+                # Peek previous results toggles right_stack 1 -> 0 and reveals btn_back_to_stage
+                ct.eval_stage.btn_peek_results.click()
+                app.processEvents()
+                self.assertEqual(ct.right_stack.currentIndex(), 0)
+                self.assertTrue(ct.btn_back_to_stage.isVisible())
+
+                # Clicking btn_back_to_stage returns to Live Eval Stage
+                ct.btn_back_to_stage.click()
+                app.processEvents()
+                self.assertEqual(ct.right_stack.currentIndex(), 1)
+                self.assertFalse(ct.btn_back_to_stage.isVisible())
+
+                # Finishing run auto-returns to page 0 and stops all timers cleanly
+                r1 = _make_sample("ModelA", 4.2, 0.05)
+                ct._on_finished([r1], save_history=False)
+                app.processEvents()
+                self.assertEqual(ct.right_stack.currentIndex(), 0)
+                self.assertEqual(ct.progress.value(), 100)
+                self.assertFalse(ct.progress._timer.isActive())
+                self.assertFalse(ct.eval_stage._clock_timer.isActive())
+                self.assertFalse(ct.eval_stage.wave_canvas._timer.isActive())
 
                 win.player_bar.stop()
                 win.close()

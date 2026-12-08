@@ -155,6 +155,7 @@ class SerialMultiEngineEvaluator:
         progress_cb: Optional[Callable[[int, str], None]] = None,
         cancel_event: Optional[threading.Event] = None,
         include_source_baseline: bool = True,
+        event_cb: Optional[Callable[[Dict[str, object]], None]] = None,
     ) -> List[SampleEvalResult]:
         set_deterministic(self.seed)
 
@@ -163,6 +164,13 @@ class SerialMultiEngineEvaluator:
                 progress_cb(pct, msg)
             else:
                 print(f"[vc-eval {pct:3d}%] {msg}")
+
+        def _emit_event(payload: Dict[str, object]) -> None:
+            if event_cb is not None:
+                try:
+                    event_cb(payload)
+                except Exception:
+                    pass
 
         def _check_cancel() -> None:
             if cancel_event is not None and cancel_event.is_set():
@@ -197,9 +205,29 @@ class SerialMultiEngineEvaluator:
 
         active_plugins = [p for p in get_all_plugins() if self.engines.get(p.spec.key, False)]
         total_steps = max(1, len(active_plugins) + 2)
+        use_parallel = self.parallel_cpu_gpu and str(self.device).startswith("cuda") and len(active_plugins) > 1
+        _emit_event(
+            {
+                "type": "run_start",
+                "total_engines": len(active_plugins),
+                "sample_count": len(eval_items),
+                "device": str(self.device),
+                "parallel": bool(use_parallel),
+                "engines": [
+                    {
+                        "key": p.spec.key,
+                        "name": p.spec.name,
+                        "desc": p.spec.desc,
+                        "cuda": bool(p.spec.supports_cuda),
+                    }
+                    for p in active_plugins
+                ],
+            }
+        )
 
         with tempfile.TemporaryDirectory(prefix="vc_eval_work_") as work_dir:
             _emit(3, f"并发解码与全频声学预处理 {len(eval_items)} 个音频 (PyAV/DSP · 语种: {self.language})...")
+            _emit_event({"type": "stage_preprocess", "sample_count": len(eval_items), "pct": 3})
             _check_cancel()
 
             edge_w = float(self.cfg.get("boundary_check", {}).get("edge_window_sec", 1.5))
@@ -320,6 +348,16 @@ class SerialMultiEngineEvaluator:
                 with emit_lock:
                     pct = int((completed_count + 1) / total_steps * 95)
                     _emit(pct, f"运行引擎 {plugin.spec.name}（{plugin.spec.desc}）...")
+                    _emit_event(
+                        {
+                            "type": "engine_start",
+                            "key": pkey,
+                            "name": plugin.spec.name,
+                            "desc": plugin.spec.desc,
+                            "cuda": bool(plugin.spec.supports_cuda),
+                            "pct": pct,
+                        }
+                    )
 
                 miss_indices: List[int] = []
                 hits = 0
@@ -350,6 +388,20 @@ class SerialMultiEngineEvaluator:
                         completed_count += 1
                         pct_done = int(completed_count / total_steps * 95)
                         _emit(pct_done, f"命中缓存 [{completed_count}/{total_active}] {plugin.spec.name} ({hits}/{len(eval_items)} 条秒过 0.0s)")
+                        _emit_event(
+                            {
+                                "type": "engine_done",
+                                "key": pkey,
+                                "name": plugin.spec.name,
+                                "status": "cached",
+                                "elapsed_sec": 0.0,
+                                "cache_hits": hits,
+                                "sample_count": len(eval_items),
+                                "completed": completed_count,
+                                "total": total_active,
+                                "pct": pct_done,
+                            }
+                        )
                     return
 
                 # Always build isolated per-stage result shadows on misses so we know exact delta keys & stay thread-safe
@@ -439,17 +491,45 @@ class SerialMultiEngineEvaluator:
                         pct_done = int(completed_count / total_steps * 95)
                         hit_txt = f", 缓存命中 {hits}" if hits else ""
                         _emit(pct_done, f"完成引擎 [{completed_count}/{total_active}] {plugin.spec.name} ({stage_timings[pkey]:.1f}s{hit_txt})")
+                        _emit_event(
+                            {
+                                "type": "engine_done",
+                                "key": pkey,
+                                "name": plugin.spec.name,
+                                "status": "done",
+                                "elapsed_sec": stage_timings[pkey],
+                                "cache_hits": hits,
+                                "sample_count": len(eval_items),
+                                "completed": completed_count,
+                                "total": total_active,
+                                "pct": pct_done,
+                            }
+                        )
                 except Exception as exc:
                     stage_timings[pkey] = round(time.perf_counter() - t0, 2)
                     with emit_lock:
                         completed_count += 1
                         pct_done = int(completed_count / total_steps * 95)
                         _emit(pct_done, f"[警告] {plugin.spec.name} 跳过: {exc}")
+                        _emit_event(
+                            {
+                                "type": "engine_done",
+                                "key": pkey,
+                                "name": plugin.spec.name,
+                                "status": "error",
+                                "elapsed_sec": stage_timings[pkey],
+                                "cache_hits": hits,
+                                "sample_count": len(eval_items),
+                                "completed": completed_count,
+                                "total": total_active,
+                                "pct": pct_done,
+                                "error": str(exc),
+                            }
+                        )
                 finally:
                     if not use_shadow and self.vram_safe and self.model_cache_mode == "off":
                         _release_device_memory()
 
-            use_parallel = self.parallel_cpu_gpu and str(self.device).startswith("cuda") and len(active_plugins) > 1
             if use_parallel:
                 cpu_plugins = [p for p in active_plugins if not p.spec.supports_cuda]
                 gpu_plugins = [p for p in active_plugins if p.spec.supports_cuda]
@@ -479,6 +559,7 @@ class SerialMultiEngineEvaluator:
                     pass
 
             _emit(98, f"汇总 {total_active} 引擎指标并计算加权综合评分...")
+            _emit_event({"type": "stage_scoring", "pct": 98})
             for r in results:
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
                 r.dsp["eval_cache_hits"] = dict(stage_cache_hits)
@@ -487,4 +568,5 @@ class SerialMultiEngineEvaluator:
             tot_hits = sum(stage_cache_hits.values())
             hit_summary = f"，命中跨轮缓存 {tot_hits} 项" if tot_hits else ""
             _emit(100, f"全部 {total_active} 个开源评测引擎运行完成（分项累计 {tot_s:.1f}s{hit_summary}）！")
+            _emit_event({"type": "run_done", "pct": 100, "total_sec": tot_s, "cache_hits": tot_hits})
             return results

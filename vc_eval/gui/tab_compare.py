@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -71,6 +72,7 @@ from ..scoring import (
     recompute_all,
 )
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
+from .eval_stage import FluidWaveProgressBar, LiveEvalStageWidget
 from .session import DEFAULT_WEIGHTS, WEIGHT_PRESET_MAP
 from .widgets import (
     GOOGLE_PALETTE,
@@ -444,7 +446,7 @@ class CompareTab(QWidget):
         fl.setContentsMargins(14, 10, 14, 12)
         fl.setSpacing(8)
 
-        self.progress = QProgressBar()
+        self.progress = FluidWaveProgressBar(height=12, show_eq=True)
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.lbl_status = QLabel(tr("cmp.status_ready"))
@@ -522,9 +524,21 @@ class CompareTab(QWidget):
         kpi_actions.addWidget(self.btn_export, 1, 0)
         kpi_actions.addWidget(self.btn_open_dir, 1, 1)
 
+        self.btn_back_to_stage = QPushButton(tr("stage.btn_back_live"))
+        self.btn_back_to_stage.setObjectName("WeightPillDefault")
+        self.btn_back_to_stage.setFixedHeight(28)
+        self.btn_back_to_stage.setCursor(Qt.PointingHandCursor)
+        self.btn_back_to_stage.setVisible(False)
+        self.btn_back_to_stage.clicked.connect(self._on_return_to_stage)
+
         kl.addLayout(kpi_left, 1)
+        kl.addWidget(self.btn_back_to_stage)
         kl.addLayout(kpi_actions)
         right_lay.addWidget(kpi_bar)
+
+        # Right Canvas Stack: Page 0 = Normal Results Sub-Tabs, Page 1 = Live Eval Stage Console
+        self.right_stack = QStackedWidget()
+        self._eval_running = False
 
         # Clean Google Underline Sub-Tabs
         self.res_tabs = QTabWidget()
@@ -532,7 +546,13 @@ class CompareTab(QWidget):
         self.res_tabs.setUsesScrollButtons(True)
         self._spec_rendered = False
         self.res_tabs.currentChanged.connect(self._on_res_tab_changed)
-        right_lay.addWidget(self.res_tabs, 1)
+        self.right_stack.addWidget(self.res_tabs)
+
+        self.eval_stage = LiveEvalStageWidget()
+        self.eval_stage.peek_results_requested.connect(self._on_peek_results_from_stage)
+        self.right_stack.addWidget(self.eval_stage)
+        self.right_stack.setCurrentIndex(0)
+        right_lay.addWidget(self.right_stack, 1)
 
         # --- Sub-tab 1: Full-Width Overview Ranking (top) + Radar & R&D Tuning Insights (bottom) ---
         tab_ov = QWidget()
@@ -1134,8 +1154,20 @@ class CompareTab(QWidget):
         self.btn_copy_ai.setEnabled(False)
         if hasattr(self, "btn_export_badcases"):
             self.btn_export_badcases.setEnabled(False)
+        self._eval_running = True
+        self.progress.set_state("running")
         self.progress.setValue(4)
         self.lbl_status.setText(tr("cmp.status_init", lang=self.get_language()))
+
+        active_specs = [
+            {"key": p.spec.key, "name": p.spec.name, "desc": p.spec.desc, "cuda": bool(p.spec.supports_cuda)}
+            for p in get_all_plugins()
+            if selected.get(p.spec.key, False)
+        ]
+        sample_cnt = len(items) + (1 if src_path else 0)
+        self.eval_stage.start_run(active_specs, sample_count=sample_cnt, has_prev_results=bool(self.results))
+        self.btn_back_to_stage.setVisible(False)
+        self.right_stack.setCurrentIndex(1)
 
         self.worker = EvalWorker(
             run_cfg,
@@ -1146,9 +1178,32 @@ class CompareTab(QWidget):
             parent=self,
         )
         self.worker.progress.connect(self._on_progress)
+        self.worker.stage_event.connect(self._on_stage_event)
         self.worker.finished_ok.connect(self._on_finished)
         self.worker.failed.connect(self._on_failed)
         self.worker.start()
+
+    def _on_peek_results_from_stage(self) -> None:
+        self.right_stack.setCurrentIndex(0)
+        if self._eval_running:
+            self.btn_back_to_stage.setVisible(True)
+
+    def _on_return_to_stage(self) -> None:
+        if self._eval_running:
+            self.btn_back_to_stage.setVisible(False)
+            self.right_stack.setCurrentIndex(1)
+
+    def _on_stage_event(self, ev: dict) -> None:
+        if str(ev.get("type", "")) == "engine_done" and str(ev.get("status", "")) == "cached":
+            self.progress.flash_cache_hit()
+        self.eval_stage.handle_stage_event(ev)
+
+    def stop_animations(self) -> None:
+        self._eval_running = False
+        if hasattr(self, "progress") and hasattr(self.progress, "stop"):
+            self.progress.stop()
+        if hasattr(self, "eval_stage"):
+            self.eval_stage.stop_animations()
 
     def cancel_eval(self) -> None:
         if self.worker and self.worker.isRunning():
@@ -1158,16 +1213,23 @@ class CompareTab(QWidget):
     def _on_progress(self, pct: int, msg: str) -> None:
         self.progress.setValue(pct)
         self.lbl_status.setText(msg)
+        if self._eval_running:
+            self.eval_stage.update_progress(pct, msg)
 
     def _on_finished(self, results: List[SampleEvalResult], save_history: bool = True) -> None:
         self.results = results
+        self._eval_running = False
         self.btn_run.setEnabled(True)
         self.btn_cancel.setEnabled(False)
         self.btn_export.setEnabled(True)
         self.btn_copy_ai.setEnabled(True)
+        self.btn_back_to_stage.setVisible(False)
         if hasattr(self, "btn_export_badcases"):
             self.btn_export_badcases.setEnabled(True)
+        self.progress.set_state("done")
         self.progress.setValue(100)
+        self.eval_stage.finish_run(ok=True)
+        self.right_stack.setCurrentIndex(0)
         self.lbl_status.setText(tr("cmp.status_done", ts=datetime.now().strftime("%H:%M:%S")))
         self._render_results()
         if save_history and results:
@@ -1186,8 +1248,13 @@ class CompareTab(QWidget):
         self.results_updated.emit(results)
 
     def _on_failed(self, err: str) -> None:
+        self._eval_running = False
         self.btn_run.setEnabled(True)
         self.btn_cancel.setEnabled(False)
+        self.btn_back_to_stage.setVisible(False)
+        self.progress.set_state("error")
+        self.eval_stage.finish_run(ok=False)
+        self.right_stack.setCurrentIndex(0)
         self.lbl_status.setText(tr("cmp.status_aborted", msg=err.splitlines()[0]))
         if "取消" not in err and "cancel" not in err.lower():
             QMessageBox.critical(self, tr("cmp.msg_eval_err_title"), err)
