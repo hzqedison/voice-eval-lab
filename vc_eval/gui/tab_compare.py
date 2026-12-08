@@ -62,6 +62,7 @@ from ..scoring import (
     recompute_all,
 )
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
+from .session import DEFAULT_WEIGHTS, WEIGHT_PRESET_MAP
 from .widgets import (
     GOOGLE_PALETTE,
     CollapsibleSection,
@@ -97,6 +98,8 @@ class CompareTab(QWidget):
     results_updated = Signal(list)
     history_saved = Signal()
     weights_saved = Signal(dict)
+    weights_changed = Signal(dict, str)
+    open_blind_requested = Signal(bool)
 
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
@@ -109,9 +112,17 @@ class CompareTab(QWidget):
         self._sidebar_collapsed = False
         self._syncing_selection = False
         self._rank_display_rows: List[SampleEvalResult] = []
+        self._weight_source: str = self._infer_initial_weight_source(self.cfg.get("weights", {}))
 
         self._build_ui()
         self._set_mode(1)
+
+    @staticmethod
+    def _infer_initial_weight_source(weights: dict) -> str:
+        for k, v in DEFAULT_WEIGHTS.items():
+            if abs(float(weights.get(k, v)) - v) > 1e-3:
+                return "saved"
+        return "default"
 
     def _build_ui(self) -> None:
         root = QHBoxLayout(self)
@@ -199,6 +210,7 @@ class CompareTab(QWidget):
         self.vc_list = MultiAudioDropList()
         self.vc_list.play_requested.connect(self.play_requested.emit)
         self.vc_list.sample_selected.connect(self._on_sidebar_sample_selected)
+        self.vc_list.changed.connect(self._sync_blind_bridge_card)
         ctrl_lay.addWidget(self.vc_list, 1)
 
         # 4. Collapsible Drawer: Optional Target Reference Voice (Mode 1 & Mode 2)
@@ -536,15 +548,47 @@ class CompareTab(QWidget):
         # --- Sub-tab 6: Real-Time Weight Sliders ---
         tab_w = QWidget()
         wl = QVBoxLayout(tab_w)
-        wl.setContentsMargins(20, 16, 20, 16)
-        wl.setSpacing(14)
+        wl.setContentsMargins(20, 14, 20, 14)
+        wl.setSpacing(10)
         wh_row = QHBoxLayout()
+        wh_row.setSpacing(8)
         wh = QLabel(tr("cmp.weights_title"))
         wh.setObjectName("SectionTitle")
+        self.lbl_weight_source = QLabel("")
+        self.lbl_weight_source.setStyleSheet(
+            "background:#F1F3F4;color:#3C4043;border-radius:10px;padding:3px 10px;"
+            "font-size:11.5px;font-weight:600;"
+        )
         self.btn_weights_guide = HoverGuideButton("weights")
         wh_row.addWidget(wh, 1)
+        wh_row.addWidget(self.lbl_weight_source)
         wh_row.addWidget(self.btn_weights_guide)
         wl.addLayout(wh_row)
+
+        preset_row = QHBoxLayout()
+        preset_row.setSpacing(8)
+        lbl_presets = QLabel(tr("cmp.w_presets_lbl"))
+        lbl_presets.setStyleSheet("font-weight: 600; color: #3C4043;")
+        self.btn_preset_balanced = QPushButton(tr("cmp.w_preset_balanced"))
+        self.btn_preset_balanced.setObjectName("MiniBtn")
+        self.btn_preset_balanced.clicked.connect(lambda: self.apply_preset("balanced"))
+        self.btn_preset_entertainment = QPushButton(tr("cmp.w_preset_ent"))
+        self.btn_preset_entertainment.setObjectName("MiniBtn")
+        self.btn_preset_entertainment.clicked.connect(lambda: self.apply_preset("entertainment"))
+        self.btn_preset_gaming = QPushButton(tr("cmp.w_preset_gaming"))
+        self.btn_preset_gaming.setObjectName("MiniBtn")
+        self.btn_preset_gaming.clicked.connect(lambda: self.apply_preset("gaming"))
+        preset_row.addWidget(lbl_presets)
+        preset_row.addWidget(self.btn_preset_balanced)
+        preset_row.addWidget(self.btn_preset_entertainment)
+        preset_row.addWidget(self.btn_preset_gaming)
+        preset_row.addStretch(1)
+        wl.addLayout(preset_row)
+
+        lbl_prior = QLabel(tr("cmp.w_prior_note"))
+        lbl_prior.setObjectName("SubHint")
+        lbl_prior.setWordWrap(True)
+        wl.addWidget(lbl_prior)
 
         self.weight_sliders: Dict[str, QSlider] = {}
         self.weight_labels: Dict[str, QLabel] = {}
@@ -554,7 +598,8 @@ class CompareTab(QWidget):
             g_lbl = tr(f"grp.{key}")
             g_desc = tr(f"grp_desc.{key}")
             lbl = QLabel(f"<b>{g_lbl}</b><br><span style='color:#5F6368;font-size:11.5px;'>{g_desc}</span>")
-            lbl.setFixedWidth(260)
+            lbl.setFixedWidth(308)
+            lbl.setWordWrap(True)
             sl_w = QSlider(Qt.Horizontal)
             sl_w.setRange(0, 100)
             sl_w.setValue(int(round(float(cur_w.get(key, 0.25)) * 100)))
@@ -580,6 +625,35 @@ class CompareTab(QWidget):
         w_btns.addWidget(btn_reset_w)
         w_btns.addStretch(1)
         wl.addLayout(w_btns)
+
+        self.blind_guide_card = QFrame()
+        self.blind_guide_card.setObjectName("SubtleCard")
+        bgl = QVBoxLayout(self.blind_guide_card)
+        bgl.setContentsMargins(14, 10, 14, 10)
+        bgl.setSpacing(6)
+        lbl_bg_title = QLabel(tr("cmp.w_blind_title"))
+        lbl_bg_title.setStyleSheet("font-weight: 700; font-size: 13px; color: #202124;")
+        lbl_bg_desc = QLabel(tr("cmp.w_blind_desc"))
+        lbl_bg_desc.setObjectName("SubHint")
+        lbl_bg_desc.setWordWrap(True)
+        bg_row = QHBoxLayout()
+        bg_row.setSpacing(10)
+        self.lbl_blind_ready = QLabel("")
+        self.lbl_blind_ready.setWordWrap(True)
+        self.lbl_blind_ready.setStyleSheet("font-size: 12px; color: #1967D2; font-weight: 600;")
+        self.btn_go_blind = QPushButton(tr("cmp.w_blind_btn_open"))
+        self.btn_go_blind.setObjectName("PrimaryBtn")
+        self.btn_go_blind.setFixedHeight(32)
+        self.btn_go_blind.clicked.connect(self._on_go_blind_clicked)
+        bg_row.addWidget(self.lbl_blind_ready, 1)
+        bg_row.addWidget(self.btn_go_blind)
+        bgl.addWidget(lbl_bg_title)
+        bgl.addWidget(lbl_bg_desc)
+        bgl.addLayout(bg_row)
+        wl.addWidget(self.blind_guide_card)
+
+        self._refresh_weight_source_badge()
+        self._sync_blind_bridge_card()
         wl.addStretch(1)
         self.res_tabs.addTab(tab_w, tr("cmp.sub_weights"))
 
@@ -672,7 +746,7 @@ class CompareTab(QWidget):
             return {k: 0.25 for k in raw}
         return {k: round(v / total, 4) for k, v in raw.items()}
 
-    def apply_external_weights(self, new_weights: Dict[str, float]) -> None:
+    def apply_external_weights(self, new_weights: Dict[str, float], source: str = "blind") -> None:
         self._updating_sliders = True
         try:
             for k, sl in self.weight_sliders.items():
@@ -680,17 +754,62 @@ class CompareTab(QWidget):
                     sl.setValue(int(round(float(new_weights[k]) * 100)))
         finally:
             self._updating_sliders = False
-        self._on_weight_slider_changed()
+        self._weight_source = source
+        self._on_weight_slider_changed(from_external=True)
 
-    def _on_weight_slider_changed(self) -> None:
+    def apply_preset(self, preset_key: str) -> None:
+        weights = WEIGHT_PRESET_MAP.get(preset_key)
+        if weights is not None:
+            self.apply_external_weights(weights, source=f"preset:{preset_key}")
+
+    def get_weight_source(self) -> str:
+        return self._weight_source
+
+    def _refresh_weight_source_badge(self) -> None:
+        src = self._weight_source
+        key_map = {
+            "default": ("cmp.w_src_default", "#F1F3F4", "#3C4043"),
+            "preset:balanced": ("cmp.w_src_preset_balanced", "#E8F0FE", "#1967D2"),
+            "preset:entertainment": ("cmp.w_src_preset_entertainment", "#E8F0FE", "#1967D2"),
+            "preset:gaming": ("cmp.w_src_preset_gaming", "#E8F0FE", "#1967D2"),
+            "manual": ("cmp.w_src_manual", "#FEF7E0", "#B06000"),
+            "blind": ("cmp.w_src_blind", "#E6F4EA", "#137333"),
+            "saved": ("cmp.w_src_saved", "#E6F4EA", "#137333"),
+        }
+        t_key, bg, fg = key_map.get(src, ("cmp.w_src_manual", "#F1F3F4", "#3C4043"))
+        self.lbl_weight_source.setText(tr(t_key))
+        self.lbl_weight_source.setStyleSheet(
+            f"background:{bg};color:{fg};border-radius:10px;padding:3px 10px;font-size:11.5px;font-weight:600;"
+        )
+
+    def _sync_blind_bridge_card(self) -> None:
+        n = len(self.vc_list.get_items())
+        if n >= 2:
+            pairs = n * (n - 1) // 2
+            self.lbl_blind_ready.setText(tr("cmp.w_blind_ready_n", n=n, pairs=pairs))
+            self.lbl_blind_ready.setStyleSheet("font-size: 12px; color: #137333; font-weight: 600;")
+            self.btn_go_blind.setText(tr("cmp.w_blind_btn_import"))
+        else:
+            self.lbl_blind_ready.setText(tr("cmp.w_blind_need_more"))
+            self.lbl_blind_ready.setStyleSheet("font-size: 12px; color: #5F6368;")
+            self.btn_go_blind.setText(tr("cmp.w_blind_btn_open"))
+
+    def _on_go_blind_clicked(self) -> None:
+        self.open_blind_requested.emit(len(self.vc_list.get_items()) >= 2)
+
+    def _on_weight_slider_changed(self, *_args, from_external: bool = False) -> None:
         if self._updating_sliders:
             return
+        if not from_external:
+            self._weight_source = "manual"
+        self._refresh_weight_source_badge()
         norm = self.get_current_weights()
         for k, lbl in self.weight_labels.items():
             lbl.setText(f"{norm[k]*100:.0f}%")
         if self.results:
             recompute_all(self.results, self.cfg, weights_override=norm)
             self._render_results()
+        self.weights_changed.emit(norm, self._weight_source)
 
     def _save_weights_to_config(self) -> None:
         norm = self.get_current_weights()
@@ -698,11 +817,14 @@ class CompareTab(QWidget):
         cfg_path = ROOT_DIR / "config.yaml"
         with open(cfg_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
+        self._weight_source = "saved"
+        self._refresh_weight_source_badge()
         self.weights_saved.emit(norm)
+        self.weights_changed.emit(norm, self._weight_source)
         QMessageBox.information(self, "保存成功", f"已保存当前权重至 {cfg_path.name}。")
 
     def _reset_default_weights(self) -> None:
-        self.apply_external_weights({"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20})
+        self.apply_external_weights(dict(DEFAULT_WEIGHTS), source="default")
 
     def get_selected_engines(self) -> Dict[str, bool]:
         return {k: (cb.isChecked() and cb.isEnabled()) for k, cb in self.engine_checks.items()}

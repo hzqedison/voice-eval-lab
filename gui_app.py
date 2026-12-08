@@ -13,6 +13,8 @@ ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 os.chdir(ROOT_DIR)
+if sys.platform == "darwin":
+    os.environ.setdefault("QT_MEDIA_BACKEND", "darwin")
 
 # CRITICAL: Force all 8 engine caches into `<project_root>/models_cache/` BEFORE importing torch/hf/ms
 from vc_eval import __version__  # noqa: E402
@@ -82,6 +84,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
+from vc_eval.gui.session import AppSessionState, DEFAULT_WEIGHTS, save_ui_language_only  # noqa: E402
 from vc_eval.gui.styles import APP_QSS  # noqa: E402
 from vc_eval.gui.tab_batch import BatchTab  # noqa: E402
 from vc_eval.gui.tab_blind import BlindCalibrationTab  # noqa: E402
@@ -150,6 +153,9 @@ class VCEvalMainWindow(QMainWindow):
         self._single_instance_server = None
         self._closing = False
         set_ui_language(str(self.cfg.get("runtime", {}).get("ui_language", "auto")))
+        self.session = AppSessionState(
+            active_weights=dict(self.cfg.get("weights", DEFAULT_WEIGHTS)),
+        )
         self.setWindowTitle(f"Voice Eval Lab v{__version__}")
         self.resize(1340, 820)
         self.setMinimumSize(1080, 660)
@@ -157,6 +163,42 @@ class VCEvalMainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
+
+    def _stop_all_background_activity(self) -> None:
+        """Stop all audio streams, mic capture, and background QThreads before UI rebuild or shutdown."""
+        if hasattr(self, "player_bar"):
+            try:
+                self.player_bar.cleanup()
+            except Exception:
+                pass
+
+        wiz = getattr(self, "tab_wizard", None)
+        if wiz is not None and getattr(wiz, "_rec_stream", None) is not None:
+            try:
+                wiz._stop_mic_record()
+            except Exception:
+                pass
+
+        for tab_attr, worker_attr, cancel_method in (
+            ("tab_compare", "worker", "request_cancel"),
+            ("tab_batch", "worker", "request_cancel"),
+            ("tab_blind", "worker", "request_cancel"),
+            ("tab_env", "sync_worker", None),
+            ("tab_env", "check_worker", None),
+            ("tab_wizard", "_cap_worker", "request_cancel"),
+            ("tab_wizard", "_fetch_worker", None),
+            ("tab_wizard", "_build_worker", None),
+            ("tab_wizard", "_blind_worker", None),
+        ):
+            tab = getattr(self, tab_attr, None)
+            w = getattr(tab, worker_attr, None) if tab is not None else None
+            if w is not None and w.isRunning():
+                if cancel_method and hasattr(w, cancel_method):
+                    try:
+                        getattr(w, cancel_method)()
+                    except Exception:
+                        pass
+                w.wait(450)
 
     def closeEvent(self, event) -> None:
         self._closing = True
@@ -172,28 +214,7 @@ class VCEvalMainWindow(QMainWindow):
                 pass
             self._single_instance_server = None
 
-        if hasattr(self, "player_bar"):
-            try:
-                self.player_bar.stop()
-                self.player_bar.player.setSource(QUrl())
-            except Exception:
-                pass
-
-        for tab_attr, worker_attr, cancel_method in (
-            ("tab_compare", "worker", "request_cancel"),
-            ("tab_batch", "worker", "request_cancel"),
-            ("tab_env", "sync_worker", None),
-            ("tab_env", "check_worker", None),
-        ):
-            tab = getattr(self, tab_attr, None)
-            w = getattr(tab, worker_attr, None) if tab is not None else None
-            if w is not None and w.isRunning():
-                if cancel_method and hasattr(w, cancel_method):
-                    try:
-                        getattr(w, cancel_method)()
-                    except Exception:
-                        pass
-                w.wait(450)
+        self._stop_all_background_activity()
 
         app = QApplication.instance()
         if app is not None:
@@ -233,6 +254,27 @@ class VCEvalMainWindow(QMainWindow):
                             return True
                         if k == Qt.Key_Escape:
                             tl.clear_loop_range()
+                            return True
+            elif hasattr(self, "stack") and self.stack.currentIndex() == 2:
+                fw = QApplication.focusWidget()
+                if fw is None or (fw.window() is self and not isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit))):
+                    k = event.key()
+                    mods = event.modifiers()
+                    if mods == Qt.NoModifier:
+                        if k == Qt.Key_Space:
+                            self.player_bar.toggle_play()
+                            return True
+                        if k in (Qt.Key_A, Qt.Key_1):
+                            self.tab_blind.play_or_toggle_side("left")
+                            return True
+                        if k in (Qt.Key_B, Qt.Key_2):
+                            self.tab_blind.play_or_toggle_side("right")
+                            return True
+                        if k == Qt.Key_Left and self.tab_blind.btn_prev.isEnabled():
+                            self.tab_blind._goto(self.tab_blind.cur_idx - 1)
+                            return True
+                        if k == Qt.Key_Right and self.tab_blind.btn_next.isEnabled():
+                            self.tab_blind._goto(self.tab_blind.cur_idx + 1)
                             return True
         return super().eventFilter(obj, event)
 
@@ -338,6 +380,8 @@ class VCEvalMainWindow(QMainWindow):
 
         # ===== Minimal Bottom Audio Audition Bar =====
         self.player_bar = AudioPlayerBar()
+        if self.session.output_device_id:
+            self.player_bar.set_output_device(self.session.output_device_id)
         main_lay.addWidget(self.player_bar)
 
         # Cross-page wiring
@@ -347,19 +391,33 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_compare.loop_range_changed.connect(
             lambda rng: self.player_bar.set_loop_range(*(rng if rng else (None, None)))
         )
+        self.tab_compare.open_blind_requested.connect(self._on_open_blind_from_weights)
+        self.tab_compare.weights_changed.connect(self._on_session_weights_changed)
         self.player_bar.position_updated.connect(self.tab_compare.timeline_widget.set_playhead_position)
+        self.player_bar.playback_state_changed.connect(self.tab_blind.on_playback_state_changed)
         self.tab_blind.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
+        self.tab_blind.toggle_play_requested.connect(self.player_bar.toggle_play)
         self.tab_wizard.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
+        self.tab_wizard.audio_capture_starting.connect(self.player_bar.stop)
         self.tab_wizard.send_to_batch_requested.connect(self._on_wizard_send_to_batch)
         self.tab_compare.results_updated.connect(self.tab_blind.cache_eval_results)
         self.tab_compare.results_updated.connect(self._cache_player_loudness)
         self.tab_compare.history_saved.connect(self.tab_history.refresh)
         self.tab_batch.results_updated.connect(self.tab_blind.cache_eval_results)
         self.tab_batch.results_updated.connect(self._cache_player_loudness)
-        self.tab_blind.weights_calibrated.connect(self.tab_compare.apply_external_weights)
+        self.tab_blind.weights_calibrated.connect(lambda w: self.tab_compare.apply_external_weights(w, source="blind"))
         self.tab_env.models_changed.connect(self._refresh_model_pill)
 
         self._switch_page(active_page)
+
+    def _on_session_weights_changed(self, weights: dict, source: str) -> None:
+        self.session.active_weights = dict(weights)
+        self.session.weight_source = str(source)
+
+    def _on_open_blind_from_weights(self, auto_import: bool) -> None:
+        if auto_import:
+            self.tab_blind.import_from_compare_and_start()
+        self._switch_page(2)
 
     def _on_wizard_send_to_batch(self, lang: str, systems: list, source_dir: str, texts_csv: str, auto_start: bool) -> None:
         idx = self.tab_compare.cmb_lang.findData(lang)
@@ -379,16 +437,40 @@ class VCEvalMainWindow(QMainWindow):
         prev_src = self.tab_compare.source_card.file_path
         prev_items = [p for p, _ in self.tab_compare.vc_list.get_items()]
         prev_sub = self.tab_compare.res_tabs.currentIndex()
+        prev_weights = self.tab_compare.get_current_weights()
+        prev_w_src = self.tab_compare.get_weight_source()
+        prev_dev_id = self.player_bar.get_output_device_id()
+        prev_blind_trials = list(self.tab_blind.trials)
+        prev_blind_idx = self.tab_blind.cur_idx
+        prev_blind_cache = dict(self.tab_blind.eval_cache)
+        prev_blind_fit = self.tab_blind.last_fit
+
+        self.session.active_weights = dict(prev_weights)
+        self.session.weight_source = prev_w_src
+        self.session.output_device_id = prev_dev_id
 
         set_ui_language(new_lang)
         self.cfg.setdefault("runtime", {})["ui_language"] = new_lang
         try:
-            with open(ROOT_DIR / "config.yaml", "w", encoding="utf-8") as f:
-                yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
+            save_ui_language_only(ROOT_DIR / "config.yaml", new_lang)
         except Exception:
             pass
 
+        self.player_bar.cleanup()
         self._build_all_ui(active_page=cur_page)
+        self.tab_compare.apply_external_weights(prev_weights, source=prev_w_src)
+        if prev_dev_id:
+            self.player_bar.set_output_device(prev_dev_id)
+        if prev_blind_cache:
+            self.tab_blind.eval_cache.update(prev_blind_cache)
+        if prev_blind_trials:
+            self.tab_blind.trials = prev_blind_trials
+            self.tab_blind.cur_idx = prev_blind_idx
+            self.tab_blind._refresh_trials_table(revealed=bool(prev_blind_fit))
+            self.tab_blind._goto(prev_blind_idx)
+        if prev_blind_fit:
+            self.tab_blind.last_fit = prev_blind_fit
+            self.tab_blind._finish_calibration()
         if prev_src:
             self.tab_compare.source_card.set_file(prev_src)
         if prev_items:
@@ -402,6 +484,12 @@ class VCEvalMainWindow(QMainWindow):
             self.tab_compare.res_tabs.setCurrentIndex(prev_sub)
 
     def _switch_page(self, index: int) -> None:
+        prev_idx = self.stack.currentIndex() if hasattr(self, "stack") else -1
+        if prev_idx == 0 and index != 0 and hasattr(self, "player_bar"):
+            if getattr(self.player_bar, "_loop_range_ms", None) is not None:
+                self.player_bar.clear_loop_range()
+            if hasattr(self, "tab_compare") and getattr(self.tab_compare.timeline_widget, "_loop_range", None) is not None:
+                self.tab_compare.timeline_widget.clear_loop_range()
         self.stack.setCurrentIndex(index)
         for i, btn in enumerate(self.nav_btns):
             active = i == index

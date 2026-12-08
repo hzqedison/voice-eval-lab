@@ -125,21 +125,33 @@ LOSSY_PLAYBACK_EXTS = {".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wma"}
 
 
 def ensure_playable_audio_path(path: str) -> str:
-    """Return a zero-drift audio path for QMediaPlayer; caches decoded PCM16 WAV for video & VBR/lossy audio."""
+    """Return a canonical PCM16 stereo/mono WAV path for QMediaPlayer; skips bypass for float/exotic WAVs."""
     p = Path(path).resolve()
-    if not p.is_file() or (not is_video_file(p) and p.suffix.lower() not in LOSSY_PLAYBACK_EXTS):
+    if not p.is_file():
         return str(p)
+    if p.suffix.lower() == ".wav" and not is_video_file(p):
+        try:
+            info = sf.info(str(p))
+            if (
+                str(getattr(info, "subtype", "")).upper() == "PCM_16"
+                and 16000 <= int(getattr(info, "samplerate", 0) or 0) <= 48000
+                and int(getattr(info, "channels", 0) or 0) in (1, 2)
+            ):
+                return str(p)
+        except Exception:
+            pass
     st = p.stat()
     cache_dir = Path(tempfile.gettempdir()) / "vc_eval_audition_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     key = hashlib.md5(f"{p}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()[:16]
-    cached_wav = cache_dir / f"{key}.wav"
+    cached_wav = cache_dir / f"v2_st_{key}.wav"
     if cached_wav.is_file() and cached_wav.stat().st_size > 44:
         return str(cached_wav)
-    orig, orig_sr = _decode_with_pyav(str(p), target_sr=None)
-    play_sr = orig_sr if orig_sr <= 48000 else 48000
+    orig, _, _, orig_sr = load_audio_multi(str(p))
+    play_sr = orig_sr if 16000 <= orig_sr <= 48000 else 48000
     wav_play = orig if play_sr == orig_sr else resample_deterministic(orig, orig_sr, play_sr)
-    sf.write(str(cached_wav), wav_play, play_sr, subtype="PCM_16")
+    stereo = np.column_stack([wav_play, wav_play]).astype(np.float32, copy=False)
+    sf.write(str(cached_wav), stereo, play_sr, subtype="PCM_16")
     return str(cached_wav)
 
 

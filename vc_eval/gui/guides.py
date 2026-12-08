@@ -38,7 +38,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 怎么用（4 步）：</b></p>"
             "<ol style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
             "<li>点击 <b>从对比评测页导入</b>（快速体验）或 <b>选择两个产品目录同名配对</b>（正式校准建议 ≥15 题）。</li>"
-            "<li>建议勾选底部 <b>等响度试听</b>，试听神秘声音 A / B 后凭直觉投票（支持平手）。</li>"
+            "<li>建议勾选底部 <b>等响度试听</b>（可按需在底部下拉框切换耳机/外放），试听神秘声音 A / B 后凭直觉投票（支持平手、快捷键 A/B 与行点击跳转）。</li>"
             "<li>点击 <b>揭晓结果并校准多引擎权重</b>（已有缓存秒出结果），右侧将直接预览 <b>应用前 vs 应用后</b> 排名变化。</li>"
             "<li>觉得预览更符合听感，再点击 <b>应用校准权重</b> 同步到「对比评测」。</li>"
             "</ol>"
@@ -79,24 +79,25 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
         ),
     },
     "weights": {
-        "title": "权重调优滑块 · 使用说明与效果对照",
-        "subtitle": "零重跑毫秒重算总分与排名，定制你业务看重的声音维度",
+        "title": "权重调优与双盲引导 · 使用说明与效果对照",
+        "subtitle": "零重跑毫秒重算总分与排名；支持一键场景预设与跳转双盲自动拟合",
         "html": (
-            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>直接拖动 4 大能力组占比滑块（自然度 / 声学抗噪 / 清晰度 / 音色稳定与情感），即时按新偏重重新排榜。</p>"
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 为什么默认是 30/30/20/20：</b>这并非学术唯一标准，而是针对实时变声的<b>通用工程起点</b>（自然度+声学 60% 守住听感底线，清晰度+稳定情感 40% 守住不吞字不露原声）。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 怎么用：</b></p>"
             "<ol style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
-            "<li>拖动任意维度滑块（自动按总和 100% 归一化占比）。</li>"
-            "<li>切回「概览与雷达」或看左上角综合结论，分数与 S/A/B/C 排名已实时重算。</li>"
-            "<li>满意后点 <b>保存为默认权重</b> 写入 <code>config.yaml</code>；随时点 <b>恢复默认</b> 回退 30/30/20/20。</li>"
+            "<li>可直接点上方<b>场景预设</b>（均衡 / 娱乐主播 / 游戏开黑）或拖动滑块实时重排。</li>"
+            "<li>不确定怎么拉时，点底部引导卡<b>一键导入当前样本去双盲校准</b>，靠人耳盲听反推比重。</li>"
+            "<li>顶部徽标随时展示当前权重来源；点 <b>保存为默认权重</b> 才写入 <code>config.yaml</code>。</li>"
             "</ol>"
             + _table(
-                ("操作方式", "作用范围", "是否重跑 13 个 AI 模型"),
+                ("操作方式", "作用范围", "是否修改 config.yaml"),
                 [
-                    ("仅拖动滑块", "当前会话实时重排名次与总分", "否（<b>0 秒内存重算</b>）"),
-                    ("点【保存为默认权重】", "持久化到 config.yaml，下次启动沿用", "否"),
+                    ("场景预设 / 拖动滑块", "当前会话实时重排名次与总分", "否（<b>0 秒内存重算</b>）"),
+                    ("点底部【去双盲校准】并应用", "同步双盲拟合权重至当前会话", "否（另存 config_calibrated.yaml）"),
+                    ("点【保存为默认权重】", "持久化到 config.yaml，下次启动沿用", "<b>是</b>"),
                 ],
             )
-            + f"<div style='{_TIP_STYLE}'><b>提示：</b>不确定怎么设比例时，建议先去「双盲校准」盲听投票自动拟合，再微调这里的滑块。</div>"
+            + f"<div style='{_TIP_STYLE}'><b>提示：</b>切换底部播放设备下拉框可随时切换耳机/音响；所有权重变化都<b>不会修改</b> 13 个引擎单科测量分。</div>"
         ),
     },
     "batch": {
@@ -208,18 +209,19 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
         ),
     },
     "weights": {
-        "title": "Weight Tuning Sliders · Quick Guide",
-        "subtitle": "Recompute composite totals & rankings in memory with zero model re-runs",
+        "title": "Weight Tuning & Blind Guide · Quick Guide",
+        "subtitle": "Zero-rerun recomputation with scenario presets & 1-click Blind Calibration bridge",
         "html": (
-            "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Adjust how much Naturalness, Acoustic Denoise, Clarity/ASR, and Stability/Emotion count toward overall rank.</p>"
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Why 30/30/20/20 by default?</b> It is an engineering prior for real-time VC (60% perceptual naturalness + acoustics, 40% intelligibility + stability/de-ID), not a fixed academic standard.</p>"
             + _table(
-                ("Action", "Scope", "Model Re-run Required"),
+                ("Action", "Scope", "Overwrites config.yaml"),
                 [
-                    ("Drag Sliders", "Instant in-memory update across Overview & Radar", "No (<b>instant</b>)"),
-                    ("Save as Default", "Persists into config.yaml for future runs", "No"),
+                    ("Presets / Drag Sliders", "Instant in-memory update + source badge", "No (<b>instant</b>)"),
+                    ("1-Click Blind Calibration Bridge", "Auto-fits weights to your human blind votes", "No (saves config_calibrated.yaml)"),
+                    ("Save as Default", "Persists into config.yaml for future runs", "<b>Yes</b>"),
                 ],
             )
-            + f"<div style='{_TIP_STYLE}'><b>Tip:</b> Try <b>Blind Calibration</b> first if unsure which weights match your product ears best.</div>"
+            + f"<div style='{_TIP_STYLE}'><b>Tip:</b> Click the Blind Calibration card below to auto-import loaded samples and let your ears fit the ratios. Use the bottom bar output selector anytime to switch headphones/speakers.</div>"
         ),
     },
     "batch": {

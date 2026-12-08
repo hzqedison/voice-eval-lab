@@ -8,6 +8,21 @@
 
 ---
 
+## [v0.25.0] - 2026-12-08
+
+### Cross-Platform PortAudio Playback Architecture, Weight Presets & Guided Blind Calibration Bridge
+- **Dual-Engine Cross-Platform Audio Playback (`vc_eval/audio_player.py`, `vc_eval/audio_io.py`, `vc_eval/gui/widgets.py`, `gui_app.py`)**:
+  - Added pure-Python `PortAudioPlayer` using `sounddevice` directly over **macOS Core Audio** and **Windows WASAPI / DirectSound / MME** (automatically filtering out unstable WDM-KS endpoints), with stereo float32 track LRU caching, bidirectional `-22 dBFS` equal-loudness gain (`[0.20, 3.0]`) + soft-knee limiter, sample-accurate A-B loops, and 5ms anti-pop fade ramps.
+  - Upgraded `AudioPlayerBar` with hot-plug `QMediaDevices.audioOutputsChanged` monitoring, an output device picker dropdown (`🔊 System Default` + live endpoints + `↻ Refresh Audio Devices`), and automatic fallback to hardened `QMediaPlayer` + `QAudioOutput` (now enforcing stereo `PCM_16` WAV conversion for float32/high-SR/compressed files, deferred seek on `LoadedMedia`, and visible `errorOccurred` reporting; sets `QT_MEDIA_BACKEND=darwin` early on macOS).
+- **Weight Tuning UX & Guided Double-Blind Calibration Bridge (`vc_eval/gui/tab_compare.py`, `vc_eval/gui/tab_blind.py`)**:
+  - Added scenario weight presets (**Balanced 30/30/20/20**, **Entertainment/Streaming 40/20/15/25**, **Gaming Clarity 25/30/25/20**), an explicit weight-source status badge, wide word-wrapped slider descriptions (fixing label truncation), and an inline Double-Blind Calibration bridge card that shows loaded pair counts and opens & auto-imports Compare samples in 1 click.
+  - Enhanced Blind Calibration auditioning with active play/pause toggle highlighting, clickable trial rows, and keyboard shortcuts (`A`/`1`, `B`/`2`, `Space`, `Left`/`Right`).
+- **Session State Isolation & Unified Lifecycle Cleanup (`vc_eval/gui/session.py`, `vc_eval/gui/tab_wizard.py`, `gui_app.py`)**:
+  - Added `AppSessionState` and `save_ui_language_only()` so language rebuilds never overwrite `config.yaml` with temporary blind-calibrated weights while preserving session weights, device choice, and blind state.
+  - Stopped active audio playback automatically when starting mic/loopback capture, cleared Tab-1 A-B loop bounds when switching tabs, and unified worker + stream teardown in `_stop_all_background_activity()`.
+
+---
+
 ## [v0.24.0] - 2026-12-08
 
 ### Interactive Hover Tutorial Popovers & Blind Calibration Before/After Preview

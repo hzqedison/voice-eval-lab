@@ -90,6 +90,7 @@ def build_blind_before_after_rows(
 
 class BlindCalibrationTab(QWidget):
     play_requested = Signal(str, str)
+    toggle_play_requested = Signal()
     weights_calibrated = Signal(dict)
 
     def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None) -> None:
@@ -105,6 +106,7 @@ class BlindCalibrationTab(QWidget):
         self.eval_cache: Dict[str, dict] = {}
         self.last_fit: Optional[dict] = None
         self.worker: Optional[EvalWorker] = None
+        self._active_playing_path: str = ""
 
         self._build_ui()
 
@@ -172,17 +174,17 @@ class BlindCalibrationTab(QWidget):
 
         play_row = QHBoxLayout()
         play_row.setSpacing(12)
-        self.btn_play_a = QPushButton("试听 · 神秘声音 A")
+        self.btn_play_a = QPushButton("▶ 试听 · 神秘声音 A")
         self.btn_play_a.setObjectName("TonalBtn")
         self.btn_play_a.setFixedHeight(42)
         self.btn_play_a.setEnabled(False)
-        self.btn_play_a.clicked.connect(lambda: self._play_side("left"))
+        self.btn_play_a.clicked.connect(lambda: self.play_or_toggle_side("left"))
 
-        self.btn_play_b = QPushButton("试听 · 神秘声音 B")
+        self.btn_play_b = QPushButton("▶ 试听 · 神秘声音 B")
         self.btn_play_b.setObjectName("TonalBtn")
         self.btn_play_b.setFixedHeight(42)
         self.btn_play_b.setEnabled(False)
-        self.btn_play_b.clicked.connect(lambda: self._play_side("right"))
+        self.btn_play_b.clicked.connect(lambda: self.play_or_toggle_side("right"))
 
         play_row.addWidget(self.btn_play_a)
         play_row.addWidget(self.btn_play_b)
@@ -244,9 +246,12 @@ class BlindCalibrationTab(QWidget):
         self.tbl_trials.verticalHeader().setVisible(False)
         self.tbl_trials.verticalHeader().setDefaultSectionSize(34)
         self.tbl_trials.setAlternatingRowColors(True)
+        self.tbl_trials.setSelectionBehavior(QTableWidget.SelectRows)
+        self.tbl_trials.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_trials.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_trials.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         self.tbl_trials.setColumnWidth(0, 56)
+        self.tbl_trials.cellClicked.connect(lambda row, _col: self._goto(row))
 
         self.txt_cal = QTextBrowser()
         self.txt_cal.setHtml(
@@ -267,10 +272,19 @@ class BlindCalibrationTab(QWidget):
     def _load_from_compare(self) -> None:
         items = self.get_compare_items_fn()
         if len(items) < 2:
-            QMessageBox.warning(self, "样本不足", "请先在【单组声音对比 PK】页拖入至少 2 个变声音频。")
+            QMessageBox.warning(self, "样本不足", "请先在【对比评测】页左侧拖入至少 2 个待测样本。")
             return
         pairs = list(itertools.combinations(items, 2))
         self._init_trials(pairs)
+
+    def import_from_compare_and_start(self) -> bool:
+        """Import loaded candidate items silently from CompareTab for 1-click guided bridge."""
+        items = self.get_compare_items_fn()
+        if len(items) < 2:
+            return False
+        pairs = list(itertools.combinations(items, 2))
+        self._init_trials(pairs)
+        return True
 
     def _load_from_two_dirs(self) -> None:
         d1 = QFileDialog.getExistingDirectory(self, "选择第 1 个产品音频目录（例如：方案A）")
@@ -325,6 +339,59 @@ class BlindCalibrationTab(QWidget):
         for btn in (self.btn_play_a, self.btn_play_b, self.btn_vote_a, self.btn_vote_tie, self.btn_vote_b):
             btn.setEnabled(True)
         self.btn_reveal.setEnabled(voted_cnt > 0)
+        if 0 <= self.cur_idx < self.tbl_trials.rowCount():
+            self.tbl_trials.blockSignals(True)
+            self.tbl_trials.selectRow(self.cur_idx)
+            self.tbl_trials.blockSignals(False)
+        self._sync_play_buttons_visual()
+
+    def on_playback_state_changed(self, path: str, is_playing: bool) -> None:
+        if is_playing and path:
+            try:
+                self._active_playing_path = str(Path(path).resolve())
+            except Exception:
+                self._active_playing_path = str(path)
+        else:
+            self._active_playing_path = ""
+        self._sync_play_buttons_visual()
+
+    def _sync_play_buttons_visual(self) -> None:
+        left_active = False
+        right_active = False
+        if self.trials and self._active_playing_path and 0 <= self.cur_idx < len(self.trials):
+            t = self.trials[self.cur_idx]
+            try:
+                left_active = str(Path(t["left_path"]).resolve()) == self._active_playing_path
+            except Exception:
+                left_active = t["left_path"] == self._active_playing_path
+            try:
+                right_active = str(Path(t["right_path"]).resolve()) == self._active_playing_path
+            except Exception:
+                right_active = t["right_path"] == self._active_playing_path
+
+        for btn, active, idle_txt, act_txt in (
+            (self.btn_play_a, left_active, "▶ 试听 · 神秘声音 A", "⏸ 正在试听 · 神秘声音 A"),
+            (self.btn_play_b, right_active, "▶ 试听 · 神秘声音 B", "⏸ 正在试听 · 神秘声音 B"),
+        ):
+            target_obj = "BlindPlayActiveBtn" if active else "TonalBtn"
+            if btn.objectName() != target_obj:
+                btn.setObjectName(target_obj)
+                btn.style().polish(btn)
+            btn.setText(act_txt if active else idle_txt)
+
+    def play_or_toggle_side(self, side: str) -> None:
+        if not self.trials:
+            return
+        t = self.trials[self.cur_idx]
+        target = t["left_path"] if side == "left" else t["right_path"]
+        try:
+            res = str(Path(target).resolve())
+        except Exception:
+            res = str(target)
+        if self._active_playing_path and res == self._active_playing_path:
+            self.toggle_play_requested.emit()
+        else:
+            self._play_side(side)
 
     def _play_side(self, side: str) -> None:
         if not self.trials:
@@ -395,7 +462,7 @@ class BlindCalibrationTab(QWidget):
         self.btn_reveal.setEnabled(False)
         self.progress.setVisible(True)
         self.progress.setValue(5)
-        self.txt_cal.setHtml("<p style='color:#1A73E8;'>正在补跑缺失音频的客观 8 引擎指标，完成后立即计算与人工双盲的一致率...</p>")
+        self.txt_cal.setHtml("<p style='color:#1A73E8;'>正在补跑缺失音频的客观多引擎指标，完成后立即计算与人工双盲的一致率...</p>")
 
         lang = self.get_language_fn()
         run_cfg = copy.deepcopy(self.cfg)
@@ -498,14 +565,15 @@ class BlindCalibrationTab(QWidget):
     def _apply_calibrated_weights(self) -> None:
         if not self.last_fit:
             return
-        new_w = self.last_fit["new_weights"]
-        self.cfg["weights"] = new_w
+        new_w = dict(self.last_fit["new_weights"])
+        out_cfg = copy.deepcopy(self.cfg)
+        out_cfg["weights"] = new_w
         out_path = ROOT_DIR / "config_calibrated.yaml"
         with open(out_path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
+            yaml.safe_dump(out_cfg, f, allow_unicode=True, sort_keys=False)
         self.weights_calibrated.emit(new_w)
         QMessageBox.information(
             self,
             "校准权重已应用",
-            f"已同步新权重到【单组声音对比 PK】滑块，并另存至：\n{out_path}",
+            f"已同步新权重到【对比评测 → 权重调优】滑块（未覆盖默认 config.yaml），并另存至：\n{out_path}",
         )

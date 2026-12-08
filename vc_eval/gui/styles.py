@@ -543,6 +543,32 @@ QFrame#GuidePopover {
     border-radius: 10px;
 }
 
+QComboBox#PlayerDeviceCombo {
+    background: #F8F9FA;
+    border: 1px solid #DADCE0;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+    color: #3C4043;
+}
+
+QComboBox#PlayerDeviceCombo:hover {
+    border-color: #1A73E8;
+    background: #FFFFFF;
+}
+
+QPushButton#BlindPlayActiveBtn {
+    background: #1A73E8;
+    color: #FFFFFF;
+    border: 1px solid #1557B0;
+    border-radius: 8px;
+    font-weight: 700;
+}
+
+QPushButton#BlindPlayActiveBtn:hover {
+    background: #1765CC;
+}
+
 /* ===== Popups, Combo Dropdowns & High-Contrast Tooltips ===== */
 QToolTip {
     background-color: #202124;

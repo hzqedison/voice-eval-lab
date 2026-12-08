@@ -280,6 +280,7 @@ class TestWizardTab(QWidget):
 
     play_requested = Signal(str, str)
     send_to_batch_requested = Signal(str, list, str, str, bool)
+    audio_capture_starting = Signal()
 
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
@@ -608,6 +609,7 @@ class TestWizardTab(QWidget):
             QMessageBox.warning(self, "未找到麦克风", "请先连接物理麦克风并点击【刷新】。")
             return
         dev_idx = int(dev_data)
+        self.audio_capture_starting.emit()
         try:
             import sounddevice as sd
 
@@ -910,6 +912,7 @@ class TestWizardTab(QWidget):
 
         out_dir = ROOT_DIR / "captured" / self._wiz_lang() / sys_name
         proc_kw = self.inp_proc_kw.text().strip() or None
+        self.audio_capture_starting.emit()
         self.btn_cap_run.setEnabled(False)
         self.btn_cap_stop.setEnabled(True)
         self.cap_log.clear()

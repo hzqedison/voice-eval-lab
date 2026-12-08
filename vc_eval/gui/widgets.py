@@ -9,10 +9,11 @@ import matplotlib
 import numpy as np
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QCursor, QDragEnterEvent, QDropEvent, QFont, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimedia import QAudioDevice, QAudioOutput, QMediaDevices, QMediaPlayer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -34,6 +35,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
 from ..audio_io import AUDIO_EXTS, VIDEO_EXTS, ensure_playable_audio_path, extract_audio_tracks_to_wav
+from ..audio_player import PortAudioPlayer, compute_equal_loudness_gain, list_audio_output_devices
 from ..i18n import tr
 from .guides import get_feature_guide
 
@@ -162,19 +164,29 @@ class CollapsibleSection(QFrame):
 
 
 class AudioPlayerBar(QFrame):
-    """Minimal 46px bottom audition bar with millisecond-precision sync, A-B loop & equal-loudness blind matching."""
+    """Minimal 46px bottom audition bar with PortAudio primary engine + QtMultimedia fallback & device selector."""
 
-    position_updated = Signal(str, int, int)  # (resolved_path, pos_ms, dur_ms)
-    loop_range_changed = Signal(object)       # (start_sec, end_sec) or None
+    position_updated = Signal(str, int, int)       # (resolved_path, pos_ms, dur_ms)
+    loop_range_changed = Signal(object)            # (start_sec, end_sec) or None
+    playback_state_changed = Signal(str, bool)     # (resolved_path, is_playing)
+    playback_error = Signal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("PlayerBar")
         self.setFixedHeight(46)
+
+        # Primary engine: low-latency stereo PortAudio (macOS Core Audio / Windows WASAPI)
+        self._pa_player = PortAudioPlayer()
+        self._active_engine: str = "none"  # "portaudio" | "qt" | "none"
+
+        # Secondary fallback engine: hardened QtMultimedia
         self.player = QMediaPlayer(self)
         self.audio_out = QAudioOutput(self)
         self.audio_out.setVolume(0.90)
         self.player.setAudioOutput(self.audio_out)
+        self._media_devices = QMediaDevices(self)
+        self._media_devices.audioOutputsChanged.connect(self._on_audio_devices_changed)
 
         self._seeking = False
         self._current_path: Optional[str] = None
@@ -182,27 +194,28 @@ class AudioPlayerBar(QFrame):
         self._pending_seek_ms: int = 0
         self._loop_range_ms: Optional[tuple[int, int]] = None
         self._loudness_db_cache: dict[str, float] = {}
+        self._selected_device_id: Optional[str] = None
         self._sync_timer = QTimer(self)
-        self._sync_timer.setInterval(50)
+        self._sync_timer.setInterval(45)
         self._sync_timer.timeout.connect(self._poll_playhead)
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 6, 14, 6)
-        lay.setSpacing(10)
+        lay.setSpacing(8)
 
         self.btn_toggle = QPushButton(tr("player.play"))
         self.btn_toggle.setObjectName("MiniBtn")
-        self.btn_toggle.setMinimumWidth(60)
+        self.btn_toggle.setMinimumWidth(58)
         self.btn_toggle.clicked.connect(self.toggle_play)
 
         self.btn_stop = QPushButton(tr("player.stop"))
         self.btn_stop.setObjectName("MiniBtn")
-        self.btn_stop.setMinimumWidth(54)
+        self.btn_stop.setMinimumWidth(52)
         self.btn_stop.clicked.connect(self.stop)
 
         self.lbl_now = QLabel(tr("player.idle"))
         self.lbl_now.setObjectName("SubHint")
-        self.lbl_now.setMinimumWidth(175)
+        self.lbl_now.setMinimumWidth(155)
 
         self.slider = _ClickSeekSlider(Qt.Horizontal)
         self.slider.setRange(0, 0)
@@ -217,6 +230,14 @@ class AudioPlayerBar(QFrame):
             "font-size:11px;font-weight:600;"
         )
 
+        self.cmb_device = QComboBox()
+        self.cmb_device.setObjectName("PlayerDeviceCombo")
+        self.cmb_device.setFixedWidth(164)
+        self.cmb_device.setFixedHeight(26)
+        self.cmb_device.setToolTip(tr("player.dev_tip"))
+        self._populate_device_combo(refresh_pa=False)
+        self.cmb_device.currentIndexChanged.connect(self._on_device_combo_changed)
+
         self.chk_norm = QCheckBox(tr("player.equal_loudness"))
         self.chk_norm.setChecked(True)
         self.chk_norm.setToolTip(tr("player.equal_loudness_tip"))
@@ -224,7 +245,7 @@ class AudioPlayerBar(QFrame):
 
         self.lbl_time = QLabel("00:00.000 / 00:00.000")
         self.lbl_time.setObjectName("SubHint")
-        self.lbl_time.setFixedWidth(152)
+        self.lbl_time.setFixedWidth(148)
         self.lbl_time.setStyleSheet("font-family: Consolas, Menlo, monospace; color: #5F6368;")
         self.lbl_time.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
@@ -233,6 +254,7 @@ class AudioPlayerBar(QFrame):
         lay.addWidget(self.lbl_now, 2)
         lay.addWidget(self.slider, 3)
         lay.addWidget(self.lbl_loop)
+        lay.addWidget(self.cmb_device)
         lay.addWidget(self.chk_norm)
         lay.addWidget(self.lbl_time)
 
@@ -240,10 +262,100 @@ class AudioPlayerBar(QFrame):
         self.player.durationChanged.connect(self._on_dur)
         self.player.playbackStateChanged.connect(self._on_state)
         self.player.mediaStatusChanged.connect(self._on_media_status)
+        if hasattr(self.player, "errorOccurred"):
+            self.player.errorOccurred.connect(self._on_qt_media_error)
+
+    def _populate_device_combo(self, refresh_pa: bool = False) -> None:
+        devs = list_audio_output_devices(refresh=refresh_pa)
+        target_id = self._selected_device_id or ""
+        self.cmb_device.blockSignals(True)
+        self.cmb_device.clear()
+        self.cmb_device.addItem(tr("player.dev_default"), "")
+        restored_idx = 0
+        for dev in devs:
+            prefix = "✓ " if dev.is_default else ""
+            self.cmb_device.addItem(f"{prefix}{dev.name}", dev.id)
+            if target_id and dev.id == target_id:
+                restored_idx = self.cmb_device.count() - 1
+        self.cmb_device.addItem(tr("player.dev_refresh"), "__refresh__")
+        self.cmb_device.setCurrentIndex(restored_idx)
+        self.cmb_device.blockSignals(False)
+
+    def _resolve_qt_device(self, device_id: Optional[str]) -> QAudioDevice:
+        try:
+            outs = QMediaDevices.audioOutputs()
+        except Exception:
+            outs = []
+        if device_id and outs:
+            name_part = device_id.split("::")[-1].strip().lower()
+            for dev in outs:
+                if name_part and name_part in dev.description().lower():
+                    return dev
+        try:
+            return QMediaDevices.defaultAudioOutput()
+        except Exception:
+            return QAudioDevice()
+
+    def _on_audio_devices_changed(self) -> None:
+        self._populate_device_combo(refresh_pa=True)
+        try:
+            self.audio_out.setDevice(self._resolve_qt_device(self._selected_device_id))
+        except Exception:
+            pass
+
+    def _on_device_combo_changed(self, idx: int) -> None:
+        data = self.cmb_device.itemData(idx)
+        if data == "__refresh__":
+            self._populate_device_combo(refresh_pa=True)
+            return
+        dev_id = str(data) if data else None
+        was_playing = self.is_playing_any()
+        cur_sec = self.current_position_sec() if self._current_path else 0.0
+        cur_path = self._current_path
+        cur_lbl = self._current_label
+        self.set_output_device(dev_id)
+        if was_playing and cur_path:
+            self.play_file(cur_path, label=cur_lbl, start_sec=cur_sec)
+
+    def set_output_device(self, device_id: Optional[str]) -> None:
+        self._selected_device_id = device_id or None
+        self._pa_player.set_output_device(self._selected_device_id)
+        try:
+            self.audio_out.setDevice(self._resolve_qt_device(self._selected_device_id))
+        except Exception:
+            pass
+        if self.cmb_device.count() > 0:
+            self.cmb_device.blockSignals(True)
+            matched = 0
+            if self._selected_device_id:
+                for i in range(self.cmb_device.count()):
+                    if self.cmb_device.itemData(i) == self._selected_device_id:
+                        matched = i
+                        break
+            self.cmb_device.setCurrentIndex(matched)
+            self.cmb_device.blockSignals(False)
+
+    def get_output_device_id(self) -> Optional[str]:
+        return self._selected_device_id
+
+    def is_playing_any(self) -> bool:
+        if self._active_engine == "portaudio":
+            return self._pa_player.is_playing
+        return self.player.playbackState() == QMediaPlayer.PlayingState
+
+    def is_playing_path(self, path: str) -> bool:
+        if not path or not self._current_path or not self.is_playing_any():
+            return False
+        try:
+            return str(Path(path).resolve()) == self._current_path
+        except Exception:
+            return str(path) == self._current_path
 
     def register_loudness(self, path: str, active_rms_db: float) -> None:
         try:
-            self._loudness_db_cache[str(Path(path).resolve())] = float(active_rms_db)
+            rp = str(Path(path).resolve())
+            self._loudness_db_cache[rp] = float(active_rms_db)
+            self._pa_player.register_loudness(rp, float(active_rms_db))
         except Exception:
             pass
 
@@ -264,30 +376,48 @@ class AudioPlayerBar(QFrame):
                 rms = float(np.sqrt(np.mean(wav16 ** 2) + 1e-10))
             db = float(20.0 * np.log10(rms + 1e-10))
             self._loudness_db_cache[resolved_path] = db
+            self._pa_player.register_loudness(resolved_path, db)
             return db
         except Exception:
             return None
 
     def _apply_volume_for_current(self) -> None:
-        if not self.chk_norm.isChecked() or not self._current_path:
-            self.audio_out.setVolume(0.90)
-            return
-        db = self._estimate_active_rms_db(self._current_path)
-        if db is None:
-            self.audio_out.setVolume(0.90)
-            return
-        # Align playback target cleanly to -22 dBFS (gain clamped to [0.25, 1.0])
-        gain_db = -22.0 - db
-        linear = float(np.clip(0.85 * (10.0 ** (gain_db / 20.0)), 0.25, 1.0))
-        self.audio_out.setVolume(linear)
+        enabled = self.chk_norm.isChecked()
+        self._pa_player.set_equal_loudness(enabled)
+        db = self._estimate_active_rms_db(self._current_path) if self._current_path else None
+        linear = compute_equal_loudness_gain(db, enabled)
+        self.audio_out.setVolume(float(np.clip(linear, 0.20, 1.0)))
+        self._refresh_status_tooltip()
+
+    def _refresh_status_tooltip(self) -> None:
+        if self._active_engine == "portaudio":
+            diag = self._pa_player.get_diagnostics()
+            msg = (
+                f"{diag['backend']} | {diag['device_name']} | {diag['sample_rate']} Hz"
+                f" | gain {diag['gain']:.2f}x"
+            )
+            if diag.get("notice"):
+                msg += f" ({diag['notice']})"
+        elif self._active_engine == "qt":
+            msg = f"QtMultimedia Fallback | gain {self.audio_out.volume():.2f}x"
+        else:
+            msg = tr("player.dev_tip")
+        self.lbl_now.setToolTip(msg)
+        self.cmb_device.setToolTip(msg)
 
     def current_position_sec(self) -> float:
+        if self._active_engine == "portaudio":
+            return max(0.0, float(self._pa_player.position_ms) / 1000.0)
         ms = self._pending_seek_ms if self._pending_seek_ms > 0 else int(self.player.position())
         return max(0.0, float(ms) / 1000.0)
+
+    def clear_loop_range(self) -> None:
+        self.set_loop_range(None, None)
 
     def set_loop_range(self, start_sec: Optional[float], end_sec: Optional[float]) -> None:
         if start_sec is None or end_sec is None or abs(float(end_sec) - float(start_sec)) < 0.15:
             self._loop_range_ms = None
+            self._pa_player.set_loop_range_ms(None)
             self.lbl_loop.setVisible(False)
             self.lbl_loop.setText("")
             self.loop_range_changed.emit(None)
@@ -295,17 +425,18 @@ class AudioPlayerBar(QFrame):
         lo = max(0, int(round(min(float(start_sec), float(end_sec)) * 1000.0)))
         hi = max(lo + 150, int(round(max(float(start_sec), float(end_sec)) * 1000.0)))
         self._loop_range_ms = (lo, hi)
+        self._pa_player.set_loop_range_ms(self._loop_range_ms)
         self.lbl_loop.setText(f"🔁 {_fmt_ms(lo)}–{_fmt_ms(hi)}")
         self.lbl_loop.setVisible(True)
         self.loop_range_changed.emit((lo / 1000.0, hi / 1000.0))
-        if self.player.playbackState() == QMediaPlayer.PlayingState:
+        if self._active_engine == "qt" and self.player.playbackState() == QMediaPlayer.PlayingState:
             cur = int(self.player.position())
             if cur < lo or cur >= hi:
                 self.player.setPosition(lo)
 
     def switch_sample_in_place(self, path: str, label: str, fallback_sec: Optional[float] = None) -> None:
         """Switch sample while keeping current millisecond position (or A-B loop bounds) intact."""
-        has_pos = bool(self._current_path and (int(self.player.position()) > 0 or self._pending_seek_ms > 0))
+        has_pos = bool(self._current_path and (self.current_position_sec() > 0.0 or self._pending_seek_ms > 0))
         target_sec = self.current_position_sec() if has_pos else max(0.0, float(fallback_sec or 0.0))
         if self._loop_range_ms is not None:
             lo_s = self._loop_range_ms[0] / 1000.0
@@ -320,34 +451,96 @@ class AudioPlayerBar(QFrame):
         if self._loop_range_ms is not None:
             target = self._loop_range_ms[0]
         else:
-            target = max(0, int(self.player.position()) - 2500)
-        self.player.setPosition(target)
-        self.player.play()
+            target = max(0, int(round(self.current_position_sec() * 1000.0)) - 2500)
+        if self._active_engine == "portaudio":
+            self._pa_player.seek_ms(target)
+            if not self._pa_player.is_playing:
+                self._pa_player.resume()
+            self._sync_timer.start()
+            self.btn_toggle.setText(tr("player.pause"))
+            self.playback_state_changed.emit(self._current_path, True)
+        else:
+            self.player.setPosition(target)
+            self.player.play()
 
     def play_file(self, path: str, label: Optional[str] = None, start_sec: float = 0.0) -> None:
         p = Path(path)
         if not p.exists():
             return
+        self._sync_timer.stop()
+        self._pa_player.stop()
+        self.player.stop()
+
         self._current_path = str(p.resolve())
         self._current_label = label or p.name
-        self._pending_seek_ms = max(0, int(start_sec * 1000))
+        self._pending_seek_ms = max(0, int(round(max(0.0, float(start_sec)) * 1000)))
+        self._pa_player.set_loop_range_ms(self._loop_range_ms)
         self._apply_volume_for_current()
+
+        # 1. Try PortAudio (macOS Core Audio / Windows WASAPI) first
+        ok_pa, _pa_err = self._pa_player.load_and_play(self._current_path, start_sec=start_sec)
+        if ok_pa:
+            self._active_engine = "portaudio"
+            self._pending_seek_ms = 0
+            dur_ms = self._pa_player.duration_ms
+            pos_ms = self._pa_player.position_ms
+            self.slider.setRange(0, max(0, dur_ms))
+            self.slider.setValue(pos_ms)
+            self.lbl_time.setText(f"{_fmt_ms(pos_ms)} / {_fmt_ms(dur_ms)}")
+            self.lbl_now.setText(tr("player.now", label=self._current_label, sec=""))
+            self.lbl_now.setStyleSheet("color: #1A73E8; font-weight: 600;")
+            self.btn_toggle.setText(tr("player.pause"))
+            self._sync_timer.start()
+            self._refresh_status_tooltip()
+            self.position_updated.emit(self._current_path, pos_ms, dur_ms)
+            self.playback_state_changed.emit(self._current_path, True)
+            return
+
+        # 2. Fallback to hardened QtMultimedia (canonical stereo PCM16 WAV)
+        self._active_engine = "qt"
         try:
             playable_path = ensure_playable_audio_path(self._current_path)
         except Exception as exc:
-            self.lbl_now.setText(f"{self._current_label}: 无法解码音轨 ({exc})")
+            self._active_engine = "none"
+            err_msg = f"{self._current_label}: 无法解码音轨 ({exc})"
+            self.lbl_now.setText(err_msg)
             self.lbl_now.setStyleSheet("color: #C5221F; font-weight: 600;")
+            self.playback_error.emit(err_msg)
+            self.playback_state_changed.emit(self._current_path, False)
             return
-        self.player.stop()
+
+        try:
+            self.audio_out.setDevice(self._resolve_qt_device(self._selected_device_id))
+        except Exception:
+            pass
+        self.player.setAudioOutput(self.audio_out)
+        self.player.setSource(QUrl())
         self.player.setSource(QUrl.fromLocalFile(playable_path))
         self.player.play()
-        if self._pending_seek_ms > 0:
+        if self._pending_seek_ms > 0 and int(self.player.duration()) > 0:
             self.player.setPosition(self._pending_seek_ms)
+            self._pending_seek_ms = 0
         self.lbl_now.setText(tr("player.now", label=self._current_label, sec=""))
         self.lbl_now.setStyleSheet("color: #1A73E8; font-weight: 600;")
+        self._refresh_status_tooltip()
         self.position_updated.emit(self._current_path, self._pending_seek_ms, int(self.player.duration()))
+        self.playback_state_changed.emit(self._current_path, True)
 
     def toggle_play(self) -> None:
+        if self._active_engine == "portaudio":
+            if self._pa_player.is_playing:
+                self._pa_player.pause()
+                self._sync_timer.stop()
+                self.btn_toggle.setText(tr("player.play"))
+                self.playback_state_changed.emit(self._current_path or "", False)
+            elif self._current_path:
+                ok, _ = self._pa_player.resume()
+                if ok:
+                    self._sync_timer.start()
+                    self.btn_toggle.setText(tr("player.pause"))
+                    self.playback_state_changed.emit(self._current_path, True)
+            return
+
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.pause()
         elif self._current_path:
@@ -355,10 +548,31 @@ class AudioPlayerBar(QFrame):
 
     def stop(self) -> None:
         self._sync_timer.stop()
+        self._pa_player.stop()
         self.player.stop()
         self.btn_toggle.setText(tr("player.play"))
+        self.slider.setValue(0)
         if self._current_path:
-            self.position_updated.emit(self._current_path, 0, int(self.player.duration()))
+            dur = self._pa_player.duration_ms if self._active_engine == "portaudio" else int(self.player.duration())
+            self.lbl_time.setText(f"00:00.000 / {_fmt_ms(dur)}")
+            self.position_updated.emit(self._current_path, 0, dur)
+            self.playback_state_changed.emit(self._current_path, False)
+
+    def cleanup(self) -> None:
+        """Release PortAudio streams and Qt media handles deterministically before rebuild or exit."""
+        self._sync_timer.stop()
+        try:
+            self._pa_player.close()
+        except Exception:
+            pass
+        try:
+            self.player.stop()
+            self.player.setSource(QUrl())
+        except Exception:
+            pass
+        self._active_engine = "none"
+        self.btn_toggle.setText(tr("player.play"))
+        self.playback_state_changed.emit("", False)
 
     def _enforce_loop_wrap(self, pos: int) -> None:
         if (
@@ -373,6 +587,21 @@ class AudioPlayerBar(QFrame):
     def _poll_playhead(self) -> None:
         if not self._current_path:
             return
+        if self._active_engine == "portaudio":
+            pos = self._pa_player.position_ms
+            dur = self._pa_player.duration_ms
+            playing = self._pa_player.is_playing
+            if not self._seeking:
+                self.slider.setRange(0, max(0, dur))
+                self.slider.setValue(pos)
+                self.lbl_time.setText(f"{_fmt_ms(pos)} / {_fmt_ms(dur)}")
+                self.position_updated.emit(self._current_path, pos, dur)
+            if not playing:
+                self._sync_timer.stop()
+                self.btn_toggle.setText(tr("player.play"))
+                self.playback_state_changed.emit(self._current_path, False)
+            return
+
         pos = int(self.player.position())
         dur = int(self.player.duration())
         self._enforce_loop_wrap(pos)
@@ -382,7 +611,7 @@ class AudioPlayerBar(QFrame):
             self.position_updated.emit(self._current_path, pos, dur)
 
     def _on_seek_moved(self, val: int) -> None:
-        dur = int(self.player.duration())
+        dur = self._pa_player.duration_ms if self._active_engine == "portaudio" else int(self.player.duration())
         self.lbl_time.setText(f"{_fmt_ms(val)} / {_fmt_ms(dur)}")
         if self._current_path:
             self.position_updated.emit(self._current_path, int(val), dur)
@@ -390,11 +619,18 @@ class AudioPlayerBar(QFrame):
     def _on_seek_release(self) -> None:
         self._seeking = False
         val = int(self.slider.value())
-        self.player.setPosition(val)
+        if self._active_engine == "portaudio":
+            self._pa_player.seek_ms(val)
+            dur = self._pa_player.duration_ms
+        else:
+            self.player.setPosition(val)
+            dur = int(self.player.duration())
         if self._current_path:
-            self.position_updated.emit(self._current_path, val, int(self.player.duration()))
+            self.position_updated.emit(self._current_path, val, dur)
 
     def _on_pos(self, pos: int) -> None:
+        if self._active_engine == "portaudio":
+            return
         self._enforce_loop_wrap(int(pos))
         if not self._seeking:
             self.slider.setValue(pos)
@@ -404,6 +640,8 @@ class AudioPlayerBar(QFrame):
             self.position_updated.emit(self._current_path, int(pos), dur)
 
     def _on_dur(self, dur: int) -> None:
+        if self._active_engine == "portaudio":
+            return
         self.slider.setRange(0, max(0, dur))
         if self._pending_seek_ms > 0 and dur > 0:
             target = min(self._pending_seek_ms, max(0, dur - 20))
@@ -415,17 +653,41 @@ class AudioPlayerBar(QFrame):
             self.position_updated.emit(self._current_path, pos, int(dur))
 
     def _on_media_status(self, status) -> None:
-        if status == QMediaPlayer.EndOfMedia and self._loop_range_ms is not None and self._current_path:
-            self.player.setPosition(self._loop_range_ms[0])
-            self.player.play()
+        if self._active_engine == "portaudio":
+            return
+        if status == QMediaPlayer.LoadedMedia and self._pending_seek_ms > 0:
+            dur = int(self.player.duration())
+            if dur > 0:
+                target = min(self._pending_seek_ms, max(0, dur - 20))
+                self._pending_seek_ms = 0
+                self.player.setPosition(target)
+        elif status == QMediaPlayer.EndOfMedia and self._current_path:
+            if self._loop_range_ms is not None:
+                self.player.setPosition(self._loop_range_ms[0])
+                self.player.play()
+            else:
+                self.playback_state_changed.emit(self._current_path, False)
+
+    def _on_qt_media_error(self, _err, err_str: str) -> None:
+        if self._active_engine != "qt":
+            return
+        msg = f"{self._current_label}: {err_str or 'playback error'}"
+        self.lbl_now.setText(msg)
+        self.lbl_now.setStyleSheet("color: #C5221F; font-weight: 600;")
+        self.playback_error.emit(msg)
+        self.playback_state_changed.emit(self._current_path or "", False)
 
     def _on_state(self, state) -> None:
+        if self._active_engine == "portaudio":
+            return
         playing = state == QMediaPlayer.PlayingState
         self.btn_toggle.setText(tr("player.pause") if playing else tr("player.play"))
         if playing:
             self._sync_timer.start()
         else:
             self._sync_timer.stop()
+        if self._current_path:
+            self.playback_state_changed.emit(self._current_path, playing)
 
 
 class SingleAudioDropCard(QFrame):

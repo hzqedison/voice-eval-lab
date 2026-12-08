@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.24.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.24.0")
+        # 1. Version 0.25.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.25.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.24.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.24.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.25.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.25.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -2332,6 +2332,117 @@ class TestVCEvalCore(unittest.TestCase):
 
             for w in (cmp_tab, batch_tab, blind_tab, hist_tab, env_tab):
                 w.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0250_audio_player_architecture_and_weights_blind_bridge(self) -> None:
+        """v0.25.0: PortAudio stereo playback architecture, equal-loudness limiter, presets, blind bridge & session safety."""
+        import copy
+        from unittest import mock
+        from PySide6.QtWidgets import QApplication
+
+        from gui_app import VCEvalMainWindow
+        from vc_eval.audio_io import ensure_playable_audio_path
+        from vc_eval.audio_player import PortAudioPlayer, compute_equal_loudness_gain, list_audio_output_devices
+        from vc_eval.gui.session import WEIGHT_PRESET_MAP, save_ui_language_only
+        from vc_eval.gui.widgets import AudioPlayerBar
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        prev_ui = get_ui_language()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                td = Path(tmp)
+                # 1. ensure_playable_audio_path converts 32-bit float WAV to stereo PCM_16 while keeping 16k PCM_16 direct
+                wav_pcm = td / "ok_16k.wav"
+                sf.write(str(wav_pcm), np.zeros(4000, dtype=np.float32), 16000, subtype="PCM_16")
+                self.assertEqual(Path(ensure_playable_audio_path(str(wav_pcm))).resolve(), wav_pcm.resolve())
+
+                wav_f32 = td / "float32_high.wav"
+                sf.write(str(wav_f32), np.zeros(8000, dtype=np.float32), 48000, subtype="FLOAT")
+                converted = Path(ensure_playable_audio_path(str(wav_f32)))
+                self.assertNotEqual(converted.resolve(), wav_f32.resolve())
+                info_c = sf.info(str(converted))
+                self.assertEqual(info_c.subtype, "PCM_16")
+                self.assertEqual(info_c.channels, 2)
+
+                # 2. Device enumeration excludes unstable WDM-KS on Windows
+                devs = list_audio_output_devices(refresh=False)
+                for d in devs:
+                    self.assertNotIn("WDM-KS", d.hostapi)
+                    self.assertGreater(d.max_channels, 0)
+
+                # 3. PortAudioPlayer deterministic stereo render, bidirectional equal-loudness gain, limiter & loop wrap
+                g_quiet = compute_equal_loudness_gain(-34.0, enabled=True)
+                g_loud = compute_equal_loudness_gain(-10.0, enabled=True)
+                self.assertGreater(g_quiet, 1.5)
+                self.assertLessEqual(g_quiet, 3.0)
+                self.assertAlmostEqual(g_loud, 0.2135, delta=0.02)
+
+                pa = PortAudioPlayer()
+                tone = np.full((16000, 2), 0.7, dtype=np.float32)
+                pa.load_decoded_for_render(tone, 16000, path="mem.wav", rms_db=-34.0)
+                pa.set_equal_loudness(True)
+                pa.set_loop_range_ms((200, 400))  # frames [3200, 6400)
+                blk = pa.render_frames(4000)
+                self.assertEqual(blk.shape, (4000, 2))
+                self.assertEqual(blk.dtype, np.float32)
+                # Peak limited cleanly < 0.98 even with >2.5x boost
+                self.assertLessEqual(float(np.max(np.abs(blk))), 0.98)
+                # Loop wrapped back into [200ms, 400ms)
+                self.assertGreaterEqual(pa.position_ms, 200)
+                self.assertLess(pa.position_ms, 400)
+
+                # Graceful Qt fallback when sounddevice.OutputStream raises
+                sf.write(str(td / "s1.wav"), np.zeros(8000, dtype=np.float32), 16000, subtype="PCM_16")
+                sf.write(str(td / "s2.wav"), np.zeros(8000, dtype=np.float32), 16000, subtype="PCM_16")
+                with mock.patch("sounddevice.OutputStream", side_effect=RuntimeError("mock pa failure")):
+                    ok_pa, err_pa = pa.load_and_play(str(td / "s1.wav"))
+                    self.assertFalse(ok_pa)
+                    self.assertTrue(bool(err_pa))
+                pa.close()
+
+                # 4. AudioPlayerBar device dropdown, loop clear, playback_state_changed, cleanup
+                app = QApplication.instance() or QApplication([])
+                bar = AudioPlayerBar()
+                self.assertGreaterEqual(bar.cmb_device.count(), 2)
+                states = []
+                bar.playback_state_changed.connect(lambda p, st: states.append((p, st)))
+                bar.set_loop_range(1.0, 2.0)
+                self.assertIsNotNone(bar._loop_range_ms)
+                bar.clear_loop_range()
+                self.assertIsNone(bar._loop_range_ms)
+                bar.cleanup()
+
+                # 5. Weight presets, blind bridge auto-import, tbl_trials click & save_ui_language_only protection
+                set_ui_language("zh")
+                cfg_copy = copy.deepcopy(self.cfg)
+                cfg_copy.setdefault("runtime", {})["ui_language"] = "zh"
+                win = VCEvalMainWindow(cfg_copy, initial_page=0)
+                cmp_t = win.tab_compare
+                blind_t = win.tab_blind
+
+                self.assertEqual(cmp_t.get_weight_source(), "default")
+                cmp_t.apply_preset("entertainment")
+                self.assertEqual(cmp_t.get_weight_source(), "preset:entertainment")
+                self.assertAlmostEqual(cmp_t.get_current_weights()["naturalness"], WEIGHT_PRESET_MAP["entertainment"]["naturalness"], places=3)
+
+                # Adding 2 samples enables 1-click import CTA & transitions cleanly into BlindCalibrationTab
+                cmp_t.vc_list.add_paths([str(td / "s1.wav"), str(td / "s2.wav")])
+                self.assertIn("1 题", cmp_t.lbl_blind_ready.text())
+                cmp_t.btn_go_blind.click()
+                app.processEvents()
+                self.assertEqual(win.stack.currentIndex(), 2)
+                self.assertEqual(len(blind_t.trials), 1)
+
+                # Verify save_ui_language_only preserves factory weights even when session weights differ
+                cfg_file = td / "config.yaml"
+                cfg_file.write_text(yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+                save_ui_language_only(cfg_file, "en")
+                reloaded = yaml.safe_load(cfg_file.read_text(encoding="utf-8"))
+                self.assertEqual(reloaded["runtime"]["ui_language"], "en")
+                self.assertAlmostEqual(reloaded["weights"]["naturalness"], 0.30, places=3)
+
+                win.close()
         finally:
             set_ui_language(prev_ui)
 
