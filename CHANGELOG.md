@@ -8,6 +8,19 @@
 
 ---
 
+## [v0.31.0] - 2026-12-08
+
+### Beginner-Friendly Test Wizard Overhaul, Synchronized Multi-Mic Capture & 1-Click Compare Handoff
+- **Synchronized Multi-Mic & Multi-Loopback Capture Engine (`vc_eval/capture.py`)**:
+  - Added `LiveMultiMicSession` (barrier-synchronized live recording of physical Source Mic + multiple voice changer virtual mics in a single spoken take with automatic silent/low-level track alerts).
+  - Added `run_multi_loopback_clip()` (simultaneous multi-virtual-cable loopback capture in one playback pass) and `probe_loopback_signal()` (3-second test-tone signal verifier).
+- **Beginner-First Guided Wizard UI & Direct Compare Handoff (`vc_eval/gui/tab_wizard.py`, `widgets.py`, `tab_compare.py`, `gui_app.py`, `i18n.py`)**:
+  - Streamlined Step 1 with a top quick-skip button straight to Live Multi-Mic, direct audio file import, and a collapsed Advanced section for FLEURS downloads and 4-condition noise corpus synthesis.
+  - Upgraded Step 2 with a zero-cable **Mode A (Live Synced Multi-Mic)** default alongside **Mode B (Virtual Cable Loopback + live driver badge + 3s Signal Check + optional 2nd changer)**, plus a shared 6-column captured list with per-row audition buttons.
+  - Upgraded Step 3 with a **Same-Phrase Quick Audition** bar and a prominent **1-Click Send to [Compare]** handoff (`load_from_wizard` + `add_named_items`), preserving `[Batch Bench]` for multi-clip benchmarks and labeling Step 4 clearly as optional.
+
+---
+
 ## [v0.30.0] - 2026-12-08
 
 ### Cross-Platform OS Locale Auto-Detection, Speech Language Sync & Local User Preferences

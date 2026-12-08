@@ -7,10 +7,10 @@ import html as html_lib
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import yaml
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -1351,3 +1351,28 @@ class CompareTab(QWidget):
 
     def _open_results_dir(self) -> None:
         open_in_file_manager(ROOT_DIR / "results")
+
+    def load_from_wizard(
+        self,
+        lang: str,
+        source_path: str,
+        vc_entries: List[Tuple[str, str]],
+        auto_start: bool = False,
+    ) -> None:
+        """Populate CompareTab directly from Test Wizard with paired source + named VC samples."""
+        idx = self.cmb_lang.findData(lang)
+        if idx >= 0:
+            self.cmb_lang.setCurrentIndex(idx)
+
+        if source_path and Path(source_path).is_file():
+            self._set_mode(1)
+            self.source_card.set_file(source_path)
+        else:
+            self._set_mode(2)
+            self.source_card.clear()
+
+        self.vc_list.clear()
+        self.vc_list.add_named_items([(p, name) for name, p in vc_entries])
+
+        if auto_start and self.vc_list.get_items():
+            QTimer.singleShot(120, self.start_eval)

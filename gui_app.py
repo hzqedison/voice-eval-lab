@@ -192,11 +192,17 @@ class VCEvalMainWindow(QMainWindow):
                 pass
 
         wiz = getattr(self, "tab_wizard", None)
-        if wiz is not None and getattr(wiz, "_rec_stream", None) is not None:
-            try:
-                wiz._stop_mic_record()
-            except Exception:
-                pass
+        if wiz is not None:
+            if getattr(wiz, "_rec_stream", None) is not None:
+                try:
+                    wiz._stop_mic_record()
+                except Exception:
+                    pass
+            if hasattr(wiz, "stop_live_multimic_safe"):
+                try:
+                    wiz.stop_live_multimic_safe()
+                except Exception:
+                    pass
 
         for tab_attr, worker_attr, cancel_method in (
             ("tab_compare", "worker", "request_cancel"),
@@ -207,6 +213,7 @@ class VCEvalMainWindow(QMainWindow):
             ("tab_wizard", "_cap_worker", "request_cancel"),
             ("tab_wizard", "_fetch_worker", None),
             ("tab_wizard", "_build_worker", None),
+            ("tab_wizard", "_probe_worker", None),
             ("tab_wizard", "_blind_worker", None),
         ):
             tab = getattr(self, tab_attr, None)
@@ -417,6 +424,7 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_blind.toggle_play_requested.connect(self.player_bar.toggle_play)
         self.tab_wizard.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_wizard.audio_capture_starting.connect(self.player_bar.stop)
+        self.tab_wizard.send_to_compare_requested.connect(self._on_wizard_send_to_compare)
         self.tab_wizard.send_to_batch_requested.connect(self._on_wizard_send_to_batch)
         self.tab_compare.results_updated.connect(self.tab_blind.cache_eval_results)
         self.tab_compare.results_updated.connect(self._cache_player_loudness)
@@ -436,6 +444,10 @@ class VCEvalMainWindow(QMainWindow):
         if auto_import:
             self.tab_blind.import_from_compare_and_start()
         self._switch_page(2)
+
+    def _on_wizard_send_to_compare(self, lang: str, source_path: str, vc_entries: list, auto_start: bool) -> None:
+        self.tab_compare.load_from_wizard(lang, source_path, vc_entries, auto_start=bool(auto_start))
+        self._switch_page(0)
 
     def _on_wizard_send_to_batch(self, lang: str, systems: list, source_dir: str, texts_csv: str, auto_start: bool) -> None:
         idx = self.tab_compare.cmb_lang.findData(lang)

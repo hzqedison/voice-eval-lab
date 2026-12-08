@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -684,3 +685,372 @@ def run_multimic_recording(
             }
         )
     return summaries
+
+
+def run_multi_loopback_clip(
+    src_path: Union[str, Path],
+    play_dev: Union[str, int],
+    rec_devices: Sequence[Union[str, int]],
+    sr: int = 48000,
+    lead_pad_sec: float = 0.5,
+    tail_pad_sec: float = 1.5,
+) -> List[Tuple[np.ndarray, Dict[str, Any]]]:
+    """Play one frozen source clip into `play_dev` while recording N virtual-cable inputs synchronously."""
+    devs = list(rec_devices)
+    if not devs:
+        raise ValueError("Provide at least 1 recording device.")
+    if len(devs) == 1:
+        trimmed, meta = run_loopback_clip(
+            src_path=src_path,
+            play_dev=play_dev,
+            rec_dev=devs[0],
+            sr=sr,
+            lead_pad_sec=lead_pad_sec,
+            tail_pad_sec=tail_pad_sec,
+        )
+        return [(trimmed, meta)]
+
+    import sounddevice as sd
+
+    play_idx, play_info = resolve_device_index(play_dev, "output")
+    resolved_recs = [resolve_device_index(d, "input") for d in devs]
+    out_ch = _negotiate_channels(play_idx, int(play_info["channels"]), sr, is_output=True)
+    rec_chs = [_negotiate_channels(r_idx, int(r_info["channels"]), sr, is_output=False) for r_idx, r_info in resolved_recs]
+
+    src_wav = _load_source_mono(src_path, sr=sr)
+    src_dur = len(src_wav) / float(sr)
+    lead_n = max(0, int(round(lead_pad_sec * sr)))
+    tail_n = max(0, int(round(tail_pad_sec * sr)))
+    out_mono = np.concatenate([np.zeros(lead_n, dtype=np.float32), src_wav, np.zeros(tail_n, dtype=np.float32)])
+    total_n = len(out_mono)
+
+    out_buf = np.zeros((total_n, out_ch), dtype=np.float32)
+    out_buf[:, : min(2, out_ch)] = out_mono[:, None]
+
+    n_rec = len(resolved_recs)
+    barrier = threading.Barrier(n_rec + 1)
+    rec_bufs: List[np.ndarray] = [np.zeros(total_n, dtype=np.float32) for _ in range(n_rec)]
+    rec_t0: List[float] = [0.0 for _ in range(n_rec)]
+    play_t0: List[float] = []
+    errors: List[BaseException] = []
+
+    def _rec_worker(slot: int, r_idx: int, in_ch: int) -> None:
+        try:
+            pos = 0
+            arr = rec_bufs[slot]
+            with sd.InputStream(device=r_idx, samplerate=sr, channels=in_ch, dtype="float32") as istream:
+                barrier.wait(timeout=5.0)
+                rec_t0[slot] = time.perf_counter()
+                while pos < total_n:
+                    need = min(1024, total_n - pos)
+                    data, _ = istream.read(need)
+                    mono_blk = data[:, 0] if in_ch == 1 else np.mean(data[:, : min(2, in_ch)], axis=1)
+                    take = min(len(mono_blk), total_n - pos)
+                    arr[pos : pos + take] = mono_blk[:take]
+                    pos += take
+        except BaseException as exc:
+            errors.append(exc)
+
+    def _play_worker() -> None:
+        try:
+            with sd.OutputStream(device=play_idx, samplerate=sr, channels=out_ch, dtype="float32") as ostream:
+                barrier.wait(timeout=5.0)
+                play_t0.append(time.perf_counter())
+                for st in range(0, total_n, 1024):
+                    ostream.write(out_buf[st : st + 1024])
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=_rec_worker, args=(i, r_idx, ch), daemon=True)
+        for i, ((r_idx, _info), ch) in enumerate(zip(resolved_recs, rec_chs))
+    ]
+    t_play = threading.Thread(target=_play_worker, daemon=True)
+    for t in threads:
+        t.start()
+    t_play.start()
+    for t in threads:
+        t.join()
+    t_play.join()
+
+    if errors:
+        raise RuntimeError(f"Multi-track loopback failed: {errors[0]}") from errors[0]
+
+    pt0 = play_t0[0] if play_t0 else 0.0
+    outputs: List[Tuple[np.ndarray, Dict[str, Any]]] = []
+    for slot, ((r_idx, r_info), rec_raw) in enumerate(zip(resolved_recs, rec_bufs)):
+        raw_lat_ms, corr = estimate_envelope_latency_ms(src_wav, rec_raw, sr=sr, lead_pad_sec=lead_pad_sec)
+        stream_offset_ms = ((pt0 - rec_t0[slot]) * 1000.0) if (pt0 > 0 and rec_t0[slot] > 0) else 0.0
+        latency_ms = round(max(0.0, raw_lat_ms - stream_offset_ms), 2) if corr > 0.0 else 0.0
+        grade, grade_desc = classify_latency_grade(latency_ms)
+
+        trimmed = align_and_trim_recording(
+            rec_raw,
+            sr=sr,
+            src_duration_sec=src_dur,
+            lead_pad_sec=lead_pad_sec,
+            latency_ms=raw_lat_ms,
+        )
+        active_db = _active_rms_db(trimmed, sr=sr)
+        peak_amp = float(np.max(np.abs(trimmed))) if len(trimmed) else 0.0
+        clipped = peak_amp >= 0.99
+        warning = ""
+        if corr < 0.35 or active_db < -55.0:
+            warning = "Low correlation or near-silence captured: verify virtual cable routing and voice-changer input/output."
+        meta = {
+            "file": Path(src_path).name,
+            "source_duration_sec": round(src_dur, 3),
+            "captured_duration_sec": round(len(trimmed) / float(sr), 3),
+            "sample_rate": sr,
+            "latency_ms": latency_ms,
+            "latency_grade": grade,
+            "latency_tier": grade_desc,
+            "envelope_corr": corr,
+            "active_rms_db": active_db,
+            "peak_amp": round(peak_amp, 4),
+            "clipped": clipped,
+            "play_device": f"[{play_idx}] {play_info['name']} ({play_info['hostapi']})",
+            "rec_device": f"[{r_idx}] {r_info['name']} ({r_info['hostapi']})",
+            "warning": warning,
+        }
+        outputs.append((trimmed, meta))
+    return outputs
+
+
+class LiveMultiMicSession:
+    """Non-blocking synchronized multi-microphone live capture session for beginner GUI workflows."""
+
+    def __init__(
+        self,
+        tracks: Sequence[Tuple[str, Union[str, int], bool]],
+        sr: int = 48000,
+    ) -> None:
+        if not tracks:
+            raise ValueError("Provide at least 1 recording track.")
+        self.tracks: List[Tuple[str, Union[str, int], bool]] = [
+            (str(name).strip() or f"track_{i + 1}", dev, bool(is_src))
+            for i, (name, dev, is_src) in enumerate(tracks)
+        ]
+        self.sr = int(sr)
+        self._stop_evt = threading.Event()
+        self._lock = threading.Lock()
+        self._buffers: List[List[np.ndarray]] = [[] for _ in self.tracks]
+        self._errors: List[BaseException] = []
+        self._threads: List[threading.Thread] = []
+        self._resolved: List[Tuple[int, Dict[str, Any]]] = []
+        self._start_ts: float = 0.0
+        self._running: bool = False
+
+    @property
+    def is_running(self) -> bool:
+        return bool(self._running)
+
+    def elapsed_sec(self) -> float:
+        if not self._running or self._start_ts <= 0.0:
+            return 0.0
+        return max(0.0, time.monotonic() - self._start_ts)
+
+    def start(self) -> "LiveMultiMicSession":
+        import sounddevice as sd
+
+        if self._running:
+            return self
+        self._stop_evt.clear()
+        self._errors.clear()
+        self._buffers = [[] for _ in self.tracks]
+        self._resolved = [resolve_device_index(dev, "input") for _nm, dev, _is_src in self.tracks]
+
+        barrier = threading.Barrier(len(self._resolved))
+        ready_evt = threading.Event()
+        ready_cnt = [0]
+
+        def _worker(slot: int, dev_idx: int, max_ch: int) -> None:
+            try:
+                in_ch = _negotiate_channels(dev_idx, max_ch, self.sr, is_output=False)
+
+                def _cb(indata, frames, time_info, status) -> None:
+                    mono = indata[:, 0].copy() if in_ch == 1 else np.mean(indata[:, : min(2, in_ch)], axis=1)
+                    with self._lock:
+                        self._buffers[slot].append(mono.astype(np.float32))
+
+                with sd.InputStream(device=dev_idx, samplerate=self.sr, channels=in_ch, dtype="float32", callback=_cb):
+                    barrier.wait(timeout=5.0)
+                    with self._lock:
+                        ready_cnt[0] += 1
+                        if ready_cnt[0] >= len(self._resolved):
+                            ready_evt.set()
+                    while not self._stop_evt.is_set():
+                        self._stop_evt.wait(0.05)
+            except BaseException as exc:
+                with self._lock:
+                    self._errors.append(exc)
+                    ready_evt.set()
+
+        self._threads = [
+            threading.Thread(target=_worker, args=(i, idx, int(info["channels"])), daemon=True)
+            for i, (idx, info) in enumerate(self._resolved)
+        ]
+        self._start_ts = time.monotonic()
+        self._running = True
+        for t in self._threads:
+            t.start()
+
+        ready_evt.wait(timeout=4.0)
+        if self._errors:
+            err = self._errors[0]
+            self.abort()
+            raise RuntimeError(f"Live multi-mic start failed: {err}") from err
+        self._start_ts = time.monotonic()
+        return self
+
+    def abort(self) -> None:
+        self._stop_evt.set()
+        for t in self._threads:
+            t.join(timeout=2.5)
+        self._threads.clear()
+        self._running = False
+
+    def stop_and_save(self, session_dir: Union[str, Path], clip_stem: str = "take_01") -> Dict[str, Any]:
+        self._stop_evt.set()
+        for t in self._threads:
+            t.join(timeout=3.0)
+        self._threads.clear()
+        self._running = False
+
+        if self._errors:
+            raise RuntimeError(f"Live multi-mic error: {self._errors[0]}") from self._errors[0]
+
+        out_root = Path(session_dir)
+        out_root.mkdir(parents=True, exist_ok=True)
+
+        with self._lock:
+            raw_tracks = [np.concatenate(bufs) if bufs else np.zeros(0, dtype=np.float32) for bufs in self._buffers]
+
+        non_empty = [len(t) for t in raw_tracks if len(t) > 0]
+        if not non_empty:
+            return {
+                "clip_stem": clip_stem,
+                "tracks": [],
+                "source_dir": None,
+                "source_path": None,
+                "vc_dirs": [],
+            }
+
+        min_len = min(non_empty) if len(non_empty) == len(raw_tracks) else max(non_empty)
+        used_folders = {"_source"}
+        saved_tracks: List[Dict[str, Any]] = []
+        source_dir: Optional[str] = None
+        source_path: Optional[str] = None
+        vc_dirs: List[Dict[str, Any]] = []
+
+        for idx, ((name, _dev, is_src), (dev_idx, dev_info), wav) in enumerate(
+            zip(self.tracks, self._resolved, raw_tracks)
+        ):
+            aligned = wav[:min_len] if len(wav) >= min_len else np.pad(wav, (0, min_len - len(wav)))
+            if is_src:
+                sub_dir = out_root / "_source"
+            else:
+                safe = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in name).strip("_") or f"vc_{idx}"
+                base_safe = safe
+                suffix_n = 2
+                while safe in used_folders:
+                    safe = f"{base_safe}_{suffix_n}"
+                    suffix_n += 1
+                used_folders.add(safe)
+                sub_dir = out_root / safe
+
+            sub_dir.mkdir(parents=True, exist_ok=True)
+            fp = sub_dir / f"{clip_stem}.wav"
+            sf.write(str(fp), aligned, self.sr, subtype="PCM_16")
+
+            dur_s = round(len(aligned) / float(self.sr), 3)
+            rms_db = _active_rms_db(aligned, sr=self.sr) if len(aligned) else -100.0
+            peak_amp = round(float(np.max(np.abs(aligned))) if len(aligned) else 0.0, 4)
+            silent = bool(rms_db < -55.0 or peak_amp < 0.002)
+
+            rec_meta = {
+                "name": name,
+                "path": str(fp),
+                "dir": str(sub_dir),
+                "device": f"[{dev_idx}] {dev_info['name']} ({dev_info['hostapi']})",
+                "is_source": bool(is_src),
+                "duration_sec": dur_s,
+                "active_rms_db": rms_db,
+                "peak_amp": peak_amp,
+                "silent": silent,
+            }
+            saved_tracks.append(rec_meta)
+            if is_src and source_path is None:
+                source_dir = str(sub_dir)
+                source_path = str(fp)
+            elif not is_src:
+                vc_dirs.append(rec_meta)
+
+        return {
+            "clip_stem": clip_stem,
+            "tracks": saved_tracks,
+            "source_dir": source_dir,
+            "source_path": source_path,
+            "vc_dirs": vc_dirs,
+        }
+
+
+def probe_loopback_signal(
+    play_dev: Union[str, int],
+    rec_devices: Sequence[Union[str, int]],
+    src_path: Optional[Union[str, Path]] = None,
+    sr: int = 48000,
+) -> List[Dict[str, Any]]:
+    """Run a quick ~2s signal probe through virtual cable(s) to verify wiring and capture levels."""
+    with tempfile.TemporaryDirectory(prefix="vc_probe_") as td:
+        probe_wav = Path(td) / "probe.wav"
+        loaded = False
+        if src_path and Path(src_path).is_file():
+            try:
+                wav_src = _load_source_mono(src_path, sr=sr)
+                if len(wav_src) >= int(0.3 * sr):
+                    sf.write(str(probe_wav), wav_src[: int(2.2 * sr)], sr, subtype="PCM_16")
+                    loaded = True
+            except Exception:
+                loaded = False
+        if not loaded:
+            dur = 1.8
+            t = np.arange(int(dur * sr), dtype=np.float32) / float(sr)
+            env = 0.55 + 0.45 * np.sin(2.0 * np.pi * 3.5 * t)
+            tone = (
+                0.55 * np.sin(2.0 * np.pi * 220.0 * t)
+                + 0.30 * np.sin(2.0 * np.pi * 660.0 * t)
+                + 0.15 * np.sin(2.0 * np.pi * 1320.0 * t)
+            ) * env
+            fade = min(int(0.03 * sr), len(tone) // 4)
+            if fade > 0:
+                ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+                tone[:fade] *= ramp
+                tone[-fade:] *= ramp[::-1]
+            sf.write(str(probe_wav), (0.35 * tone).astype(np.float32), sr, subtype="PCM_16")
+
+        pairs = run_multi_loopback_clip(
+            src_path=probe_wav,
+            play_dev=play_dev,
+            rec_devices=rec_devices,
+            sr=sr,
+            lead_pad_sec=0.3,
+            tail_pad_sec=0.7,
+        )
+        results: List[Dict[str, Any]] = []
+        for _wav, meta in pairs:
+            rms_db = float(meta.get("active_rms_db", -100.0))
+            corr = float(meta.get("envelope_corr", 0.0))
+            ok = bool(rms_db >= -50.0 and corr >= 0.30)
+            results.append(
+                {
+                    "rec_device": meta.get("rec_device", ""),
+                    "ok": ok,
+                    "active_rms_db": rms_db,
+                    "peak_amp": float(meta.get("peak_amp", 0.0)),
+                    "latency_ms": float(meta.get("latency_ms", 0.0)),
+                    "envelope_corr": corr,
+                    "warning": meta.get("warning", ""),
+                }
+            )
+        return results

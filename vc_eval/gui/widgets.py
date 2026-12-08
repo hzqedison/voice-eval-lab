@@ -919,6 +919,25 @@ class MultiAudioDropList(QFrame):
         if added:
             self.changed.emit()
 
+    def add_named_items(self, entries: List[Tuple[str, str]]) -> None:
+        """Append pre-labeled `(file_path, display_name)` audio entries while deduplicating paths."""
+        existing = {str(Path(p).resolve()) for p in self._paths}
+        added = False
+        for raw_path, display_name in entries:
+            p = Path(raw_path)
+            if not p.is_file() or p.suffix.lower() not in AUDIO_EXTS:
+                continue
+            res = str(p.resolve())
+            if res in existing:
+                continue
+            existing.add(res)
+            self._paths.append(res)
+            self._append_row(res, (display_name or p.stem).strip() or p.stem)
+            added = True
+        self._sync_count()
+        if added:
+            self.changed.emit()
+
     def _append_row(self, path: str, display_name: str) -> None:
         row = self.table.rowCount()
         self.table.insertRow(row)

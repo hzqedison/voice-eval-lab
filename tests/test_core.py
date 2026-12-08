@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.30.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.30.0")
+        # 1. Version 0.31.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.31.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.30.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.30.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.31.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.31.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -2727,6 +2727,7 @@ class TestVCEvalCore(unittest.TestCase):
                     win.tab_wizard.cmb_rec_mic,
                     win.tab_wizard.cmb_play_dev,
                     win.tab_wizard.cmb_rec_dev,
+                    win.tab_wizard.cmb_rec_dev_2,
                     win.tab_wizard.cmb_web_lang,
                     win.cmb_ui_lang,
                 }
@@ -2768,7 +2769,7 @@ class TestVCEvalCore(unittest.TestCase):
                                 if txt and "\n" not in txt:
                                     need = w.fontMetrics().horizontalAdvance(txt.replace("&&", "&")) + 8
                                     self.assertLessEqual(need, w.width() + 2, f"Clipped button in {lang}: {txt}")
-                            elif lang == "en" and isinstance(w, QComboBox) and w not in dev_combos:
+                            elif lang == "en" and isinstance(w, QComboBox) and w not in dev_combos and not w.property("_vc_is_audio_dev"):
                                 self.assertFalse(cjk_re.search(w.currentText() or ""))
                             elif isinstance(w, QTableWidget):
                                 for c in range(w.columnCount()):
@@ -3004,6 +3005,183 @@ class TestVCEvalCore(unittest.TestCase):
                 win.close()
         finally:
             i18n_mod.set_ui_language(prev_ui)
+
+    def test_v0310_beginner_wizard_multimic_and_compare_handoff(self) -> None:
+        """v0.31.0: Synchronized multi-loopback, LiveMultiMicSession, beginner Wizard & 1-click Compare handoff."""
+        import copy
+        import sys
+        import tempfile
+        import types
+        from pathlib import Path
+        from unittest import mock
+
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        import vc_eval.capture as cap_mod
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        sr = 48000
+        dur = 0.6
+        t = np.arange(int(dur * sr), dtype=np.float32) / float(sr)
+        speech_burst = (0.30 * np.sin(2.0 * np.pi * 240.0 * t) * (0.5 + 0.5 * np.sin(2.0 * np.pi * 6.0 * t))).astype(np.float32)
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            td = Path(tmp_str)
+            src_wav = td / "src.wav"
+            sf.write(str(src_wav), speech_burst, sr, subtype="PCM_16")
+
+            fake_devs = {
+                "inputs": [
+                    {"index": 0, "name": "Real Mic", "hostapi": "Windows WASAPI", "channels": 1, "is_virtual": False},
+                    {"index": 1, "name": "Voicemod Virtual Audio", "hostapi": "Windows WASAPI", "channels": 2, "is_virtual": True},
+                    {"index": 2, "name": "VoiceWave Mic Virtual", "hostapi": "Windows WASAPI", "channels": 2, "is_virtual": True},
+                ],
+                "outputs": [
+                    {"index": 3, "name": "CABLE Input (VB-Audio)", "hostapi": "Windows WASAPI", "channels": 2, "is_virtual": True},
+                ],
+            }
+
+            class _FakeInStream:
+                def __init__(self, device=0, samplerate=48000, channels=1, dtype="float32", callback=None):
+                    self.device = int(device)
+                    self.samplerate = samplerate
+                    self.channels = int(channels)
+                    self.callback = callback
+                    self._pos = 0
+
+                def __enter__(self):
+                    if self.callback is not None:
+                        amp = 0.35 if self.device == 0 else (0.28 if self.device == 1 else 0.0)
+                        blk = (amp * speech_burst[:4096]).reshape(-1, 1)
+                        if self.channels > 1:
+                            blk = np.repeat(blk, self.channels, axis=1)
+                        self.callback(blk, len(blk), None, None)
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, need):
+                    total = np.concatenate([np.zeros(int(0.55 * sr), dtype=np.float32), speech_burst, np.zeros(int(1.6 * sr), dtype=np.float32)])
+                    end = min(len(total), self._pos + int(need))
+                    seg = total[self._pos : end]
+                    if len(seg) < int(need):
+                        seg = np.pad(seg, (0, int(need) - len(seg)))
+                    self._pos += int(need)
+                    col = seg.reshape(-1, 1)
+                    if self.channels > 1:
+                        col = np.repeat(col, self.channels, axis=1)
+                    return col, False
+
+            class _FakeOutStream:
+                def __init__(self, device=0, samplerate=48000, channels=2, dtype="float32"):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def write(self, data):
+                    return None
+
+            fake_sd = types.ModuleType("sounddevice")
+            fake_sd.InputStream = _FakeInStream
+            fake_sd.OutputStream = _FakeOutStream
+            fake_sd.check_input_settings = lambda **kw: None
+            fake_sd.check_output_settings = lambda **kw: None
+
+            def _fake_resolve(spec, kind):
+                idx = int(spec)
+                pool = fake_devs["inputs" if kind == "input" else "outputs"]
+                for item in pool:
+                    if item["index"] == idx:
+                        return idx, item
+                raise ValueError(idx)
+
+            with (
+                mock.patch.dict(sys.modules, {"sounddevice": fake_sd}),
+                mock.patch.object(cap_mod, "list_audio_devices", return_value=fake_devs),
+                mock.patch.object(cap_mod, "resolve_device_index", side_effect=_fake_resolve),
+            ):
+                # 1. run_multi_loopback_clip records 2 virtual mics in one playback pass
+                multi_out = cap_mod.run_multi_loopback_clip(src_wav, play_dev=3, rec_devices=[1, 2], sr=sr)
+                self.assertEqual(len(multi_out), 2)
+                for wav_out, meta in multi_out:
+                    self.assertGreater(len(wav_out), int(0.5 * sr))
+                    self.assertGreaterEqual(meta["envelope_corr"], 0.70)
+                    self.assertIn("latency_ms", meta)
+
+                # 2. LiveMultiMicSession records Source + 2 VC tracks sample-aligned & flags silent track
+                sess = cap_mod.LiveMultiMicSession(
+                    [("Source Ref", 0, True), ("Voicemod", 1, False), ("VoiceWave", 2, False)],
+                    sr=sr,
+                )
+                sess.start()
+                self.assertTrue(sess.is_running)
+                live_res = sess.stop_and_save(td / "live_sess", clip_stem="take_01")
+                self.assertFalse(sess.is_running)
+                self.assertTrue(Path(live_res["source_path"]).is_file())
+                self.assertEqual(len(live_res["vc_dirs"]), 2)
+                durs = {tr_i["name"]: tr_i["duration_sec"] for tr_i in live_res["tracks"]}
+                self.assertEqual(len(set(durs.values())), 1)
+                silent_map = {tr_i["name"]: tr_i["silent"] for tr_i in live_res["tracks"]}
+                self.assertFalse(silent_map["Source Ref"])
+                self.assertFalse(silent_map["Voicemod"])
+                self.assertTrue(silent_map["VoiceWave"])
+
+            # 3. Beginner Wizard UI, Step 2 Dual Mode & 1-Click Send to CompareTab
+            app = QApplication.instance() or QApplication([])
+            prev_ui = get_ui_language()
+            try:
+                set_ui_language("zh")
+                cfg = copy.deepcopy(self.cfg)
+                cfg.setdefault("runtime", {})["ui_language"] = "zh"
+                win = gui_mod.VCEvalMainWindow(cfg, initial_page=5)
+                wiz = win.tab_wizard
+                win.resize(1340, 820)
+                win.show()
+                app.processEvents()
+
+                # Step 1 advanced section starts collapsed; quick-skip jumps to Step 2 Mode A
+                self.assertFalse(wiz.sec_s1_adv.body.isVisible())
+                wiz.btn_skip_to_live.click()
+                app.processEvents()
+                self.assertEqual(wiz.step_stack.currentIndex(), 1)
+                self.assertEqual(wiz.cap_mode_stack.currentIndex(), 0)
+
+                # Step 2 Mode B works cleanly & tbl_captured has 6 columns including Play button
+                wiz._set_capture_mode(1)
+                app.processEvents()
+                self.assertEqual(wiz.cap_mode_stack.currentIndex(), 1)
+                self.assertEqual(wiz.tbl_captured.columnCount(), 6)
+
+                # Register live source + 2 product folders & verify Step 3 -> CompareTab handoff
+                wiz._live_source_dir = Path(live_res["source_dir"])
+                for vc in live_res["vc_dirs"]:
+                    wiz._register_captured_system(vc["name"], vc["dir"], 1, f"0ms · {vc['active_rms_db']:.1f} dBFS")
+                wiz.chk_auto_start_batch.setChecked(False)
+                wiz._goto_step(2)
+                app.processEvents()
+
+                self.assertEqual(wiz.cmb_cmp_clip.currentData(), "take_01")
+                wiz.btn_go_compare.click()
+                app.processEvents()
+
+                self.assertEqual(win.stack.currentIndex(), 0)
+                cmp_t = win.tab_compare
+                self.assertEqual(cmp_t.current_mode, 1)
+                self.assertEqual(Path(cmp_t.source_card.file_path).resolve(), Path(live_res["source_path"]).resolve())
+                loaded_names = [nm for _p, nm in cmp_t.vc_list.get_items()]
+                self.assertEqual(loaded_names, ["Voicemod", "VoiceWave"])
+
+                win.player_bar.stop()
+                win.close()
+            finally:
+                set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":
