@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.12.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.12.0")
+        # 1. Version 0.13.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.13.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.12.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.12.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.13.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.13.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -938,10 +938,10 @@ class TestVCEvalCore(unittest.TestCase):
         chart.show_all_samples()
         self.assertTrue(all(chart._series_artists[k]["visible"] for k in ("Source", "PlanA", "CompB")))
 
-        # 4. Hover readout formats live timestamp + MidHNR/Smear/UTMOS
+        # 4. Hover readout formats live millisecond timestamp + MidHNR/Smear/UTMOS
         chart._update_hover_readout(6.25, focus_name="PlanA")
         txt = chart.lbl_hover_info.text()
-        self.assertIn("00:06.2s", txt)
+        self.assertIn("00:06.250", txt)
         self.assertIn("PlanA", txt)
         self.assertIn("MidHNR -4.6 dB", txt)
         chart.close()
@@ -992,6 +992,62 @@ class TestVCEvalCore(unittest.TestCase):
                     os.environ[k] = val
                 else:
                     os.environ.pop(k, None)
+
+    def test_v0130_millisecond_playhead_timeline_sync(self):
+        """v0.13.0: Bottom player bar & 3-track timeline share exact 0..dur X-axis and MM:SS.mmm playhead."""
+        import copy
+        from PySide6.QtWidgets import QApplication
+        from vc_eval.gui.widgets import _fmt_ms
+        from vc_eval.gui.debug_charts import TimelineChartWidget, _fmt_tl_sec
+        from gui_app import VCEvalMainWindow
+
+        app = QApplication.instance() or QApplication([])
+
+        self.assertEqual(_fmt_ms(6245), "00:06.245")
+        self.assertEqual(_fmt_tl_sec(6.25), "00:06.250")
+
+        chart = TimelineChartWidget()
+        dur_sec = 21.35
+        sample_path = str(ROOT / "dummy_sample_a.wav")
+        rec = _make_sample("PlanA", 3.5, 0.0)
+        rec.path = sample_path
+        rec.dsp["duration_sec"] = dur_sec
+        rec.timelines = {
+            "utmos": [
+                {"start": 0.0, "end": 4.0, "score": 3.8},
+                {"start": 18.0, "end": dur_sec, "score": 2.4},
+            ],
+            "clarity": [
+                {"start": 0.0, "end": 0.5, "score": 3.5, "mid_hnr": -2.5, "smear_pct": 12.0},
+                {"start": 20.5, "end": dur_sec, "score": 2.1, "mid_hnr": -5.5, "smear_pct": 42.0},
+            ],
+            "timbre": [
+                {"start": 0.0, "end": 4.0, "sim": 0.85},
+                {"start": 18.0, "end": dur_sec, "sim": 0.78},
+            ],
+        }
+        chart.plot_timelines([rec])
+        app.processEvents()
+        self.assertEqual(len(chart._play_markers), 3)
+        self.assertEqual(chart._axes[0].get_xlim(), (0.0, dur_sec))
+
+        chart.set_playhead_position(sample_path, 6245, 21350)
+        for pm in chart._play_markers:
+            self.assertAlmostEqual(float(pm.get_xdata()[0]), 6.245, places=3)
+            self.assertTrue(pm.get_visible())
+        txt = chart.lbl_hover_info.text()
+        self.assertIn("00:06.245", txt)
+        self.assertIn("00:21.350", txt)
+        chart.close()
+
+        cfg_copy = copy.deepcopy(self.cfg)
+        cfg_copy.setdefault("runtime", {})["ui_language"] = "zh"
+        win = VCEvalMainWindow(cfg_copy, initial_page=0)
+        win.tab_compare.timeline_widget.plot_timelines([rec])
+        win.player_bar.position_updated.emit(sample_path, 6245, 21350)
+        app.processEvents()
+        self.assertAlmostEqual(win.tab_compare.timeline_widget._playhead_sec, 6.245, places=3)
+        win.close()
 
 
 if __name__ == "__main__":

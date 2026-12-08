@@ -7,7 +7,7 @@ from typing import List, Optional, Tuple
 
 import matplotlib
 import numpy as np
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -49,8 +49,26 @@ GOOGLE_PALETTE = ["#1A73E8", "#1E8E3E", "#F9AB00", "#D93025", "#9334E6", "#00897
 
 
 def _fmt_ms(ms: int) -> str:
-    sec = max(0, ms // 1000)
-    return f"{sec // 60:02d}:{sec % 60:02d}"
+    m_tot = max(0, int(ms))
+    sec = m_tot // 1000
+    rem_ms = m_tot % 1000
+    return f"{sec // 60:02d}:{sec % 60:02d}.{rem_ms:03d}"
+
+
+class _ClickSeekSlider(QSlider):
+    """Horizontal slider that jumps straight to the exact clicked millisecond on left-click."""
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton and self.maximum() > self.minimum():
+            ratio = max(0.0, min(1.0, float(event.position().x()) / max(1.0, float(self.width()))))
+            val = int(round(self.minimum() + ratio * (self.maximum() - self.minimum())))
+            self.setValue(val)
+            self.sliderPressed.emit()
+            self.sliderMoved.emit(val)
+            self.sliderReleased.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
 
 class CollapsibleSection(QFrame):
@@ -99,7 +117,9 @@ class CollapsibleSection(QFrame):
 
 
 class AudioPlayerBar(QFrame):
-    """Minimal 46px bottom audition bar with click-to-seek and equal-loudness blind-audition matching."""
+    """Minimal 46px bottom audition bar with millisecond-precision sync and equal-loudness blind matching."""
+
+    position_updated = Signal(str, int, int)  # (resolved_path, pos_ms, dur_ms)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -114,6 +134,9 @@ class AudioPlayerBar(QFrame):
         self._current_path: Optional[str] = None
         self._pending_seek_ms: int = 0
         self._loudness_db_cache: dict[str, float] = {}
+        self._sync_timer = QTimer(self)
+        self._sync_timer.setInterval(50)
+        self._sync_timer.timeout.connect(self._poll_playhead)
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 6, 14, 6)
@@ -131,11 +154,12 @@ class AudioPlayerBar(QFrame):
 
         self.lbl_now = QLabel(tr("player.idle"))
         self.lbl_now.setObjectName("SubHint")
-        self.lbl_now.setMinimumWidth(190)
+        self.lbl_now.setMinimumWidth(175)
 
-        self.slider = QSlider(Qt.Horizontal)
+        self.slider = _ClickSeekSlider(Qt.Horizontal)
         self.slider.setRange(0, 0)
         self.slider.sliderPressed.connect(lambda: setattr(self, "_seeking", True))
+        self.slider.sliderMoved.connect(self._on_seek_moved)
         self.slider.sliderReleased.connect(self._on_seek_release)
 
         self.chk_norm = QCheckBox(tr("player.equal_loudness"))
@@ -143,9 +167,10 @@ class AudioPlayerBar(QFrame):
         self.chk_norm.setToolTip(tr("player.equal_loudness_tip"))
         self.chk_norm.stateChanged.connect(self._apply_volume_for_current)
 
-        self.lbl_time = QLabel("00:00 / 00:00")
+        self.lbl_time = QLabel("00:00.000 / 00:00.000")
         self.lbl_time.setObjectName("SubHint")
-        self.lbl_time.setFixedWidth(88)
+        self.lbl_time.setFixedWidth(152)
+        self.lbl_time.setStyleSheet("font-family: Consolas, Menlo, monospace; color: #5F6368;")
         self.lbl_time.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
         lay.addWidget(self.btn_toggle)
@@ -217,9 +242,10 @@ class AudioPlayerBar(QFrame):
         self.player.play()
         if self._pending_seek_ms > 0:
             self.player.setPosition(self._pending_seek_ms)
-        sec_hint = f" · {int(start_sec)}s" if start_sec > 0.1 else ""
+        sec_hint = f" · {_fmt_ms(self._pending_seek_ms)}" if self._pending_seek_ms > 10 else ""
         self.lbl_now.setText(tr("player.now", label=label or p.name, sec=sec_hint))
         self.lbl_now.setStyleSheet("color: #1A73E8; font-weight: 600;")
+        self.position_updated.emit(self._current_path, self._pending_seek_ms, int(self.player.duration()))
 
     def toggle_play(self) -> None:
         if self.player.playbackState() == QMediaPlayer.PlayingState:
@@ -228,29 +254,61 @@ class AudioPlayerBar(QFrame):
             self.player.play()
 
     def stop(self) -> None:
+        self._sync_timer.stop()
         self.player.stop()
         self.btn_toggle.setText(tr("player.play"))
+        if self._current_path:
+            self.position_updated.emit(self._current_path, 0, int(self.player.duration()))
+
+    def _poll_playhead(self) -> None:
+        if not self._current_path:
+            return
+        pos = int(self.player.position())
+        dur = int(self.player.duration())
+        if not self._seeking:
+            self.slider.setValue(pos)
+            self.lbl_time.setText(f"{_fmt_ms(pos)} / {_fmt_ms(dur)}")
+            self.position_updated.emit(self._current_path, pos, dur)
+
+    def _on_seek_moved(self, val: int) -> None:
+        dur = int(self.player.duration())
+        self.lbl_time.setText(f"{_fmt_ms(val)} / {_fmt_ms(dur)}")
+        if self._current_path:
+            self.position_updated.emit(self._current_path, int(val), dur)
 
     def _on_seek_release(self) -> None:
         self._seeking = False
-        self.player.setPosition(self.slider.value())
+        val = int(self.slider.value())
+        self.player.setPosition(val)
+        if self._current_path:
+            self.position_updated.emit(self._current_path, val, int(self.player.duration()))
 
     def _on_pos(self, pos: int) -> None:
         if not self._seeking:
             self.slider.setValue(pos)
-        dur = self.player.duration()
+        dur = int(self.player.duration())
         self.lbl_time.setText(f"{_fmt_ms(pos)} / {_fmt_ms(dur)}")
+        if self._current_path and not self._seeking:
+            self.position_updated.emit(self._current_path, int(pos), dur)
 
     def _on_dur(self, dur: int) -> None:
         self.slider.setRange(0, max(0, dur))
         if self._pending_seek_ms > 0 and dur > 0:
-            target = min(self._pending_seek_ms, max(0, dur - 200))
+            target = min(self._pending_seek_ms, max(0, dur - 20))
             self._pending_seek_ms = 0
             self.player.setPosition(target)
-        self.lbl_time.setText(f"{_fmt_ms(self.player.position())} / {_fmt_ms(dur)}")
+        pos = int(self.player.position())
+        self.lbl_time.setText(f"{_fmt_ms(pos)} / {_fmt_ms(dur)}")
+        if self._current_path:
+            self.position_updated.emit(self._current_path, pos, int(dur))
 
     def _on_state(self, state) -> None:
-        self.btn_toggle.setText(tr("player.pause") if state == QMediaPlayer.PlayingState else tr("player.play"))
+        playing = state == QMediaPlayer.PlayingState
+        self.btn_toggle.setText(tr("player.pause") if playing else tr("player.play"))
+        if playing:
+            self._sync_timer.start()
+        else:
+            self._sync_timer.stop()
 
 
 class SingleAudioDropCard(QFrame):

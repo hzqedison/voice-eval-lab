@@ -8,6 +8,15 @@
 
 ---
 
+## [v0.13.0] - 2026-12-08
+
+### Added
+- **DAW-Grade Millisecond Playhead Sync (`vc_eval/gui/widgets.py`, `vc_eval/gui/debug_charts.py`, `gui_app.py`)**:
+  - Upgraded the bottom audition bar to millisecond time readout (`MM:SS.mmm`), added direct click-to-seek slider navigation, and added a 50ms high-frequency `position_updated` telemetry stream.
+  - Synchronized the 3-track timeline's blue playhead line and readout bar in real time with audio playback and slider scrubbing, locked X-axis bounds cleanly to `[0.0, duration_sec]`, removed the hidden `-0.8s` click offset so clicking plays at the exact clicked millisecond, and improved dark-text contrast on focused colored sample pills.
+
+---
+
 ## [v0.12.0] - 2026-12-08
 
 ### Fixed

@@ -259,6 +259,7 @@ class VCEvalMainWindow(QMainWindow):
         # Cross-page wiring
         self.tab_compare.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_compare.seek_play_requested.connect(self.player_bar.play_file)
+        self.player_bar.position_updated.connect(self.tab_compare.timeline_widget.set_playhead_position)
         self.tab_blind.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_wizard.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_wizard.send_to_batch_requested.connect(self._on_wizard_send_to_batch)

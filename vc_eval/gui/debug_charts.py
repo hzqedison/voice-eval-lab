@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import librosa
@@ -24,8 +25,10 @@ plt.rcParams["axes.unicode_minus"] = False
 
 
 def _fmt_tl_sec(sec: float) -> str:
-    s = max(0.0, float(sec))
-    return f"{int(s // 60):02d}:{s % 60:04.1f}s"
+    ms_tot = max(0, int(round(float(sec) * 1000.0)))
+    s = ms_tot // 1000
+    rem = ms_tot % 1000
+    return f"{s // 60:02d}:{s % 60:02d}.{rem:03d}"
 
 
 class _SamplePill(QPushButton):
@@ -68,7 +71,7 @@ class _SamplePill(QPushButton):
             )
         elif self._focused:
             self.setStyleSheet(
-                f"QPushButton{{background:#E8F0FE;color:{self.color};border:2px solid {self.color};"
+                f"QPushButton{{background:#EEF4FF;color:#202124;border:2.2px solid {self.color};"
                 "border-radius:13px;padding:2px 10px;font-size:11.5px;font-weight:700;}}"
             )
         else:
@@ -115,6 +118,9 @@ class TimelineChartWidget(QWidget):
         self._pill_hovered_name: Optional[str] = None
         self._chart_hovered_name: Optional[str] = None
         self._last_hover_sec: Optional[float] = None
+        self._playhead_sec: Optional[float] = None
+        self._playhead_dur_sec: Optional[float] = None
+        self._playhead_name: Optional[str] = None
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
@@ -183,6 +189,9 @@ class TimelineChartWidget(QWidget):
         self._pill_hovered_name = None
         self._chart_hovered_name = None
         self._last_hover_sec = None
+        self._playhead_sec = None
+        self._playhead_dur_sec = None
+        self._playhead_name = None
         self._clear_pills()
         self.lbl_hover_info.setText(tr("tl.hover_idle"))
         self.fig.clear()
@@ -199,6 +208,9 @@ class TimelineChartWidget(QWidget):
         self._pill_hovered_name = None
         self._chart_hovered_name = None
         self._last_hover_sec = None
+        self._playhead_sec = None
+        self._playhead_dur_sec = None
+        self._playhead_name = None
         self._clear_pills()
         self.lbl_hover_info.setText(tr("tl.hover_idle"))
 
@@ -322,6 +334,15 @@ class TimelineChartWidget(QWidget):
         ax1.set_ylim(1.0, 5.0)
         if not has_ut:
             ax1.text(0.5, 0.5, tr("tl.utmos_disabled"), ha="center", va="center", transform=ax1.transAxes, color="#80868B")
+
+        max_pt_end = 0.0
+        for r in results:
+            max_pt_end = max(max_pt_end, float((r.dsp or {}).get("duration_sec") or 0.0))
+            for tl_key in ("utmos", "clarity", "timbre"):
+                pts = r.timelines.get(tl_key) or []
+                if pts:
+                    max_pt_end = max(max_pt_end, float(pts[-1].get("end", 0.0)))
+        ax1.set_xlim(0.0, max(1.0, max_pt_end))
 
         ax_cl.set_title(tr("tl.clarity_title"), fontsize=9.1, fontweight="bold", color="#202124", loc="left")
         ax_cl.set_ylabel(tr("tl.clarity_ylabel"), fontsize=8.5, color="#5F6368")
@@ -458,11 +479,56 @@ class TimelineChartWidget(QWidget):
             parts.append(f"{'音色' if is_zh else 'Timbre'} {sp_p[1]:.3f}")
 
         detail = " · ".join(parts) if parts else ("暂无数据点" if is_zh else "No sample point")
-        self.lbl_hover_info.setText(f"{_fmt_tl_sec(x_sec)}  |  {target}:  {detail}")
+        if self._playhead_sec is not None and abs(x_sec - self._playhead_sec) < 1e-4:
+            dur_str = f" / {_fmt_tl_sec(self._playhead_dur_sec)}" if (self._playhead_dur_sec and self._playhead_dur_sec > 0) else ""
+            prefix = f"▶ {_fmt_tl_sec(x_sec)}{dur_str}"
+        else:
+            prefix = _fmt_tl_sec(x_sec)
+        self.lbl_hover_info.setText(f"{prefix}  |  {target}:  {detail}")
         self.lbl_hover_info.setStyleSheet(
-            f"background:#E8F0FE;color:#202124;border:1px solid {info['color']};"
+            f"background:#EEF4FF;color:#202124;border:1px solid {info['color']};"
             "border-radius:6px;padding:0px 10px;font-size:11.5px;font-weight:600;"
+            "font-family:Consolas, Menlo, 'Microsoft YaHei', sans-serif;"
         )
+
+    def set_playhead_position(self, path: str, pos_ms: int, dur_ms: int) -> None:
+        """Synchronize the 3-track blue playhead line and readout directly from AudioPlayerBar at ms granularity."""
+        if not self._axes or not self._series_artists:
+            return
+        sec = max(0.0, float(pos_ms) / 1000.0)
+        dur_sec = max(0.0, float(dur_ms) / 1000.0) if dur_ms > 0 else None
+        self._playhead_sec = sec
+        self._playhead_dur_sec = dur_sec
+
+        res_p = ""
+        try:
+            res_p = str(Path(path).resolve()) if path else ""
+        except Exception:
+            res_p = str(path or "")
+
+        matched_name: Optional[str] = None
+        for name, info in self._series_artists.items():
+            try:
+                cand_p = str(Path(str(info["path"])).resolve())
+            except Exception:
+                cand_p = str(info["path"])
+            if res_p and cand_p == res_p:
+                matched_name = name
+                break
+        if matched_name:
+            self._playhead_name = matched_name
+            if self.cmb_play_target.currentText() != matched_name:
+                self._select_play_target_by_name(matched_name)
+
+        for pm in self._play_markers:
+            pm.set_xdata([sec, sec])
+            pm.set_visible(True)
+
+        if self._last_hover_sec is None:
+            self._update_hover_readout(sec, focus_name=self._active_focus_name() or self._playhead_name)
+
+        if self.isVisible():
+            self.canvas.draw_idle()
 
     def _on_mouse_move(self, event) -> None:
         if not self._axes or event.inaxes not in self._axes or event.xdata is None:
@@ -517,17 +583,21 @@ class TimelineChartWidget(QWidget):
         self._chart_hovered_name = None
         for ch in self._crosshairs:
             ch.set_visible(False)
-        self.lbl_hover_info.setText(tr("tl.hover_idle"))
-        self.lbl_hover_info.setStyleSheet(
-            "background:#F8F9FA;color:#5F6368;border:1px solid #E8EAED;border-radius:6px;"
-            "padding:0px 10px;font-size:11.5px;"
-        )
+        if self._playhead_sec is not None:
+            self._update_hover_readout(self._playhead_sec, focus_name=self._playhead_name)
+        else:
+            self.lbl_hover_info.setText(tr("tl.hover_idle"))
+            self.lbl_hover_info.setStyleSheet(
+                "background:#F8F9FA;color:#5F6368;border:1px solid #E8EAED;border-radius:6px;"
+                "padding:0px 10px;font-size:11.5px;"
+            )
         self._apply_visual_state()
 
     def _on_click(self, event) -> None:
         if event.xdata is None or not self._results or event.inaxes not in self._axes:
             return
         click_sec = max(0.0, float(event.xdata))
+        self._playhead_sec = click_sec
         for pm in self._play_markers:
             pm.set_xdata([click_sec, click_sec])
             pm.set_visible(True)
@@ -543,9 +613,8 @@ class TimelineChartWidget(QWidget):
             return
         path = self.cmb_play_target.itemData(idx)
         name = self.cmb_play_target.itemText(idx)
-        sec = max(0.0, click_sec - 0.8)  # Lead 0.8s before the clicked dip for context
         if path:
-            self.seek_play_requested.emit(str(path), str(name), sec)
+            self.seek_play_requested.emit(str(path), str(name), click_sec)
 
 
 class SpectrogramCompareWidget(QWidget):
