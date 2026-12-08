@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.19.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.19.0")
+        # 1. Version 0.20.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.20.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.19.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.19.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.20.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.20.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1655,6 +1655,82 @@ class TestVCEvalCore(unittest.TestCase):
             tab.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0200_fair_source_baseline_and_bandwidth_guard(self) -> None:
+        """v0.20.0: Unified Source-vs-VC rulers & HF bandwidth/MidHNR/boom guards prevent muffled VC > Source inversion."""
+        sw = self.cfg.get("sub_weights", {})
+        self.assertEqual(sw.get("g1_authenticity"), 0.06)
+        g1_sum = sum(float(sw[k]) for k in ("g1_utmos", "g1_scoreq", "g1_nisqa_tts", "g1_audiobox", "g1_authenticity"))
+        self.assertAlmostEqual(g1_sum, 1.0, places=4)
+
+        src = _make_sample("SourceCleanMic", 3.9, 0.0, is_source=True)
+        src.asr_text = "今天天气不错我们一起测试语音"
+        src.raw_metrics.pop("asr_cer", None)
+        src.raw_metrics.update({
+            "utmosv2_mos": 2.96,
+            "utmosv2_p20": 2.53,
+            "nisqa_mos": 4.60,
+            "nisqa_tts_mos": 4.07,
+            "aes_pq": 7.31,
+            "aes_ce": 4.97,
+            "scoreq_mos": 3.23,
+            "scoreq_p20": 3.19,
+            "auth_real_prob": 0.91,
+            "auth_real_p20": 1.0,
+            "dns_sig": 3.72,
+            "dns_bak": 4.05,
+            "squim_stoi": 0.992,
+            "squim_pesq": 3.21,
+            "squim_sisdr": 20.88,
+            "emotion_consistency": 0.81,
+        })
+        src.dsp.update({
+            "effective_bw98_hz": 7523.0,
+            "mid_hnr_db": 2.03,
+            "wet_smear_pct": 17.1,
+            "band_low_60_300_pct": 35.8,
+        })
+
+        # Over-denoised / narrowband VC: higher raw noise-gate metrics + 100% auth_real_prob + 0.0 CER
+        vc = _make_sample("MuffledNoiseGatedVC", 3.9, 0.0, is_source=False)
+        vc.asr_text = "今天天气不错我们一起测试语音"
+        vc.raw_metrics.update({
+            "utmosv2_mos": 2.48,
+            "utmosv2_p20": 1.97,
+            "nisqa_mos": 4.85,
+            "nisqa_tts_mos": 4.11,
+            "aes_pq": 7.46,
+            "aes_ce": 5.32,
+            "scoreq_mos": 3.18,
+            "scoreq_p20": 3.00,
+            "auth_real_prob": 1.0,
+            "auth_real_p20": 1.0,
+            "dns_sig": 3.79,
+            "dns_bak": 4.18,
+            "squim_stoi": 0.996,
+            "squim_pesq": 3.69,
+            "squim_sisdr": 23.46,
+            "asr_cer": 0.0,
+            "asr_ref_mode": "source_asr",
+            "src_speaker_sim": 0.07,
+            "emotion_src_sim": 0.88,
+            "emotion_consistency": 0.78,
+            "prosody_f0_corr": 0.61,
+            "prosody_energy_corr": 0.94,
+        })
+        vc.dsp.update({
+            "effective_bw98_hz": 3680.0,
+            "mid_hnr_db": -1.02,
+            "wet_smear_pct": 11.7,
+            "band_low_60_300_pct": 71.2,
+        })
+
+        compute_scores(src, self.cfg)
+        compute_scores(vc, self.cfg)
+        self.assertGreater(src.total_score, vc.total_score)
+        self.assertGreater(src.dim_scores["intelligibility"], vc.dim_scores["intelligibility"])
+        self.assertGreater(src.dim_scores["acoustic"], vc.dim_scores["acoustic"])
+        self.assertGreaterEqual(src.engine_scores["emotion"], 4.5)
 
 
 if __name__ == "__main__":

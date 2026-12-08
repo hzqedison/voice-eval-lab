@@ -35,7 +35,7 @@ class AuthenticityPlugin(BaseEnginePlugin):
                 header="AI拟真",
                 group="naturalness",
                 sub_weight_key="g1_authenticity",
-                default_sub_weight=0.16,
+                default_sub_weight=0.06,
                 tooltip="MelodyMachine Wav2Vec2 语音真伪鉴别模型：检测声码器机械感、合成味与局部伪影（100% 为纯真人听感）。",
             ),
         ),

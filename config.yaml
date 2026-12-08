@@ -32,12 +32,12 @@ weights:
 
 # 组内多项目融合子权重
 sub_weights:
-  # G1 自然度组（5 方交叉印证）
-  g1_utmos: 0.28
-  g1_scoreq: 0.20
-  g1_nisqa_tts: 0.18
-  g1_audiobox: 0.18
-  g1_authenticity: 0.16
+  # G1 自然度组（5 方交叉印证；AI 拟真作为轻量辅助参考与告警，防止对中文实时变声过饱和刷分）
+  g1_utmos: 0.32
+  g1_scoreq: 0.24
+  g1_nisqa_tts: 0.19
+  g1_audiobox: 0.19
+  g1_authenticity: 0.06
   # G2 声学与抗噪组（3 方语言无关交叉印证）
   g2_nisqa: 0.40
   g2_dnsmos: 0.35

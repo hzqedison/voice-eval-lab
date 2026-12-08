@@ -44,8 +44,8 @@ GRADE_BANDS = [
 
 METRIC_TOOLTIPS: Dict[str, str] = {
     "自然度": "自然度与听感（30%）：融合 UTMOSv2 + NISQA-TTS + Meta Audiobox + AI拟真 + SCOREQ，越高越像真人、AI 合成味越少。",
-    "声学": "声学重建与抗噪（30%）：融合 NISQA v2 + 微软 DNSMOS + SQUIM，衡量去闷罐、防卡顿断层与背景洁净度（语言无关）。",
-    "清晰": "清晰度与不吞字（20%）：中文看 Paraformer CER，海外语种看 Whisper WER/CER；无文案时回退 DNSMOS SIG + SQUIM STOI。",
+    "声学": "声学重建与抗噪（30%）：融合 NISQA v2 + 微软 DNSMOS + SQUIM，并叠加高频带宽截断、MidHNR 发糊、低频淤积与湿糊涂抹惩罚（杜绝过度降噪砍高频刷分）。",
+    "清晰": "清晰度与不吞字（20%）：统一采用 0.60×ASR 准确率 (中文 CER/海外 WER) + 0.40×声学清脆度 (SIG/STOI/MidHNR)，原声基准与变声采用同一把尺子。",
     "稳定": "稳定/去原声/目标匹配/韵律/情感（20%）：CAM++ + WavLM-SV 跨语声纹稳定性 + 去原声/目标匹配 + F0 语调 + emotion2vec+ 情绪。",
     "综合总分": "4 大能力组加权总分（满分 5.0）：S >= 4.30 | A >= 3.85 | B >= 3.30 | C < 3.30。",
     "UTMOSv2": "东大 VoiceMOS 冠军自然度模型（全段 4s 均匀滑窗确定性均值），越低越有电音/机械味。",
@@ -160,27 +160,58 @@ def compute_scores(
     g1 = _weighted_avg(group_parts["naturalness"])
     g2 = _weighted_avg(group_parts["acoustic"])
 
-    # G3 intelligibility: prefer ASR (zh Paraformer or overseas Whisper); fallback to language-agnostic SIG + STOI
-    g3 = _weighted_avg(group_parts["intelligibility"])
-    if g3 is None:
-        sig_5 = _clip(float(m["dns_sig"])) if m.get("dns_sig") is not None else None
-        stoi_5 = _scale_to_5(float(m["squim_stoi"]), 0.55, 1.0) if m.get("squim_stoi") is not None else None
-        g3 = _weighted_avg([(0.55, sig_5), (0.45, stoi_5)])
+    # G3 intelligibility: unify ASR accuracy (0.60) with acoustic vocal clarity SIG/STOI/MidHNR (0.40)
+    asr_g3 = _weighted_avg(group_parts["intelligibility"])
+    if (
+        asr_g3 is None
+        and result.is_source
+        and bool((result.asr_text or "").strip())
+        and m.get("asr_cer") is None
+        and m.get("whisper_err") is None
+    ):
+        asr_g3 = 5.0
 
-    # G4 stability: combine campp (self-consistency + deid) + prosody + emotion dynamically
+    sig_raw = m.get("dns_sig") if m.get("dns_sig") is not None else m.get("dnsmos_sig")
+    sig_5 = _clip(float(sig_raw)) if sig_raw is not None else None
+    stoi_5 = _scale_to_5(float(m["squim_stoi"]), 0.55, 1.0) if m.get("squim_stoi") is not None else None
+    midhnr_5 = _scale_to_5(float(mid_hnr), -3.0, 4.0) if mid_hnr is not None else None
+    ac_clarity = _weighted_avg([(0.40, sig_5), (0.35, stoi_5), (0.25, midhnr_5)])
+    if asr_g3 is not None and ac_clarity is not None:
+        g3 = _weighted_avg([(0.60, asr_g3), (0.40, ac_clarity)])
+    else:
+        g3 = asr_g3 if asr_g3 is not None else ac_clarity
+
+    # G4 stability: combine campp + wavlm_sv + prosody + emotion dynamically
     g4 = _weighted_avg(group_parts["stability"])
 
-    # Anti-inflation guard when 0.7-3.5kHz harmonics are smeared ("phlegmy/muddy" vocal articulation)
-    muddy_pen = 0.0
-    if mid_hnr is not None and float(mid_hnr) < -1.0:
-        muddy_pen += min(0.55, (-1.0 - float(mid_hnr)) * 0.14)
-    if wet_pct is not None and float(wet_pct) > 10.0:
-        muddy_pen += min(0.25, (float(wet_pct) - 10.0) * 0.015)
-    if muddy_pen > 0.0:
-        if g1 is not None:
-            g1 = round(float(np.clip(g1 - 0.55 * muddy_pen, 1.0, 5.0)), 4)
-        if g2 is not None:
-            g2 = round(float(np.clip(g2 - 0.85 * muddy_pen, 1.0, 5.0)), 4)
+    # Anti-inflation guards: penalize HF bandwidth cutoff, muddy 0.7-3.5kHz harmonics, low-end boom, & excessive wet smear
+    low_pct = result.dsp.get("band_low_60_300_pct")
+    bw_pen = (
+        min(0.55, (5200.0 - float(bw98)) / 2200.0 * 0.55)
+        if (bw98 is not None and 0 < float(bw98) < 5200.0)
+        else 0.0
+    )
+    mud_pen = (
+        min(0.45, (0.5 - float(mid_hnr)) * 0.14)
+        if (mid_hnr is not None and float(mid_hnr) < 0.5)
+        else 0.0
+    )
+    wet_pen = (
+        min(0.30, (float(wet_pct) - 20.0) * 0.005)
+        if (wet_pct is not None and float(wet_pct) > 20.0)
+        else 0.0
+    )
+    boom_pen = (
+        min(0.25, (float(low_pct) - 58.0) * 0.015)
+        if (low_pct is not None and float(low_pct) > 58.0)
+        else 0.0
+    )
+    g1_pen = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen
+    g2_pen = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen
+    if g1 is not None and g1_pen > 0.0:
+        g1 = round(float(np.clip(g1 - g1_pen, 1.0, 5.0)), 4)
+    if g2 is not None and g2_pen > 0.0:
+        g2 = round(float(np.clip(g2 - g2_pen, 1.0, 5.0)), 4)
 
     result.dim_scores = {
         "naturalness": g1,

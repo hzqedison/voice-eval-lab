@@ -90,7 +90,7 @@ class Emotion2VecPlugin(BaseEnginePlugin):
             s_cons = float(np.clip(1.0 + (s_cons - 1.0) * vitality, 1.0, 5.0))
 
         if result.is_source:
-            return {"emotion": round(s_cons, 4) if s_cons is not None else None}
+            return {"emotion": _weighted_avg([(0.65, 5.0), (0.35, s_cons)]) if s_cons is not None else None}
         return {"emotion": _weighted_avg([(0.65, s_src), (0.35, s_cons)])}
 
     def check_diagnostics(self, result: SampleEvalResult) -> List[str]:

@@ -8,6 +8,16 @@
 
 ---
 
+## [v0.20.0] - 2026-12-08
+
+### Calibrated & Improved
+- **Unified Source-vs-VC Scoring Rulers & Acoustic Fidelity Guards (`vc_eval/scoring.py`, `vc_eval/engines/p11_emotion.py`, `vc_eval/engines/p12_authenticity.py`, `config.yaml`)**:
+  - **Unified G3 Intelligibility Ruler (`0.60 × ASR + 0.40 × Acoustic Clarity`)**: Both Source Reference (when acting as `source_asr` reference in Mode 1) and VC samples are scored on the same `0.60 × ASR + 0.40 × (SIG + STOI + MidHNR)` scale, eliminating the +0.15 phantom bonus where VC samples scored 5.0 while the Source fell back to ~4.25.
+  - **Physics-Grounded Acoustic Fidelity Guards**: Added deterministic anti-inflation guards for narrow HF bandwidth cutoff (`< 5.2 kHz`), muddy mid-band harmonics (`MidHNR < +0.5 dB`), low-end buildup (`60–300 Hz > 58%`), and excessive wet-breath smear (`> 20%`), preventing over-denoised / muffled VC pipelines from outscoring crisp full-band speech solely due to `-100 dBFS` noise-gated pauses.
+  - **Aligned Source Emotion Baseline & Rebalanced `g1_authenticity`**: Source `emotion` score aligns with its self-reference baseline (`0.65 × 5.0 + 0.35 × s_cons`), and `g1_authenticity` weight was tuned to `0.06` (rebalancing G1 to `0.32/0.24/0.19/0.19/0.06`) so English-TTS anti-spoof saturation cannot reward smooth synthetic VC voices over genuine mic recordings.
+
+---
+
 ## [v0.19.0] - 2026-12-08
 
 ### Fixed & Polished
