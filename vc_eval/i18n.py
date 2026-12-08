@@ -3,6 +3,8 @@
 Usage:
     from vc_eval.i18n import (
         tr, get_ui_language, set_ui_language, resolve_ui_language,
+        detect_system_ui_language, detect_system_speech_language, resolve_speech_language,
+        get_system_preferred_languages, match_preferred_language,
         tr_engine_meta, tr_score_col, tr_metric_guide_items,
         localize_diagnostic, localize_diagnostics,
     )
@@ -11,8 +13,11 @@ Usage:
 from __future__ import annotations
 
 import locale
+import os
 import re
-from typing import Dict, List, Tuple
+import subprocess
+import sys
+from typing import Dict, Iterable, List, Optional, Tuple
 
 UI_LANGUAGES: List[Tuple[str, str]] = [
     ("en", "English"),
@@ -21,28 +26,158 @@ UI_LANGUAGES: List[Tuple[str, str]] = [
     ("ko", "한국어"),
 ]
 
+SUPPORTED_UI_LANGUAGES: Tuple[str, ...] = ("en", "zh", "ja", "ko")
+SUPPORTED_SPEECH_LANGUAGES: Tuple[str, ...] = ("zh", "en", "ru", "pt", "es", "ja", "ko")
+CONCRETE_SPEECH_LANGUAGES: Tuple[str, ...] = ("zh", "en", "ru", "pt", "es", "ja", "ko", "global")
+
+_ALIAS_BASE_MAP: Dict[str, str] = {
+    "chinese": "zh",
+    "chs": "zh",
+    "cht": "zh",
+    "zho": "zh",
+    "chi": "zh",
+    "japanese": "ja",
+    "jpn": "ja",
+    "korean": "ko",
+    "kor": "ko",
+    "english": "en",
+    "eng": "en",
+    "russian": "ru",
+    "rus": "ru",
+    "portuguese": "pt",
+    "por": "pt",
+    "spanish": "es",
+    "spa": "es",
+}
+
 _ACTIVE_LANG: str = "en"
 
 
-def detect_system_ui_language() -> str:
+def _normalize_bcp47_base(tag: str) -> str:
+    """Normalize OS locale/BCP-47 tags to canonical base subtag (per RFC 4647 / CLDR)."""
+    raw = str(tag or "").strip()
+    if not raw:
+        return ""
+    raw = raw.split(".", 1)[0].split("@", 1)[0].strip()
+    norm = raw.replace("_", "-").lower()
+    if not norm or norm in ("c", "posix", "root"):
+        return ""
+    if norm in _ALIAS_BASE_MAP:
+        return _ALIAS_BASE_MAP[norm]
+    base = norm.split("-", 1)[0]
+    return _ALIAS_BASE_MAP.get(base, base)
+
+
+def get_system_preferred_languages() -> List[str]:
+    """Return ordered list of user's OS preferred language tags (BCP 47), preserving priority."""
+    tags: List[str] = []
+    seen = set()
+
+    def _add(t: str) -> None:
+        s = str(t or "").strip()
+        if not s or s.lower() in ("c", "posix"):
+            return
+        if s not in seen:
+            seen.add(s)
+            tags.append(s)
+
+    # 1. Qt QLocale (reads Windows Display Languages & macOS AppleLanguages reliably even from .app)
     try:
-        loc = (locale.getlocale()[0] or "").lower()
+        from PySide6.QtCore import QLocale
+
+        sys_loc = QLocale.system()
+        for t in sys_loc.uiLanguages() or ():
+            _add(str(t))
+        bcp = sys_loc.bcp47Name()
+        if bcp:
+            _add(str(bcp))
     except Exception:
-        loc = ""
-    if "zh" in loc or "chinese" in loc:
-        return "zh"
-    if "ja" in loc or "japanese" in loc:
-        return "ja"
-    if "ko" in loc or "korean" in loc:
-        return "ko"
-    return "en"
+        pass
+
+    # 2. Windows native Win32 UI language fallback
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            win_tag = locale.windows_locale.get(int(lang_id))
+            if win_tag:
+                _add(win_tag)
+        except Exception:
+            pass
+
+    # 3. macOS AppleLanguages fallback (only if Qt didn't populate list)
+    if sys.platform == "darwin" and not tags:
+        try:
+            out = subprocess.check_output(
+                ["defaults", "read", "-g", "AppleLanguages"],
+                text=True,
+                timeout=1.0,
+                stderr=subprocess.DEVNULL,
+            )
+            for m in re.findall(r'"([^"]+)"|([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*)', out):
+                _add(m[0] or m[1])
+        except Exception:
+            pass
+
+    # 4. POSIX priority env vars
+    env_langs = os.environ.get("LANGUAGE", "")
+    if env_langs:
+        for item in env_langs.split(":"):
+            _add(item)
+    for key in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        val = os.environ.get(key, "")
+        if val:
+            _add(val)
+
+    # 5. Python stdlib fallback
+    try:
+        loc = locale.getlocale()[0]
+        if loc:
+            _add(loc)
+    except Exception:
+        pass
+
+    return tags
 
 
-def resolve_ui_language(pref: str | None) -> str:
+def match_preferred_language(
+    preferred_tags: Iterable[str],
+    supported: Iterable[str],
+    default: str = "en",
+) -> str:
+    """Walk ordered BCP 47 preference tags and return first match in `supported`, else `default`."""
+    sup_list = [str(s).lower() for s in supported]
+    sup_set = set(sup_list)
+    for tag in preferred_tags:
+        base = _normalize_bcp47_base(tag)
+        if base in sup_set:
+            return base
+    return default
+
+
+def detect_system_ui_language(preferred_tags: Optional[Iterable[str]] = None) -> str:
+    tags = list(preferred_tags) if preferred_tags is not None else get_system_preferred_languages()
+    return match_preferred_language(tags, SUPPORTED_UI_LANGUAGES, default="en")
+
+
+def resolve_ui_language(pref: str | None, preferred_tags: Optional[Iterable[str]] = None) -> str:
     p = (pref or "auto").strip().lower()
-    if p in ("en", "zh", "ja", "ko"):
+    if p in SUPPORTED_UI_LANGUAGES:
         return p
-    return detect_system_ui_language()
+    return detect_system_ui_language(preferred_tags)
+
+
+def detect_system_speech_language(preferred_tags: Optional[Iterable[str]] = None) -> str:
+    tags = list(preferred_tags) if preferred_tags is not None else get_system_preferred_languages()
+    return match_preferred_language(tags, SUPPORTED_SPEECH_LANGUAGES, default="en")
+
+
+def resolve_speech_language(pref: str | None, preferred_tags: Optional[Iterable[str]] = None) -> str:
+    p = (pref or "auto").strip().lower()
+    if p in CONCRETE_SPEECH_LANGUAGES:
+        return p
+    return detect_system_speech_language(preferred_tags)
 
 
 def _sync_matplotlib_fonts(lang: str) -> None:
@@ -82,6 +217,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "nav.models": "Model Cache",
         "nav.wizard": "Test Wizard",
         "top.guide": "Metrics Guide",
+        "top.lang_auto": "Auto (OS)",
+        "top.lang_tip": "UI Language · Active: {active} ({mode})",
+        "top.lang_mode_auto": "Follow OS",
+        "top.lang_mode_manual": "Manual",
         "guide.pill": "? Guide && Impact",
         "guide.pill_tip": "Hover for quick steps & before/after impact · Click to pin window",
         "guide.pin_hint": "Move cursor inside to read · Click pill to pin",
@@ -698,6 +837,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "nav.models": "模型缓存",
         "nav.wizard": "测试向导",
         "top.guide": "指标说明",
+        "top.lang_auto": "跟随系统",
+        "top.lang_tip": "界面语言 · 当前：{active}（{mode}）",
+        "top.lang_mode_auto": "跟随系统",
+        "top.lang_mode_manual": "手动指定",
         "guide.pill": "? 使用说明与效果",
         "guide.pill_tip": "悬浮查看操作步骤与使用前后差异 · 点击可固定窗口细看",
         "guide.pin_hint": "移入卡片可安心阅读/滚动 · 点击入口可固定窗口",
@@ -1298,6 +1441,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "nav.models": "モデル管理",
         "nav.wizard": "テスト案内",
         "top.guide": "指標ガイド",
+        "top.lang_auto": "システム言語",
+        "top.lang_tip": "表示言語 · 現在：{active}（{mode}）",
+        "top.lang_mode_auto": "OS連動",
+        "top.lang_mode_manual": "手動設定",
         "guide.pill": "? 使い方と影響",
         "guide.pill_tip": "ホバーで手順と前後比較を表示 · クリックで固定表示",
         "guide.pin_hint": "カード内でスクロール可 · クリックで固定",
@@ -1894,6 +2041,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "nav.models": "모델 캐시",
         "nav.wizard": "테스트 마법사",
         "top.guide": "지표 안내",
+        "top.lang_auto": "시스템 언어",
+        "top.lang_tip": "표시 언어 · 현재: {active} ({mode})",
+        "top.lang_mode_auto": "OS 자동",
+        "top.lang_mode_manual": "수동 선택",
         "guide.pill": "? 사용법 및 영향",
         "guide.pill_tip": "마우스를 올려 사용법·전후 비교 확인 · 클릭하여 창 고정",
         "guide.pin_hint": "카드 안에서 스크롤 가능 · 버튼 클릭 시 고정",

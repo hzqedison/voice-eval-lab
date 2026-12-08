@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.29.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.29.0")
+        # 1. Version 0.30.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.30.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.29.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.29.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.30.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.30.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -2902,6 +2902,108 @@ class TestVCEvalCore(unittest.TestCase):
             chart.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0300_os_locale_detection_and_user_prefs(self) -> None:
+        """v0.30.0: Ordered BCP-47 OS language matching (en fallback), auto speech-lang routing & local prefs."""
+        import copy
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        import vc_eval.i18n as i18n_mod
+        from vc_eval.engine import SerialMultiEngineEvaluator
+        from vc_eval.gui.session import load_user_ui_language_pref, save_user_ui_language_pref
+        from vc_eval.gui.tab_compare import CompareTab
+
+        # 1. Ordered BCP-47 OS language matching (Scheme A + RFC 4647/CLDR base subtag)
+        ui_cases = [
+            (["fr-FR", "zh-Hans-CN", "en-US"], "zh"),
+            (["en-US", "zh-Hans-CN"], "en"),
+            (["zh-Hant-TW", "en-US"], "zh"),
+            (["zh_HK.UTF-8"], "zh"),
+            (["ja-JP"], "ja"),
+            (["ko-KR"], "ko"),
+            (["de-DE", "fr-FR"], "en"),
+            (["C", "POSIX", ""], "en"),
+        ]
+        for tags, expected in ui_cases:
+            self.assertEqual(
+                i18n_mod.detect_system_ui_language(tags),
+                expected,
+                f"UI locale match mismatch for {tags}",
+            )
+
+        # 2. Ordered speech language detection & "auto" resolution
+        speech_cases = [
+            (["zh-CN"], "zh"),
+            (["ru-RU", "en-US"], "ru"),
+            (["pt-BR"], "pt"),
+            (["es-MX"], "es"),
+            (["ja-JP"], "ja"),
+            (["ko-KR"], "ko"),
+            (["de-DE", "fr-FR"], "en"),
+            (["C"], "en"),
+        ]
+        for tags, expected in speech_cases:
+            self.assertEqual(i18n_mod.detect_system_speech_language(tags), expected)
+            self.assertEqual(i18n_mod.resolve_speech_language("auto", tags), expected)
+        self.assertEqual(i18n_mod.resolve_speech_language("global", ["zh-CN"]), "global")
+
+        # 3. CompareTab & VoiceEvalEngine honor runtime.language="auto" + ASR auto-routing
+        app = QApplication.instance() or QApplication([])
+        prev_ui = i18n_mod.get_ui_language()
+        try:
+            for mock_tags, exp_lang, exp_asr, exp_wh in [
+                (["ja-JP"], "ja", False, True),
+                (["de-DE"], "en", False, True),
+                (["zh-CN"], "zh", True, False),
+            ]:
+                with mock.patch.object(i18n_mod, "get_system_preferred_languages", return_value=mock_tags):
+                    cfg_auto = copy.deepcopy(self.cfg)
+                    cfg_auto.setdefault("runtime", {})["language"] = "auto"
+                    eng = SerialMultiEngineEvaluator(cfg_auto)
+                    self.assertEqual(eng.language, exp_lang)
+                    self.assertEqual(bool(eng.engines.get("asr")), exp_asr)
+                    self.assertEqual(bool(eng.engines.get("whisper")), exp_wh)
+
+                    tab = CompareTab(copy.deepcopy(cfg_auto))
+                    self.assertEqual(tab.get_language(), exp_lang)
+                    self.assertEqual(tab.engine_checks["asr"].isChecked(), exp_asr)
+                    self.assertEqual(tab.engine_checks["whisper"].isChecked(), exp_wh)
+                    tab.close()
+
+            # 4. Local .user_prefs.json persistence never touches config.yaml
+            with tempfile.TemporaryDirectory() as td_str:
+                td = Path(td_str)
+                prefs_p = td / "results" / ".user_prefs.json"
+                cfg_p = td / "config.yaml"
+                cfg_p.write_text("# header comment\nruntime:\n  ui_language: auto\n  language: auto\n", encoding="utf-8")
+                before_cfg = cfg_p.read_text(encoding="utf-8")
+
+                self.assertIsNone(load_user_ui_language_pref(prefs_p))
+                save_user_ui_language_pref(prefs_p, "ja")
+                self.assertEqual(load_user_ui_language_pref(prefs_p), "ja")
+                save_user_ui_language_pref(prefs_p, "auto")
+                self.assertEqual(load_user_ui_language_pref(prefs_p), "auto")
+                self.assertEqual(cfg_p.read_text(encoding="utf-8"), before_cfg)
+
+            # 5. Main window topbar includes Auto (OS) first item (5 items total) & resolves OS locale
+            with mock.patch.object(i18n_mod, "get_system_preferred_languages", return_value=["fr-FR", "en-GB"]):
+                cfg_win = copy.deepcopy(self.cfg)
+                cfg_win.setdefault("runtime", {})["ui_language"] = "auto"
+                cfg_win["runtime"]["language"] = "auto"
+                win = gui_mod.VCEvalMainWindow(cfg_win, initial_page=0)
+                self.assertEqual(win.cmb_ui_lang.count(), 5)
+                self.assertEqual(win.cmb_ui_lang.itemData(0), "auto")
+                self.assertEqual(win.cmb_ui_lang.currentData(), "auto")
+                self.assertEqual(i18n_mod.get_ui_language(), "en")
+                self.assertGreaterEqual(win.cmb_ui_lang.width(), 104)
+                win.close()
+        finally:
+            i18n_mod.set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

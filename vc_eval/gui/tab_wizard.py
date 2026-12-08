@@ -48,7 +48,7 @@ from ..capture import (
 )
 from ..corpus import GAMING_SCRIPTS, build_gaming_corpus, fetch_fleurs_corpus
 from ..engine import ROOT_DIR
-from ..i18n import get_ui_language, tr
+from ..i18n import get_ui_language, resolve_speech_language, tr
 from ..net_env import open_in_file_manager
 from .widgets import VIDEO_FILTER, get_video_filter
 
@@ -420,7 +420,9 @@ class TestWizardTab(QWidget):
             ("es", "wiz.s1_lang_es"),
         ]:
             self.cmb_wiz_lang.addItem(tr(key), code)
-        init_wiz_l = "zh" if get_ui_language() == "zh" else "en"
+        init_wiz_l = resolve_speech_language(str(self.cfg.get("runtime", {}).get("language", "auto")))
+        if init_wiz_l not in ("zh", "en", "ru", "pt", "es"):
+            init_wiz_l = "en"
         wiz_idx = self.cmb_wiz_lang.findData(init_wiz_l)
         if wiz_idx >= 0:
             self.cmb_wiz_lang.setCurrentIndex(wiz_idx)

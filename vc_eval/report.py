@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.table import Table
 
 from .diagnostics_ai import build_ai_debug_markdown, build_ai_debug_payload
+from .i18n import resolve_speech_language
 from .scoring import GROUP_META, SampleEvalResult, compare_pair, generate_plain_summary
 
 
@@ -91,7 +92,7 @@ def build_markdown_report(
     vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
     summary = generate_plain_summary(results, cfg)
     w = cfg.get("weights", {})
-    lang = str(cfg.get("runtime", {}).get("language", "zh"))
+    lang = resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto")))
     mode_str = "模式一：原声基准 vs 多变声对比" if (source_path or src_rows) else "模式二：多变声直接 PK"
     eng_names = " + ".join(p.spec.name for p in get_all_plugins())
 

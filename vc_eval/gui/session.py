@@ -3,10 +3,47 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import yaml
+
+
+VALID_UI_LANG_PREFS: Tuple[str, ...] = ("auto", "en", "zh", "ja", "ko")
+
+
+def load_user_ui_language_pref(prefs_path: Path) -> Optional[str]:
+    """Load local machine UI language preference (`auto` | `en` | `zh` | `ja` | `ko`) without modifying config.yaml."""
+    if not prefs_path.is_file():
+        return None
+    try:
+        raw = json.loads(prefs_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            pref = str(raw.get("ui_language", "")).strip().lower()
+            if pref in VALID_UI_LANG_PREFS:
+                return pref
+    except Exception:
+        pass
+    return None
+
+
+def save_user_ui_language_pref(prefs_path: Path, pref: str) -> None:
+    """Persist user UI language preference into untracked local prefs JSON file."""
+    clean = str(pref or "auto").strip().lower()
+    if clean not in VALID_UI_LANG_PREFS:
+        clean = "auto"
+    data: dict = {}
+    if prefs_path.is_file():
+        try:
+            loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    data["ui_language"] = clean
+    prefs_path.parent.mkdir(parents=True, exist_ok=True)
+    prefs_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 DEFAULT_WEIGHTS: Dict[str, float] = {

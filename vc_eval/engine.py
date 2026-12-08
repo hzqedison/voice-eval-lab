@@ -26,6 +26,7 @@ from .engines import (
     get_default_engines_for_language,
     get_engine_catalog,
 )
+from .i18n import resolve_speech_language
 from .net_env import (
     configure_hf_mirror,
     configure_local_model_cache,
@@ -96,7 +97,9 @@ class SerialMultiEngineEvaluator:
         self.device = resolve_device(str(rt.get("device", "auto")))
         self.vram_safe = bool(rt.get("serial_vram_safe", True))
         self.mirror_mode = str(rt.get("hf_mirror", "auto"))
-        self.language = (language or str(rt.get("language", "zh"))).lower()
+        raw_rt_lang = str(rt.get("language", "auto")).strip().lower()
+        rt_resolved_lang = resolve_speech_language(raw_rt_lang)
+        self.language = resolve_speech_language(language if language else raw_rt_lang)
         self.content_type = str(rt.get("content_type", "speech")).lower()
         self.profile = get_optimal_inference_profile(self.device)
         if not str(self.device).startswith("cuda"):
@@ -114,7 +117,8 @@ class SerialMultiEngineEvaluator:
                 self.engines[key] = bool(selected_engines[key])
             elif (
                 key in cfg_eng
-                and self.language == str(rt.get("language", "zh")).lower()
+                and not (raw_rt_lang == "auto" and key in {"asr", "whisper"})
+                and self.language == rt_resolved_lang
                 and self.content_type == "speech"
             ):
                 self.engines[key] = bool(cfg_eng[key])

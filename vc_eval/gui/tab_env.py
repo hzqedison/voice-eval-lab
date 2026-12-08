@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
-from ..i18n import tr, tr_engine_meta
+from ..i18n import resolve_speech_language, tr, tr_engine_meta
 from .widgets import HoverGuideButton
 from ..model_updater import (
     _build_registry,
@@ -582,7 +582,7 @@ class EnvModelsTab(QWidget):
         ]
         targets = list(dict.fromkeys(missing + updatable))
         if self.chk_lang_only.isChecked() and targets:
-            speech_lang = str(self.cfg.get("runtime", {}).get("language", "zh"))
+            speech_lang = resolve_speech_language(str(self.cfg.get("runtime", {}).get("language", "auto")))
             targets = filter_targets_for_language(targets, speech_lang)
 
         if not targets:

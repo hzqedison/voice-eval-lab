@@ -84,7 +84,13 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
-from vc_eval.gui.session import AppSessionState, DEFAULT_WEIGHTS, save_ui_language_only  # noqa: E402
+from vc_eval.gui.session import (  # noqa: E402
+    AppSessionState,
+    DEFAULT_WEIGHTS,
+    load_user_ui_language_pref,
+    save_ui_language_only,
+    save_user_ui_language_pref,
+)
 from vc_eval.gui.styles import APP_QSS, apply_app_theme  # noqa: E402
 from vc_eval.gui.tab_batch import BatchTab  # noqa: E402
 from vc_eval.gui.tab_blind import BlindCalibrationTab  # noqa: E402
@@ -93,7 +99,16 @@ from vc_eval.gui.tab_env import EnvModelsTab  # noqa: E402
 from vc_eval.gui.tab_history import HistoryTab  # noqa: E402
 from vc_eval.gui.tab_wizard import TestWizardTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
-from vc_eval.i18n import UI_LANGUAGES, get_ui_language, set_ui_language, tr, tr_metric_guide_items  # noqa: E402
+from vc_eval.i18n import (  # noqa: E402
+    UI_LANGUAGES,
+    get_ui_language,
+    resolve_ui_language,
+    set_ui_language,
+    tr,
+    tr_metric_guide_items,
+)
+
+USER_PREFS_PATH = ROOT_DIR / "results" / ".user_prefs.json"
 from vc_eval.net_env import configure_hf_mirror, inspect_models_status  # noqa: E402
 from vc_eval.scoring import GRADE_BANDS, METRIC_TOOLTIPS  # noqa: E402
 
@@ -152,7 +167,9 @@ class VCEvalMainWindow(QMainWindow):
         self.cfg = cfg
         self._single_instance_server = None
         self._closing = False
-        set_ui_language(str(self.cfg.get("runtime", {}).get("ui_language", "auto")))
+        raw_pref = str(self.cfg.get("runtime", {}).get("ui_language", "auto")).strip().lower()
+        self._ui_lang_pref = raw_pref if raw_pref in ("auto", "en", "zh", "ja", "ko") else "auto"
+        set_ui_language(self._ui_lang_pref)
         self.session = AppSessionState(
             active_weights=dict(self.cfg.get("weights", DEFAULT_WEIGHTS)),
         )
@@ -338,15 +355,11 @@ class VCEvalMainWindow(QMainWindow):
         self.cmb_ui_lang = QComboBox()
         self.cmb_ui_lang.setObjectName("TopLangCombo")
         self.cmb_ui_lang.setFixedHeight(28)
-        self.cmb_ui_lang.setFixedWidth(106)
-        self.cmb_ui_lang.setToolTip("UI Language / 界面语言")
-        cur_ui = get_ui_language()
+        self.cmb_ui_lang.setFixedWidth(124)
+        self.cmb_ui_lang.addItem(tr("top.lang_auto"), "auto")
         for code, lbl in UI_LANGUAGES:
             self.cmb_ui_lang.addItem(lbl, code)
-        for i in range(self.cmb_ui_lang.count()):
-            if self.cmb_ui_lang.itemData(i) == cur_ui:
-                self.cmb_ui_lang.setCurrentIndex(i)
-                break
+        self._sync_ui_lang_combo()
         self.cmb_ui_lang.currentIndexChanged.connect(self._on_ui_lang_changed)
 
         btn_guide = QPushButton(tr("top.guide"))
@@ -433,10 +446,34 @@ class VCEvalMainWindow(QMainWindow):
         if auto_start:
             self.tab_batch.start_batch()
 
+    def _sync_ui_lang_combo(self) -> None:
+        self.cmb_ui_lang.blockSignals(True)
+        for i in range(self.cmb_ui_lang.count()):
+            if self.cmb_ui_lang.itemData(i) == self._ui_lang_pref:
+                self.cmb_ui_lang.setCurrentIndex(i)
+                break
+        self.cmb_ui_lang.blockSignals(False)
+        active_code = get_ui_language()
+        active_lbl = dict(UI_LANGUAGES).get(active_code, active_code)
+        mode_str = tr("top.lang_mode_auto") if self._ui_lang_pref == "auto" else tr("top.lang_mode_manual")
+        self.cmb_ui_lang.setToolTip(tr("top.lang_tip", active=active_lbl, mode=mode_str))
+
     def _on_ui_lang_changed(self) -> None:
-        new_lang = str(self.cmb_ui_lang.currentData() or "en")
-        if new_lang == get_ui_language():
+        new_pref = str(self.cmb_ui_lang.currentData() or "auto").strip().lower()
+        if new_pref == self._ui_lang_pref:
             return
+        self._ui_lang_pref = new_pref
+        self.cfg.setdefault("runtime", {})["ui_language"] = new_pref
+        try:
+            save_user_ui_language_pref(USER_PREFS_PATH, new_pref)
+        except Exception:
+            pass
+
+        resolved = resolve_ui_language(new_pref)
+        if resolved == get_ui_language():
+            self._sync_ui_lang_combo()
+            return
+
         cur_page = self.stack.currentIndex()
         prev_results = list(self.tab_compare.results)
         prev_src = self.tab_compare.source_card.file_path
@@ -445,6 +482,7 @@ class VCEvalMainWindow(QMainWindow):
         prev_weights = self.tab_compare.get_current_weights()
         prev_w_src = self.tab_compare.get_weight_source()
         prev_ctype = self.tab_compare.get_content_type()
+        prev_speech_lang = self.tab_compare.get_language()
         prev_dev_id = self.player_bar.get_output_device_id()
         prev_blind_trials = list(self.tab_blind.trials)
         prev_blind_idx = self.tab_blind.cur_idx
@@ -455,21 +493,22 @@ class VCEvalMainWindow(QMainWindow):
         self.session.weight_source = prev_w_src
         self.session.output_device_id = prev_dev_id
 
-        set_ui_language(new_lang)
-        self.cfg.setdefault("runtime", {})["ui_language"] = new_lang
-        try:
-            save_ui_language_only(ROOT_DIR / "config.yaml", new_lang)
-        except Exception:
-            pass
+        set_ui_language(new_pref)
 
         self.player_bar.cleanup()
         self._build_all_ui(active_page=cur_page)
+        l_idx = self.tab_compare.cmb_lang.findData(prev_speech_lang)
+        if l_idx >= 0:
+            self.tab_compare.cmb_lang.blockSignals(True)
+            self.tab_compare.cmb_lang.setCurrentIndex(l_idx)
+            self.tab_compare.cmb_lang.blockSignals(False)
         c_idx = self.tab_compare.cmb_content_type.findData(prev_ctype)
         if c_idx >= 0:
             self.tab_compare.cmb_content_type.blockSignals(True)
             self.tab_compare.cmb_content_type.setCurrentIndex(c_idx)
             self.tab_compare.cmb_content_type.blockSignals(False)
             self.tab_compare._select_preset("singing" if prev_ctype == "singing" else "all")
+        self.tab_compare._sync_asr_routing_ui()
         self.tab_compare.apply_external_weights(prev_weights, source=prev_w_src)
         if prev_dev_id:
             self.player_bar.set_output_device(prev_dev_id)
@@ -612,6 +651,9 @@ def main() -> None:
         cfg_path = ROOT_DIR / "config.yaml"
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = yaml.safe_load(f)
+        saved_pref = load_user_ui_language_pref(USER_PREFS_PATH)
+        if saved_pref:
+            cfg.setdefault("runtime", {})["ui_language"] = saved_pref
         win = VCEvalMainWindow(cfg, initial_page=5 if open_wizard else 0)
         win._single_instance_server = server
         if ico_path.exists():

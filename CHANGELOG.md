@@ -8,6 +8,19 @@
 
 ---
 
+## [v0.30.0] - 2026-12-08
+
+### Cross-Platform OS Locale Auto-Detection, Speech Language Sync & Local User Preferences
+- **Ordered BCP 47 OS Locale Matching with English Fallback (`vc_eval/i18n.py`)**:
+  - Added cross-platform `get_system_preferred_languages()` reading `QLocale.system().uiLanguages()` first (and falling back cleanly to Win32 `GetUserDefaultUILanguage()`, macOS `AppleLanguages`, POSIX `LANGUAGE`/`LC_ALL`/`LC_MESSAGES`/`LANG`, and `locale.getlocale()`).
+  - Normalized tags to RFC 4647 / Unicode CLDR base subtags (so `zh-Hans-CN`, `zh-TW`, `zh_HK.UTF-8` map to `zh`, `en-GB`/`en-US` map to `en`, `pt-BR` maps to `pt`, etc.), matching the first supported language in OS preference order and defaulting to `"en"` when unmatched.
+- **Automatic Speech Language & ASR Routing Alignment (`config.yaml`, `engine.py`, `tab_compare.py`, `tab_env.py`, `tab_wizard.py`)**:
+  - Set factory `runtime.language: auto` alongside `runtime.ui_language: auto`, routing first-time users directly to their OS speech language profile (`zh` → Paraformer, non-Chinese → OpenAI Whisper) while keeping manual overrides intact.
+- **Topbar "Auto (OS)" Option & Untracked Local Preference Persistence (`vc_eval/gui/session.py`, `gui_app.py`)**:
+  - Added localized **Auto (OS) / 跟随系统** as the first entry in `cmb_ui_lang` (with active-language/mode tooltip) and moved manual UI language persistence to untracked `results/.user_prefs.json` so tracked `config.yaml` and its documentation comments stay untouched.
+
+---
+
 ## [v0.29.0] - 2026-12-08
 
 ### Timeline Focus Locking, Normal-Node Callouts & 3-Row Triage Layout

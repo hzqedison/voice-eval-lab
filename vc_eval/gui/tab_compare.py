@@ -48,7 +48,14 @@ from ..engines import (
     get_score_columns,
 )
 from ..history import save_run_to_history
-from ..i18n import get_ui_language, localize_diagnostics, tr, tr_engine_meta, tr_score_col
+from ..i18n import (
+    get_ui_language,
+    localize_diagnostics,
+    resolve_speech_language,
+    tr,
+    tr_engine_meta,
+    tr_score_col,
+)
 from ..net_env import open_in_file_manager
 from ..report import export_artifacts
 from ..scoring import (
@@ -192,7 +199,7 @@ class CompareTab(QWidget):
             loc_label = tr(f"lang.{code}") if tr(f"lang.{code}") != f"lang.{code}" else label
             self.cmb_lang.addItem(loc_label, code)
             self.cmb_lang.setItemData(self.cmb_lang.count() - 1, tip, Qt.ToolTipRole)
-        init_lang = str(self.cfg.get("runtime", {}).get("language", "zh")).lower()
+        init_lang = resolve_speech_language(str(self.cfg.get("runtime", {}).get("language", "auto")))
         for i in range(self.cmb_lang.count()):
             if self.cmb_lang.itemData(i) == init_lang:
                 self.cmb_lang.setCurrentIndex(i)

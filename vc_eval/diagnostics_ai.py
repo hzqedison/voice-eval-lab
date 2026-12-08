@@ -15,6 +15,7 @@ import librosa
 import numpy as np
 from scipy import signal as sps
 
+from .i18n import resolve_speech_language
 from .scoring import GROUP_META, SampleEvalResult, compare_pair, generate_plain_summary
 
 
@@ -400,7 +401,7 @@ def build_ai_debug_payload(
         "schema_version": "vc-eval-ai-debug-v1",
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "mode": "source_vs_vcs" if (source_path or src_rows) else "vc_vs_vc",
-        "language": str(cfg.get("runtime", {}).get("language", "zh")),
+        "language": resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto"))),
         "weights": cfg.get("weights", {}),
         "model_versions": model_versions,
         "reference_text": ref_text,
