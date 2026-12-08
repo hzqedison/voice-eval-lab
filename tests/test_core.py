@@ -313,6 +313,77 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertTrue((ROOT / "docs" / "images" / "en" / "01_compare_overview.png").is_file())
         self.assertTrue((ROOT / "docs" / "images" / "zh" / "01_compare_overview.png").is_file())
 
+    def test_loopback_capture_latency_and_perf(self) -> None:
+        from vc_eval.capture import (
+            ProcessPerfMonitor,
+            align_and_trim_recording,
+            classify_latency_grade,
+            estimate_envelope_latency_ms,
+            list_audio_devices,
+        )
+
+        # 1. Enumerate local audio devices without crashing
+        devs = list_audio_devices()
+        self.assertIn("inputs", devs)
+        self.assertIn("outputs", devs)
+
+        # 2. Construct realistic speech-like envelope (4s, varied syllables) & pitch-shifted VC output (+8 st, 85ms / 165ms lag)
+        sr = 16000
+        dur = 4.0
+        n = int(sr * dur)
+        t = np.arange(n, dtype=np.float32) / sr
+        rng = np.random.default_rng(123)
+
+        # Syllable-modulated source (130 Hz male voice)
+        syllable_env = (
+            (np.sin(2 * np.pi * 2.1 * t) > -0.2).astype(np.float32)
+            * (0.4 + 0.6 * np.abs(np.sin(2 * np.pi * 0.75 * t)))
+        ).astype(np.float32)
+        syllable_env[: int(0.1 * sr)] = 0.0
+        src = (0.35 * np.sin(2 * np.pi * 130.0 * t) + 0.15 * np.sin(2 * np.pi * 260.0 * t)) * syllable_env
+
+        # Pitch-shifted (+8 semitones ≈ 1.587x F0 = 206 Hz) simulated VC voice with light background noise
+        ratio = 2.0 ** (8.0 / 12.0)
+        vc_voice = (0.30 * np.sin(2 * np.pi * (130.0 * ratio) * t) + 0.18 * np.sin(2 * np.pi * (260.0 * ratio) * t)) * syllable_env
+
+        lead_pad = 0.5
+        tail_pad = 1.5
+        for true_ms in (85.0, 165.0):
+            total_pad = lead_pad + true_ms / 1000.0
+            rec = np.zeros(int((lead_pad + dur + tail_pad) * sr), dtype=np.float32)
+            st_idx = int(round(total_pad * sr))
+            ed_idx = min(len(rec), st_idx + len(vc_voice))
+            rec[st_idx:ed_idx] = vc_voice[: ed_idx - st_idx]
+            rec += rng.normal(0.0, 0.002, size=len(rec)).astype(np.float32)
+
+            est_ms, corr = estimate_envelope_latency_ms(src, rec, sr=sr, lead_pad_sec=lead_pad)
+            self.assertGreaterEqual(corr, 0.70, f"Low correlation {corr} at true_ms={true_ms}")
+            self.assertLess(abs(est_ms - true_ms), 8.0, f"Latency error too big: est={est_ms}, true={true_ms}")
+
+            trimmed = align_and_trim_recording(rec, sr=sr, src_duration_sec=dur, lead_pad_sec=lead_pad, latency_ms=est_ms)
+            self.assertAlmostEqual(len(trimmed) / float(sr), dur + 0.35, delta=0.10)
+            self.assertGreater(float(np.max(np.abs(trimmed))), 0.15)
+
+        # 3. Silent recording returns (0.0, 0.0) safely
+        silent_rec = np.zeros(int(3.0 * sr), dtype=np.float32)
+        self.assertEqual(estimate_envelope_latency_ms(src, silent_rec, sr=sr), (0.0, 0.0))
+
+        # 4. Latency tier classification
+        self.assertEqual(classify_latency_grade(42.0)[0], "S")
+        self.assertEqual(classify_latency_grade(88.0)[0], "A")
+        self.assertEqual(classify_latency_grade(135.0)[0], "B")
+        self.assertEqual(classify_latency_grade(210.0)[0], "C")
+
+        # 5. Process performance monitor samples current Python PID cleanly
+        import os
+        import time
+
+        with ProcessPerfMonitor(pids=[os.getpid()], interval_sec=0.2) as mon:
+            time.sleep(0.55)
+        perf = mon.summary()
+        self.assertGreaterEqual(perf["samples"], 1)
+        self.assertGreater(perf["ram_peak_mb"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

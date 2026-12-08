@@ -226,6 +226,10 @@ All engines are auto-discovered from [`vc_eval/engines/`](vc_eval/engines/). Add
 
 # 4) Run Core Unit Tests
 .venv/bin/python -m unittest discover -s tests -v
+
+# 5) Virtual-Cable Loopback Capture, ms Latency & CPU/GPU Monitor (Windows VB-Cable / macOS BlackHole)
+.venv/Scripts/python tools/loopback_capture.py devices
+.venv/Scripts/python tools/loopback_capture.py loopback --corpus ./sample_audio/corpus --play "CABLE Input" --rec "Voicemod" --out ./captured/voicemod --name voicemod --process Voicemod
 ```
 
 ---

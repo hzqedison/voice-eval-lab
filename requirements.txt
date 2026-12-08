@@ -5,6 +5,8 @@ numpy
 scipy
 librosa
 soundfile
+sounddevice
+psutil
 av
 pyyaml
 pandas

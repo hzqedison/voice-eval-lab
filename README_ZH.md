@@ -168,6 +168,10 @@ cd voice-eval-lab
 
 # 运行核心单测
 .venv/bin/python -m unittest discover -s tests -v
+
+# 虚拟声卡同源回环自动采集 + 毫秒延迟测算 + CPU/GPU 占用监控（配合 VB-Cable / BlackHole）
+.venv/Scripts/python tools/loopback_capture.py devices
+.venv/Scripts/python tools/loopback_capture.py loopback --corpus ./sample_audio/corpus --play "CABLE Input" --rec "Voicemod" --out ./captured/voicemod --name voicemod --process Voicemod
 ```
 
 完整第三方开源协议与归属见 **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)**，贡献指南见 **[CONTRIBUTING.md](CONTRIBUTING.md)**。
