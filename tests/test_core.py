@@ -29,6 +29,7 @@ from vc_eval.diagnostics_ai import (
     build_ai_debug_markdown,
     build_ai_debug_payload,
     compute_spectral_profile,
+    compute_vocal_clarity_profile,
     detect_timeline_anomalies,
 )
 from vc_eval.history import build_cross_version_diff_md
@@ -721,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version baseline 0.8.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.8.0")
+        # 1. Version 0.9.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.9.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.8.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.8.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.9.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.9.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -784,6 +785,66 @@ class TestVCEvalCore(unittest.TestCase):
             else:
                 os.environ.pop("HF_ENDPOINT", None)
             hf_consts.ENDPOINT = orig_const
+
+    def test_v090_vocal_clarity_and_phlegm_detection(self) -> None:
+        from scipy import signal as sps
+
+        sr = 16000
+        dur = 4.0
+        t = np.linspace(0.0, dur, int(sr * dur), endpoint=False, dtype=np.float32)
+
+        # Clear multi-harmonic voice (140 Hz F0 + crisp harmonics across 0.7-3.5 kHz)
+        clean = np.zeros_like(t)
+        for h in range(1, 20):
+            clean += (0.18 / (h ** 0.7)) * np.sin(2 * np.pi * (140.0 * h) * t)
+        clean = np.clip(clean, -0.8, 0.8).astype(np.float32)
+
+        # Phlegmy/muddy voice: 0.1-0.9s unvoiced 400-3200Hz wet-breath smear + weak-mid noisy voiced 1.0-4.0s
+        rng = np.random.default_rng(42)
+        muddy = np.zeros_like(t)
+        # Pre-onset wet-breath smear (0.1s..0.9s @ ~ -32 dBFS, 600-2800 Hz bandpass)
+        sos_sm = sps.butter(4, [600, 2800], btype="bandpass", fs=sr, output="sos")
+        breath = sps.sosfiltfilt(sos_sm, rng.normal(0.0, 1.0, size=len(t))).astype(np.float32)
+        breath = breath / (np.std(breath) + 1e-9) * 0.028
+        m_pre = (t >= 0.10) & (t < 0.90)
+        muddy[m_pre] = breath[m_pre]
+
+        # Voiced segment 1.0..4.0s: intact low harmonics (140, 280Hz) + noisy smeared 700-3500 Hz band
+        low_voiced = 0.22 * np.sin(2 * np.pi * 140.0 * t) + 0.14 * np.sin(2 * np.pi * 280.0 * t)
+        sos_mid = sps.butter(4, [750, 3200], btype="bandpass", fs=sr, output="sos")
+        mid_noise = sps.sosfiltfilt(sos_mid, rng.normal(0.0, 1.0, size=len(t))).astype(np.float32)
+        mid_noise = mid_noise / (np.std(mid_noise) + 1e-9) * 0.14
+        m_v = t >= 1.0
+        muddy[m_v] = (low_voiced + mid_noise)[m_v]
+
+        dsp_clean, tl_clean = compute_vocal_clarity_profile(clean)
+        dsp_mud, tl_mud = compute_vocal_clarity_profile(muddy)
+        # Strictly deterministic 0.0000 repeatability
+        dsp_mud2, tl_mud2 = compute_vocal_clarity_profile(muddy)
+        self.assertEqual(dsp_mud, dsp_mud2)
+        self.assertEqual(tl_mud, tl_mud2)
+
+        self.assertGreater(dsp_clean["mid_hnr_db"], 6.0)
+        self.assertEqual(dsp_clean["wet_smear_sec"], 0.0)
+        self.assertLess(dsp_mud["mid_hnr_db"], -1.5)
+        self.assertGreaterEqual(dsp_mud["wet_smear_sec"], 0.5)
+        self.assertGreaterEqual(dsp_mud["wet_smear_pct"], 10.0)
+
+        r_clean = _make_sample("clean", 3.8, 0.0)
+        r_clean.dsp = dict(dsp_clean)
+        r_mud = _make_sample("muddy", 3.8, 0.0)
+        r_mud.dsp = dict(dsp_mud)
+        r_mud.timelines["clarity"] = tl_mud
+
+        compute_scores(r_clean, self.cfg)
+        compute_scores(r_mud, self.cfg)
+        self.assertLess(r_mud.total_score, r_clean.total_score - 0.15)
+        self.assertTrue(any("带痰感" in d or "发糊" in d for d in r_mud.diagnostics))
+        self.assertTrue(any("湿糊" in d for d in r_mud.diagnostics))
+
+        anoms = detect_timeline_anomalies(r_mud)
+        self.assertTrue(any(a["start_sec"] < 0.9 for a in anoms))
+        self.assertTrue(any("MidHNR" in a["type"] or "谐波" in a["type"] for a in anoms))
 
 
 if __name__ == "__main__":

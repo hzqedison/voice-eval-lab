@@ -745,6 +745,10 @@ class CompareTab(QWidget):
             ]
             if dsp.get("effective_bw98_hz"):
                 meta_items.append(tr("diag.meta_bw", v=int(dsp["effective_bw98_hz"])))
+            if dsp.get("mid_hnr_db") is not None:
+                meta_items.append(tr("diag.meta_midhnr", v=float(dsp["mid_hnr_db"])))
+            if dsp.get("wet_smear_pct") is not None:
+                meta_items.append(tr("diag.meta_smear", p=float(dsp["wet_smear_pct"]), s=float(dsp.get("wet_smear_sec") or 0.0)))
             if dsp.get("source_is_video"):
                 meta_items.append(
                     tr(

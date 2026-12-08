@@ -9,7 +9,7 @@
 
 **English** | [简体中文](README_ZH.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.8.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.9.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-11%20Models%20%C2%B7%208%20Orgs-1A73E8?style=flat-square)](#4-11-built-in-open-source-evaluation-engines)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-quick-start-windows--macos)
 [![UI Languages](https://img.shields.io/badge/UI%20i18n-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-4285F4?style=flat-square)](#3-desktop-studio-visual-tour)
@@ -36,6 +36,7 @@
   - **Active Speech Frame Gating**: Every sliding-window engine measures 25 ms active-frame speech ratios, skipping leading/trailing silence so a 3-second recording pause never triggers bogus `0.40` MOS dips.
   - **Worst-20% Tail Penalty (`p20`)**: Blends `0.78 × mean + 0.22 × p20` on `UTMOSv2` and `SCOREQ`, reflecting how human listeners heavily penalize even brief metallic glitches or vocoder breaks.
   - **Effective Bandwidth & Pitch Vitality Guards**: Extracts full-band 98% spectral bandwidth (`effective_bw98_hz`) to expose "fake 48 kHz muffled vocoders" (`< 4.2 kHz`) and tracks F0 dynamic range in semitones (`f0_dynamic_std_st`) to flag monotone robotic reads.
+  - **0.5s Vocal Clarity & Phlegm-Smear Detection**: Computes Boersma `0.7–3.5 kHz` mid-band HNR (`mid_hnr_db`) and `400–3200 Hz` wet-breath smear on a 0.5-second grid (`0.0000` drift), flagging muddy/phlegmy syllables with clickable red `×` timeline markers even when ASR guesses the words correctly.
   - **Built-In Equal-Loudness Auditioning & Direct Video-Audio Evaluation**: The bottom player automatically aligns playback volume to `-22 dBFS` active speech RMS and warns when loudness differs by `≥ 5 dB`; supports dropping **`.mp4` / `.mov` / `.mkv` / `.webm` video recordings** (such as DingTalk/OBS exports) directly into comparison, wizard, or blind-web export with PyAV audio-only demuxing and a 1-click batch `.wav` extractor.
 - **Bit-Exact `0.0000` Offline Reproducibility**: Patches upstream random cropping and inference-time mixup jitter. Forward `[A, B]` vs reversed `[B, A]` runs match to `0.0000` across all 86 numeric fields with **zero network calls** once weights are cached.
 - **Globalized Desktop App & Pure-ASCII Repository**: Live top-bar UI switcher supporting **English, 简体中文, 日本語, and 한국어**; 100% pure-ASCII folder and file layout; native launchers for both **Windows** ([`VoiceEvalLab.exe`](VoiceEvalLab.exe)) and **macOS Apple Silicon / Intel** ([`VoiceEvalLab.app`](VoiceEvalLab.app)).

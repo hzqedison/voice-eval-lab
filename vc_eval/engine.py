@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 from .audio_io import AudioData, compute_dsp_stats, prepare_audio
-from .diagnostics_ai import compute_spectral_profile
+from .diagnostics_ai import compute_spectral_profile, compute_vocal_clarity_profile
 from .engines import (
     EvalStageContext,
     get_all_plugins,
@@ -179,6 +179,10 @@ class SerialMultiEngineEvaluator:
                     a, edge_window_sec=float(self.cfg.get("boundary_check", {}).get("edge_window_sec", 1.5))
                 )
                 r.dsp.update(compute_spectral_profile(a.waveform_16k, a.waveform_orig, a.orig_sr))
+                clarity_dsp, clarity_tl = compute_vocal_clarity_profile(a.waveform_16k)
+                r.dsp.update(clarity_dsp)
+                if clarity_tl:
+                    r.timelines["clarity"] = clarity_tl
                 results.append(r)
 
             for it in eval_items:

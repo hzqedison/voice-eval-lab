@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import librosa
 import numpy as np
+from scipy import signal as sps
 
 from .scoring import GROUP_META, SampleEvalResult, compare_pair, generate_plain_summary
 
@@ -91,6 +92,137 @@ def compute_spectral_profile(
     }
 
 
+def compute_vocal_clarity_profile(
+    wav_16k: np.ndarray,
+    bucket_sec: float = 0.5,
+) -> tuple[Dict[str, float], List[Dict[str, Any]]]:
+    """Boersma (1993) Praat HNR, mid-band (0.7-3.5kHz) harmonic clarity, and wet-breath/phlegm smear."""
+    y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
+    sr = 16000
+    win = int(0.045 * sr)  # 720 samples (45 ms >= 3 periods @ 70 Hz)
+    hop = 160              # 10 ms hop
+    if len(y) < win + hop:
+        return {}, []
+
+    # Bandpass 700-3500 Hz where phlegmy/muddy vocoder smear destroys formants while low F0 looks clean
+    sos_mid = sps.butter(4, [700, 3500], btype="bandpass", fs=sr, output="sos")
+    y_mid = sps.sosfiltfilt(sos_mid, y.astype(np.float64)).astype(np.float32)
+
+    w = np.hanning(win).astype(np.float64)
+    ac_w_raw = np.correlate(w, w, mode="full")[win - 1 :]
+    ac_w = np.maximum(ac_w_raw / max(float(ac_w_raw[0]), 1e-12), 1e-6)
+
+    n_f = 1 + (len(y) - win) // hop
+    idx = np.arange(win)[None, :] + (np.arange(n_f) * hop)[:, None]
+    frames = y[idx].astype(np.float64)
+    frames_mid = y_mid[idx].astype(np.float64)
+
+    rms_vals = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
+    rms_db = 20.0 * np.log10(rms_vals + 1e-12)
+
+    frames_w = (frames - np.mean(frames, axis=1, keepdims=True)) * w[None, :]
+    frames_mw = (frames_mid - np.mean(frames_mid, axis=1, keepdims=True)) * w[None, :]
+
+    spec_f = np.fft.rfft(frames_w, n=2048, axis=1)
+    ac_f = np.fft.irfft(np.abs(spec_f) ** 2, n=2048, axis=1)[:, :win]
+    spec_m = np.fft.rfft(frames_mw, n=2048, axis=1)
+    ac_m = np.fft.irfft(np.abs(spec_m) ** 2, n=2048, axis=1)[:, :win]
+
+    min_lag = int(sr / 420)  # 38
+    max_lag = int(sr / 60)   # 266
+    ac_f_norm = (ac_f[:, : max_lag + 1] / np.maximum(ac_f[:, 0:1], 1e-12)) / ac_w[None, : max_lag + 1]
+    ac_m_norm = (ac_m[:, : max_lag + 1] / np.maximum(ac_m[:, 0:1], 1e-12)) / ac_w[None, : max_lag + 1]
+
+    sub_f = ac_f_norm[:, min_lag : max_lag + 1]
+    pk_rel = np.argmax(sub_f, axis=1)
+    pk_lag = min_lag + pk_rel
+    r_full = np.clip(sub_f[np.arange(n_f), pk_rel], 1e-5, 0.9995)
+    hnr_full = 10.0 * np.log10(r_full / (1.0 - r_full))
+
+    voiced = (rms_db > -36.0) & (r_full >= 0.45)
+
+    hnr_mid = np.full(n_f, np.nan, dtype=np.float64)
+    for i in np.flatnonzero(voiced):
+        lo = max(min_lag, int(pk_lag[i]) - 3)
+        hi = min(max_lag + 1, int(pk_lag[i]) + 4)
+        rm = float(np.clip(np.max(ac_m_norm[i, lo:hi]), 1e-5, 0.9995))
+        hnr_mid[i] = 10.0 * np.log10(rm / (1.0 - rm))
+
+    # Wet-breath / phlegm-smear detector: unvoiced frames in [-46, -24] dBFS concentrated in 400-3200 Hz
+    freqs = np.fft.rfftfreq(2048, 1.0 / sr)
+    mid_band_mask = (freqs >= 400.0) & (freqs <= 3200.0)
+    pow_spec = np.abs(spec_f) ** 2
+    e_tot = np.sum(pow_spec, axis=1) + 1e-12
+    e_mid = np.sum(pow_spec[:, mid_band_mask], axis=1)
+    wet_smear = (~voiced) & (rms_db >= -46.0) & (rms_db <= -24.0) & ((e_mid / e_tot) > 0.55)
+
+    n_voiced = int(np.sum(voiced))
+    vf_full = hnr_full[voiced]
+    vf_mid = hnr_mid[voiced & np.isfinite(hnr_mid)]
+    if n_voiced == 0 or len(vf_mid) == 0:
+        return {}, []
+
+    full_med = float(np.median(vf_full))
+    full_p20 = float(np.percentile(vf_full, 20))
+    mid_med = float(np.median(vf_mid))
+    mid_p20 = float(np.percentile(vf_mid, 20))
+    muddy_pct = float(np.mean(vf_mid < -2.0) * 100.0)
+    smear_frames = int(np.sum(wet_smear))
+    smear_sec = round(smear_frames * (hop / float(sr)), 2)
+    smear_pct = round(smear_frames / max(1, n_voiced) * 100.0, 1)
+
+    clarity_score = float(np.clip(1.0 + 4.0 * np.clip((mid_med + 7.0) / 11.0, 0.0, 1.0) - min(0.8, smear_pct / 50.0), 1.0, 5.0))
+
+    # Build 0.5s clarity timeline for red-cross click-to-audition
+    t_frames = np.arange(n_f) * (hop / float(sr))
+    dur_sec = float(len(y) / float(sr))
+    clarity_tl: List[Dict[str, Any]] = []
+    b_start = 0.0
+    while b_start < dur_sec - 0.15:
+        b_end = min(dur_sec, b_start + bucket_sec)
+        in_b = (t_frames >= b_start) & (t_frames < b_end)
+        if np.any(in_b):
+            v_b = in_b & voiced & np.isfinite(hnr_mid)
+            sm_b_pct = float(np.mean(wet_smear[in_b]) * 100.0)
+            if np.any(v_b):
+                mid_b = float(np.median(hnr_mid[v_b]))
+                full_b = float(np.median(hnr_full[v_b]))
+                base_s = 1.0 + 4.0 * float(np.clip((mid_b + 7.0) / 11.0, 0.0, 1.0))
+                pen = min(1.2, sm_b_pct / 45.0)
+                sc_b = float(np.clip(base_s - pen, 1.0, 5.0))
+                clarity_tl.append({
+                    "start": round(b_start, 2),
+                    "end": round(b_end, 2),
+                    "score": round(sc_b, 3),
+                    "mid_hnr": round(mid_b, 2),
+                    "full_hnr": round(full_b, 2),
+                    "smear_pct": round(sm_b_pct, 1),
+                })
+            elif sm_b_pct >= 25.0:
+                sc_b = float(np.clip(2.2 - sm_b_pct / 60.0, 1.0, 5.0))
+                clarity_tl.append({
+                    "start": round(b_start, 2),
+                    "end": round(b_end, 2),
+                    "score": round(sc_b, 3),
+                    "mid_hnr": None,
+                    "full_hnr": None,
+                    "smear_pct": round(sm_b_pct, 1),
+                })
+        b_start += bucket_sec
+
+    dsp_out = {
+        "full_hnr_db": round(full_med, 2),
+        "full_hnr_p20_db": round(full_p20, 2),
+        "mid_hnr_db": round(mid_med, 2),
+        "mid_hnr_p20_db": round(mid_p20, 2),
+        "muddy_voiced_pct": round(muddy_pct, 1),
+        "wet_smear_sec": smear_sec,
+        "wet_smear_pct": smear_pct,
+        "vocal_clarity_score": round(clarity_score, 3),
+    }
+    return dsp_out, clarity_tl
+
+
 def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
     """Extract exact timestamped dips from sliding-window UTMOSv2, SCOREQ & CAM++ timelines."""
     from .i18n import get_ui_language
@@ -166,6 +298,48 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
             "value": dsp["tail_noise_peak_db"],
             "delta_vs_mean": None,
             "hint": "尾音结束后门限关闭偏慢，漏出键盘/鼠标敲击或底噪" if is_zh else "Slow post-speech gate release leaked keyboard/mouse clicks or background floor",
+        })
+
+    # Merge contiguous 0.5s vocal clarity dips (wet-breath smear or mid-band harmonic muddiness)
+    cl_tl = result.timelines.get("clarity") or []
+    smear_spans: List[Dict[str, Any]] = []
+    mud_spans: List[Dict[str, Any]] = []
+    for pt in cl_tl:
+        sm_p = float(pt.get("smear_pct") or 0.0)
+        mh = pt.get("mid_hnr")
+        if sm_p >= 25.0:
+            if smear_spans and abs(float(pt["start"]) - smear_spans[-1]["end_sec"]) <= 0.05:
+                smear_spans[-1]["end_sec"] = float(pt["end"])
+                smear_spans[-1]["value"] = round(max(smear_spans[-1]["value"], sm_p), 1)
+            else:
+                smear_spans.append({"start_sec": float(pt["start"]), "end_sec": float(pt["end"]), "value": round(sm_p, 1)})
+        if mh is not None and float(mh) < -3.0:
+            mh_v = float(mh)
+            if mud_spans and abs(float(pt["start"]) - mud_spans[-1]["end_sec"]) <= 0.05:
+                mud_spans[-1]["end_sec"] = float(pt["end"])
+                mud_spans[-1]["value"] = round(min(mud_spans[-1]["value"], mh_v), 2)
+            else:
+                mud_spans.append({"start_sec": float(pt["start"]), "end_sec": float(pt["end"]), "value": round(mh_v, 2)})
+
+    for sp in smear_spans:
+        anomalies.append({
+            "time_range": f"{_fmt_sec(sp['start_sec'])}-{_fmt_sec(sp['end_sec'])}",
+            "start_sec": sp["start_sec"],
+            "end_sec": sp["end_sec"],
+            "type": "湿糊气声/痰音涂抹 (0.5s 声学)" if is_zh else "Wet-Breath / Phlegm Smear (0.5s DSP)",
+            "value": f"{sp['value']:.0f}%",
+            "delta_vs_mean": None,
+            "hint": "非浊音吸气/起音段在 400-3200Hz 出现宽带湿糊噪团，听感偏卡痰含糊" if is_zh else "Unvoiced breath/onset shows 400-3200Hz broadband smear typical of phlegmy vocoder artifacts",
+        })
+    for mp in mud_spans:
+        anomalies.append({
+            "time_range": f"{_fmt_sec(mp['start_sec'])}-{_fmt_sec(mp['end_sec'])}",
+            "start_sec": mp["start_sec"],
+            "end_sec": mp["end_sec"],
+            "type": "中高频谐波糊/含糊感 (MidHNR)" if is_zh else "Mid-Band Harmonic Muddiness (MidHNR)",
+            "value": f"{mp['value']:+.1f} dB",
+            "delta_vs_mean": None,
+            "hint": "0.7-3.5kHz 人声谐波散乱、咬字清脆度不足，可点曲线红叉直接复听" if is_zh else "0.7-3.5kHz harmonics are smeared/noisy causing muffled or phlegmy articulation",
         })
 
     anomalies.sort(key=lambda x: x["start_sec"])

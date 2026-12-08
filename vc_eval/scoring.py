@@ -120,6 +120,27 @@ def compute_scores(
     if bw98 is not None and 0 < float(bw98) < 4200.0:
         diags.append(f"高频带宽偏窄/易发闷 (98% 能量截止 {float(bw98):.0f} Hz)")
 
+    mid_hnr = result.dsp.get("mid_hnr_db")
+    mid_p20 = result.dsp.get("mid_hnr_p20_db")
+    if (mid_hnr is not None and float(mid_hnr) < -1.5) or (mid_p20 is not None and float(mid_p20) < -5.5):
+        mh_v = float(mid_hnr) if mid_hnr is not None else 0.0
+        mp_v = float(mid_p20) if mid_p20 is not None else 0.0
+        diags.append(
+            f"人声中高频谐波发糊/带痰感 (0.7–3.5kHz 谐噪比 {mh_v:+.1f} dB，最差20% {mp_v:+.1f} dB，请到【秒级排障曲线】点红叉跳听)"
+        )
+
+    wet_sec = result.dsp.get("wet_smear_sec")
+    wet_pct = result.dsp.get("wet_smear_pct")
+    if wet_pct is not None and float(wet_pct) >= 10.0 and float(wet_sec or 0.0) >= 0.40:
+        diags.append(
+            f"句首/换气处存在湿糊气声/痰音涂抹 ({float(wet_sec):.2f}s · 占发声 {float(wet_pct):.1f}%，建议收紧 UV/V 门控与吸气抑制)"
+        )
+
+    if m.get("utmosv2_min") is not None and float(m["utmosv2_min"]) < 2.0:
+        diags.append(
+            f"局部自然度严重崩坏 (UTMOSv2 最低窗 {float(m['utmosv2_min']):.2f}，存在明显电音或咬字含糊段落)"
+        )
+
     for plugin in plugins:
         col_vals = plugin.normalize_scores(result, cfg)
         for col in plugin.spec.score_columns:
@@ -146,6 +167,18 @@ def compute_scores(
 
     # G4 stability: combine campp (self-consistency + deid) + prosody + emotion dynamically
     g4 = _weighted_avg(group_parts["stability"])
+
+    # Anti-inflation guard when 0.7-3.5kHz harmonics are smeared ("phlegmy/muddy" vocal articulation)
+    muddy_pen = 0.0
+    if mid_hnr is not None and float(mid_hnr) < -1.0:
+        muddy_pen += min(0.55, (-1.0 - float(mid_hnr)) * 0.14)
+    if wet_pct is not None and float(wet_pct) > 10.0:
+        muddy_pen += min(0.25, (float(wet_pct) - 10.0) * 0.015)
+    if muddy_pen > 0.0:
+        if g1 is not None:
+            g1 = round(float(np.clip(g1 - 0.55 * muddy_pen, 1.0, 5.0)), 4)
+        if g2 is not None:
+            g2 = round(float(np.clip(g2 - 0.85 * muddy_pen, 1.0, 5.0)), 4)
 
     result.dim_scores = {
         "naturalness": g1,

@@ -8,6 +8,16 @@
 
 ---
 
+## [v0.9.0] - 2026-12-08
+
+### Added
+- **0.5s Vocal Clarity & Phlegm-Smear Detector (`compute_vocal_clarity_profile`, 0.0000 deterministic drift)**:
+  - Measures Boersma (1993) window-compensated HNR in both full-band and the articulation-critical `0.7–3.5 kHz` mid-band (`mid_hnr_db`, `mid_hnr_p20_db`), plus unvoiced `400–3200 Hz` wet-breath / phlegm smear detection (`wet_smear_sec`, `wet_smear_pct`).
+  - Upgraded **Timeline Curves** (`vc_eval/gui/debug_charts.py`) to a 3-track interactive plot adding a `0.5s` Vocal Clarity track with clickable red `×` markers that pinpoint sub-second muddy/phlegmy spots directly.
+  - Added localized diagnostic alerts, merged 0.5s anomaly intervals, and an anti-inflation penalty in `compute_scores` so silent-background clips with severe mid-band harmonic smear cannot score artificially high with zero alerts.
+
+---
+
 ## [v0.8.0] - 2026-12-08
 
 ### Fixed

@@ -44,7 +44,7 @@ class TimelineChartWidget(QWidget):
         bar.addStretch(1)
         lay.addLayout(bar)
 
-        self.fig = plt.Figure(figsize=(7.2, 4.2), dpi=100, facecolor="#FFFFFF")
+        self.fig = plt.Figure(figsize=(7.2, 5.2), dpi=100, facecolor="#FFFFFF")
         self.canvas = FigureCanvas(self.fig)
         self.canvas.mpl_connect("button_press_event", self._on_click)
         lay.addWidget(self.canvas, 1)
@@ -77,12 +77,14 @@ class TimelineChartWidget(QWidget):
                 break
 
         self.fig.clear()
-        ax1 = self.fig.add_subplot(211)
-        ax2 = self.fig.add_subplot(212, sharex=ax1)
+        ax1 = self.fig.add_subplot(311)
+        ax_cl = self.fig.add_subplot(312, sharex=ax1)
+        ax2 = self.fig.add_subplot(313, sharex=ax1)
 
         palette = ["#1A73E8", "#1E8E3E", "#F9AB00", "#9334E6", "#D93025", "#00897B"]
         vc_i = 0
         has_ut = False
+        has_cl = False
         has_spk = False
 
         for r in results:
@@ -96,23 +98,33 @@ class TimelineChartWidget(QWidget):
                 has_ut = True
                 xs = [(p["start"] + p["end"]) / 2.0 for p in ut]
                 ys = [p["score"] for p in ut]
-                ax1.plot(xs, ys, linestyle=ls, marker="o", markersize=3.8, linewidth=1.8, color=color, label=r.name)
+                ax1.plot(xs, ys, linestyle=ls, marker="o", markersize=3.6, linewidth=1.7, color=color, label=r.name)
                 mean_y = float(np.mean(ys))
                 for x, y in zip(xs, ys):
                     if y < 2.2 or (y - mean_y) <= -0.45:
-                        ax1.scatter([x], [y], color="#D93025", marker="x", s=50, zorder=5)
+                        ax1.scatter([x], [y], color="#D93025", marker="x", s=48, zorder=5)
+
+            cl = r.timelines.get("clarity") or []
+            if cl:
+                has_cl = True
+                xs = [(p["start"] + p["end"]) / 2.0 for p in cl]
+                ys = [p["score"] for p in cl]
+                ax_cl.plot(xs, ys, linestyle=ls, linewidth=1.35, color=color, alpha=0.9, label=r.name)
+                for pt, x, y in zip(cl, xs, ys):
+                    if y < 2.2 or float(pt.get("smear_pct") or 0.0) >= 25.0:
+                        ax_cl.scatter([x], [y], color="#D93025", marker="x", s=42, zorder=5)
 
             sp = r.timelines.get("timbre") or []
             if sp:
                 has_spk = True
                 xs = [(p["start"] + p["end"]) / 2.0 for p in sp]
                 ys = [p["sim"] for p in sp]
-                ax2.plot(xs, ys, linestyle=ls, marker="s", markersize=3.2, linewidth=1.8, color=color, label=r.name)
+                ax2.plot(xs, ys, linestyle=ls, marker="s", markersize=3.0, linewidth=1.7, color=color, label=r.name)
                 for x, y in zip(xs, ys):
                     if y < 0.72:
-                        ax2.scatter([x], [y], color="#D93025", marker="x", s=50, zorder=5)
+                        ax2.scatter([x], [y], color="#D93025", marker="x", s=48, zorder=5)
 
-        for ax in (ax1, ax2):
+        for ax in (ax1, ax_cl, ax2):
             ax.spines["top"].set_visible(False)
             ax.spines["right"].set_visible(False)
             ax.spines["left"].set_color("#DADCE0")
@@ -120,7 +132,7 @@ class TimelineChartWidget(QWidget):
             ax.tick_params(colors="#5F6368", labelsize=8)
             ax.grid(True, axis="y", color="#F1F3F4", linestyle="-", linewidth=0.9)
 
-        ax1.set_title(tr("tl.utmos_title"), fontsize=9.5, fontweight="bold", color="#202124", loc="left")
+        ax1.set_title(tr("tl.utmos_title"), fontsize=9.2, fontweight="bold", color="#202124", loc="left")
         ax1.set_ylabel(tr("tl.utmos_ylabel"), fontsize=8.5, color="#5F6368")
         ax1.set_ylim(1.0, 5.0)
         if has_ut:
@@ -128,7 +140,14 @@ class TimelineChartWidget(QWidget):
         else:
             ax1.text(0.5, 0.5, tr("tl.utmos_disabled"), ha="center", va="center", transform=ax1.transAxes, color="#80868B")
 
-        ax2.set_title(tr("tl.timbre_title"), fontsize=9.5, fontweight="bold", color="#202124", loc="left")
+        ax_cl.set_title(tr("tl.clarity_title"), fontsize=9.2, fontweight="bold", color="#202124", loc="left")
+        ax_cl.set_ylabel(tr("tl.clarity_ylabel"), fontsize=8.5, color="#5F6368")
+        ax_cl.set_ylim(0.9, 5.1)
+        ax_cl.axhline(2.2, color="#D93025", linestyle=":", linewidth=1.0, alpha=0.65)
+        if not has_cl:
+            ax_cl.text(0.5, 0.5, tr("tl.clarity_disabled"), ha="center", va="center", transform=ax_cl.transAxes, color="#80868B")
+
+        ax2.set_title(tr("tl.timbre_title"), fontsize=9.2, fontweight="bold", color="#202124", loc="left")
         ax2.set_xlabel(tr("tl.xlabel"), fontsize=8.5, color="#5F6368")
         ax2.set_ylabel(tr("tl.timbre_ylabel"), fontsize=8.5, color="#5F6368")
         ax2.set_ylim(0.45, 1.02)
@@ -136,7 +155,7 @@ class TimelineChartWidget(QWidget):
         if not has_spk:
             ax2.text(0.5, 0.5, tr("tl.timbre_disabled"), ha="center", va="center", transform=ax2.transAxes, color="#80868B")
 
-        self.fig.tight_layout(pad=1.2)
+        self.fig.tight_layout(pad=1.0)
         self.canvas.draw()
 
     def _on_click(self, event) -> None:
@@ -179,7 +198,7 @@ class SpectrogramCompareWidget(QWidget):
         bar.addStretch(1)
         lay.addLayout(bar)
 
-        self.fig = plt.Figure(figsize=(7.2, 4.2), dpi=100, facecolor="#FFFFFF")
+        self.fig = plt.Figure(figsize=(7.2, 5.2), dpi=100, facecolor="#FFFFFF")
         self.canvas = FigureCanvas(self.fig)
         lay.addWidget(self.canvas, 1)
         self.show_empty()

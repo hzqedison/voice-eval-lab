@@ -9,7 +9,7 @@
 
 [English](README.md) | **简体中文**
 
-[![Version](https://img.shields.io/badge/Version-v0.8.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.9.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-11%20Models%20%C2%B7%208%20Orgs-1A73E8?style=flat-square)](#四内置-11-大开源评测引擎全景)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#六开箱即用windows--macos-双平台)
 [![UI i18n](https://img.shields.io/badge/UI%20i18n-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-4285F4?style=flat-square)](#三桌面端全景界面导览)
@@ -36,6 +36,7 @@
   - **有效语音帧门控**：所有滑窗引擎自动跳过录前/句间静音段，杜绝“开头静音 3 秒导致自然度误报 0.5 分”的经典失真；
   - **最差 20% 尾部惩罚（`p20`）**：贴合人耳对瞬间电音/破音的“短板放大效应”，不再被 30 秒长音频的平均值掩盖；
   - **全频段有效带宽拆穿假 48kHz**：自动测算 98% 能量有效带宽（`effective_bw98_hz`）与语调动态（`f0_dynamic_std_st`），一眼识破“壳子是 48kHz 实际高频闷罐”与“无感情机械棒读”；
+  - **0.5 秒人声清脆度与“卡痰/含糊感”检测**：在 `0.7–3.5 kHz` 咬字清脆核心频段测算 Boersma 谐噪比（`MidHNR`）并捕捉 `400–3200 Hz` 吸气湿糊气团，即便静音且 ASR 脑补猜对文字也能抓出含糊片段并在 3 轨时间轴上点红叉秒级跳听；
   - **内置「等响度试听」与视频音轨直测**：播放器默认按有效人声响度自动对齐至 `-22 dBFS`，并在响度差 ≥ 5 dB 时主动提醒，消除盲听响度偏差；支持直接拖入钉钉/录屏导出的 **`.mp4` / `.mov` / `.mkv` / `.webm` 视频文件**（通过 PyAV/FFmpeg 跳过画面秒抽第 1 音轨评测与试听，并在 GUI 一键批量导出 48kHz `.wav`）。
 - **全球化工程设计（纯英文目录 + 4 语种界面实时切换）**：
   - 仓库全路径 100% 纯英文无中文目录（兼容国内外 Linux/macOS/Windows CI 与脚本）；
