@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import gc
 import os
+import threading
 import traceback
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import torch
@@ -36,6 +38,7 @@ from ..model_updater import (
 )
 from ..net_env import (
     MODELS_CACHE_DIR,
+    check_models_cache_writable,
     configure_hf_mirror,
     configure_local_model_cache,
     get_hardware_summary,
@@ -63,6 +66,19 @@ class CheckUpdatesWorker(QThread):
             self.failed.emit(traceback.format_exc()[-600:])
 
 
+def _cache_bytes_total(root: Path) -> int:
+    total = 0
+    if not root.exists():
+        return 0
+    for f in root.rglob("*"):
+        if f.is_file():
+            try:
+                total += f.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
 class ModelSyncWorker(QThread):
     progress = Signal(int, str)
     done = Signal(str)
@@ -74,7 +90,12 @@ class ModelSyncWorker(QThread):
 
     def run(self) -> None:
         try:
-            configure_local_model_cache()
+            ok_write, write_msg = check_models_cache_writable()
+            if not ok_write:
+                self.progress.emit(100, "模型缓存目录不可写，请按提示处理权限。")
+                self.done.emit(write_msg)
+                return
+
             ep = configure_hf_mirror(self.mirror_mode)
             if not self.target_keys:
                 self.progress.emit(100, "全部模型均已本地就绪且为最新，无需重复下载。")
@@ -84,16 +105,34 @@ class ModelSyncWorker(QThread):
             self.progress.emit(5, f"下载源：{ep}，准备同步 {len(self.target_keys)} 个引擎...")
             ok_msgs: List[str] = []
             errors: List[str] = []
+            allow_fb = self.mirror_mode != "official"
 
             for idx, key in enumerate(self.target_keys):
                 pct = 10 + int((idx / len(self.target_keys)) * 85)
+                base_bytes = _cache_bytes_total(MODELS_CACHE_DIR)
                 self.progress.emit(pct, f"[{idx + 1}/{len(self.target_keys)}] 正在同步 {key} 到 models_cache/...")
+
+                stop_evt = threading.Event()
+
+                def _watch_download(k: str = key, i: int = idx, p_val: int = pct, b0: int = base_bytes) -> None:
+                    while not stop_evt.wait(1.5):
+                        delta_mb = max(0.0, (_cache_bytes_total(MODELS_CACHE_DIR) - b0) / (1024 * 1024))
+                        cur_host = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").replace("https://", "")
+                        self.progress.emit(
+                            p_val,
+                            f"[{i + 1}/{len(self.target_keys)}] 正在同步 {k}（已写入 +{delta_mb:.1f} MB · 源: {cur_host}）...",
+                        )
+
+                watcher = threading.Thread(target=_watch_download, daemon=True)
+                watcher.start()
                 try:
-                    msg = sync_engine_update(key)
+                    msg = sync_engine_update(key, allow_mirror_fallback=allow_fb)
                     ok_msgs.append(msg)
                 except Exception as exc:
                     errors.append(f"{key}: {exc}")
                 finally:
+                    stop_evt.set()
+                    watcher.join(timeout=0.5)
                     gc.collect()
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
@@ -361,7 +400,7 @@ class EnvModelsTab(QWidget):
             ans = QMessageBox.information(
                 self,
                 "模型状态提示",
-                "当前 8 个引擎均已本地就绪，且未检测到待更新项。\n如需确认上游是否有新版本，请先点击【检查全部更新】。",
+                f"当前 {len(items)} 个引擎均已本地就绪，且未检测到待更新项。\n如需确认上游是否有新版本，请先点击【检查全部更新】。",
             )
             return
 

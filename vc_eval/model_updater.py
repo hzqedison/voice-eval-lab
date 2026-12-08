@@ -18,8 +18,10 @@ from typing import Any, Callable, Dict, Optional
 
 from .engines import get_all_plugins
 from .net_env import (
+    HF_MIRROR_ENDPOINT,
     MODELS_CACHE_DIR,
     ROOT_DIR,
+    configure_hf_mirror,
     configure_local_model_cache,
     get_dnsmos_weight_path,
     get_nisqa_weight_path,
@@ -412,7 +414,38 @@ def check_all_updates(
     return {"repo": repo_res, "engines": results, "checked_at": manifest["last_checked_at"]}
 
 
-def sync_engine_update(key: str) -> str:
+def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Optional[str]) -> str:
+    """Download minimal required HF artifacts (single-file for UTMOSv2/SCOREQ, safetensors-only for Whisper)."""
+    from huggingface_hub import HfApi, hf_hub_download, snapshot_download
+
+    hf_cache = str(MODELS_CACHE_DIR / "huggingface" / "hub")
+    if key in {"utmos", "scoreq"} and spec.get("key_file"):
+        hf_hub_download(
+            repo_id=spec["repo_id"],
+            filename=spec["key_file"],
+            cache_dir=hf_cache,
+            endpoint=endpoint,
+        )
+    elif key == "whisper":
+        snapshot_download(
+            repo_id=spec["repo_id"],
+            cache_dir=hf_cache,
+            local_files_only=False,
+            ignore_patterns=["*.h5", "*.msgpack", "*.ot", "pytorch_model.bin", "*.tflite"],
+            endpoint=endpoint,
+        )
+    else:
+        snapshot_download(
+            repo_id=spec["repo_id"],
+            cache_dir=hf_cache,
+            local_files_only=False,
+            endpoint=endpoint,
+        )
+    info = HfApi(endpoint=endpoint).model_info(spec["repo_id"], timeout=10)
+    return str(info.sha or "")
+
+
+def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
     """Explicitly pull/refresh upstream weights for one registered engine into `models_cache/`."""
     configure_local_model_cache()
     reg = _build_registry()
@@ -422,25 +455,21 @@ def sync_engine_update(key: str) -> str:
     saved_eng = manifest.setdefault("engines", {})
 
     if stype == "huggingface":
-        from huggingface_hub import HfApi, hf_hub_download, snapshot_download
-
-        # Single-file HF repos like SCOREQ download only the needed ONNX weight (avoids pulling 1.5GB unused variants)
-        if key == "scoreq":
-            hf_hub_download(
-                repo_id=spec["repo_id"],
-                filename=spec["key_file"],
-                cache_dir=str(MODELS_CACHE_DIR / "huggingface" / "hub"),
-            )
-        else:
-            snapshot_download(
-                repo_id=spec["repo_id"],
-                cache_dir=str(MODELS_CACHE_DIR / "huggingface" / "hub"),
-                local_files_only=False,
-            )
-        info = HfApi(endpoint=os.environ.get("HF_ENDPOINT") or None).model_info(spec["repo_id"], timeout=10)
-        saved_eng[key] = {"remote_sha": str(info.sha or ""), "checked_at": datetime.now(timezone.utc).isoformat()}
+        endpoint = os.environ.get("HF_ENDPOINT") or None
+        fallback_note = ""
+        try:
+            remote_sha = _download_hf_engine_weights(key, spec, endpoint=endpoint)
+        except Exception:
+            if allow_mirror_fallback and (endpoint or "").rstrip("/") != HF_MIRROR_ENDPOINT:
+                configure_hf_mirror("mirror")
+                endpoint = HF_MIRROR_ENDPOINT
+                remote_sha = _download_hf_engine_weights(key, spec, endpoint=endpoint)
+                fallback_note = "（已自动切换 hf-mirror.com）"
+            else:
+                raise
+        saved_eng[key] = {"remote_sha": remote_sha, "checked_at": datetime.now(timezone.utc).isoformat()}
         _save_manifest(manifest)
-        return f"{spec['name']} 已同步至 {str(info.sha or '')[:8]}"
+        return f"{spec['name']} 已同步至 {remote_sha[:8]}{fallback_note}"
 
     if stype == "modelscope":
         from modelscope.hub.api import HubApi

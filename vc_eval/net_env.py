@@ -93,6 +93,42 @@ def resolve_local_modelscope_dir(repo_id: str, weight_file: str) -> str | None:
     return None
 
 
+HF_MIRROR_ENDPOINT = "https://hf-mirror.com"
+
+
+def _sync_hf_hub_endpoint(endpoint: str | None) -> None:
+    """Update runtime huggingface_hub constants when already imported so mirror switches apply live."""
+    eff = endpoint or "https://huggingface.co"
+    hf_consts = sys.modules.get("huggingface_hub.constants")
+    if hf_consts is not None and hasattr(hf_consts, "ENDPOINT"):
+        try:
+            setattr(hf_consts, "ENDPOINT", eff)
+        except Exception:
+            pass
+
+
+def check_models_cache_writable() -> tuple[bool, str]:
+    """Verify `<project_root>/models_cache/` is writable before starting downloads."""
+    try:
+        configure_local_model_cache()
+        probe = MODELS_CACHE_DIR / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True, ""
+    except Exception as exc:
+        if sys.platform == "darwin":
+            hint = (
+                f"模型缓存目录不可写：{MODELS_CACHE_DIR}\n"
+                f"原因：{exc}\n\n"
+                "解决办法（任选其一）：\n"
+                "1) 将整个 Voice Eval Lab 文件夹从 /Applications 移到 ~/Documents/ 或桌面；\n"
+                f"2) 或在终端执行授权：sudo chown -R $(whoami) \"{ROOT_DIR}\""
+            )
+        else:
+            hint = f"模型缓存目录不可写：{MODELS_CACHE_DIR}\n原因：{exc}\n请检查文件夹读写权限或更换存放路径。"
+        return False, hint
+
+
 def _probe_url(url: str, timeout: float = 3.0) -> bool:
     try:
         req = urllib.request.Request(url, method="HEAD")
@@ -104,18 +140,24 @@ def _probe_url(url: str, timeout: float = 3.0) -> bool:
 
 def configure_hf_mirror(mode: str = "auto") -> str:
     if mode == "mirror":
-        os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
-        return "https://hf-mirror.com（手动指定国内镜像）"
+        os.environ["HF_ENDPOINT"] = HF_MIRROR_ENDPOINT
+        _sync_hf_hub_endpoint(HF_MIRROR_ENDPOINT)
+        return f"{HF_MIRROR_ENDPOINT}（手动指定国内镜像）"
     if mode == "official":
         os.environ.pop("HF_ENDPOINT", None)
+        _sync_hf_hub_endpoint(None)
         return "https://huggingface.co（直连官方）"
 
-    if os.environ.get("HF_ENDPOINT"):
-        return f"{os.environ['HF_ENDPOINT']}（环境变量已配置）"
-    if _probe_url("https://huggingface.co", timeout=2.5):
+    env_ep = os.environ.get("HF_ENDPOINT")
+    if env_ep:
+        _sync_hf_hub_endpoint(env_ep)
+        return f"{env_ep}（环境变量已配置）"
+    if _probe_url("https://huggingface.co/api/models/vkuzgn/SCOREQ", timeout=2.5):
+        _sync_hf_hub_endpoint(None)
         return "https://huggingface.co（自动检测直连可用）"
-    os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
-    return "https://hf-mirror.com（自动切换国内镜像加速）"
+    os.environ["HF_ENDPOINT"] = HF_MIRROR_ENDPOINT
+    _sync_hf_hub_endpoint(HF_MIRROR_ENDPOINT)
+    return f"{HF_MIRROR_ENDPOINT}（自动切换国内镜像加速）"
 
 
 def _dir_size_mb(path: Path | None) -> float:

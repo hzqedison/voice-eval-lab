@@ -14,6 +14,7 @@ if str(ROOT_DIR) not in sys.path:
 os.chdir(ROOT_DIR)
 
 # CRITICAL: Force all 8 engine caches into `<project_root>/models_cache/` BEFORE importing torch/hf/ms
+from vc_eval import __version__  # noqa: E402
 from vc_eval.net_env import configure_local_model_cache  # noqa: E402
 
 configure_local_model_cache()
@@ -143,7 +144,7 @@ class VCEvalMainWindow(QMainWindow):
         super().__init__()
         self.cfg = cfg
         set_ui_language(str(self.cfg.get("runtime", {}).get("ui_language", "auto")))
-        self.setWindowTitle("Voice Eval Lab")
+        self.setWindowTitle(f"Voice Eval Lab v{__version__}")
         self.resize(1340, 820)
         self.setMinimumSize(1080, 660)
         self._build_all_ui(active_page=initial_page)
@@ -169,8 +170,11 @@ class VCEvalMainWindow(QMainWindow):
         dot.setStyleSheet("color: #1A73E8; font-size: 13px;")
         title = QLabel("Voice Eval Lab")
         title.setObjectName("AppTitle")
+        lbl_ver = QLabel(f"v{__version__}")
+        lbl_ver.setStyleSheet("color: #5F6368; font-size: 11px; font-weight: 600; padding-top: 2px;")
         brand_wrap.addWidget(dot)
         brand_wrap.addWidget(title)
+        brand_wrap.addWidget(lbl_ver)
         tl.addLayout(brand_wrap)
 
         self.nav_btns: list[QPushButton] = []

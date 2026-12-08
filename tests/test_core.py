@@ -709,6 +709,82 @@ class TestVCEvalCore(unittest.TestCase):
             w_res = export_blind_web_bundle(systems=[("A", raw_dir), ("B", sys_b)], out_dir=web_dir, max_pairs=1)
             self.assertGreaterEqual(w_res["real_trials"], 1)
 
+    def test_version_080_and_hf_sync_optimizations(self) -> None:
+        import os
+        import plistlib
+        from unittest import mock
+
+        import huggingface_hub
+        import huggingface_hub.constants as hf_consts
+
+        import vc_eval
+        import vc_eval.model_updater as mu
+        from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
+
+        # 1. Version baseline 0.8.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.8.0")
+        plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.8.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.8.0")
+
+        # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
+        ok_w, msg_w = check_models_cache_writable()
+        self.assertTrue(ok_w, msg_w)
+
+        orig_env = os.environ.get("HF_ENDPOINT")
+        orig_const = getattr(hf_consts, "ENDPOINT", "https://huggingface.co")
+        try:
+            configure_hf_mirror("mirror")
+            self.assertEqual(os.environ.get("HF_ENDPOINT"), "https://hf-mirror.com")
+            self.assertEqual(hf_consts.ENDPOINT, "https://hf-mirror.com")
+            configure_hf_mirror("official")
+            self.assertIsNone(os.environ.get("HF_ENDPOINT"))
+            self.assertEqual(hf_consts.ENDPOINT, "https://huggingface.co")
+
+            # 3. Single-file UTMOSv2 sync, lightweight Whisper sync, and auto mirror fallback
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_manifest = Path(tmp) / "manifest.json"
+                dl_calls = []
+                snap_calls = []
+
+                def _fake_hf_dl(**kwargs):
+                    dl_calls.append(kwargs)
+                    if len(dl_calls) == 1:
+                        raise RuntimeError("simulated official hub stall")
+                    return str(Path(tmp) / "fold0_s42_best_model.pth")
+
+                def _fake_snap_dl(**kwargs):
+                    snap_calls.append(kwargs)
+                    return str(Path(tmp) / "snap")
+
+                fake_info = mock.Mock(sha="abcdef1234567890")
+                fake_api_cls = mock.Mock(return_value=mock.Mock(model_info=mock.Mock(return_value=fake_info)))
+
+                with (
+                    mock.patch.object(mu, "MANIFEST_PATH", tmp_manifest),
+                    mock.patch.object(huggingface_hub, "hf_hub_download", side_effect=_fake_hf_dl),
+                    mock.patch.object(huggingface_hub, "snapshot_download", side_effect=_fake_snap_dl),
+                    mock.patch.object(huggingface_hub, "HfApi", fake_api_cls),
+                ):
+                    res_utmos = mu.sync_engine_update("utmos", allow_mirror_fallback=True)
+                    self.assertIn("hf-mirror.com", res_utmos)
+                    self.assertEqual(len(dl_calls), 2)
+                    self.assertEqual(dl_calls[0]["filename"], "fold0_s42_best_model.pth")
+                    self.assertEqual(dl_calls[1]["endpoint"], "https://hf-mirror.com")
+                    self.assertEqual(len(snap_calls), 0)
+
+                    res_wh = mu.sync_engine_update("whisper", allow_mirror_fallback=True)
+                    self.assertIn("abcdef12", res_wh)
+                    self.assertEqual(len(snap_calls), 1)
+                    ign = set(snap_calls[0].get("ignore_patterns") or [])
+                    self.assertTrue({"*.h5", "*.msgpack", "pytorch_model.bin"}.issubset(ign))
+        finally:
+            if orig_env is not None:
+                os.environ["HF_ENDPOINT"] = orig_env
+            else:
+                os.environ.pop("HF_ENDPOINT", None)
+            hf_consts.ENDPOINT = orig_const
+
 
 if __name__ == "__main__":
     unittest.main()
