@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.13.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.13.0")
+        # 1. Version 0.14.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.14.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.13.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.13.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.14.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.14.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1048,6 +1048,140 @@ class TestVCEvalCore(unittest.TestCase):
         app.processEvents()
         self.assertAlmostEqual(win.tab_compare.timeline_widget._playhead_sec, 6.245, places=3)
         win.close()
+
+    def test_v0140_download_accel_diag_and_offline_pack(self) -> None:
+        """v0.14.0: HF_HUB_DISABLE_XET on mirror, speed-benchmark routing, audiobox trim, diag log & zip pack."""
+        import copy
+        import os
+        import zipfile
+        from unittest import mock
+
+        import huggingface_hub
+        from huggingface_hub import constants as hf_consts
+        from PySide6.QtWidgets import QApplication
+
+        import vc_eval.download_diag as dd
+        import vc_eval.model_updater as mu
+        import vc_eval.net_env as ne
+        from vc_eval.gui.tab_env import EnvModelsTab
+
+        orig_ep = os.environ.get("HF_ENDPOINT")
+        orig_xet = os.environ.get("HF_HUB_DISABLE_XET")
+        orig_consts_ep = getattr(hf_consts, "ENDPOINT", "https://huggingface.co")
+        orig_consts_xet = getattr(hf_consts, "HF_HUB_DISABLE_XET", False)
+
+        try:
+            # 1. Manual mirror disables XET bypass; official restores it
+            ne.configure_hf_mirror("mirror")
+            self.assertEqual(os.environ.get("HF_HUB_DISABLE_XET"), "1")
+            ne.configure_hf_mirror("official")
+            self.assertNotEqual(os.environ.get("HF_HUB_DISABLE_XET"), "1")
+
+            # 2. Auto speed benchmark routes throttled official (40 KB/s) -> mirror (2800 KB/s) + disables XET
+            os.environ.pop("HF_ENDPOINT", None)
+
+            def _fake_probe(url: str, max_bytes: int = 131072, timeout: float = 4.0):
+                if "hf-mirror.com" in url:
+                    return {"ok": True, "ttfb_ms": 25.0, "elapsed_ms": 45.0, "bytes_read": max_bytes, "kbps": 2800.0, "error": ""}
+                return {"ok": True, "ttfb_ms": 180.0, "elapsed_ms": 3200.0, "bytes_read": max_bytes, "kbps": 40.0, "error": ""}
+
+            with mock.patch.object(ne, "_probe_stream_speed", side_effect=_fake_probe):
+                msg_ep = ne.configure_hf_mirror("auto")
+            self.assertIn("hf-mirror.com", msg_ep)
+            self.assertEqual(os.environ.get("HF_ENDPOINT"), ne.HF_MIRROR_ENDPOINT)
+            self.assertEqual(os.environ.get("HF_HUB_DISABLE_XET"), "1")
+
+            # 3. Audiobox trims redundant .pt files and uses max_workers=8
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                tmp_manifest = tmp_path / "manifest.json"
+                snap_calls = []
+
+                def _fake_snap(**kwargs):
+                    snap_calls.append(kwargs)
+                    return str(tmp_path / "snap_ab")
+
+                fake_info = mock.Mock(sha="1234567890abcdef")
+                fake_api_cls = mock.Mock(return_value=mock.Mock(model_info=mock.Mock(return_value=fake_info)))
+                with (
+                    mock.patch.object(mu, "MANIFEST_PATH", tmp_manifest),
+                    mock.patch.object(huggingface_hub, "snapshot_download", side_effect=_fake_snap),
+                    mock.patch.object(huggingface_hub, "HfApi", fake_api_cls),
+                ):
+                    ab_msg = mu.sync_engine_update("audiobox", allow_mirror_fallback=True)
+                self.assertIn("12345678", ab_msg)
+                self.assertEqual(len(snap_calls), 1)
+                self.assertIn("*.pt", set(snap_calls[0].get("ignore_patterns") or []))
+                self.assertEqual(snap_calls[0].get("max_workers"), 8)
+
+                # 4. Language-scoped sync filters out unused ASR engines
+                self.assertEqual(mu.filter_targets_for_language(["utmos", "asr", "whisper"], "zh"), ["utmos", "asr"])
+                self.assertEqual(mu.filter_targets_for_language(["utmos", "asr", "whisper"], "en"), ["utmos", "whisper"])
+
+                # 5. Download diagnostic recorder writes sanitized log without local machine/home leaks
+                fake_log = tmp_path / "model_sync_diag.log"
+                with (
+                    mock.patch.object(dd, "DIAG_LOG_PATH", fake_log),
+                    mock.patch.object(dd, "collect_network_diag_snapshot", return_value={"timestamp": "2026-12-08", "app_version": "0.14.0", "os": "test", "python": "3.11"}),
+                ):
+                    rec = dd.SyncDiagRecorder("auto", ["utmos"], endpoint_desc="https://hf-mirror.com")
+                    rec.record_engine("utmos", "huggingface", "https://hf-mirror.com", 4.0, 40.0, "ok", f"path={ROOT}")
+                    saved_p = rec.finish_and_save(4.0, 40.0)
+                log_txt = saved_p.read_text(encoding="utf-8")
+                self.assertNotIn(str(ROOT), log_txt)
+                self.assertNotIn(str(Path.home()), log_txt)
+                self.assertIn("avg=10.00 MB/s", log_txt)
+
+                # 6. Offline pack export/import round-trip + ZipSlip rejection
+                src_cache = tmp_path / "cache_src"
+                (src_cache / "dnsmos").mkdir(parents=True)
+                (src_cache / "dnsmos" / "sig_bak_ovr.onnx").write_bytes(b"X" * 2048)
+                pack_zip = tmp_path / "pack.zip"
+                with mock.patch.object(mu, "MODELS_CACHE_DIR", src_cache):
+                    exp_res = mu.export_models_cache_pack(pack_zip)
+                self.assertEqual(exp_res["file_count"], 1)
+
+                dst_cache = tmp_path / "cache_dst"
+                with (
+                    mock.patch.object(mu, "MODELS_CACHE_DIR", dst_cache),
+                    mock.patch.object(mu, "inspect_models_status", return_value=[{"key": "dnsmos", "ready": True}]),
+                ):
+                    imp_res = mu.import_models_cache_pack(pack_zip)
+                self.assertEqual(imp_res["file_count"], 1)
+                self.assertTrue((dst_cache / "dnsmos" / "sig_bak_ovr.onnx").is_file())
+
+                evil_zip = tmp_path / "evil.zip"
+                with zipfile.ZipFile(evil_zip, "w") as zf:
+                    zf.writestr("../../evil.txt", "boom")
+                with (
+                    mock.patch.object(mu, "MODELS_CACHE_DIR", dst_cache),
+                    self.assertRaises(ValueError),
+                ):
+                    mu.import_models_cache_pack(evil_zip)
+
+            # 7. EnvModelsTab exposes new controls cleanly
+            app = QApplication.instance() or QApplication([])
+            cfg_copy = copy.deepcopy(self.cfg)
+            tab = EnvModelsTab(cfg_copy)
+            self.assertTrue(hasattr(tab, "chk_lang_only"))
+            self.assertTrue(hasattr(tab, "btn_export_pack"))
+            self.assertTrue(hasattr(tab, "btn_import_pack"))
+            self.assertTrue(hasattr(tab, "btn_copy_diag"))
+            tab.close()
+            app.processEvents()
+        finally:
+            if orig_ep is not None:
+                os.environ["HF_ENDPOINT"] = orig_ep
+            else:
+                os.environ.pop("HF_ENDPOINT", None)
+            if orig_xet is not None:
+                os.environ["HF_HUB_DISABLE_XET"] = orig_xet
+            else:
+                os.environ.pop("HF_HUB_DISABLE_XET", None)
+            hf_consts.ENDPOINT = orig_consts_ep
+            if hasattr(hf_consts, "HF_HUB_DISABLE_XET"):
+                setattr(hf_consts, "HF_HUB_DISABLE_XET", orig_consts_xet)
+            ne._close_hf_hub_session()
 
 
 if __name__ == "__main__":

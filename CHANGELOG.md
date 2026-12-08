@@ -8,6 +8,20 @@
 
 ---
 
+## [v0.14.0] - 2026-12-08
+
+### Added & Improved
+- **Real-Throughput Mirror Routing & Anti-XET Bypass (`vc_eval/net_env.py`, `vc_eval/model_updater.py`)**:
+  - Replaced metadata-only mirror probing with concurrent 128 KB byte-range throughput benchmarking (`benchmark_hf_endpoints`) so slow/throttled official CDNs automatically route to `hf-mirror.com`.
+  - Automatically enforces `HF_HUB_DISABLE_XET=1` whenever using `hf-mirror.com` so `hf_xet` cannot bypass the mirror back to throttled upstream endpoints.
+  - Optimized Meta Audiobox download to fetch only `model.safetensors` + config (skipping redundant `.pt` weights), set `max_workers=8` for ModelScope/HF snapshots, added 20s streaming timeouts and mirror-first ordering for GitHub files, and serialized `manifest.json` updates under `_MANIFEST_LOCK`.
+- **3-Lane Concurrent Sync, Language-Scoped Download, Diagnostics Log & Offline Pack (`vc_eval/download_diag.py`, `vc_eval/gui/tab_env.py`)**:
+  - Grouped sync targets into 3 parallel source lanes (`huggingface`, `modelscope`, `github/torch`) with live `MB/s` throughput readout and 20s low-speed stall warnings.
+  - Persisted privacy-sanitized telemetry (`results/model_sync_diag.log`) with a one-click **Copy Download Diag Log** button (`Read/Probe`) for instant troubleshooting across teammates.
+  - Added **Sync current speech language only** option (skipping unused cross-language ASR) and **Export / Import Offline Pack** (`ZIP_STORED` with strict ZipSlip path validation).
+
+---
+
 ## [v0.13.0] - 2026-12-08
 
 ### Added

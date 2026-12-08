@@ -11,12 +11,15 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 import urllib.request
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
-from .engines import get_all_plugins
+from .engines import get_all_plugins, get_default_engines_for_language
 from .net_env import (
     HF_MIRROR_ENDPOINT,
     MODELS_CACHE_DIR,
@@ -30,6 +33,7 @@ from .net_env import (
 )
 
 MANIFEST_PATH = MODELS_CACHE_DIR / "manifest.json"
+_MANIFEST_LOCK = threading.Lock()
 
 
 def _build_registry() -> Dict[str, Dict[str, Any]]:
@@ -73,7 +77,10 @@ def _load_manifest() -> Dict[str, Any]:
 
 def _save_manifest(data: Dict[str, Any]) -> None:
     MODELS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    MANIFEST_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = MANIFEST_PATH.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(str(tmp_path), str(MANIFEST_PATH))
 
 
 def _file_sha256_short(path: Path, length: int = 8) -> Optional[str]:
@@ -417,7 +424,7 @@ def check_all_updates(
 
 
 def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Optional[str]) -> str:
-    """Download minimal required HF artifacts (single-file for UTMOSv2/SCOREQ, safetensors-only for Whisper)."""
+    """Download minimal required HF artifacts with multi-worker threads and metadata fault tolerance."""
     from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
     hf_cache = str(MODELS_CACHE_DIR / "huggingface" / "hub")
@@ -434,6 +441,16 @@ def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Option
             cache_dir=hf_cache,
             local_files_only=False,
             ignore_patterns=["*.h5", "*.msgpack", "*.ot", "pytorch_model.bin", "*.tflite"],
+            max_workers=8,
+            endpoint=endpoint,
+        )
+    elif key == "audiobox":
+        snapshot_download(
+            repo_id=spec["repo_id"],
+            cache_dir=hf_cache,
+            local_files_only=False,
+            ignore_patterns=["*.pt", "*.bin", "*.h5", "*.msgpack", "*.onnx"],
+            max_workers=8,
             endpoint=endpoint,
         )
     else:
@@ -441,10 +458,34 @@ def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Option
             repo_id=spec["repo_id"],
             cache_dir=hf_cache,
             local_files_only=False,
+            max_workers=8,
             endpoint=endpoint,
         )
-    info = HfApi(endpoint=endpoint).model_info(spec["repo_id"], timeout=10)
-    return str(info.sha or "")
+    try:
+        info = HfApi(endpoint=endpoint).model_info(spec["repo_id"], timeout=10)
+        return str(info.sha or "")
+    except Exception:
+        return _read_hf_local_sha(spec["hf_dir_name"]) or "local"
+
+
+def _stream_download_file(url: str, tmp_path: Path, timeout: float = 20.0) -> int:
+    req = urllib.request.Request(url, headers={"User-Agent": "voice-eval-lab/0.14"})
+    written = 0
+    with urllib.request.urlopen(req, timeout=timeout) as resp, open(tmp_path, "wb") as out:
+        while True:
+            chunk = resp.read(262144)
+            if not chunk:
+                break
+            out.write(chunk)
+            written += len(chunk)
+    return written
+
+
+def _update_manifest_entry(key: str, entry: Dict[str, Any]) -> None:
+    with _MANIFEST_LOCK:
+        manifest = _load_manifest()
+        manifest.setdefault("engines", {})[key] = entry
+        _save_manifest(manifest)
 
 
 def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
@@ -454,8 +495,6 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
     reg = _build_registry()
     spec = reg[key]
     stype = spec["source_type"]
-    manifest = _load_manifest()
-    saved_eng = manifest.setdefault("engines", {})
 
     if stype == "huggingface":
         endpoint = os.environ.get("HF_ENDPOINT") or None
@@ -470,27 +509,42 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
                 fallback_note = "（已自动切换 hf-mirror.com）"
             else:
                 raise
-        saved_eng[key] = {"remote_sha": remote_sha, "checked_at": datetime.now(timezone.utc).isoformat()}
-        _save_manifest(manifest)
+        _update_manifest_entry(
+            key,
+            {"remote_sha": remote_sha, "checked_at": datetime.now(timezone.utc).isoformat()},
+        )
         return f"{spec['name']} 已同步至 {remote_sha[:8]}{fallback_note}"
 
     if stype == "modelscope":
         from modelscope.hub.api import HubApi
         from modelscope.hub.snapshot_download import snapshot_download as ms_snapshot_download
 
-        ms_snapshot_download(spec["repo_id"], revision="master", cache_dir=str(MODELS_CACHE_DIR / "modelscope"))
-        ms_api = HubApi()
-        meta = ms_api.get_model(spec["repo_id"])
-        _, tags = ms_api.get_model_branches_and_tags(spec["repo_id"])
-        latest_tag = tags[0] if tags else "master"
+        ms_snapshot_download(
+            spec["repo_id"],
+            revision="master",
+            cache_dir=str(MODELS_CACHE_DIR / "modelscope"),
+            max_workers=8,
+        )
+        latest_tag = "master"
+        remote_ts = 0
+        try:
+            ms_api = HubApi()
+            meta = ms_api.get_model(spec["repo_id"])
+            _, tags = ms_api.get_model_branches_and_tags(spec["repo_id"])
+            latest_tag = tags[0] if tags else "master"
+            remote_ts = _to_unix_ts(meta.get("UpdatedAt"))
+        except Exception:
+            pass
         wf = _find_ms_weight_file(spec["repo_id"], spec["weight_file"])
-        saved_eng[key] = {
-            "latest_tag": latest_tag,
-            "remote_updated_at": _to_unix_ts(meta.get("UpdatedAt")),
-            "weight_size": wf.stat().st_size if wf and wf.is_file() else 0,
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }
-        _save_manifest(manifest)
+        _update_manifest_entry(
+            key,
+            {
+                "latest_tag": latest_tag,
+                "remote_updated_at": remote_ts,
+                "weight_size": wf.stat().st_size if wf and wf.is_file() else 0,
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
         return f"{spec['name']} 已同步至 {latest_tag}"
 
     if stype == "github_file":
@@ -500,28 +554,48 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
             else get_nisqa_weight_path(spec["filename"] or Path(spec["gh_path"]).name)
         )
         dst.parent.mkdir(parents=True, exist_ok=True)
+        urls = list(spec["download_urls"])
+        if (os.environ.get("HF_ENDPOINT") or "").rstrip("/") == HF_MIRROR_ENDPOINT:
+            mirrors = [u for u in urls if "raw.githubusercontent.com" not in u.split("/")[2]]
+            raws = [u for u in urls if "raw.githubusercontent.com" in u.split("/")[2]]
+            urls = mirrors + raws
+
         last_err = None
-        for u in spec["download_urls"]:
+        for u in urls:
+            tmp = dst.with_suffix(dst.suffix + ".tmp")
             try:
-                tmp = dst.with_suffix(dst.suffix + ".tmp")
-                urllib.request.urlretrieve(u, str(tmp))
+                _stream_download_file(u, tmp, timeout=20.0)
                 if tmp.stat().st_size > 100_000:
-                    tmp.replace(dst)
+                    os.replace(str(tmp), str(dst))
                     last_err = None
                     break
             except Exception as exc:
                 last_err = exc
+                tmp.unlink(missing_ok=True)
         if last_err is not None:
             raise RuntimeError(f"下载失败: {last_err}")
-        commits = _http_get_json(f"https://api.github.com/repos/{spec['gh_repo']}/commits?path={spec['gh_path']}&per_page=1", timeout=6.0)
-        remote_sha = str(commits[0]["sha"]) if commits else ""
-        saved_eng[key] = {
-            "remote_sha": remote_sha,
-            "file_sha256": _file_sha256_short(dst),
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }
-        _save_manifest(manifest)
-        return f"{spec['name']} 已同步至 {remote_sha[:8]}"
+
+        remote_sha = ""
+        try:
+            commits = _http_get_json(
+                f"https://api.github.com/repos/{spec['gh_repo']}/commits?path={spec['gh_path']}&per_page=1",
+                timeout=6.0,
+            )
+            remote_sha = str(commits[0]["sha"]) if commits else ""
+        except Exception:
+            remote_sha = ""
+
+        fhash = _file_sha256_short(dst)
+        _update_manifest_entry(
+            key,
+            {
+                "remote_sha": remote_sha,
+                "file_sha256": fhash,
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        ver_lbl = remote_sha[:8] if remote_sha else f"sha:{fhash}"
+        return f"{spec['name']} 已同步至 {ver_lbl}"
 
     if stype == "torchaudio":
         from .metrics_squim import SQUIMMetric
@@ -531,3 +605,109 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
         return f"{spec['name']} 已校验就绪（随 torchaudio 版本锁定）"
 
     return f"{spec['name']} 无需更新"
+
+
+def filter_targets_for_language(keys: List[str], speech_lang: str) -> List[str]:
+    """Filter engine target keys using `get_default_engines_for_language` so unused ASR models can be skipped."""
+    enabled = get_default_engines_for_language(speech_lang or "zh", preset="all")
+    return [k for k in keys if enabled.get(k, True)]
+
+
+def export_models_cache_pack(
+    dst_zip: str | Path,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> Dict[str, Any]:
+    """Package `<project_root>/models_cache/` into a fast uncompressed (ZIP_STORED) team sharing archive."""
+    t0 = time.perf_counter()
+    cache_root = MODELS_CACHE_DIR.resolve()
+    dst = Path(dst_zip)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    skip_suffixes = (".tmp", ".incomplete", ".lock")
+
+    files = [
+        f
+        for f in sorted(cache_root.rglob("*"))
+        if f.is_file() and f.name != ".write_probe" and not f.name.endswith(skip_suffixes)
+    ]
+    total_bytes = sum(f.stat().st_size for f in files)
+    written_bytes = 0
+
+    if progress_cb:
+        progress_cb(2, f"准备打包 {len(files)} 个缓存文件（{total_bytes / (1024 * 1024):.1f} MB）...")
+
+    with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+        for idx, f in enumerate(files):
+            rel = f.relative_to(cache_root).as_posix()
+            zf.write(f, arcname=f"models_cache/{rel}")
+            written_bytes += f.stat().st_size
+            if progress_cb and (idx % 5 == 0 or idx + 1 == len(files)):
+                pct = 5 + int((written_bytes / max(1, total_bytes)) * 93)
+                progress_cb(pct, f"正在打包 ({idx + 1}/{len(files)})：{written_bytes / (1024 * 1024):.1f} MB")
+
+    elapsed = round(time.perf_counter() - t0, 2)
+    if progress_cb:
+        progress_cb(100, f"离线模型包导出完成：{len(files)} 个文件")
+    return {
+        "zip_path": str(dst),
+        "file_count": len(files),
+        "total_mb": round(total_bytes / (1024 * 1024), 1),
+        "elapsed_sec": elapsed,
+    }
+
+
+def import_models_cache_pack(
+    src_zip: str | Path,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> Dict[str, Any]:
+    """Safely extract a team `models_cache` zip archive into `<project_root>/models_cache/` with ZipSlip guards."""
+    t0 = time.perf_counter()
+    cache_root = MODELS_CACHE_DIR.resolve()
+    cache_root.mkdir(parents=True, exist_ok=True)
+    src = Path(src_zip)
+    extracted_files = 0
+    extracted_bytes = 0
+
+    with zipfile.ZipFile(src, "r") as zf:
+        members = [m for m in zf.infolist() if not m.is_dir()]
+        total_bytes = sum(max(0, int(m.file_size)) for m in members)
+        if progress_cb:
+            progress_cb(2, f"准备导入 {len(members)} 个缓存文件（{total_bytes / (1024 * 1024):.1f} MB）...")
+
+        for idx, m in enumerate(members):
+            raw_name = m.filename.replace("\\", "/")
+            if raw_name.startswith("/") or ":" in raw_name.split("/")[0]:
+                raise ValueError(f"Unsafe archive path rejected: {m.filename}")
+            rel = raw_name[len("models_cache/"):] if raw_name.startswith("models_cache/") else raw_name
+            if not rel or rel.endswith("/"):
+                continue
+            target = (cache_root / rel).resolve()
+            try:
+                target.relative_to(cache_root)
+            except ValueError as exc:
+                raise ValueError(f"Unsafe ZipSlip path rejected: {m.filename}") from exc
+
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(m, "r") as z_in, open(target, "wb") as f_out:
+                while True:
+                    chunk = z_in.read(1 << 20)
+                    if not chunk:
+                        break
+                    f_out.write(chunk)
+                    extracted_bytes += len(chunk)
+            extracted_files += 1
+            if progress_cb and (idx % 5 == 0 or idx + 1 == len(members)):
+                pct = 5 + int((extracted_bytes / max(1, total_bytes)) * 90)
+                progress_cb(pct, f"正在解压 ({idx + 1}/{len(members)})：{extracted_bytes / (1024 * 1024):.1f} MB")
+
+    statuses = inspect_models_status()
+    ready_cnt = sum(1 for s in statuses if s.get("ready"))
+    elapsed = round(time.perf_counter() - t0, 2)
+    if progress_cb:
+        progress_cb(100, f"离线模型包导入完成：{ready_cnt}/{len(statuses)} 个引擎已就绪")
+    return {
+        "file_count": extracted_files,
+        "total_mb": round(extracted_bytes / (1024 * 1024), 1),
+        "elapsed_sec": elapsed,
+        "ready_count": ready_cnt,
+        "total_engines": len(statuses),
+    }

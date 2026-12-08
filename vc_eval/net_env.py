@@ -12,8 +12,10 @@ import platform
 import socket
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -100,6 +102,8 @@ HF_MIRROR_ENDPOINT = "https://hf-mirror.com"
 _ORIG_GETPROXIES = urllib.request.getproxies
 _BYPASSED_DEAD_PROXIES: List[str] = []
 _SYNTHETIC_NO_PROXY = False
+_MANAGED_DISABLE_XET = False
+LAST_ENDPOINT_BENCHMARK: Dict[str, Any] = {}
 
 
 def _close_hf_hub_session() -> None:
@@ -113,9 +117,30 @@ def _close_hf_hub_session() -> None:
 
 
 def _sync_hf_hub_endpoint(endpoint: str | None) -> None:
-    """Update runtime huggingface_hub constants when already imported so mirror switches apply live."""
+    """Update runtime huggingface_hub constants when already imported and guard against XET mirror bypass."""
+    global _MANAGED_DISABLE_XET
     eff = endpoint or "https://huggingface.co"
+    is_mirror = not eff.rstrip("/").endswith("huggingface.co")
     hf_consts = sys.modules.get("huggingface_hub.constants")
+
+    if is_mirror:
+        os.environ["HF_HUB_DISABLE_XET"] = "1"
+        _MANAGED_DISABLE_XET = True
+        if hf_consts is not None and hasattr(hf_consts, "HF_HUB_DISABLE_XET"):
+            try:
+                setattr(hf_consts, "HF_HUB_DISABLE_XET", True)
+            except Exception:
+                pass
+    else:
+        if _MANAGED_DISABLE_XET:
+            os.environ.pop("HF_HUB_DISABLE_XET", None)
+            _MANAGED_DISABLE_XET = False
+            if hf_consts is not None and hasattr(hf_consts, "HF_HUB_DISABLE_XET"):
+                try:
+                    setattr(hf_consts, "HF_HUB_DISABLE_XET", False)
+                except Exception:
+                    pass
+
     if hf_consts is not None and hasattr(hf_consts, "ENDPOINT"):
         try:
             setattr(hf_consts, "ENDPOINT", eff)
@@ -252,12 +277,88 @@ def _probe_url(url: str, timeout: float = 3.0) -> bool:
         return False
 
 
+def _probe_stream_speed(url: str, max_bytes: int = 131072, timeout: float = 4.0) -> Dict[str, Any]:
+    """Probe real payload throughput (not just API HEAD) via a short byte-range stream."""
+    t0 = time.perf_counter()
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "voice-eval-lab/0.14",
+                "Range": f"bytes=0-{max_bytes - 1}",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            t_first = time.perf_counter()
+            ttfb_ms = round((t_first - t0) * 1000.0, 1)
+            chunks: List[bytes] = []
+            read_total = 0
+            while read_total < max_bytes:
+                buf = resp.read(min(32768, max_bytes - read_total))
+                if not buf:
+                    break
+                chunks.append(buf)
+                read_total += len(buf)
+            elapsed_s = max(time.perf_counter() - t0, 0.01)
+            kbps = round((read_total / 1024.0) / elapsed_s, 1) if read_total > 0 else 0.0
+            return {
+                "ok": 200 <= getattr(resp, "status", 200) < 400 and read_total > 0,
+                "ttfb_ms": ttfb_ms,
+                "elapsed_ms": round(elapsed_s * 1000.0, 1),
+                "bytes_read": read_total,
+                "kbps": kbps,
+                "error": "",
+            }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "ttfb_ms": -1.0,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "bytes_read": 0,
+            "kbps": 0.0,
+            "error": str(exc)[:180],
+        }
+
+
+def benchmark_hf_endpoints(timeout: float = 4.0) -> Dict[str, Any]:
+    """Concurrently benchmark HF official vs hf-mirror.com payload throughput."""
+    global LAST_ENDPOINT_BENCHMARK
+    probe_rel = "openai/whisper-small/resolve/main/vocab.json"
+    official_url = f"https://huggingface.co/{probe_rel}"
+    mirror_url = f"{HF_MIRROR_ENDPOINT}/{probe_rel}"
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        fut_off = ex.submit(_probe_stream_speed, official_url, 131072, timeout)
+        fut_mir = ex.submit(_probe_stream_speed, mirror_url, 131072, timeout)
+        off_res = fut_off.result()
+        mir_res = fut_mir.result()
+
+    if mir_res["ok"] and (
+        not off_res["ok"]
+        or off_res["kbps"] < 250.0
+        or mir_res["kbps"] >= off_res["kbps"] * 1.15
+    ):
+        rec = "mirror"
+    elif off_res["ok"]:
+        rec = "official"
+    else:
+        rec = "mirror"
+
+    res = {
+        "official": off_res,
+        "mirror": mir_res,
+        "recommended": rec,
+    }
+    LAST_ENDPOINT_BENCHMARK = res
+    return res
+
+
 def configure_hf_mirror(mode: str = "auto") -> str:
     sanitize_dead_local_proxies()
     if mode == "mirror":
         os.environ["HF_ENDPOINT"] = HF_MIRROR_ENDPOINT
         _sync_hf_hub_endpoint(HF_MIRROR_ENDPOINT)
-        return f"{HF_MIRROR_ENDPOINT}（手动指定国内镜像）"
+        return f"{HF_MIRROR_ENDPOINT}（手动指定国内镜像 · 已禁用 XET 直连绕行）"
     if mode == "official":
         os.environ.pop("HF_ENDPOINT", None)
         _sync_hf_hub_endpoint(None)
@@ -267,12 +368,17 @@ def configure_hf_mirror(mode: str = "auto") -> str:
     if env_ep:
         _sync_hf_hub_endpoint(env_ep)
         return f"{env_ep}（环境变量已配置）"
-    if _probe_url("https://huggingface.co/api/models/vkuzgn/SCOREQ", timeout=2.5):
+
+    bench = benchmark_hf_endpoints(timeout=4.0)
+    off_k = float(bench["official"]["kbps"])
+    mir_k = float(bench["mirror"]["kbps"])
+    if bench["recommended"] == "official":
+        os.environ.pop("HF_ENDPOINT", None)
         _sync_hf_hub_endpoint(None)
-        return "https://huggingface.co（自动检测直连可用）"
+        return f"https://huggingface.co（实测直连更快：{off_k:.0f} KB/s）"
     os.environ["HF_ENDPOINT"] = HF_MIRROR_ENDPOINT
     _sync_hf_hub_endpoint(HF_MIRROR_ENDPOINT)
-    return f"{HF_MIRROR_ENDPOINT}（自动切换国内镜像加速）"
+    return f"{HF_MIRROR_ENDPOINT}（实测镜像优选：{mir_k:.0f} vs 官方 {off_k:.0f} KB/s · 已禁用 XET 直连绕行）"
 
 
 def _dir_size_mb(path: Path | None) -> float:

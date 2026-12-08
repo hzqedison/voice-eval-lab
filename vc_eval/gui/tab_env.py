@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import gc
 import os
 import threading
+import time
 import traceback
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -14,7 +16,10 @@ import yaml
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -28,11 +33,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
 from ..i18n import tr, tr_engine_meta
 from ..model_updater import (
+    _build_registry,
     check_all_updates,
+    export_models_cache_pack,
+    filter_targets_for_language,
     get_local_model_manifest,
+    import_models_cache_pack,
     pull_repo_update,
     sync_engine_update,
 )
@@ -81,6 +91,18 @@ def _cache_bytes_total(root: Path) -> int:
     return total
 
 
+def _lane_bytes(lane_name: str) -> int:
+    if lane_name == "huggingface":
+        return _cache_bytes_total(MODELS_CACHE_DIR / "huggingface")
+    if lane_name == "modelscope":
+        return _cache_bytes_total(MODELS_CACHE_DIR / "modelscope")
+    return (
+        _cache_bytes_total(MODELS_CACHE_DIR / "dnsmos")
+        + _cache_bytes_total(MODELS_CACHE_DIR / "nisqa")
+        + _cache_bytes_total(MODELS_CACHE_DIR / "torch")
+    )
+
+
 class ModelSyncWorker(QThread):
     progress = Signal(int, str)
     done = Signal(str)
@@ -101,54 +123,182 @@ class ModelSyncWorker(QThread):
 
             ep = configure_hf_mirror(self.mirror_mode)
             if not self.target_keys:
-                self.progress.emit(100, "全部模型均已本地就绪且为最新，无需重复下载。")
-                self.done.emit("全部评测引擎均已本地就绪且为最新版本！")
+                self.progress.emit(100, "全部所需模型均已本地就绪，无需重复下载。")
+                self.done.emit("所选范围内的评测引擎均已本地就绪！")
                 return
 
+            reg = _build_registry()
+            recorder = SyncDiagRecorder(self.mirror_mode, self.target_keys, proxy_note=proxy_note, endpoint_desc=ep)
+
+            lanes: Dict[str, List[str]] = {"huggingface": [], "modelscope": [], "other": []}
+            for k in self.target_keys:
+                st = (reg.get(k) or {}).get("source_type", "other")
+                if st in ("huggingface", "modelscope"):
+                    lanes[st].append(k)
+                else:
+                    lanes["other"].append(k)
+            active_lanes = [(name, ks) for name, ks in lanes.items() if ks]
+
             lead_note = f"{proxy_note} · " if proxy_note else ""
-            self.progress.emit(5, f"{lead_note}下载源：{ep}，准备同步 {len(self.target_keys)} 个引擎...")
+            self.progress.emit(5, f"{lead_note}下载源：{ep}，开启 {len(active_lanes)} 路并发同步 {len(self.target_keys)} 个引擎...")
+
+            allow_fb = self.mirror_mode != "official"
             ok_msgs: List[str] = []
             errors: List[str] = []
-            allow_fb = self.mirror_mode != "official"
+            state_lock = threading.Lock()
+            active_keys: List[str] = []
+            done_cnt = 0
+            total_cnt = len(self.target_keys)
+            t_all_start = time.perf_counter()
+            base_total_bytes = _cache_bytes_total(MODELS_CACHE_DIR)
+            stop_evt = threading.Event()
 
-            for idx, key in enumerate(self.target_keys):
-                pct = 10 + int((idx / len(self.target_keys)) * 85)
-                base_bytes = _cache_bytes_total(MODELS_CACHE_DIR)
-                self.progress.emit(pct, f"[{idx + 1}/{len(self.target_keys)}] 正在同步 {key} 到 models_cache/...")
+            def _watch_download() -> None:
+                prev_b = base_total_bytes
+                prev_t = time.perf_counter()
+                stall_started_at: Optional[float] = None
+                stall_warned = False
+                while not stop_evt.wait(1.5):
+                    now_b = _cache_bytes_total(MODELS_CACHE_DIR)
+                    now_t = time.perf_counter()
+                    dt = max(now_t - prev_t, 0.1)
+                    step_mb = max(0.0, (now_b - prev_b) / (1024 * 1024))
+                    speed_mbs = step_mb / dt
+                    delta_mb = max(0.0, (now_b - base_total_bytes) / (1024 * 1024))
 
-                stop_evt = threading.Event()
+                    if step_mb < 0.05:
+                        if stall_started_at is None:
+                            stall_started_at = now_t
+                        elif (now_t - stall_started_at) >= 20.0 and not stall_warned:
+                            with state_lock:
+                                cur_snap = ", ".join(active_keys) or "-"
+                            recorder.record_warning(f"低速阻塞告警（>20s 新增 <0.05MB），当前队列：[{cur_snap}]，源：{os.environ.get('HF_ENDPOINT') or 'official'}")
+                            stall_warned = True
+                    else:
+                        stall_started_at = None
+                        stall_warned = False
 
-                def _watch_download(k: str = key, i: int = idx, p_val: int = pct, b0: int = base_bytes) -> None:
-                    while not stop_evt.wait(1.5):
-                        delta_mb = max(0.0, (_cache_bytes_total(MODELS_CACHE_DIR) - b0) / (1024 * 1024))
-                        cur_host = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").replace("https://", "")
-                        self.progress.emit(
-                            p_val,
-                            f"[{i + 1}/{len(self.target_keys)}] 正在同步 {k}（已写入 +{delta_mb:.1f} MB · 源: {cur_host}）...",
+                    prev_b, prev_t = now_b, now_t
+                    with state_lock:
+                        cur_list = ", ".join(active_keys) or "..."
+                        finished = done_cnt
+                    pct = 10 + int((finished / max(1, total_cnt)) * 84)
+                    cur_host = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").replace("https://", "")
+                    self.progress.emit(
+                        pct,
+                        f"并发同步 ({finished}/{total_cnt}) [{cur_list}] · 已写入 +{delta_mb:.1f} MB · 速率 {speed_mbs:.2f} MB/s · HF源: {cur_host}",
+                    )
+
+            def _run_lane(lane_name: str, keys: List[str]) -> None:
+                nonlocal done_cnt
+                for key in keys:
+                    spec = reg.get(key) or {}
+                    stype = spec.get("source_type", "other")
+                    with state_lock:
+                        active_keys.append(key)
+                    b0 = _lane_bytes(lane_name)
+                    t0 = time.perf_counter()
+                    try:
+                        msg = sync_engine_update(key, allow_mirror_fallback=allow_fb)
+                        dt_s = time.perf_counter() - t0
+                        d_mb = max(0.0, (_lane_bytes(lane_name) - b0) / (1024 * 1024))
+                        used_ep = (
+                            (os.environ.get("HF_ENDPOINT") or "https://huggingface.co")
+                            if stype == "huggingface"
+                            else ("https://modelscope.cn" if stype == "modelscope" else stype)
                         )
+                        recorder.record_engine(key, stype, used_ep, dt_s, d_mb, "ok", msg)
+                        with state_lock:
+                            ok_msgs.append(msg)
+                    except Exception as exc:
+                        dt_s = time.perf_counter() - t0
+                        d_mb = max(0.0, (_lane_bytes(lane_name) - b0) / (1024 * 1024))
+                        used_ep = (
+                            (os.environ.get("HF_ENDPOINT") or "https://huggingface.co")
+                            if stype == "huggingface"
+                            else ("https://modelscope.cn" if stype == "modelscope" else stype)
+                        )
+                        recorder.record_engine(key, stype, used_ep, dt_s, d_mb, "error", str(exc))
+                        with state_lock:
+                            errors.append(f"{key}: {exc}")
+                    finally:
+                        with state_lock:
+                            if key in active_keys:
+                                active_keys.remove(key)
+                            done_cnt += 1
 
-                watcher = threading.Thread(target=_watch_download, daemon=True)
-                watcher.start()
-                try:
-                    msg = sync_engine_update(key, allow_mirror_fallback=allow_fb)
-                    ok_msgs.append(msg)
-                except Exception as exc:
-                    errors.append(f"{key}: {exc}")
-                finally:
-                    stop_evt.set()
-                    watcher.join(timeout=0.5)
-                    gc.collect()
-                    if torch.cuda.is_available():
-                        torch.cuda.empty_cache()
+            watcher = threading.Thread(target=_watch_download, daemon=True)
+            watcher.start()
+            try:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, max(1, len(active_lanes)))) as ex:
+                    futs = [ex.submit(_run_lane, name, ks) for name, ks in active_lanes]
+                    for f in futs:
+                        f.result()
+            finally:
+                stop_evt.set()
+                watcher.join(timeout=0.5)
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
 
-            self.progress.emit(100, "模型同步完成。")
+            total_elapsed = time.perf_counter() - t_all_start
+            total_delta_mb = max(0.0, (_cache_bytes_total(MODELS_CACHE_DIR) - base_total_bytes) / (1024 * 1024))
+            diag_path = recorder.finish_and_save(total_elapsed, total_delta_mb)
+            diag_rel = f"results/{diag_path.name}"
+
+            self.progress.emit(100, f"模型同步结束（耗时 {total_elapsed:.1f}s，已写入 +{total_delta_mb:.1f} MB）。")
             summary = "\n".join(ok_msgs)
             if errors:
-                self.done.emit(f"已完成部分同步：\n{summary}\n\n以下引擎遇阻（可切换国内镜像重试）：\n" + "\n".join(errors))
+                self.done.emit(
+                    f"已完成部分同步（耗时 {total_elapsed:.1f}s）：\n{summary}\n\n"
+                    "以下引擎遇阻（建议点【复制下载诊断日志】发给开发定位，或改用【导入离线模型包】）：\n"
+                    + "\n".join(errors)
+                    + f"\n\n诊断日志已落盘：{diag_rel}"
+                )
             else:
-                self.done.emit(f"同步完成！所有权重已存入产品目录 models_cache/：\n\n{summary}")
+                self.done.emit(
+                    f"同步完成（耗时 {total_elapsed:.1f}s，新增 +{total_delta_mb:.1f} MB）！所有权重已存入 models_cache/：\n\n{summary}\n\n"
+                    f"下载明细已写入诊断日志：{diag_rel}"
+                )
         except Exception:
             self.done.emit(f"同步异常：\n{traceback.format_exc()[-600:]}")
+
+
+class PackTransferWorker(QThread):
+    progress = Signal(int, str)
+    done = Signal(bool, str)
+
+    def __init__(self, mode: str, zip_path: str, parent=None) -> None:
+        super().__init__(parent)
+        self.mode = mode
+        self.zip_path = zip_path
+
+    def run(self) -> None:
+        try:
+            if self.mode == "export":
+                res = export_models_cache_pack(
+                    self.zip_path,
+                    progress_cb=lambda p, m: self.progress.emit(p, m),
+                )
+                self.done.emit(
+                    True,
+                    f"离线模型包已导出：\n{res['zip_path']}\n\n"
+                    f"共打包 {res['file_count']} 个文件（{res['total_mb']:.1f} MB · 耗时 {res['elapsed_sec']:.1f}s）。\n"
+                    "直接把该 zip 发给同事，让同事在【模型缓存 → 导入离线模型包】选择即可零下载就绪。",
+                )
+            else:
+                res = import_models_cache_pack(
+                    self.zip_path,
+                    progress_cb=lambda p, m: self.progress.emit(p, m),
+                )
+                self.done.emit(
+                    True,
+                    f"离线模型包导入完成！\n\n"
+                    f"已解包 {res['file_count']} 个文件（{res['total_mb']:.1f} MB · 耗时 {res['elapsed_sec']:.1f}s），"
+                    f"当前就绪引擎：{res['ready_count']}/{res['total_engines']}。",
+                )
+        except Exception as exc:
+            self.done.emit(False, f"离线模型包操作失败：\n{exc}")
 
 
 class EnvModelsTab(QWidget):
@@ -159,6 +309,7 @@ class EnvModelsTab(QWidget):
         self.cfg = cfg
         self.sync_worker: Optional[ModelSyncWorker] = None
         self.check_worker: Optional[CheckUpdatesWorker] = None
+        self.pack_worker: Optional[PackTransferWorker] = None
         self._last_check: Optional[Dict[str, Any]] = None
         self._build_ui()
         self.refresh()
@@ -210,9 +361,30 @@ class EnvModelsTab(QWidget):
         m_row.addWidget(self.cmb_mirror, 1)
         m_row.addWidget(btn_apply_m)
 
+        util_row = QHBoxLayout()
+        util_row.setSpacing(8)
+        self.chk_lang_only = QCheckBox(tr("env.chk_lang_only"))
+        self.chk_lang_only.setChecked(False)
+        self.btn_export_pack = QPushButton(tr("env.btn_export_pack"))
+        self.btn_export_pack.setObjectName("MiniBtn")
+        self.btn_export_pack.clicked.connect(self._export_pack)
+        self.btn_import_pack = QPushButton(tr("env.btn_import_pack"))
+        self.btn_import_pack.setObjectName("MiniBtn")
+        self.btn_import_pack.clicked.connect(self._import_pack)
+        self.btn_copy_diag = QPushButton(tr("env.btn_copy_diag"))
+        self.btn_copy_diag.setObjectName("TonalBtn")
+        self.btn_copy_diag.clicked.connect(self._copy_diag_log)
+
+        util_row.addWidget(self.chk_lang_only)
+        util_row.addStretch(1)
+        util_row.addWidget(self.btn_export_pack)
+        util_row.addWidget(self.btn_import_pack)
+        util_row.addWidget(self.btn_copy_diag)
+
         hl.addLayout(top_hdr)
         hl.addWidget(self.lbl_hw)
         hl.addLayout(m_row)
+        hl.addLayout(util_row)
         lay.addWidget(hw_card)
 
         # Model Status Table Toolbar
@@ -399,12 +571,15 @@ class EnvModelsTab(QWidget):
             if v.get("update_available")
         ]
         targets = list(dict.fromkeys(missing + updatable))
+        if self.chk_lang_only.isChecked() and targets:
+            speech_lang = str(self.cfg.get("runtime", {}).get("language", "zh"))
+            targets = filter_targets_for_language(targets, speech_lang)
 
         if not targets:
-            ans = QMessageBox.information(
+            QMessageBox.information(
                 self,
                 "模型状态提示",
-                f"当前 {len(items)} 个引擎均已本地就绪，且未检测到待更新项。\n如需确认上游是否有新版本，请先点击【检查全部更新】。",
+                f"当前选定范围的引擎均已本地就绪，且未检测到待更新项。\n如需确认上游是否有新版本，请先点击【检查全部更新】。",
             )
             return
 
@@ -419,8 +594,7 @@ class EnvModelsTab(QWidget):
         ):
             return
 
-        self.btn_sync.setEnabled(False)
-        self.btn_check.setEnabled(False)
+        self._set_busy_controls(True)
         self.progress.setVisible(True)
         self.progress.setValue(3)
         mode = str(self.cmb_mirror.currentData())
@@ -429,10 +603,80 @@ class EnvModelsTab(QWidget):
         self.sync_worker.done.connect(self._on_sync_done)
         self.sync_worker.start()
 
+    def _set_busy_controls(self, busy: bool) -> None:
+        self.btn_sync.setEnabled(not busy)
+        self.btn_check.setEnabled(not busy)
+        self.btn_export_pack.setEnabled(not busy)
+        self.btn_import_pack.setEnabled(not busy)
+
     def _on_sync_done(self, msg: str) -> None:
-        self.btn_sync.setEnabled(True)
-        self.btn_check.setEnabled(True)
+        self._set_busy_controls(False)
         self.progress.setVisible(False)
         self._last_check = None
         self.refresh()
         QMessageBox.information(self, "模型同步结果", msg)
+
+    def _export_pack(self) -> None:
+        default_path = str(ROOT_DIR / "voice_eval_models_cache.zip")
+        dst_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "导出离线模型包 (models_cache.zip)",
+            default_path,
+            "Zip Archives (*.zip)",
+        )
+        if not dst_path:
+            return
+        self._set_busy_controls(True)
+        self.progress.setVisible(True)
+        self.progress.setValue(1)
+        self.pack_worker = PackTransferWorker("export", dst_path, parent=self)
+        self.pack_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
+        self.pack_worker.done.connect(self._on_pack_done)
+        self.pack_worker.start()
+
+    def _import_pack(self) -> None:
+        src_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "选择团队共享的离线模型包 (.zip)",
+            str(ROOT_DIR),
+            "Zip Archives (*.zip)",
+        )
+        if not src_path:
+            return
+        self._set_busy_controls(True)
+        self.progress.setVisible(True)
+        self.progress.setValue(1)
+        self.pack_worker = PackTransferWorker("import", src_path, parent=self)
+        self.pack_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
+        self.pack_worker.done.connect(self._on_pack_done)
+        self.pack_worker.start()
+
+    def _on_pack_done(self, ok: bool, msg: str) -> None:
+        self._set_busy_controls(False)
+        self.progress.setVisible(False)
+        self.refresh()
+        if ok:
+            QMessageBox.information(self, "离线模型包处理完成", msg)
+        else:
+            QMessageBox.warning(self, "离线模型包错误", msg)
+
+    def _copy_diag_log(self) -> None:
+        self.btn_copy_diag.setEnabled(False)
+        self.lbl_prog.setText("正在采集网络与下载诊断日志（探测官方源 / 国内镜像 / ModelScope 实际速率）...")
+        QApplication.processEvents()
+        try:
+            report = read_or_generate_diag_report(run_probe=True)
+            cb = QApplication.clipboard()
+            if cb is not None:
+                cb.setText(report)
+            self.lbl_prog.setText("已将脱敏下载诊断日志复制到剪贴板（results/model_sync_diag.log）。")
+            preview = report if len(report) <= 1400 else (report[:1400] + "\n...（完整内容已复制到剪贴板）")
+            QMessageBox.information(
+                self,
+                "已复制下载诊断日志",
+                f"已复制完整脱敏诊断信息到剪贴板，可直接发给开发排查（日志文件：results/model_sync_diag.log）：\n\n{preview}",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "采集诊断日志失败", f"生成下载诊断日志时出错：\n{exc}")
+        finally:
+            self.btn_copy_diag.setEnabled(True)
