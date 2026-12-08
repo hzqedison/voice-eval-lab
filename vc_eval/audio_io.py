@@ -5,16 +5,26 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from math import gcd
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Callable, Dict, List, Sequence, Tuple
 
 import numpy as np
 import soundfile as sf
 
 
 LOSSLESS_EXTS = {".wav", ".flac", ".aiff", ".aif"}
+AUDIO_ONLY_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus", ".wma", ".aiff", ".aif"}
+VIDEO_EXTS = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".flv", ".ts", ".3gp", ".wmv"}
+MEDIA_EXTS = AUDIO_ONLY_EXTS | VIDEO_EXTS
+AUDIO_EXTS = MEDIA_EXTS
+
+
+def is_video_file(path: str | Path) -> bool:
+    """Return True when the file extension belongs to a video container."""
+    return Path(path).suffix.lower() in VIDEO_EXTS
 
 
 @dataclass
@@ -27,31 +37,172 @@ class AudioData:
     duration_sec: float
     wav16k_path: str  # canonical PCM16 16kHz wav for deterministic model I/O
     wav48k_path: str  # canonical PCM16 48kHz wav for NISQA
+    media_info: Dict[str, Any] | None = None
+
+
+def probe_media_info(path: str) -> Dict[str, Any]:
+    """Inspect container & first audio stream metadata safely via PyAV without decoding video."""
+    p = Path(path)
+    ext_upper = p.suffix.lstrip(".").upper() or "UNKNOWN"
+    info: Dict[str, Any] = {
+        "is_video": is_video_file(p),
+        "container": ext_upper,
+        "audio_codec": ext_upper,
+        "audio_streams": 1,
+        "has_video_stream": is_video_file(p),
+        "channels": 1,
+        "sample_rate": 0,
+        "bit_rate_kbps": None,
+        "multi_track_note": "",
+    }
+    try:
+        import av
+
+        with av.open(str(p)) as container:
+            n_audio = len(container.streams.audio)
+            has_vid = len(container.streams.video) > 0
+            fmt_name = str(getattr(container.format, "name", "") or ext_upper).split(",")[0].strip().upper()
+            info["container"] = ext_upper if ext_upper in {"MP4", "MOV", "MKV", "WEBM", "AVI", "FLV", "TS", "M4V", "M4A", "WAV", "FLAC"} else fmt_name
+            info["audio_streams"] = int(n_audio)
+            info["has_video_stream"] = bool(has_vid)
+            info["is_video"] = bool(is_video_file(p) or (p.suffix.lower() not in AUDIO_ONLY_EXTS and has_vid))
+            if n_audio > 0:
+                a0 = container.streams.audio[0]
+                codec_name = str(getattr(a0.codec_context, "name", "") or ext_upper).upper()
+                info["audio_codec"] = codec_name
+                info["channels"] = int(getattr(a0, "channels", None) or 1)
+                info["sample_rate"] = int(getattr(a0, "rate", None) or 0)
+                br = getattr(a0, "bit_rate", None) or getattr(container, "bit_rate", None)
+                if br and br > 0:
+                    info["bit_rate_kbps"] = round(float(br) / 1000.0, 1)
+            if n_audio > 1:
+                info["multi_track_note"] = f"检测到 {n_audio} 条音轨，已默认使用第 1 条音轨"
+    except Exception:
+        pass
+    return info
 
 
 def _decode_with_pyav(path: str, target_sr: int | None = None) -> Tuple[np.ndarray, int]:
-    """Full-fidelity deterministic decoding via FFmpeg (PyAV); avoids libsndfile VBR MP3 truncation."""
+    """Full-fidelity deterministic decoding via FFmpeg (PyAV); demuxes audio-only & skips video frames."""
     import av
 
-    container = av.open(path)
-    stream = container.streams.audio[0]
-    orig_sr = int(stream.rate)
-    out_sr = int(target_sr or orig_sr)
-    resampler = av.AudioResampler(format="flt", layout="mono", rate=out_sr)
+    with av.open(str(path)) as container:
+        if not container.streams.audio:
+            raise ValueError(f"该视频/媒体文件不包含有效音轨: {path}")
+        stream = container.streams.audio[0]
+        orig_sr = int(stream.rate or 48000)
+        out_sr = int(target_sr or orig_sr)
+        resampler = av.AudioResampler(format="flt", layout="mono", rate=out_sr)
 
-    chunks = []
-    for frame in container.decode(stream):
-        for rf in resampler.resample(frame):
+        chunks = []
+        for packet in container.demux(stream):
+            try:
+                frames = packet.decode()
+            except av.error.InvalidDataError:
+                continue
+            except Exception:
+                continue
+            for frame in frames:
+                for rf in resampler.resample(frame):
+                    chunks.append(rf.to_ndarray().reshape(-1))
+        # Flush internal codec & resampler buffers safely
+        try:
+            for frame in stream.decode(None):
+                for rf in resampler.resample(frame):
+                    chunks.append(rf.to_ndarray().reshape(-1))
+        except Exception:
+            pass
+        for rf in resampler.resample(None):
             chunks.append(rf.to_ndarray().reshape(-1))
-    # Flush internal resampler buffer
-    for rf in resampler.resample(None):
-        chunks.append(rf.to_ndarray().reshape(-1))
-    container.close()
 
     if not chunks:
-        raise ValueError(f"无法从音频中解码有效帧: {path}")
+        raise ValueError(f"无法从媒体中解码有效音频帧: {path}")
     wav = np.concatenate(chunks).astype(np.float32)
     return np.clip(wav, -1.0, 1.0), orig_sr
+
+
+def ensure_playable_audio_path(path: str) -> str:
+    """Return a clean local audio path for QMediaPlayer; caches decoded PCM16 WAV for video containers."""
+    p = Path(path).resolve()
+    if not is_video_file(p) or not p.is_file():
+        return str(p)
+    st = p.stat()
+    cache_dir = Path(tempfile.gettempdir()) / "vc_eval_audition_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    key = hashlib.md5(f"{p}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()[:16]
+    cached_wav = cache_dir / f"{key}.wav"
+    if cached_wav.is_file() and cached_wav.stat().st_size > 44:
+        return str(cached_wav)
+    orig, orig_sr = _decode_with_pyav(str(p), target_sr=None)
+    play_sr = orig_sr if orig_sr <= 48000 else 48000
+    wav_play = orig if play_sr == orig_sr else resample_deterministic(orig, orig_sr, play_sr)
+    sf.write(str(cached_wav), wav_play, play_sr, subtype="PCM_16")
+    return str(cached_wav)
+
+
+def extract_audio_tracks_to_wav(
+    inputs: str | Path | Sequence[str | Path],
+    out_dir: str | Path,
+    target_sr: int = 48000,
+    on_progress: Callable[[int, str], None] | None = None,
+) -> Dict[str, Any]:
+    """Batch-extract first audio tracks from video/media files into canonical PCM16 WAV files."""
+    if isinstance(inputs, (str, Path)):
+        src_p = Path(inputs)
+        if src_p.is_dir():
+            files = sorted(f for f in src_p.rglob("*") if f.is_file() and is_video_file(f))
+        elif src_p.is_file():
+            files = [src_p]
+        else:
+            files = []
+    else:
+        files = [Path(x) for x in inputs if Path(x).is_file()]
+
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    extracted: List[Dict[str, Any]] = []
+    failed: List[Dict[str, str]] = []
+    multi_track_notes: List[str] = []
+
+    total = max(1, len(files))
+    for idx, fp in enumerate(files, start=1):
+        pct = int(idx * 100 / total)
+        try:
+            info = probe_media_info(str(fp))
+            orig, _, wav_48k, orig_sr = load_audio_multi(str(fp))
+            wav_out = wav_48k if target_sr == 48000 else resample_deterministic(orig, orig_sr, int(target_sr))
+            dest = out_path / f"{fp.stem}.wav"
+            suffix_i = 2
+            while dest.exists():
+                dest = out_path / f"{fp.stem}_{suffix_i}.wav"
+                suffix_i += 1
+            sf.write(str(dest), wav_out, int(target_sr), subtype="PCM_16")
+            if info.get("multi_track_note"):
+                multi_track_notes.append(f"{fp.name}: {info['multi_track_note']}")
+            extracted.append(
+                {
+                    "source": str(fp),
+                    "wav": str(dest),
+                    "orig_sr": orig_sr,
+                    "duration_sec": round(len(wav_out) / float(target_sr), 2),
+                    "codec": info.get("audio_codec"),
+                    "multi_track_note": info.get("multi_track_note", ""),
+                }
+            )
+            if on_progress:
+                on_progress(pct, f"已提取 [{idx}/{len(files)}] {fp.name} -> {dest.name}")
+        except Exception as exc:
+            failed.append({"path": str(fp), "error": str(exc)})
+            if on_progress:
+                on_progress(pct, f"跳过 [{idx}/{len(files)}] {fp.name}: {exc}")
+
+    return {
+        "out_dir": str(out_path.resolve()),
+        "extracted": extracted,
+        "failed": failed,
+        "multi_track_notes": multi_track_notes,
+    }
 
 
 def resample_deterministic(wav: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
@@ -95,6 +246,7 @@ def prepare_audio(path: str, work_dir: str, alias: str | None = None) -> AudioDa
         raise FileNotFoundError(f"音频文件不存在: {p}")
 
     orig_wav, wav_16k, wav_48k, orig_sr = load_audio_multi(str(p))
+    media_info = probe_media_info(str(p))
 
     os.makedirs(work_dir, exist_ok=True)
     raw_stem = alias or p.stem
@@ -115,6 +267,7 @@ def prepare_audio(path: str, work_dir: str, alias: str | None = None) -> AudioDa
         duration_sec=round(len(wav_16k) / 16000.0, 2),
         wav16k_path=wav16k_path,
         wav48k_path=wav48k_path,
+        media_info=media_info,
     )
 
 
@@ -191,7 +344,7 @@ def compute_dsp_stats(audio: AudioData, edge_window_sec: float = 1.5) -> dict:
     if tail_trail_sec >= 0.20 and tail_noise_db > -45.0:
         edge_flags.append(f"句尾后 {tail_trail_sec:.2f}s 存在按键/环境杂音峰值 ({tail_noise_db:.1f} dBFS)")
 
-    return {
+    stats = {
         "orig_sr": int(audio.orig_sr),
         "duration_sec": float(audio.duration_sec),
         "rms_db": rms_db,
@@ -206,6 +359,17 @@ def compute_dsp_stats(audio: AudioData, edge_window_sec: float = 1.5) -> dict:
         "tail_noise_peak_db": tail_noise_db,
         "edge_flags": edge_flags,
     }
+    if audio.media_info:
+        mi = audio.media_info
+        stats["source_is_video"] = bool(mi.get("is_video", False))
+        stats["source_container"] = mi.get("container")
+        stats["source_codec"] = mi.get("audio_codec")
+        stats["source_audio_streams"] = int(mi.get("audio_streams", 1))
+        if mi.get("bit_rate_kbps") is not None:
+            stats["source_bit_rate_kbps"] = mi.get("bit_rate_kbps")
+        if mi.get("multi_track_note"):
+            stats["multi_track_note"] = str(mi["multi_track_note"])
+    return stats
 
 
 def _find_speech_bounds(mask: np.ndarray, min_frames: int = 12) -> Tuple[int, int] | None:

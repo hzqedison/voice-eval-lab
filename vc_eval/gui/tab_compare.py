@@ -745,6 +745,14 @@ class CompareTab(QWidget):
             ]
             if dsp.get("effective_bw98_hz"):
                 meta_items.append(tr("diag.meta_bw", v=int(dsp["effective_bw98_hz"])))
+            if dsp.get("source_is_video"):
+                meta_items.append(
+                    tr(
+                        "diag.meta_video",
+                        c=html_lib.escape(str(dsp.get("source_container") or "VIDEO")),
+                        codec=html_lib.escape(str(dsp.get("source_codec") or "")),
+                    )
+                )
             if dsp.get("f0_dynamic_std_st"):
                 meta_items.append(tr("diag.meta_f0d", v=float(dsp["f0_dynamic_std_st"])))
             if m.get("src_speaker_sim") is not None:
@@ -762,6 +770,8 @@ class CompareTab(QWidget):
             if dsp.get("band_low_60_300_pct") is not None:
                 meta_items.append(tr("diag.meta_bands", l=dsp.get("band_low_60_300_pct"), m=dsp.get("band_mid_300_3k_pct"), h=dsp.get("band_high_3k_7k5_pct")))
             html_parts.append(f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>{' · '.join(meta_items)}</p>")
+            if dsp.get("multi_track_note"):
+                html_parts.append(f"<p style='color:#B06000;margin-top:0;font-size:12px;'>[音轨提示] {html_lib.escape(str(dsp['multi_track_note']))}</p>")
 
             if r.asr_text:
                 html_parts.append(f"<p><b>{tr('diag.asr_label')}</b> <code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{html_lib.escape(str(r.asr_text))}</code></p>")

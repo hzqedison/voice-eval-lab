@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPushButton,
     QSlider,
     QTableWidget,
@@ -29,13 +30,19 @@ matplotlib.use("QtAgg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
+from ..audio_io import AUDIO_EXTS, VIDEO_EXTS, ensure_playable_audio_path, extract_audio_tracks_to_wav
 from ..i18n import tr
 
 plt.rcParams["font.sans-serif"] = ["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
-AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
-AUDIO_FILTER = "音频文件 (*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.opus);;所有文件 (*.*)"
+AUDIO_FILTER = (
+    "音视频文件 (*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.opus *.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v);;"
+    "音频文件 (*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.opus);;"
+    "视频文件 (*.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v);;"
+    "所有文件 (*.*)"
+)
+VIDEO_FILTER = "视频文件 (*.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v *.3gp *.wmv);;所有文件 (*.*)"
 
 # Official Google Data Visualization palette
 GOOGLE_PALETTE = ["#1A73E8", "#1E8E3E", "#F9AB00", "#D93025", "#9334E6", "#00897B"]
@@ -199,8 +206,14 @@ class AudioPlayerBar(QFrame):
         self._current_path = str(p.resolve())
         self._pending_seek_ms = max(0, int(start_sec * 1000))
         self._apply_volume_for_current()
+        try:
+            playable_path = ensure_playable_audio_path(self._current_path)
+        except Exception as exc:
+            self.lbl_now.setText(f"{label or p.name}: 无法解码音轨 ({exc})")
+            self.lbl_now.setStyleSheet("color: #C5221F; font-weight: 600;")
+            return
         self.player.stop()
-        self.player.setSource(QUrl.fromLocalFile(self._current_path))
+        self.player.setSource(QUrl.fromLocalFile(playable_path))
         self.player.play()
         if self._pending_seek_ms > 0:
             self.player.setPosition(self._pending_seek_ms)
@@ -364,6 +377,10 @@ class MultiAudioDropList(QFrame):
         hdr.setSpacing(6)
         self.lbl_title = QLabel(tr("drop.target_title", n=0))
         self.lbl_title.setStyleSheet("font-weight: 600; color: #202124;")
+        self.btn_extract_vid = QPushButton(tr("drop.extract_video"))
+        self.btn_extract_vid.setObjectName("MiniBtn")
+        self.btn_extract_vid.setToolTip("从钉钉/录屏 .mp4/.mov 视频批量提取 48kHz .wav 音轨")
+        self.btn_extract_vid.clicked.connect(self._extract_videos_dialog)
         self.btn_add = QPushButton(tr("drop.add"))
         self.btn_add.setObjectName("MiniBtn")
         self.btn_add.clicked.connect(self._browse)
@@ -371,6 +388,7 @@ class MultiAudioDropList(QFrame):
         self.btn_clear.setObjectName("MiniBtn")
         self.btn_clear.clicked.connect(self.clear)
         hdr.addWidget(self.lbl_title, 1)
+        hdr.addWidget(self.btn_extract_vid)
         hdr.addWidget(self.btn_add)
         hdr.addWidget(self.btn_clear)
 
@@ -386,8 +404,9 @@ class MultiAudioDropList(QFrame):
         self.table.setMinimumHeight(105)
         self.table.setAlternatingRowColors(True)
 
-        self.lbl_empty = QLabel(tr("drop.source_hint") if False else "Drag & drop 2+ audio files or folders here" if tr("drop.col_play") == "Play" else "直接拖入 2 个及以上音频文件或文件夹")
+        self.lbl_empty = QLabel(tr("drop.multi_hint"))
         self.lbl_empty.setObjectName("SubHint")
+        self.lbl_empty.setWordWrap(True)
         self.lbl_empty.setAlignment(Qt.AlignCenter)
 
         lay.addLayout(hdr)
@@ -474,9 +493,33 @@ class MultiAudioDropList(QFrame):
         self.changed.emit()
 
     def _browse(self) -> None:
-        fps, _ = QFileDialog.getOpenFileNames(self, "添加待测音频", "", AUDIO_FILTER)
+        fps, _ = QFileDialog.getOpenFileNames(self, "添加待测音视频", "", AUDIO_FILTER)
         if fps:
             self.add_paths(fps)
+
+    def _extract_videos_dialog(self) -> None:
+        fps, _ = QFileDialog.getOpenFileNames(self, "选择待提取 .wav 的视频文件 (MP4 / MOV / MKV ...)", "", VIDEO_FILTER)
+        if not fps:
+            return
+        out_dir = QFileDialog.getExistingDirectory(self, "选择导出 48kHz WAV 的目录", str(Path(fps[0]).parent))
+        if not out_dir:
+            return
+        summary = extract_audio_tracks_to_wav(fps, out_dir, target_sr=48000)
+        ext = summary["extracted"]
+        fail = summary["failed"]
+        notes = summary["multi_track_notes"]
+        lines = [f"成功提取 {len(ext)} 条 48kHz WAV 音轨 -> {summary['out_dir']}"]
+        if notes:
+            lines.append("多音轨提示（默认取第 1 轨）：" + "；".join(notes[:3]))
+        if fail:
+            lines.append(f"跳过 {len(fail)} 个失败/无音轨文件（如 {Path(fail[0]['path']).name}）")
+        if not ext:
+            QMessageBox.warning(self, "未能提取音轨", "\n".join(lines))
+            return
+        lines.append("\n是否立即将提取出的 WAV 加入当前【待测样本】列表？")
+        ans = QMessageBox.question(self, "视频音轨提取完成", "\n".join(lines), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if ans == QMessageBox.Yes:
+            self.add_paths([x["wav"] for x in ext])
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():

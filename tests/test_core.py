@@ -17,7 +17,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from calibrate import fit_weights_from_votes
-from vc_eval.audio_io import compute_dsp_stats, prepare_audio
+from vc_eval.audio_io import (
+    compute_dsp_stats,
+    ensure_playable_audio_path,
+    extract_audio_tracks_to_wav,
+    load_audio_multi,
+    prepare_audio,
+    probe_media_info,
+)
 from vc_eval.diagnostics_ai import (
     build_ai_debug_markdown,
     build_ai_debug_payload,
@@ -577,6 +584,130 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertEqual(len(win.tab_batch.folder_list.get_systems()), 1)
             self.assertEqual(win.tab_batch.folder_list.table.item(0, 1).text(), "1")
         win.close()
+
+    def test_video_mp4_audio_extraction_and_playback_cache(self) -> None:
+        import av
+        from vc_eval.blind_web import export_blind_web_bundle
+        from vc_eval.corpus import build_gaming_corpus
+
+        def _make_video(
+            out_path: Path,
+            sr: int = 48000,
+            dur: float = 0.8,
+            audio_codecs: tuple[str, ...] = ("aac",),
+        ) -> None:
+            with av.open(str(out_path), mode="w") as container:
+                vstream = container.add_stream("mpeg4", rate=10)
+                vstream.width = 64
+                vstream.height = 64
+                vstream.pix_fmt = "yuv420p"
+
+                astreams = []
+                resamplers = []
+                for ac in audio_codecs:
+                    astream = container.add_stream(ac, rate=sr)
+                    astreams.append(astream)
+                    fmt_name = astream.codec_context.format.name if astream.codec_context.format else "fltp"
+                    lay_name = astream.codec_context.layout.name if astream.codec_context.layout else "stereo"
+                    resamplers.append(av.AudioResampler(format=fmt_name, layout=lay_name, rate=sr))
+
+                # Encode 8 black video frames (0.8s @ 10fps)
+                blank = np.zeros((64, 64, 3), dtype=np.uint8)
+                for _ in range(int(round(dur * 10))):
+                    vf = av.VideoFrame.from_ndarray(blank, format="rgb24")
+                    for pkt in vstream.encode(vf):
+                        container.mux(pkt)
+                for pkt in vstream.encode():
+                    container.mux(pkt)
+
+                t = np.linspace(0, dur, int(sr * dur), endpoint=False, dtype=np.float32)
+                tone = (0.3 * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
+                for idx_a, (astream, rsm) in enumerate(zip(astreams, resamplers)):
+                    fsize = int(getattr(astream.codec_context, "frame_size", 0) or 1024)
+                    sig = tone * (1.0 if idx_a == 0 else 0.5)
+                    in_frame = av.AudioFrame.from_ndarray(sig[None, :], format="flt", layout="mono")
+                    in_frame.sample_rate = sr
+                    out_frames = rsm.resample(in_frame) + rsm.resample(None)
+                    # Re-chunk into codec frame_size when fixed frame_size is required
+                    buf = [rf.to_ndarray() for rf in out_frames]
+                    if buf:
+                        joined = np.concatenate(buf, axis=-1) if buf[0].ndim == 2 and buf[0].shape[0] <= 2 else np.concatenate([b.reshape(-1) for b in buf])
+                        total_s = joined.shape[-1]
+                        if joined.ndim == 1:
+                            joined = joined[None, :]
+                        fmt_name = astream.codec_context.format.name
+                        lay_name = astream.codec_context.layout.name
+                        for off in range(0, total_s, fsize):
+                            sl = joined[:, off : off + fsize]
+                            if sl.shape[-1] < fsize:
+                                pad = np.zeros((joined.shape[0], fsize - sl.shape[-1]), dtype=joined.dtype)
+                                sl = np.concatenate([sl, pad], axis=-1)
+                            af = av.AudioFrame.from_ndarray(np.ascontiguousarray(sl), format=fmt_name, layout=lay_name)
+                            af.sample_rate = sr
+                            af.pts = off
+                            for pkt in astream.encode(af):
+                                container.mux(pkt)
+                    for pkt in astream.encode():
+                        container.mux(pkt)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            mp4_ok = td / "dingtalk_clip.mp4"
+            mp4_silent = td / "video_only.mp4"
+            mkv_multi = td / "obs_two_tracks.mkv"
+            _make_video(mp4_ok, audio_codecs=("aac",))
+            _make_video(mp4_silent, audio_codecs=())
+            _make_video(mkv_multi, audio_codecs=("aac", "flac"))
+
+            # 1. Load, prepare, probe & DSP stats on .mp4
+            orig, wav16, wav48, orig_sr = load_audio_multi(str(mp4_ok))
+            self.assertEqual(orig_sr, 48000)
+            self.assertGreater(len(wav16), 8000)
+            self.assertGreater(len(wav48), 24000)
+
+            work = td / "work"
+            adata = prepare_audio(str(mp4_ok), str(work))
+            dsp = compute_dsp_stats(adata)
+            self.assertTrue(dsp.get("source_is_video"))
+            self.assertEqual(dsp.get("source_container"), "MP4")
+            self.assertEqual(dsp.get("source_codec"), "AAC")
+            self.assertFalse(dsp.get("multi_track_note"))
+
+            # 2. Multi-track note & video-only clear ValueError
+            info_multi = probe_media_info(str(mkv_multi))
+            self.assertEqual(info_multi["audio_streams"], 2)
+            self.assertIn("2 条音轨", info_multi["multi_track_note"])
+            with self.assertRaises(ValueError):
+                load_audio_multi(str(mp4_silent))
+
+            # 3. Playable audio cache for QMediaPlayer
+            cached_wav = Path(ensure_playable_audio_path(str(mp4_ok)))
+            self.assertTrue(cached_wav.is_file())
+            self.assertEqual(cached_wav.suffix.lower(), ".wav")
+
+            # 4. Batch extract to WAV (handles partial failure cleanly)
+            ext_dir = td / "extracted_wavs"
+            ext_res = extract_audio_tracks_to_wav([mp4_ok, mp4_silent, mkv_multi], ext_dir, target_sr=48000)
+            self.assertEqual(len(ext_res["extracted"]), 2)
+            self.assertEqual(len(ext_res["failed"]), 1)
+            self.assertEqual(len(ext_res["multi_track_notes"]), 1)
+
+            # 5. End-to-end compatibility with corpus builder & blind web export directly from .mp4
+            raw_dir = td / "raw_vid"
+            raw_dir.mkdir()
+            import shutil
+
+            shutil.copy2(mp4_ok, raw_dir / "zh_01.mp4")
+            corpus_dir = td / "corpus_vid"
+            c_summary = build_gaming_corpus(raw_dir, corpus_dir, language="zh", mode="all")
+            self.assertEqual(c_summary["generated_clips"], 4)
+
+            sys_b = td / "sys_b"
+            sys_b.mkdir()
+            shutil.copy2(mkv_multi, sys_b / "zh_01.mkv")
+            web_dir = td / "blind_vid"
+            w_res = export_blind_web_bundle(systems=[("A", raw_dir), ("B", sys_b)], out_dir=web_dir, max_pairs=1)
+            self.assertGreaterEqual(w_res["real_trials"], 1)
 
 
 if __name__ == "__main__":

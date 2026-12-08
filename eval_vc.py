@@ -13,12 +13,12 @@ import yaml
 from vc_eval.net_env import configure_local_model_cache
 
 configure_local_model_cache()
+from vc_eval.audio_io import AUDIO_EXTS
 from vc_eval.engine import SerialMultiEngineEvaluator
 from vc_eval.engines import LANGUAGE_PROFILES
 from vc_eval.report import export_artifacts, print_console_summary
 
 ROOT_DIR = Path(__file__).resolve().parent
-AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
 
 
 def _load_texts_file(path: str) -> Dict[str, str]:

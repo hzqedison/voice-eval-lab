@@ -15,9 +15,7 @@ import soundfile as sf
 from scipy.signal import butter, sosfilt
 from scipy.stats import binomtest
 
-from .audio_io import LOSSLESS_EXTS, load_audio_multi, resample_deterministic
-
-AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
+from .audio_io import AUDIO_EXTS, LOSSLESS_EXTS, load_audio_multi, resample_deterministic
 
 
 def _load_24k_mono(path: Path, sr: int = 24000) -> np.ndarray:

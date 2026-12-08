@@ -14,10 +14,8 @@ import numpy as np
 import pandas as pd
 import soundfile as sf
 
-from .audio_io import LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+from .audio_io import AUDIO_EXTS, LOSSLESS_EXTS, load_audio_multi, resample_deterministic
 from .net_env import configure_hf_mirror, configure_local_model_cache
-
-AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
 
 FLEURS_LANG_MAP: Dict[str, str] = {
     "zh": "cmn_hans_cn",

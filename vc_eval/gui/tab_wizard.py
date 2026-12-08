@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..audio_io import AUDIO_EXTS, extract_audio_tracks_to_wav
 from ..blind_web import analyze_blind_responses, export_blind_web_bundle
 from ..capture import (
     ProcessPerfMonitor,
@@ -45,9 +46,10 @@ from ..capture import (
     resolve_device_index,
     run_loopback_clip,
 )
-from ..corpus import AUDIO_EXTS, GAMING_SCRIPTS, build_gaming_corpus, fetch_fleurs_corpus
+from ..corpus import GAMING_SCRIPTS, build_gaming_corpus, fetch_fleurs_corpus
 from ..engine import ROOT_DIR
 from ..net_env import open_in_file_manager
+from .widgets import VIDEO_FILTER
 
 
 class FetchFleursWorker(QThread):
@@ -419,10 +421,16 @@ class TestWizardTab(QWidget):
         self.cmb_wiz_lang.currentIndexChanged.connect(self._on_wiz_lang_changed)
         tl.addWidget(self.cmb_wiz_lang)
 
+        self.btn_extract_vid_raw = QPushButton("从视频提取 .wav 干音")
+        self.btn_extract_vid_raw.setObjectName("TonalBtn")
+        self.btn_extract_vid_raw.setToolTip("批量将钉钉/录屏 .mp4/.mov 等视频抽出 48kHz .wav 放入当前干音目录")
+        self.btn_extract_vid_raw.clicked.connect(self._extract_videos_to_raw)
+
         self.btn_fetch_fleurs = QPushButton("一键下载 12 条海外原生母语干声 (Google FLEURS)")
         self.btn_fetch_fleurs.setObjectName("TonalBtn")
         self.btn_fetch_fleurs.clicked.connect(self._start_fetch_fleurs)
         tl.addStretch(1)
+        tl.addWidget(self.btn_extract_vid_raw)
         tl.addWidget(self.btn_fetch_fleurs)
         lay.addWidget(top_card)
 
@@ -665,6 +673,27 @@ class TestWizardTab(QWidget):
                 self.play_requested.emit(str(fp), fp.name)
             else:
                 QMessageBox.information(self, "尚未录制", f"请先录制 {fp.name}。")
+
+    def _extract_videos_to_raw(self) -> None:
+        fps, _ = QFileDialog.getOpenFileNames(self, "选择待抽取干音的视频文件 (MP4 / MOV / MKV ...)", "", VIDEO_FILTER)
+        if not fps:
+            return
+        raw_d = self._raw_dir()
+        summary = extract_audio_tracks_to_wav(fps, raw_d, target_sr=48000)
+        ext = summary["extracted"]
+        fail = summary["failed"]
+        notes = summary["multi_track_notes"]
+        msg_lines = [f"已提取 {len(ext)} 条 48kHz WAV 至 {raw_d}"]
+        if notes:
+            msg_lines.append("多音轨提示（默认取第 1 轨）：" + "；".join(notes[:3]))
+        if fail:
+            msg_lines.append(f"跳过 {len(fail)} 个失败/无音轨文件（如 {Path(fail[0]['path']).name}）")
+        if ext:
+            self.lbl_step1_res.setText(f"✓ {msg_lines[0]}，请点右侧【一键生成 4 工况母带】！")
+            QMessageBox.information(self, "视频干音提取完成", "\n".join(msg_lines))
+        else:
+            QMessageBox.warning(self, "未能提取干音", "\n".join(msg_lines))
+        self._refresh_step1_table()
 
     def _start_fetch_fleurs(self) -> None:
         lang = self._wiz_lang()

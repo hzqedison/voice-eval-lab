@@ -22,6 +22,7 @@ from vc_eval.net_env import configure_local_model_cache  # noqa: E402
 
 configure_local_model_cache()
 
+from vc_eval.audio_io import AUDIO_EXTS  # noqa: E402
 from vc_eval.capture import (  # noqa: E402
     ProcessPerfMonitor,
     classify_latency_grade,
@@ -29,8 +30,6 @@ from vc_eval.capture import (  # noqa: E402
     run_loopback_clip,
     run_multimic_recording,
 )
-
-AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
 
 
 def _collect_audio_files(corpus_path: Path) -> List[Path]:

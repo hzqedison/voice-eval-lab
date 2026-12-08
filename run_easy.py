@@ -9,10 +9,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
+from vc_eval.audio_io import AUDIO_EXTS
+
 ROOT = Path(__file__).resolve().parent
 INBOX = ROOT / "sample_audio"
 RESULTS = ROOT / "results"
-AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
 
 
 def _is_source_file(p: Path) -> bool:
