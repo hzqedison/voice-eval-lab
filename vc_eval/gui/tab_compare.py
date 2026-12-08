@@ -54,6 +54,7 @@ from ..scoring import (
     METRIC_TOOLTIPS,
     SampleEvalResult,
     assign_grade,
+    build_actionable_recommendations,
     compare_pair,
     generate_plain_summary,
     recompute_all,
@@ -358,28 +359,64 @@ class CompareTab(QWidget):
         self.res_tabs.currentChanged.connect(self._on_res_tab_changed)
         right_lay.addWidget(self.res_tabs, 1)
 
-        # --- Sub-tab 1: Overview Ranking + Radar ---
+        # --- Sub-tab 1: Overview Ranking + Radar + Actionable R&D Tuning Insights ---
         tab_ov = QWidget()
-        ov_lay = QHBoxLayout(tab_ov)
-        ov_lay.setContentsMargins(16, 14, 16, 14)
-        ov_lay.setSpacing(16)
+        ov_root = QVBoxLayout(tab_ov)
+        ov_root.setContentsMargins(14, 12, 14, 12)
+        ov_root.setSpacing(10)
 
-        self.tbl_rank = QTableWidget(0, 9)
+        ov_top = QHBoxLayout()
+        ov_top.setSpacing(14)
+
+        self.tbl_rank = QTableWidget(0, 10)
         self.tbl_rank.setHorizontalHeaderLabels(tr("cmp.rank_headers").split("|"))
         _apply_header_tooltips(self.tbl_rank)
         self.tbl_rank.verticalHeader().setVisible(False)
         self.tbl_rank.setAlternatingRowColors(True)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for col, w in [(0, 64), (2, 46), (3, 52), (4, 58), (5, 62), (6, 54), (7, 62), (8, 66)]:
+        for col, w in [(0, 48), (2, 42), (3, 44), (4, 52), (5, 52), (6, 52), (7, 52), (8, 60), (9, 108)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
             self.tbl_rank.setColumnWidth(col, w)
 
         self.radar = RadarChartWidget()
-        self.radar.setMinimumWidth(290)
-        self.radar.setMaximumWidth(340)
+        self.radar.setMinimumWidth(260)
+        self.radar.setMaximumWidth(285)
 
-        ov_lay.addWidget(self.tbl_rank, 3)
-        ov_lay.addWidget(self.radar, 2)
+        ov_top.addWidget(self.tbl_rank, 5)
+        ov_top.addWidget(self.radar, 2)
+        ov_root.addLayout(ov_top, 3)
+
+        self.insights_card = QFrame()
+        self.insights_card.setObjectName("SubtleCard")
+        self.insights_card.setMinimumHeight(165)
+        ic_lay = QVBoxLayout(self.insights_card)
+        ic_lay.setContentsMargins(12, 10, 12, 10)
+        ic_lay.setSpacing(6)
+
+        ic_hdr = QHBoxLayout()
+        ic_hdr.setSpacing(8)
+        lbl_ic = QLabel(tr("cmp.insights_title"))
+        lbl_ic.setObjectName("SectionTitle")
+        self.cmb_insight_target = QComboBox()
+        self.cmb_insight_target.setMinimumWidth(165)
+        self.cmb_insight_target.setMaximumWidth(230)
+        self.cmb_insight_target.currentIndexChanged.connect(lambda _i: self._render_insights_for_selected())
+        self.btn_jump_tl = QPushButton(tr("cmp.insights_jump_tl"))
+        self.btn_jump_tl.setObjectName("TonalBtn")
+        self.btn_jump_tl.setEnabled(False)
+        self.btn_jump_tl.clicked.connect(self._jump_to_timeline_for_insight)
+        ic_hdr.addWidget(lbl_ic)
+        ic_hdr.addStretch(1)
+        ic_hdr.addWidget(self.cmb_insight_target)
+        ic_hdr.addWidget(self.btn_jump_tl)
+
+        self.txt_insights = QTextBrowser()
+        self.txt_insights.setStyleSheet("border: none; background: transparent;")
+        self.txt_insights.setHtml(f"<div style='color:#80868B;padding:8px 2px;'>{html_lib.escape(tr('cmp.insights_idle'))}</div>")
+
+        ic_lay.addLayout(ic_hdr)
+        ic_lay.addWidget(self.txt_insights, 1)
+        ov_root.addWidget(self.insights_card, 2)
         self.res_tabs.addTab(tab_ov, tr("cmp.sub_overview"))
 
         # --- Sub-tab 2: A/B Matrix & N-Engine Raw Scores ---
@@ -723,11 +760,29 @@ class CompareTab(QWidget):
         src_rows = [r for r in self.results if r.is_source]
         vc_ranked = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
         display_rows = src_rows + vc_ranked
+        src_ref = src_rows[0] if src_rows else None
+        top_ref = vc_ranked[0] if vc_ranked else None
 
         self.tbl_rank.setRowCount(len(display_rows))
         for row_idx, r in enumerate(display_rows):
             rank_str = tr("cmp.rank_source") if r.is_source else f"#{row_idx - len(src_rows) + 1}"
             grade_letter, grade_desc, g_fg, g_bg = assign_grade(r.total_score)
+
+            if src_ref is not None:
+                if r.is_source:
+                    delta_txt = tr("cmp.delta_base_src")
+                else:
+                    delta_val = r.total_score - src_ref.total_score
+                    pct_val = (r.total_score / max(0.01, src_ref.total_score)) * 100.0
+                    delta_txt = f"{delta_val:+.3f} ({pct_val:.0f}%)"
+            elif top_ref is not None:
+                if r is top_ref:
+                    delta_txt = tr("cmp.delta_base_top")
+                else:
+                    delta_txt = f"{r.total_score - top_ref.total_score:+.3f}"
+            else:
+                delta_txt = "-"
+
             vals = [
                 rank_str,
                 r.name,
@@ -738,7 +793,9 @@ class CompareTab(QWidget):
                 _fmt(r.dim_scores.get("intelligibility"), 2),
                 _fmt(r.dim_scores.get("stability"), 2),
                 _fmt(r.total_score, 3),
+                delta_txt,
             ]
+            dim_keys = [None, None, None, None, "naturalness", "acoustic", "intelligibility", "stability", None, None]
             for c, val in enumerate(vals):
                 if c == 2:
                     btn = QPushButton(tr("drop.listen"))
@@ -757,14 +814,44 @@ class CompareTab(QWidget):
                     item.setForeground(QColor(g_fg))
                     item.setBackground(QColor(g_bg))
                     item.setToolTip(f"{grade_letter} 级：{grade_desc}")
+                elif c == 9:
+                    f = QFont()
+                    f.setBold(True)
+                    item.setFont(f)
+                    if r.is_source:
+                        item.setForeground(QColor("#B06000"))
+                        item.setBackground(QColor("#FEF7E0"))
+                        item.setToolTip("原声作为本套录音条件的天花板对照（部分英文主导模型对中文日常口语基准分常在 3.8~4.2，重点看变声相对原声掉分多少）")
+                    elif src_ref is not None:
+                        dv = r.total_score - src_ref.total_score
+                        item.setForeground(QColor("#137333" if dv >= -0.05 else ("#B06000" if dv >= -0.25 else "#C5221F")))
                 elif r.is_source:
                     item.setBackground(QColor("#FEF7E0"))
+                elif dim_keys[c] is not None and src_ref is not None:
+                    v_dim = r.dim_scores.get(dim_keys[c])
+                    s_dim = src_ref.dim_scores.get(dim_keys[c])
+                    if v_dim is not None and s_dim is not None:
+                        dd = float(v_dim) - float(s_dim)
+                        item.setToolTip(f"相对原声：{dd:+.3f}")
+                        if dd <= -0.35:
+                            f = QFont()
+                            f.setBold(True)
+                            item.setFont(f)
+                            item.setForeground(QColor("#C5221F"))
                 elif row_idx == len(src_rows) and c in (0, 1, 8):
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
                     item.setForeground(QColor("#1A73E8"))
                 self.tbl_rank.setItem(row_idx, c, item)
+
+        self.cmb_insight_target.blockSignals(True)
+        self.cmb_insight_target.clear()
+        for r in (vc_ranked if vc_ranked else display_rows):
+            self.cmb_insight_target.addItem(r.name)
+        self.cmb_insight_target.blockSignals(False)
+        self.btn_jump_tl.setEnabled(bool(display_rows))
+        self._render_insights_for_selected()
 
         self.radar.plot_results(display_rows)
         self.timeline_widget.plot_timelines(display_rows)
@@ -919,6 +1006,43 @@ class CompareTab(QWidget):
         if self.results and not self._spec_rendered and self.res_tabs.widget(idx) is self.spec_widget:
             self.spec_widget.render_selected()
             self._spec_rendered = True
+
+    def _render_insights_for_selected(self) -> None:
+        if not self.results:
+            return
+        target_name = self.cmb_insight_target.currentText()
+        target = next((r for r in self.results if r.name == target_name), self.results[0])
+        srcs = [r for r in self.results if r.is_source]
+        vcs = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
+        peer = next((r for r in vcs if r.name != target.name), None)
+        recs = build_actionable_recommendations(target, source=srcs[0] if srcs else None, peer=peer)
+
+        sev_style = {
+            "high": ("#FCE8E6", "#C5221F", "#F6AEA9"),
+            "medium": ("#FEF7E0", "#B06000", "#FDD663"),
+            "strength": ("#E6F4EA", "#137333", "#A8DAB5"),
+        }
+        cards_html: List[str] = []
+        for rec in recs:
+            bg, fg, bd = sev_style.get(rec.get("severity", "medium"), ("#F8F9FA", "#3C4043", "#DADCE0"))
+            cards_html.append(
+                f"<div style='margin-bottom:6px;padding:6px 10px;border-left:3px solid {fg};"
+                f"background:#FFFFFF;border-top:1px solid #F1F3F4;border-right:1px solid #F1F3F4;"
+                f"border-bottom:1px solid #F1F3F4;border-radius:6px;'>"
+                f"<span style='background:{bg};color:{fg};border:1px solid {bd};padding:1px 6px;"
+                f"border-radius:8px;font-size:11px;font-weight:700;'>{html_lib.escape(str(rec.get('tag', '')))}</span>"
+                f"&nbsp; <b style='color:#202124;'>{html_lib.escape(str(rec.get('title', '')))}</b>"
+                f" &nbsp;<span style='color:#5F6368;font-size:11.5px;'>（{html_lib.escape(str(rec.get('evidence', '')))}）</span>"
+                f"<div style='color:#3C4043;margin-top:2px;font-size:12px;'>→ {html_lib.escape(str(rec.get('action', '')))}</div>"
+                f"</div>"
+            )
+        self.txt_insights.setHtml("".join(cards_html))
+
+    def _jump_to_timeline_for_insight(self) -> None:
+        self.res_tabs.setCurrentWidget(self.timeline_widget)
+        target_name = self.cmb_insight_target.currentText()
+        if target_name:
+            self.timeline_widget.switch_to_sample_name(target_name)
 
     def toggle_sidebar(self) -> None:
         self._sidebar_collapsed = not self._sidebar_collapsed

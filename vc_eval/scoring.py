@@ -238,12 +238,246 @@ def compare_pair(a: SampleEvalResult, b: SampleEvalResult, cfg: dict) -> List[Di
     return rows
 
 
+def build_actionable_recommendations(
+    target: SampleEvalResult,
+    source: Optional[SampleEvalResult] = None,
+    peer: Optional[SampleEvalResult] = None,
+) -> List[Dict[str, Any]]:
+    """Distill raw spectral, prosody, bandwidth, ASR, and UTMOS signals into concrete R&D tuning steps."""
+    from .i18n import get_ui_language
+
+    is_zh = get_ui_language() == "zh"
+    m = target.raw_metrics or {}
+    dsp = target.dsp or {}
+    src_m = (source.raw_metrics or {}) if source is not None else {}
+    src_dsp = (source.dsp or {}) if source is not None else {}
+
+    recs: List[Dict[str, Any]] = []
+
+    # 1. Low-freq buildup & mid-band muddiness
+    low_pct = float(dsp.get("band_low_60_300_pct") or 0.0)
+    mid_pct = float(dsp.get("band_mid_300_3k_pct") or 0.0)
+    src_low = float(src_dsp.get("band_low_60_300_pct") or 0.0)
+    mid_hnr = dsp.get("mid_hnr_db")
+    muddy_pct = float(dsp.get("muddy_voiced_pct") or 0.0)
+    if (
+        low_pct >= 58.0
+        or (source is not None and src_low > 0 and (low_pct - src_low) >= 18.0)
+        or (mid_hnr is not None and float(mid_hnr) < 0.0)
+        or muddy_pct >= 32.0
+    ):
+        vs_src = (
+            f"（原声低频仅 {src_low:.1f}%）" if (source is not None and src_low > 0 and is_zh)
+            else (f" (source low-freq {src_low:.1f}%)" if (source is not None and src_low > 0) else "")
+        )
+        hnr_str = f"{float(mid_hnr):+.2f} dB" if mid_hnr is not None else "N/A"
+        if is_zh:
+            recs.append({
+                "severity": "high",
+                "tag": "高优必改",
+                "title": "抑制低频淤积与中频发糊",
+                "evidence": f"60–300Hz 低频占比 {low_pct:.1f}%{vs_src}，300–3kHz 中频 {mid_pct:.1f}%，MidHNR {hnr_str}，发闷浊音帧 {muddy_pct:.1f}%",
+                "action": "建议增加 80–250Hz 适度高通/低切，并在 1–3kHz 微提人声临场感以增强声码器中频谐波清晰度。",
+            })
+        else:
+            recs.append({
+                "severity": "high",
+                "tag": "HIGH PRIORITY",
+                "title": "Reduce Low-End Buildup & Mid-Band Muddiness",
+                "evidence": f"60–300Hz energy {low_pct:.1f}%{vs_src}, Mid 300–3kHz {mid_pct:.1f}%, MidHNR {hnr_str}, muddy voiced {muddy_pct:.1f}%",
+                "action": "Apply a gentle 80–250Hz high-pass/shelf cut and restore 1–3kHz harmonic presence in vocoder/post-EQ.",
+            })
+
+    # 2. F0 intonation & emotion drift
+    emo_lbl = str(m.get("emotion_label") or "")
+    emo_sim = m.get("emotion_src_sim")
+    emo_cons = m.get("emotion_consistency")
+    f0_corr = m.get("prosody_f0_corr")
+    if (
+        (emo_sim is not None and float(emo_sim) < 0.45)
+        or (f0_corr is not None and float(f0_corr) < 0.50)
+        or (not target.is_source and emo_cons is not None and float(emo_cons) < 0.55)
+    ):
+        parts = []
+        if emo_lbl:
+            parts.append(f"情感={emo_lbl}")
+        if emo_sim is not None:
+            parts.append(f"原声情感相似度 {float(emo_sim):.3f}")
+        if f0_corr is not None:
+            parts.append(f"F0 韵律相关 {float(f0_corr):.3f}")
+        ev = "，".join(parts)
+        if is_zh:
+            recs.append({
+                "severity": "high",
+                "tag": "高优必改",
+                "title": "修复 F0 语调压扁与情绪偏离",
+                "evidence": ev,
+                "action": "排查音高提取或风格校准是否过度平滑了基频动态范围，建议放宽 F0 起伏跟踪（目标相关性 ≥ 0.65）。",
+            })
+        else:
+            recs.append({
+                "severity": "high",
+                "tag": "HIGH PRIORITY",
+                "title": "Restore F0 Intonation & Emotion Fidelity",
+                "evidence": ev,
+                "action": "Check pitch predictor / calibration smoothing so F0 contour dynamics match the speaker (target ≥ 0.65).",
+            })
+
+    # 3. ASR intelligibility / swallowed words
+    cer = m.get("asr_cer")
+    werr = m.get("whisper_err")
+    if (cer is not None and float(cer) > 0.02) or (werr is not None and float(werr) > 0.03):
+        ref_note = "（已自动对齐原声 ASR 转写）" if (m.get("asr_ref_mode") == "source_asr" or m.get("whisper_ref_mode") == "source_asr") else ""
+        err_val = float(cer) * 100.0 if cer is not None else float(werr) * 100.0
+        diffs = " ; ".join(target.asr_diff[:4]) if target.asr_diff else ""
+        if is_zh:
+            recs.append({
+                "severity": "high",
+                "tag": "高优必改",
+                "title": "减少吞字与咬字错音",
+                "evidence": f"字/词错率 {err_val:.1f}%{ref_note}" + (f" · {diffs}" if diffs else ""),
+                "action": "优化内容特征编码器抗音色泄露或缩短帧移延迟，改善快语速辅音清晰度。",
+            })
+        else:
+            recs.append({
+                "severity": "high",
+                "tag": "HIGH PRIORITY",
+                "title": "Fix Swallowed Syllables / Pronunciation Errors",
+                "evidence": f"ASR Error {err_val:.1f}% {diffs}".strip(),
+                "action": "Strengthen phonetic content encoder invariance and crisp consonant reconstruction.",
+            })
+
+    # 4. De-identification source speaker leakage
+    src_spk = m.get("src_speaker_sim")
+    if not target.is_source and src_spk is not None and float(src_spk) >= 0.45:
+        if is_zh:
+            recs.append({
+                "severity": "high",
+                "tag": "高优必改",
+                "title": "加强去原声彻底度（防原声泄露）",
+                "evidence": f"与原声声纹相似度偏高（{float(src_spk):.3f} ≥ 0.45）",
+                "action": "收紧说话人信息瓶颈或增强音色解耦训练权重。",
+            })
+        else:
+            recs.append({
+                "severity": "high",
+                "tag": "HIGH PRIORITY",
+                "title": "Tighten Speaker Anonymization (Source Leakage)",
+                "evidence": f"Source speaker cosine similarity too high ({float(src_spk):.3f})",
+                "action": "Tighten speaker disentanglement bottleneck to suppress source timbre leakage.",
+            })
+
+    # 5. HF bandwidth cutoff / lack of air
+    bw98 = float(dsp.get("effective_bw98_hz") or 0.0)
+    src_bw = float(src_dsp.get("effective_bw98_hz") or 0.0)
+    air_pct = float(dsp.get("band_air_7k5_16k_pct") or 0.0)
+    if (0 < bw98 < 4800.0) or (source is not None and src_bw > 0 and bw98 > 0 and (src_bw - bw98) >= 1800.0):
+        cmp_bw = f" vs 原声 {src_bw:.0f} Hz" if (source is not None and src_bw > 0 and is_zh) else ""
+        if is_zh:
+            recs.append({
+                "severity": "medium",
+                "tag": "建议优化",
+                "title": "拓展高频有效带宽与空气感",
+                "evidence": f"98% 能量截止 {bw98:.0f} Hz{cmp_bw}，7.5kHz+ 空气感仅 {air_pct:.2f}%",
+                "action": "放宽声码器高频截止或检查重采样抗混叠滤波，提升 4.5–8kHz 齿音与通透度。",
+            })
+        else:
+            recs.append({
+                "severity": "medium",
+                "tag": "OPTIMIZE",
+                "title": "Extend High-Frequency Bandwidth & Air",
+                "evidence": f"98% bandwidth {bw98:.0f} Hz (7.5kHz+ air {air_pct:.2f}%)",
+                "action": "Check vocoder/resampler HF cutoff to recover 4.5–8kHz clarity and air.",
+            })
+
+    # 6. Localized UTMOS dip windows
+    ut_min = m.get("utmosv2_min")
+    if ut_min is not None and float(ut_min) < 2.1:
+        if is_zh:
+            recs.append({
+                "severity": "medium",
+                "tag": "建议优化",
+                "title": "排查局部低谷破音/电音段落",
+                "evidence": f"UTMOSv2 均分 {float(m.get('utmosv2_mos') or 0):.2f}，但局部最低窗仅 {float(ut_min):.2f}",
+                "action": "点击右上角【去秒级排障定位 ↗】，配合【下一卡点】与 A-B 循环试听定位具体坏帧。",
+            })
+        else:
+            recs.append({
+                "severity": "medium",
+                "tag": "OPTIMIZE",
+                "title": "Inspect Localized Quality Dip Segments",
+                "evidence": f"UTMOSv2 min window dropped to {float(ut_min):.2f}",
+                "action": "Open Timeline Curves and use [Next Dip] + A-B Loop to isolate metallic/glitchy frames.",
+            })
+
+    # 7. Wet smear / breathy onset artifacts
+    smear_pct = float(dsp.get("wet_smear_pct") or 0.0)
+    if smear_pct >= 12.0:
+        if is_zh:
+            recs.append({
+                "severity": "medium",
+                "tag": "建议优化",
+                "title": "收敛句首换气湿糊与痰音涂抹",
+                "evidence": f"清脆湿糊占发声 {smear_pct:.1f}%（时长 {float(dsp.get('wet_smear_sec') or 0):.2f}s）",
+                "action": "收紧浊清音门限（UV/V gate）与吸气气声抑制阈值，减少虚糊气音输出。",
+            })
+        else:
+            recs.append({
+                "severity": "medium",
+                "tag": "OPTIMIZE",
+                "title": "Suppress Breathy / Wet Smear Artifacts",
+                "evidence": f"Wet smear ratio {smear_pct:.1f}%",
+                "action": "Tighten UV/V gating and breath suppression at phrase onsets.",
+            })
+
+    # 8. Core strengths to protect
+    strength_notes: List[str] = []
+    if peer is not None:
+        for k, _, _ in GROUP_META:
+            vt = target.dim_scores.get(k)
+            vp = peer.dim_scores.get(k)
+            if vt is not None and vp is not None and (vt - vp) >= 0.20:
+                from .i18n import tr
+
+                strength_notes.append(f"{tr(f'grp.{k}')} +{vt - vp:.2f}")
+    elif m.get("nisqa_tts_mos") is not None and float(m["nisqa_tts_mos"]) >= 4.0:
+        strength_notes.append(f"NISQA-TTS {float(m['nisqa_tts_mos']):.2f}")
+
+    if strength_notes:
+        if is_zh:
+            recs.append({
+                "severity": "strength",
+                "tag": "保持优势",
+                "title": "当前模型核心优势明显",
+                "evidence": "、".join(strength_notes),
+                "action": "后续调参请锁定此优势区间不要回退。",
+            })
+        else:
+            recs.append({
+                "severity": "strength",
+                "tag": "STRENGTH",
+                "title": "Strong Advantage to Preserve",
+                "evidence": ", ".join(strength_notes),
+                "action": "Keep these dimensions intact while addressing higher-priority items.",
+            })
+
+    if not recs:
+        recs.append({
+            "severity": "strength",
+            "tag": "表现均衡" if is_zh else "BALANCED",
+            "title": "各项客观与声学指标健康均衡" if is_zh else "Balanced Acoustic & Perceptual Health",
+            "evidence": f"总分 {target.total_score:.3f} · MidHNR {float(mid_hnr or 0):+.1f} dB",
+            "action": "可结合盲测听感微调权重或做细节打磨。" if is_zh else "Fine-tune with double-blind human weights as needed.",
+        })
+    return recs
+
+
 def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[str, Any]:
     """Generate human-readable one-line conclusion & key bullets (localized via vc_eval.i18n)."""
     from .i18n import tr
 
     if not results:
-        return {"headline": tr("cmp.kpi_idle_title"), "bullets": []}
+        return {"headline": tr("cmp.kpi_idle_title"), "bullets": [], "recommendations": []}
 
     vcs = [r for r in results if not r.is_source]
     srcs = [r for r in results if r.is_source]
@@ -299,4 +533,7 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     else:
         bullets.append(tr("sum.healthy", name=best.name))
 
-    return {"headline": headline, "bullets": bullets}
+    src_ref = srcs[0] if srcs else None
+    peer_ref = ranked[1] if len(ranked) >= 2 else None
+    recs = build_actionable_recommendations(best, source=src_ref, peer=peer_ref)
+    return {"headline": headline, "bullets": bullets, "recommendations": recs}

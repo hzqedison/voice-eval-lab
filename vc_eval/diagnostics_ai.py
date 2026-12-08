@@ -406,6 +406,7 @@ def build_ai_debug_payload(
         "reference_text": ref_text,
         "summary": summary,
         "top2_diff": pairwise_diff,
+        "actionable_recommendations": summary.get("recommendations", []),
         "samples": samples_data,
     }
 
@@ -431,6 +432,15 @@ def build_ai_debug_markdown(
     ]
     for b in payload["summary"].get("bullets", []):
         lines.append(f"  - {b}")
+
+    recs = payload.get("actionable_recommendations") or []
+    if recs:
+        lines += ["", "## 优先调优建议（研发落地清单）", ""]
+        for rec in recs:
+            lines.append(
+                f"- **[{rec.get('tag', rec.get('severity', ''))}] {rec.get('title', '')}**："
+                f"{rec.get('evidence', '')} → {rec.get('action', '')}"
+            )
 
     if payload.get("top2_diff"):
         td = payload["top2_diff"]

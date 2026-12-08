@@ -45,16 +45,23 @@ class FunASRZhPlugin(BaseEnginePlugin):
 
         m = FunASRMetric(device=ctx.effective_device(self.spec))
         try:
+            auto_src_ref: Optional[str] = None
             for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
                 ctx.check_cancel()
+                manual_ref = (it.get("ref_text") or "").strip() or None
+                eff_ref = manual_ref or (auto_src_ref if (not r.is_source and auto_src_ref) else None)
                 asr_out = m.evaluate(
                     a.wav16k_path,
-                    ref_text=it.get("ref_text"),
+                    ref_text=eff_ref,
                     hotwords=it.get("hotwords"),
                 )
                 r.asr_text = str(asr_out.get("asr_text") or "")
                 r.asr_diff = list(asr_out.get("asr_diff") or [])
                 r.raw_metrics["asr_cer"] = asr_out.get("asr_cer")
+                if r.is_source and r.asr_text.strip():
+                    auto_src_ref = r.asr_text.strip()
+                if not manual_ref and eff_ref:
+                    r.raw_metrics["asr_ref_mode"] = "source_asr"
         finally:
             del m
 

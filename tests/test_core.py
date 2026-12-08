@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.15.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.15.0")
+        # 1. Version 0.16.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.16.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.15.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.15.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.16.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.16.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1288,13 +1288,15 @@ class TestVCEvalCore(unittest.TestCase):
             app.processEvents()
 
             # 4. VCEvalMainWindow sidebar toggle & non-duplicated topbar version label
+            import vc_eval
+
             cfg_copy = copy.deepcopy(self.cfg)
             cfg_copy.setdefault("runtime", {})["ui_language"] = "zh"
             win = VCEvalMainWindow(cfg_copy, initial_page=0)
-            self.assertIn("0.15.0", win.windowTitle())
+            self.assertIn(vc_eval.__version__, win.windowTitle())
             top_widget = win.centralWidget().layout().itemAt(0).widget()
             top_labels = [lbl.text() for lbl in top_widget.findChildren(QLabel)]
-            self.assertFalse(any("0.15.0" in t for t in top_labels))
+            self.assertFalse(any(vc_eval.__version__ in t for t in top_labels))
 
             self.assertFalse(win.tab_compare._sidebar_collapsed)
             win.tab_compare.toggle_sidebar()
@@ -1304,6 +1306,127 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertFalse(win.tab_compare._sidebar_collapsed)
             self.assertFalse(win.tab_compare._sidebar.isHidden())
             win.close()
+
+    def test_v0160_actionable_insights_relative_delta_and_auto_src_asr(self) -> None:
+        """v0.16.0: R&D tuning insights, relative baseline delta column, and auto source-ASR CER reference."""
+        import copy
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.audio_io import AudioData
+        from vc_eval.engines.base import EvalStageContext
+        from vc_eval.engines.p08_asr import FunASRZhPlugin
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.scoring import build_actionable_recommendations
+
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            set_ui_language("zh")
+
+            src = _make_sample("SourceRef", 3.9, 0.0, is_source=True)
+            src.dsp.update({"band_low_60_300_pct": 35.8, "effective_bw98_hz": 7523.0, "mid_hnr_db": 2.03})
+            src.raw_metrics.update({"utmosv2_mos": 2.96, "emotion_label": "中立/neutral", "emotion_consistency": 0.81})
+
+            vc_a = _make_sample("Calibrated", 3.6, 0.0)
+            vc_a.dsp.update({
+                "band_low_60_300_pct": 69.6,
+                "band_mid_300_3k_pct": 23.4,
+                "band_air_7k5_16k_pct": 0.02,
+                "effective_bw98_hz": 4359.0,
+                "mid_hnr_db": -0.76,
+                "muddy_voiced_pct": 39.8,
+                "wet_smear_pct": 14.6,
+                "wet_smear_sec": 1.27,
+            })
+            vc_a.raw_metrics.update({
+                "utmosv2_mos": 2.81,
+                "utmosv2_min": 1.76,
+                "nisqa_tts_mos": 4.31,
+                "emotion_label": "难过/sad",
+                "emotion_src_sim": 0.15,
+                "emotion_consistency": 0.39,
+                "prosody_f0_corr": 0.40,
+            })
+
+            vc_b = _make_sample("Competitor", 3.1, 0.0)
+            vc_b.dsp.update({"band_low_60_300_pct": 52.0, "effective_bw98_hz": 3656.0, "mid_hnr_db": 1.42})
+            vc_b.raw_metrics.update({"emotion_src_sim": 0.96, "prosody_f0_corr": 0.50})
+
+            compute_scores(src, self.cfg)
+            compute_scores(vc_a, self.cfg)
+            compute_scores(vc_b, self.cfg)
+
+            # 1. Recommendation engine flags low-freq buildup, F0/emotion drift, bandwidth cutoff & UTMOS dip
+            recs = build_actionable_recommendations(vc_a, source=src, peer=vc_b)
+            titles = " | ".join(r["title"] for r in recs)
+            self.assertIn("低频淤积", titles)
+            self.assertIn("F0 语调压扁", titles)
+            self.assertIn("带宽", titles)
+            self.assertIn("局部低谷", titles)
+            self.assertEqual(recs[0]["severity"], "high")
+
+            # 2. Exported AI debug payload & Markdown include prioritized tuning actions
+            payload = build_ai_debug_payload([src, vc_a, vc_b], self.cfg, source_path="src.wav")
+            self.assertTrue(payload.get("actionable_recommendations"))
+            md = build_ai_debug_markdown([src, vc_a, vc_b], self.cfg, source_path="src.wav")
+            self.assertIn("优先调优建议", md)
+
+            # 3. FunASRZhPlugin uses Source ASR transcription automatically when manual ref_text is None
+            calls = []
+
+            class _FakeFunASR:
+                def evaluate(self, wav16k_path, ref_text=None, hotwords=None):
+                    calls.append((wav16k_path, ref_text))
+                    if wav16k_path == "src16.wav":
+                        return {"asr_text": "你好世界", "asr_diff": [], "asr_cer": None}
+                    return {"asr_text": "你好世", "asr_diff": ["漏[界]"], "asr_cer": 0.25 if ref_text else None}
+
+            r_src = _make_sample("Source", 3.9, 0.0, is_source=True)
+            r_vc = _make_sample("VC1", 3.7, 0.0)
+            a_src = AudioData(path="src.wav", name="Source", waveform_16k=np.zeros(100, dtype=np.float32), waveform_orig=np.zeros(100, dtype=np.float32), orig_sr=16000, duration_sec=1.0, wav16k_path="src16.wav", wav48k_path="src48.wav")
+            a_vc = AudioData(path="vc1.wav", name="VC1", waveform_16k=np.zeros(100, dtype=np.float32), waveform_orig=np.zeros(100, dtype=np.float32), orig_sr=16000, duration_sec=1.0, wav16k_path="vc16.wav", wav48k_path="vc48.wav")
+            ctx = EvalStageContext(
+                cfg=self.cfg,
+                device="cpu",
+                seed=42,
+                language="zh",
+                eval_items=[{"name": "Source", "ref_text": None}, {"name": "VC1", "ref_text": None}],
+                audios=[a_src, a_vc],
+                results=[r_src, r_vc],
+                audio_by_resolved={},
+                check_cancel=lambda: None,
+                emit=lambda _m: None,
+            )
+            with mock.patch("vc_eval.metrics_asr.FunASRMetric", return_value=_FakeFunASR()):
+                FunASRZhPlugin().run_stage(ctx)
+            self.assertEqual(calls[0][1], None)
+            self.assertEqual(calls[1][1], "你好世界")
+            self.assertEqual(r_vc.raw_metrics.get("asr_cer"), 0.25)
+            self.assertEqual(r_vc.raw_metrics.get("asr_ref_mode"), "source_asr")
+
+            # 4. Overview Tab renders 10 columns with relative delta, tuning cards, and Timeline jump button
+            cfg_copy = copy.deepcopy(self.cfg)
+            tab = CompareTab(cfg_copy)
+            tab.results = [src, vc_a, vc_b]
+            tab._render_results()
+            app.processEvents()
+            self.assertEqual(tab.tbl_rank.columnCount(), 10)
+            self.assertEqual(tab.tbl_rank.item(0, 9).text(), "基准 (100%)")
+            self.assertIn("%)", tab.tbl_rank.item(1, 9).text())
+            self.assertGreaterEqual(tab.cmb_insight_target.count(), 2)
+            idx_cal = tab.cmb_insight_target.findText("Calibrated")
+            self.assertGreaterEqual(idx_cal, 0)
+            tab.cmb_insight_target.setCurrentIndex(idx_cal)
+            app.processEvents()
+            self.assertIn("高优必改", tab.txt_insights.toHtml())
+            tab._jump_to_timeline_for_insight()
+            self.assertIs(tab.res_tabs.currentWidget(), tab.timeline_widget)
+            tab.close()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

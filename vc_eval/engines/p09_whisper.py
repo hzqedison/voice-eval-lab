@@ -45,20 +45,28 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
 
         m = WhisperMultilingualASRMetric(device=ctx.effective_device(self.spec))
         try:
+            auto_src_ref: Optional[str] = None
             for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
                 ctx.check_cancel()
+                manual_ref = (it.get("ref_text") or "").strip() or None
+                eff_ref = manual_ref or (auto_src_ref if (not r.is_source and auto_src_ref) else None)
                 out = m.evaluate(
                     a.waveform_16k,
-                    ref_text=it.get("ref_text"),
+                    ref_text=eff_ref,
                     language=ctx.language,
                     hotwords=it.get("hotwords"),
                 )
+                w_text = str(out.get("whisper_text") or "")
                 if not r.asr_text:
-                    r.asr_text = str(out.get("whisper_text") or "")
+                    r.asr_text = w_text
                 if not r.asr_diff and out.get("whisper_diff"):
                     r.asr_diff = list(out["whisper_diff"])
                 r.raw_metrics["whisper_err"] = out.get("whisper_err")
                 r.raw_metrics["whisper_metric_kind"] = out.get("whisper_metric_kind")
+                if r.is_source and w_text.strip():
+                    auto_src_ref = w_text.strip()
+                if not manual_ref and eff_ref:
+                    r.raw_metrics["whisper_ref_mode"] = "source_asr"
         finally:
             del m
 

@@ -8,6 +8,16 @@
 
 ---
 
+## [v0.16.0] - 2026-12-08
+
+### Added
+- **Actionable R&D Tuning Insights, Relative Baseline Delta (Δ) & Auto Source-ASR CER (`vc_eval/scoring.py`, `vc_eval/diagnostics_ai.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/engines/p08_asr.py`, `vc_eval/engines/p09_whisper.py`)**:
+  - Added prioritized R&D recommendation extractor `build_actionable_recommendations()` covering low-frequency buildup / negative MidHNR muddiness, F0/emotion drift, swallowed syllables (`CER`/`WER`), source leakage, narrow HF bandwidth cutoff, localized UTMOS dip windows, and wet smear artifacts — surfaced in Overview HTML cards (`[高优必改]` / `[建议优化]` / `[保持优势]`) with a one-click **`Inspect Timeline ↗`** button and exported into AI debug JSON/Markdown logs.
+  - Added **vs Ref Δ (`相对基准Δ`)** column on the Overview ranking table (10 columns) showing relative retention (`Δ` and `%` vs Source or #1), explanatory ceiling tooltip on Source, and automatic soft-red highlighting on severe dimension regressions (`Δ ≤ -0.35`).
+  - Enabled automatic Source-ASR pseudo-reference when evaluating Source vs VC without manual `ref_text`, unlocking real `CER`/`WER` & swallowed-word diffs automatically.
+
+---
+
 ## [v0.15.0] - 2026-12-08
 
 ### Added & Improved
