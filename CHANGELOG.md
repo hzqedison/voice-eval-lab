@@ -8,6 +8,16 @@
 
 ---
 
+## [v0.10.0] - 2026-12-08
+
+### Improved
+- **Language-Aware Engine Selector UX (`vc_eval/gui/tab_compare.py`, `vc_eval/i18n.py`)**:
+  - Replaced the misleading `10/11` denominator with language-optimal framing (`已选 10/10（已按语种满配）` / `Optimal`) so users are never tempted to force-enable incompatible ASR models.
+  - Separated cross-lingual general engines from the auto-routed **Speech ASR** section with inline tags (`（当前推荐）`, `（中英混说按需）`, `（仅支持中文）`).
+  - Automatically unchecks and disables Chinese-only `FunASR 中文ASR` whenever an overseas speech language (`en`, `ru`, `pt`, `es`, `ja`, `ko`, `global`) is selected.
+
+---
+
 ## [v0.9.0] - 2026-12-08
 
 ### Added

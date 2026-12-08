@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.9.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.9.0")
+        # 1. Version 0.10.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.10.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.9.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.9.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.10.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.10.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -845,6 +845,45 @@ class TestVCEvalCore(unittest.TestCase):
         anoms = detect_timeline_anomalies(r_mud)
         self.assertTrue(any(a["start_sec"] < 0.9 for a in anoms))
         self.assertTrue(any("MidHNR" in a["type"] or "谐波" in a["type"] for a in anoms))
+
+    def test_v0100_engine_selector_language_routing_ux(self) -> None:
+        import copy
+        from PySide6.QtWidgets import QApplication
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            set_ui_language("zh")
+            cfg_copy = copy.deepcopy(self.cfg)
+            cfg_copy.setdefault("runtime", {})["language"] = "zh"
+            cfg_copy["runtime"].pop("engines", None)
+            tab = CompareTab(cfg_copy)
+
+            # Chinese mode: 10/10 optimal, FunASR enabled+checked, Whisper enabled+unchecked
+            self.assertIn("10/10", tab.sec_engines.btn_header.text())
+            self.assertTrue(tab.engine_checks["asr"].isEnabled())
+            self.assertTrue(tab.engine_checks["asr"].isChecked())
+            self.assertTrue(tab.engine_checks["whisper"].isEnabled())
+            self.assertFalse(tab.engine_checks["whisper"].isChecked())
+
+            # Switch Speech Lang to English -> 10/10 optimal, FunASR unchecked+disabled, Whisper enabled+checked
+            en_idx = tab.cmb_lang.findData("en")
+            self.assertGreaterEqual(en_idx, 0)
+            tab.cmb_lang.setCurrentIndex(en_idx)
+            app.processEvents()
+
+            self.assertIn("10/10", tab.sec_engines.btn_header.text())
+            self.assertFalse(tab.engine_checks["asr"].isEnabled())
+            self.assertFalse(tab.engine_checks["asr"].isChecked())
+            self.assertTrue(tab.engine_checks["whisper"].isEnabled())
+            self.assertTrue(tab.engine_checks["whisper"].isChecked())
+            self.assertFalse(tab.get_selected_engines()["asr"])
+            self.assertTrue(tab.get_selected_engines()["whisper"])
+            tab.close()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

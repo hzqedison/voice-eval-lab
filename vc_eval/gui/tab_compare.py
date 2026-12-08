@@ -191,7 +191,7 @@ class CompareTab(QWidget):
         self.sec_text.body_layout.addWidget(self.inp_hotwords)
         ctrl_lay.addWidget(self.sec_text)
 
-        # 5. Collapsible Drawer: Dynamically discovered N Open-Source Engines
+        # 5. Collapsible Drawer: Dynamically discovered N Open-Source Engines (with ASR language guard)
         plugins = get_all_plugins()
         self.sec_engines = CollapsibleSection(tr("cmp.sec_engines", checked=0, total=len(plugins)), expanded=False)
         preset_row = QHBoxLayout()
@@ -211,20 +211,53 @@ class CompareTab(QWidget):
         preset_row.addStretch(1)
         self.sec_engines.body_layout.addLayout(preset_row)
 
+        lbl_eng_hint = QLabel(tr("cmp.eng_hint"))
+        lbl_eng_hint.setObjectName("SubHint")
+        lbl_eng_hint.setWordWrap(True)
+        self.sec_engines.body_layout.addWidget(lbl_eng_hint)
+
         grid = QGridLayout()
         grid.setSpacing(6)
         self.engine_checks: Dict[str, QCheckBox] = {}
+        self._engine_base_names: Dict[str, str] = {}
         init_defaults = get_default_engines_for_language(init_lang, preset="all")
-        for idx, plugin in enumerate(plugins):
+        asr_plugins = []
+        gen_idx = 0
+        for plugin in plugins:
             s = plugin.spec
             e_name, e_badge, e_src = tr_engine_meta(s.key, s.name, s.language_badge, s.desc)
+            self._engine_base_names[s.key] = e_name
+            if s.key in {"asr", "whisper"}:
+                asr_plugins.append((plugin, e_name, e_badge, e_src))
+                continue
             cb = QCheckBox(e_name)
             cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
             cb.setChecked(bool(init_defaults.get(s.key, s.default_enabled)))
             cb.stateChanged.connect(self._sync_engine_count_label)
             self.engine_checks[s.key] = cb
-            grid.addWidget(cb, idx // 2, idx % 2)
+            grid.addWidget(cb, gen_idx // 2, gen_idx % 2)
+            gen_idx += 1
         self.sec_engines.body_layout.addLayout(grid)
+
+        if asr_plugins:
+            sep = QFrame()
+            sep.setFrameShape(QFrame.HLine)
+            sep.setStyleSheet("background:#E8EAED;max-height:1px;border:none;margin-top:4px;")
+            self.sec_engines.body_layout.addWidget(sep)
+            lbl_asr_hdr = QLabel(tr("cmp.asr_section"))
+            lbl_asr_hdr.setStyleSheet("color:#5F6368;font-size:11.5px;font-weight:600;margin-top:2px;")
+            lbl_asr_hdr.setWordWrap(True)
+            self.sec_engines.body_layout.addWidget(lbl_asr_hdr)
+            for plugin, e_name, e_badge, e_src in asr_plugins:
+                s = plugin.spec
+                cb = QCheckBox(e_name)
+                cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
+                cb.setChecked(bool(init_defaults.get(s.key, s.default_enabled)))
+                cb.stateChanged.connect(self._sync_engine_count_label)
+                self.engine_checks[s.key] = cb
+                self.sec_engines.body_layout.addWidget(cb)
+
+        self._sync_asr_routing_ui()
         self._sync_engine_count_label()
         ctrl_lay.addWidget(self.sec_engines)
 
@@ -449,10 +482,40 @@ class CompareTab(QWidget):
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
 
+    def _sync_asr_routing_ui(self) -> None:
+        """Disable incompatible Chinese ASR on overseas languages and clarify recommended ASR per language."""
+        lang = self.get_language()
+        is_zh = lang == "zh"
+        cb_asr = self.engine_checks.get("asr")
+        cb_wh = self.engine_checks.get("whisper")
+        if cb_asr is not None:
+            base_asr = self._engine_base_names.get("asr", cb_asr.text())
+            cb_asr.blockSignals(True)
+            if is_zh:
+                cb_asr.setEnabled(True)
+                cb_asr.setText(f"{base_asr}{tr('cmp.asr_rec_tag')}")
+            else:
+                cb_asr.setChecked(False)
+                cb_asr.setEnabled(False)
+                cb_asr.setText(f"{base_asr}{tr('cmp.asr_zh_only_tag')}")
+            cb_asr.blockSignals(False)
+        if cb_wh is not None:
+            base_wh = self._engine_base_names.get("whisper", cb_wh.text())
+            cb_wh.blockSignals(True)
+            cb_wh.setEnabled(True)
+            cb_wh.setText(f"{base_wh}{tr('cmp.asr_mixed_tag') if is_zh else tr('cmp.asr_rec_tag')}")
+            cb_wh.blockSignals(False)
+
     def _sync_engine_count_label(self) -> None:
-        total = len(self.engine_checks)
-        checked = sum(1 for cb in self.engine_checks.values() if cb.isChecked())
-        self.sec_engines.set_title(tr("cmp.sec_engines", checked=checked, total=total))
+        rec_map = get_default_engines_for_language(self.get_language(), preset="all")
+        rec_total = max(1, sum(1 for v in rec_map.values() if v))
+        checked = sum(1 for cb in self.engine_checks.values() if cb.isChecked() and cb.isEnabled())
+        is_optimal = all(
+            (cb.isChecked() and cb.isEnabled()) == bool(rec_map.get(k, False))
+            for k, cb in self.engine_checks.items()
+        )
+        key = "cmp.sec_engines_full" if is_optimal else "cmp.sec_engines"
+        self.sec_engines.set_title(tr(key, checked=checked, total=rec_total))
 
     def _set_mode(self, mode: int) -> None:
         self.current_mode = mode
@@ -469,6 +532,7 @@ class CompareTab(QWidget):
     def _on_language_changed(self) -> None:
         lang = self.get_language()
         self.cfg.setdefault("runtime", {})["language"] = lang
+        self._sync_asr_routing_ui()
         self._select_preset("all")
         # Update reference text placeholder hint
         if lang == "zh":
@@ -481,7 +545,10 @@ class CompareTab(QWidget):
     def _select_preset(self, mode: str) -> None:
         defaults = get_default_engines_for_language(self.get_language(), preset=mode)
         for key, cb in self.engine_checks.items():
-            cb.setChecked(bool(defaults.get(key, False)))
+            cb.blockSignals(True)
+            cb.setChecked(bool(defaults.get(key, False)) and cb.isEnabled())
+            cb.blockSignals(False)
+        self._sync_asr_routing_ui()
         self._sync_engine_count_label()
 
     def get_current_weights(self) -> Dict[str, float]:
@@ -524,7 +591,7 @@ class CompareTab(QWidget):
         self.apply_external_weights({"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20})
 
     def get_selected_engines(self) -> Dict[str, bool]:
-        return {k: cb.isChecked() for k, cb in self.engine_checks.items()}
+        return {k: (cb.isChecked() and cb.isEnabled()) for k, cb in self.engine_checks.items()}
 
     def get_loaded_vc_items(self) -> List[tuple]:
         return self.vc_list.get_items()
