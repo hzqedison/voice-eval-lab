@@ -8,6 +8,15 @@
 
 ---
 
+## [v0.11.0] - 2026-12-08
+
+### Added
+- **Interactive Timeline Curves (`vc_eval/gui/debug_charts.py`)**:
+  - Added interactive colored sample pill bar above the 3-track timeline (`UTMOSv2`, `0.5s` MidHNR Clarity, `CAM++`): hover to spotlight & bold a curve while dimming others, click to toggle show/hide, double-click to Solo a single sample, plus `Show All` reset.
+  - Added synchronized 3-track vertical crosshair, live numeric readout bar (`0.5s` MidHNR / Wet Smear / UTMOS / Timbre at the hovered second), nearest-curve auto-focus, and a blue audition position marker on click-to-seek.
+
+---
+
 ## [v0.10.0] - 2026-12-08
 
 ### Improved

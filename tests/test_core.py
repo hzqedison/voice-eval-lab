@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.10.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.10.0")
+        # 1. Version 0.11.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.11.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.10.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.10.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.11.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.11.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -884,6 +884,67 @@ class TestVCEvalCore(unittest.TestCase):
             tab.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0110_interactive_timeline_pills_and_crosshair(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from vc_eval.gui.debug_charts import TimelineChartWidget
+
+        app = QApplication.instance() or QApplication([])
+        chart = TimelineChartWidget()
+
+        ra = _make_sample("Source", 4.2, 0.0, is_source=True)
+        ra.timelines = {
+            "utmos": [{"start": 0.0, "end": 4.0, "score": 4.3}, {"start": 4.0, "end": 8.0, "score": 4.1}],
+            "clarity": [{"start": 0.0, "end": 0.5, "score": 4.5, "mid_hnr": 5.2, "smear_pct": 0.0}, {"start": 6.0, "end": 6.5, "score": 4.2, "mid_hnr": 4.1, "smear_pct": 0.0}],
+            "timbre": [{"start": 0.0, "end": 4.0, "score": 0.96, "sim": 0.96}, {"start": 4.0, "end": 8.0, "score": 0.95, "sim": 0.95}],
+        }
+        rb = _make_sample("PlanA", 3.5, 0.0)
+        rb.timelines = {
+            "utmos": [{"start": 0.0, "end": 4.0, "score": 3.4}, {"start": 4.0, "end": 8.0, "score": 2.9}],
+            "clarity": [{"start": 0.0, "end": 0.5, "score": 3.2, "mid_hnr": 0.4, "smear_pct": 5.0}, {"start": 6.0, "end": 6.5, "score": 1.1, "mid_hnr": -4.6, "smear_pct": 60.0}],
+            "timbre": [{"start": 0.0, "end": 4.0, "score": 0.91, "sim": 0.91}, {"start": 4.0, "end": 8.0, "score": 0.93, "sim": 0.93}],
+        }
+        rc = _make_sample("CompB", 3.9, 0.0)
+        rc.timelines = {
+            "utmos": [{"start": 0.0, "end": 4.0, "score": 3.8}, {"start": 4.0, "end": 8.0, "score": 3.9}],
+            "clarity": [{"start": 0.0, "end": 0.5, "score": 3.7, "mid_hnr": 2.1, "smear_pct": 0.0}, {"start": 6.0, "end": 6.5, "score": 3.6, "mid_hnr": 1.8, "smear_pct": 0.0}],
+            "timbre": [{"start": 0.0, "end": 4.0, "score": 0.93, "sim": 0.93}, {"start": 4.0, "end": 8.0, "score": 0.92, "sim": 0.92}],
+        }
+
+        chart.plot_timelines([ra, rb, rc])
+        app.processEvents()
+        self.assertEqual(set(chart._pills.keys()), {"Source", "PlanA", "CompB"})
+
+        # 1. Hover spotlighting: PlanA alpha=1.0 & bolded; others dimmed (< 0.25)
+        chart._on_pill_hover("PlanA")
+        self.assertAlmostEqual(chart._series_artists["PlanA"]["lines"][0].get_alpha(), 1.0, places=2)
+        self.assertLess(chart._series_artists["CompB"]["lines"][0].get_alpha(), 0.25)
+        self.assertEqual(chart._series_artists["PlanA"]["lines"][0].get_linewidth(), chart._series_artists["PlanA"]["base_lws"][0] + 1.3)
+        chart._on_pill_unhover("PlanA")
+        self.assertAlmostEqual(chart._series_artists["CompB"]["lines"][0].get_alpha(), 0.90, places=2)
+
+        # 2. Click toggle hide/show
+        chart._on_pill_toggle("Source")
+        self.assertFalse(chart._series_artists["Source"]["visible"])
+        self.assertFalse(chart._series_artists["Source"]["lines"][0].get_visible())
+
+        # 3. Double-click Solo + Show All restore
+        chart._on_pill_solo("CompB")
+        self.assertFalse(chart._series_artists["Source"]["visible"])
+        self.assertFalse(chart._series_artists["PlanA"]["visible"])
+        self.assertTrue(chart._series_artists["CompB"]["visible"])
+        self.assertEqual(chart.cmb_play_target.currentText(), "CompB")
+
+        chart.show_all_samples()
+        self.assertTrue(all(chart._series_artists[k]["visible"] for k in ("Source", "PlanA", "CompB")))
+
+        # 4. Hover readout formats live timestamp + MidHNR/Smear/UTMOS
+        chart._update_hover_readout(6.25, focus_name="PlanA")
+        txt = chart.lbl_hover_info.text()
+        self.assertIn("00:06.2s", txt)
+        self.assertIn("PlanA", txt)
+        self.assertIn("MidHNR -4.6 dB", txt)
+        chart.close()
 
 
 if __name__ == "__main__":
