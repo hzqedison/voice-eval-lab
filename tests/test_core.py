@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.26.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.26.0")
+        # 1. Version 0.27.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.27.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.26.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.26.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.27.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.27.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -2582,6 +2582,74 @@ class TestVCEvalCore(unittest.TestCase):
             chart.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0270_modern_combobox_styling(self) -> None:
+        """v0.27.0: Material 3 vector chevron QComboBox styling, rounded popup & width guards."""
+        import copy
+        from pathlib import Path
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication, QComboBox, QStyledItemDelegate
+
+        import gui_app as gui_mod
+        from vc_eval.gui.styles import APP_QSS, apply_app_theme, polish_combobox
+
+        assets_dir = Path(gui_mod.__file__).resolve().parent / "assets"
+        for svg_name in (
+            "chevron_down.svg",
+            "chevron_down_blue.svg",
+            "chevron_up_blue.svg",
+            "chevron_down_disabled.svg",
+        ):
+            p = assets_dir / svg_name
+            self.assertTrue(p.is_file(), f"Missing chevron SVG asset: {p}")
+            self.assertIn("<svg", p.read_text(encoding="utf-8"))
+
+        for token in (
+            "__CHEVRON_DOWN__",
+            "__CHEVRON_DOWN_BLUE__",
+            "__CHEVRON_UP_BLUE__",
+            "__CHEVRON_DOWN_DISABLED__",
+        ):
+            self.assertNotIn(token, APP_QSS)
+
+        self.assertIn("QComboBox::drop-down", APP_QSS)
+        self.assertIn("QComboBox::down-arrow", APP_QSS)
+        self.assertIn("QComboBox#TopLangCombo", APP_QSS)
+        self.assertIn("QComboBox#PlayerDeviceCombo", APP_QSS)
+        self.assertIn("QComboBox QAbstractItemView::item", APP_QSS)
+
+        # Ensure url(...) uses forward slashes even on Windows
+        for line in APP_QSS.splitlines():
+            if "image: url(" in line:
+                self.assertNotIn("\\", line)
+
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app)
+        flt1 = getattr(app, "_vc_combo_filter", None)
+        self.assertIsNotNone(flt1)
+        apply_app_theme(app)
+        self.assertIs(getattr(app, "_vc_combo_filter", None), flt1)
+
+        cmb = QComboBox()
+        cmb.addItems(["Short", "Very Long Output Device Endpoint Name (Virtual Audio Cable)"])
+        cmb.setFixedWidth(120)
+        polish_combobox(cmb)
+        self.assertTrue(cmb.property("_vc_modern_combo"))
+        self.assertEqual(cmb.cursor().shape(), Qt.PointingHandCursor)
+        self.assertIsInstance(cmb.view().itemDelegate(), QStyledItemDelegate)
+        popup = cmb.view().window()
+        if popup is not None and popup is not cmb.window():
+            self.assertTrue(popup.testAttribute(Qt.WA_TranslucentBackground))
+        self.assertGreater(cmb.view().minimumWidth(), 120)
+        cmb.close()
+
+        win = gui_mod.VCEvalMainWindow(copy.deepcopy(self.cfg), initial_page=0)
+        self.assertEqual(win.cmb_ui_lang.objectName(), "TopLangCombo")
+        self.assertGreaterEqual(win.cmb_ui_lang.width(), 104)
+        self.assertEqual(win.player_bar.cmb_device.objectName(), "PlayerDeviceCombo")
+        self.assertGreaterEqual(win.player_bar.cmb_device.width(), 172)
+        win.close()
 
 
 if __name__ == "__main__":

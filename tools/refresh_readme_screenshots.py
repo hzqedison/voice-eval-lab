@@ -33,6 +33,7 @@ import gui_app as gui_mod  # noqa: E402
 from vc_eval.audio_io import AudioData  # noqa: E402
 from vc_eval.engines import get_all_plugins  # noqa: E402
 from vc_eval.gui import tab_env as tab_env_mod  # noqa: E402
+from vc_eval.gui.styles import apply_app_theme  # noqa: E402
 from vc_eval.i18n import set_ui_language  # noqa: E402
 from vc_eval.net_env import inspect_models_status as _real_inspect  # noqa: E402
 from vc_eval.scoring import SampleEvalResult, compute_scores  # noqa: E402
@@ -425,6 +426,7 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
 
 def main() -> None:
     app = QApplication.instance() or QApplication([])
+    apply_app_theme(app)
     cfg_base = yaml.safe_load((ROOT_DIR / "config.yaml").read_text(encoding="utf-8"))
 
     with (

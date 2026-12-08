@@ -199,6 +199,8 @@ class CompareTab(QWidget):
         self.cmb_lang.currentIndexChanged.connect(self._on_language_changed)
 
         self.cmb_content_type = QComboBox()
+        self.cmb_content_type.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_content_type.setMinimumContentsLength(8)
         self.cmb_content_type.addItem(tr("cmp.content_speech"), "speech")
         self.cmb_content_type.addItem(tr("cmp.content_singing"), "singing")
         init_ctype = str(self.cfg.get("runtime", {}).get("content_type", "speech")).lower()

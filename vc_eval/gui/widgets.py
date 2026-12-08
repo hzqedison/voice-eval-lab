@@ -232,7 +232,7 @@ class AudioPlayerBar(QFrame):
 
         self.cmb_device = QComboBox()
         self.cmb_device.setObjectName("PlayerDeviceCombo")
-        self.cmb_device.setFixedWidth(164)
+        self.cmb_device.setFixedWidth(176)
         self.cmb_device.setFixedHeight(26)
         self.cmb_device.setToolTip(tr("player.dev_tip"))
         self._populate_device_combo(refresh_pa=False)

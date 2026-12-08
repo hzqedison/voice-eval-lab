@@ -8,6 +8,17 @@
 
 ---
 
+## [v0.27.0] - 2026-12-08
+
+### Modern Material 3 `QComboBox` Styling Across Windows & macOS
+- **Vector SVG Chevrons & Clean Combo Surfaces (`assets/chevron_*.svg`, `vc_eval/gui/styles.py`)**:
+  - Replaced Qt's default bevelled `::drop-down` square and vertical divider line with custom 12×12 vector SVG chevrons (`chevron_down.svg`, `chevron_down_blue.svg`, `chevron_up_blue.svg`, `chevron_down_disabled.svg`) resolved cleanly across Windows, macOS Retina, and frozen bundles.
+  - Added dedicated pill variants (`#TopLangCombo` in TopBar and `#PlayerDeviceCombo` in the bottom Player Bar) alongside smooth hover, focus/open upward-chevron transitions, and disabled styling.
+- **Rounded Floating Popup Menus & Auto-Expanded Item Widths (`vc_eval/gui/styles.py`, `gui_app.py`, `vc_eval/gui/widgets.py`, `vc_eval/gui/tab_compare.py`)**:
+  - Added `polish_combobox()`, `ModernComboBoxFilter`, and `apply_app_theme()` so every `QComboBox` automatically uses a `QStyledItemDelegate` (honoring rounded 6px item pills, 28px item row height, subtle hover highlights, and `#E8F0FE` active selection pills), opaque `#FFFFFF` viewport inside a `WA_TranslucentBackground` frameless popup with zero dark corner artifacts, and dynamic minimum popup width expansion to prevent truncating long audio endpoint or language names.
+
+---
+
 ## [v0.26.0] - 2026-12-08
 
 ### Singing Evaluation Domain (`SingMOS-Pro` + Wide-Range Pitch/Crack) & In-Chart Red-× Anomaly Hover Callouts

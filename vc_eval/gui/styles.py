@@ -9,7 +9,28 @@ Design tokens:
   - Text Ink:        #202124 (primary), #5F6368 (secondary), #80868B (muted)
 """
 
-APP_QSS = """
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QComboBox,
+    QListView,
+    QStyledItemDelegate,
+)
+
+
+def _resolve_asset_url(filename: str) -> str:
+    """Resolve an asset file into a forward-slash path safe for Qt QSS url(...)."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent.parent))
+    return (base / "assets" / filename).resolve().as_posix()
+
+
+_RAW_APP_QSS = """
 QMainWindow, QWidget {
     background-color: #FFFFFF;
     color: #202124;
@@ -396,7 +417,7 @@ QPushButton#CellBtn:hover {
 }
 
 /* ===== Inputs & Combos ===== */
-QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {
+QLineEdit, QTextEdit, QPlainTextEdit {
     background-color: #FFFFFF;
     border: 1px solid #DADCE0;
     border-radius: 8px;
@@ -404,8 +425,89 @@ QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {
     color: #202124;
 }
 
-QLineEdit:focus, QTextEdit:focus, QComboBox:focus {
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {
     border: 1.5px solid #1A73E8;
+}
+
+QComboBox {
+    background-color: #FFFFFF;
+    color: #202124;
+    border: 1px solid #DADCE0;
+    border-radius: 8px;
+    padding: 5px 28px 5px 11px;
+    min-height: 20px;
+    font-size: 12.5px;
+    font-weight: 500;
+}
+
+QComboBox:hover {
+    background-color: #F8FAFD;
+    border-color: #8AB4F8;
+}
+
+QComboBox:focus, QComboBox:on {
+    background-color: #FFFFFF;
+    border: 1px solid #1A73E8;
+}
+
+QComboBox:disabled {
+    background-color: #F1F3F4;
+    color: #9AA0A6;
+    border-color: #E8EAED;
+}
+
+QComboBox::drop-down {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 26px;
+    border: none;
+    border-left: none;
+    background: transparent;
+}
+
+QComboBox::down-arrow {
+    image: url("__CHEVRON_DOWN__");
+    width: 12px;
+    height: 12px;
+}
+
+QComboBox::down-arrow:hover {
+    image: url("__CHEVRON_DOWN_BLUE__");
+}
+
+QComboBox::down-arrow:on {
+    image: url("__CHEVRON_UP_BLUE__");
+}
+
+QComboBox::down-arrow:disabled {
+    image: url("__CHEVRON_DOWN_DISABLED__");
+}
+
+QComboBox#TopLangCombo {
+    background-color: #F8F9FA;
+    color: #3C4043;
+    border: 1px solid #E0E3E7;
+    border-radius: 14px;
+    padding: 2px 24px 2px 11px;
+    min-height: 20px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QComboBox#TopLangCombo:hover {
+    background-color: #EEF3FD;
+    border-color: #AECBFA;
+    color: #1967D2;
+}
+
+QComboBox#TopLangCombo:focus, QComboBox#TopLangCombo:on {
+    background-color: #FFFFFF;
+    border: 1px solid #1A73E8;
+    color: #1967D2;
+}
+
+QComboBox#TopLangCombo::drop-down {
+    width: 22px;
 }
 
 /* ===== Clean Borderless-Grid Google Tables ===== */
@@ -544,17 +646,30 @@ QFrame#GuidePopover {
 }
 
 QComboBox#PlayerDeviceCombo {
-    background: #F8F9FA;
-    border: 1px solid #DADCE0;
-    border-radius: 6px;
-    padding: 2px 8px;
-    font-size: 11.5px;
+    background-color: #F8F9FA;
     color: #3C4043;
+    border: 1px solid #E0E3E7;
+    border-radius: 13px;
+    padding: 1px 24px 1px 10px;
+    min-height: 20px;
+    font-size: 11.5px;
+    font-weight: 500;
 }
 
 QComboBox#PlayerDeviceCombo:hover {
-    border-color: #1A73E8;
-    background: #FFFFFF;
+    background-color: #EEF3FD;
+    border-color: #AECBFA;
+    color: #1967D2;
+}
+
+QComboBox#PlayerDeviceCombo:focus, QComboBox#PlayerDeviceCombo:on {
+    background-color: #FFFFFF;
+    border: 1px solid #1A73E8;
+    color: #1967D2;
+}
+
+QComboBox#PlayerDeviceCombo::drop-down {
+    width: 22px;
 }
 
 QPushButton#BlindPlayActiveBtn {
@@ -579,11 +694,46 @@ QToolTip {
     font-size: 12px;
 }
 
-QComboBox QAbstractItemView, QMenu {
+QComboBox QAbstractItemView {
     background-color: #FFFFFF;
     color: #202124;
     border: 1px solid #DADCE0;
+    border-radius: 10px;
+    padding: 5px;
+    selection-background-color: #E8F0FE;
+    selection-color: #1967D2;
+    outline: 0;
+}
+
+QComboBox QAbstractItemView::viewport {
+    background-color: #FFFFFF;
     border-radius: 6px;
+}
+
+QComboBox QAbstractItemView::item {
+    min-height: 28px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    color: #202124;
+    background-color: transparent;
+}
+
+QComboBox QAbstractItemView::item:hover {
+    background-color: #F1F3F4;
+    color: #202124;
+}
+
+QComboBox QAbstractItemView::item:selected {
+    background-color: #E8F0FE;
+    color: #1967D2;
+    font-weight: 600;
+}
+
+QMenu {
+    background-color: #FFFFFF;
+    color: #202124;
+    border: 1px solid #DADCE0;
+    border-radius: 8px;
     padding: 4px;
     selection-background-color: #E8F0FE;
     selection-color: #1967D2;
@@ -600,3 +750,93 @@ QMenu::item:selected {
     color: #1967D2;
 }
 """
+
+
+def _build_app_qss() -> str:
+    """Build the full Material 3 stylesheet with resolved chevron SVG asset URLs."""
+    return (
+        _RAW_APP_QSS
+        .replace("__CHEVRON_DOWN__", _resolve_asset_url("chevron_down.svg"))
+        .replace("__CHEVRON_DOWN_BLUE__", _resolve_asset_url("chevron_down_blue.svg"))
+        .replace("__CHEVRON_UP_BLUE__", _resolve_asset_url("chevron_up_blue.svg"))
+        .replace("__CHEVRON_DOWN_DISABLED__", _resolve_asset_url("chevron_down_disabled.svg"))
+    )
+
+
+APP_QSS: str = _build_app_qss()
+
+
+def _sync_combo_popup_width(combo: QComboBox, view: QAbstractItemView) -> int:
+    """Resize the combo popup view to fit the widest item label up to 440px."""
+    fm = combo.fontMetrics()
+    max_text_w = 0
+    for i in range(combo.count()):
+        txt = combo.itemText(i)
+        if txt:
+            max_text_w = max(max_text_w, fm.horizontalAdvance(txt))
+    target_w = min(max(combo.width(), max_text_w + 44), 440)
+    view.setMinimumWidth(target_w)
+    return target_w
+
+
+class _ComboPopupResizeFilter(QObject):
+    """Ensure combo popup expands to fit long item labels without truncation."""
+
+    def __init__(self, combo: QComboBox, view: QAbstractItemView) -> None:
+        super().__init__(combo)
+        self._combo = combo
+        self._view = view
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Show:
+            _sync_combo_popup_width(self._combo, self._view)
+        return super().eventFilter(obj, event)
+
+
+def polish_combobox(combo: QComboBox) -> None:
+    """Apply rounded-row delegate, smooth scrolling, and translucent popup styling."""
+    if not isinstance(combo, QComboBox) or combo.property("_vc_modern_combo"):
+        return
+    combo.setProperty("_vc_modern_combo", True)
+    combo.setCursor(Qt.PointingHandCursor)
+    combo.setMaxVisibleItems(12)
+
+    view = combo.view()
+    if view is not None:
+        view.setItemDelegate(QStyledItemDelegate(view))
+        view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        if isinstance(view, QListView):
+            view.setSpacing(2)
+        _sync_combo_popup_width(combo, view)
+
+        popup = view.window()
+        if popup is not None and popup is not combo.window():
+            popup.setObjectName("ComboPopupContainer")
+            popup.setWindowFlags(popup.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+            popup.setAttribute(Qt.WA_TranslucentBackground, True)
+            popup.setStyleSheet("#ComboPopupContainer { background: transparent; border: none; }")
+            resize_filter = _ComboPopupResizeFilter(combo, view)
+            popup.installEventFilter(resize_filter)
+            combo._vc_popup_resize_filter = resize_filter
+
+
+class ModernComboBoxFilter(QObject):
+    """Application-level event filter that polishes every QComboBox automatically."""
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if isinstance(obj, QComboBox) and event.type() in (QEvent.Polish, QEvent.Show):
+            polish_combobox(obj)
+        return super().eventFilter(obj, event)
+
+
+def apply_app_theme(app: QApplication) -> None:
+    """Install APP_QSS and automatic QComboBox polishing idempotently on a QApplication."""
+    app.setStyleSheet(APP_QSS)
+    if not getattr(app, "_vc_combo_filter", None):
+        flt = ModernComboBoxFilter(app)
+        app.installEventFilter(flt)
+        app._vc_combo_filter = flt
+    for widget in app.allWidgets():
+        if isinstance(widget, QComboBox):
+            polish_combobox(widget)

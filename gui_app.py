@@ -85,7 +85,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from vc_eval.gui.session import AppSessionState, DEFAULT_WEIGHTS, save_ui_language_only  # noqa: E402
-from vc_eval.gui.styles import APP_QSS  # noqa: E402
+from vc_eval.gui.styles import APP_QSS, apply_app_theme  # noqa: E402
 from vc_eval.gui.tab_batch import BatchTab  # noqa: E402
 from vc_eval.gui.tab_blind import BlindCalibrationTab  # noqa: E402
 from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
@@ -162,6 +162,8 @@ class VCEvalMainWindow(QMainWindow):
         self._build_all_ui(active_page=initial_page)
         app = QApplication.instance()
         if app is not None:
+            if not getattr(app, "_vc_combo_filter", None):
+                apply_app_theme(app)
             app.installEventFilter(self)
 
     def _stop_all_background_activity(self) -> None:
@@ -334,8 +336,9 @@ class VCEvalMainWindow(QMainWindow):
         self._refresh_model_pill()
 
         self.cmb_ui_lang = QComboBox()
+        self.cmb_ui_lang.setObjectName("TopLangCombo")
         self.cmb_ui_lang.setFixedHeight(28)
-        self.cmb_ui_lang.setFixedWidth(96)
+        self.cmb_ui_lang.setFixedWidth(106)
         self.cmb_ui_lang.setToolTip("UI Language / 界面语言")
         cur_ui = get_ui_language()
         for code, lbl in UI_LANGUAGES:
@@ -584,7 +587,7 @@ def main() -> None:
     _set_windows_app_id()
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
-    app.setStyleSheet(APP_QSS)
+    apply_app_theme(app)
 
     icon_candidates = (
         [ROOT_DIR / "assets" / "voice_eval_lab.icns", ROOT_DIR / "assets" / "voice_eval_lab.png"]
