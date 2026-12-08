@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.11.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.11.0")
+        # 1. Version 0.12.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.12.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.11.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.11.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.12.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.12.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -945,6 +945,53 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertIn("PlanA", txt)
         self.assertIn("MidHNR -4.6 dB", txt)
         chart.close()
+
+    def test_v0120_dead_local_proxy_auto_bypass(self) -> None:
+        import os
+        import urllib.request
+        from unittest import mock
+
+        import requests.utils
+        import vc_eval.net_env as ne
+
+        keys = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NO_PROXY", "no_proxy")
+        saved_env = {k: os.environ.get(k) for k in keys}
+        orig_getp = urllib.request.getproxies
+        saved_bypass = list(ne._BYPASSED_DEAD_PROXIES)
+        saved_syn = ne._SYNTHETIC_NO_PROXY
+        try:
+            for k in keys:
+                os.environ.pop(k, None)
+            os.environ["HTTPS_PROXY"] = "http://127.0.0.1:59999"
+            dead_map = {"http": "http://127.0.0.1:59999", "https": "http://127.0.0.1:59999"}
+
+            with (
+                mock.patch.object(ne, "_ORIG_GETPROXIES", return_value=dead_map),
+                mock.patch.object(ne, "_is_tcp_port_open", return_value=False),
+            ):
+                note = ne.sanitize_dead_local_proxies()
+                self.assertIn("127.0.0.1:59999", note)
+                self.assertIsNone(os.environ.get("HTTPS_PROXY"))
+                self.assertEqual(os.environ.get("NO_PROXY"), "*")
+                self.assertEqual(urllib.request.getproxies(), {})
+                self.assertEqual(requests.utils.get_environ_proxies("https://modelscope.cn"), {})
+
+            # When dead proxies are later removed, clean restore happens automatically
+            with mock.patch.object(ne, "_ORIG_GETPROXIES", return_value={}):
+                note2 = ne.sanitize_dead_local_proxies()
+                self.assertEqual(note2, "")
+                self.assertIsNone(os.environ.get("NO_PROXY"))
+                self.assertEqual(ne._BYPASSED_DEAD_PROXIES, [])
+        finally:
+            ne._patch_proxy_getters(disable=False)
+            urllib.request.getproxies = orig_getp
+            ne._BYPASSED_DEAD_PROXIES = saved_bypass
+            ne._SYNTHETIC_NO_PROXY = saved_syn
+            for k, val in saved_env.items():
+                if val is not None:
+                    os.environ[k] = val
+                else:
+                    os.environ.pop(k, None)
 
 
 if __name__ == "__main__":

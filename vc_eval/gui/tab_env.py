@@ -44,6 +44,7 @@ from ..net_env import (
     get_hardware_summary,
     inspect_models_status,
     open_in_file_manager,
+    sanitize_dead_local_proxies,
 )
 
 
@@ -58,6 +59,7 @@ class CheckUpdatesWorker(QThread):
 
     def run(self) -> None:
         try:
+            sanitize_dead_local_proxies()
             configure_local_model_cache()
             configure_hf_mirror(self.mirror_mode)
             data = check_all_updates(progress_cb=lambda p, m: self.progress.emit(p, m))
@@ -90,6 +92,7 @@ class ModelSyncWorker(QThread):
 
     def run(self) -> None:
         try:
+            proxy_note = sanitize_dead_local_proxies()
             ok_write, write_msg = check_models_cache_writable()
             if not ok_write:
                 self.progress.emit(100, "模型缓存目录不可写，请按提示处理权限。")
@@ -102,7 +105,8 @@ class ModelSyncWorker(QThread):
                 self.done.emit("全部评测引擎均已本地就绪且为最新版本！")
                 return
 
-            self.progress.emit(5, f"下载源：{ep}，准备同步 {len(self.target_keys)} 个引擎...")
+            lead_note = f"{proxy_note} · " if proxy_note else ""
+            self.progress.emit(5, f"{lead_note}下载源：{ep}，准备同步 {len(self.target_keys)} 个引擎...")
             ok_msgs: List[str] = []
             errors: List[str] = []
             allow_fb = self.mirror_mode != "official"

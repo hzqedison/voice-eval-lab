@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import os
 import platform
+import socket
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 MODELS_CACHE_DIR = ROOT_DIR / "models_cache"
@@ -95,6 +97,20 @@ def resolve_local_modelscope_dir(repo_id: str, weight_file: str) -> str | None:
 
 HF_MIRROR_ENDPOINT = "https://hf-mirror.com"
 
+_ORIG_GETPROXIES = urllib.request.getproxies
+_BYPASSED_DEAD_PROXIES: List[str] = []
+_SYNTHETIC_NO_PROXY = False
+
+
+def _close_hf_hub_session() -> None:
+    """Close any cached huggingface_hub httpx2.Client so updated endpoint/proxy settings apply live."""
+    hhttp = sys.modules.get("huggingface_hub.utils._http")
+    if hhttp is not None and hasattr(hhttp, "close_session"):
+        try:
+            hhttp.close_session()
+        except Exception:
+            pass
+
 
 def _sync_hf_hub_endpoint(endpoint: str | None) -> None:
     """Update runtime huggingface_hub constants when already imported so mirror switches apply live."""
@@ -105,6 +121,104 @@ def _sync_hf_hub_endpoint(endpoint: str | None) -> None:
             setattr(hf_consts, "ENDPOINT", eff)
         except Exception:
             pass
+    _close_hf_hub_session()
+
+
+def _parse_local_proxy_host_port(proxy_url: str) -> Tuple[str, int] | None:
+    raw = str(proxy_url or "").strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    try:
+        parsed = urllib.parse.urlparse(raw)
+        host = (parsed.hostname or "").strip().lower()
+        if host not in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}:
+            return None
+        probe_host = "127.0.0.1" if host in {"0.0.0.0", "localhost"} else host
+        port = parsed.port or (1080 if "socks" in (parsed.scheme or "") else 80)
+        return probe_host, int(port)
+    except Exception:
+        return None
+
+
+def _is_tcp_port_open(host: str, port: int, timeout: float = 0.35) -> bool:
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _patch_proxy_getters(disable: bool) -> None:
+    global _ORIG_GETPROXIES
+    fn = (lambda: {}) if disable else _ORIG_GETPROXIES
+    urllib.request.getproxies = fn
+    urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})) if disable else None)
+    for mod_name in ("requests.utils", "httpx._utils", "httpx2._utils"):
+        mod = sys.modules.get(mod_name)
+        if mod is not None and hasattr(mod, "getproxies"):
+            try:
+                setattr(mod, "getproxies", fn)
+            except Exception:
+                pass
+
+
+def sanitize_dead_local_proxies() -> str:
+    """Detect closed local loopback proxies (e.g. leftover 127.0.0.1:7890) and bypass them across all stacks.
+
+    Restores normal proxy resolution automatically if the caller later re-opens their proxy or clears env vars.
+    """
+    global _BYPASSED_DEAD_PROXIES, _SYNTHETIC_NO_PROXY
+
+    proxy_keys = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+    dead_targets: List[str] = []
+    dead_env_keys: List[str] = []
+
+    for k in proxy_keys:
+        val = os.environ.get(k)
+        hp = _parse_local_proxy_host_port(val or "")
+        if hp and not _is_tcp_port_open(hp[0], hp[1]):
+            dead_env_keys.append(k)
+            tag = f"{hp[0]}:{hp[1]}"
+            if tag not in dead_targets:
+                dead_targets.append(tag)
+
+    try:
+        sys_proxies = _ORIG_GETPROXIES() or {}
+    except Exception:
+        sys_proxies = {}
+    for scheme, val in sys_proxies.items():
+        if str(scheme).lower() == "no":
+            continue
+        hp = _parse_local_proxy_host_port(str(val or ""))
+        if hp and not _is_tcp_port_open(hp[0], hp[1]):
+            tag = f"{hp[0]}:{hp[1]}"
+            if tag not in dead_targets:
+                dead_targets.append(tag)
+
+    if dead_targets:
+        for k in dead_env_keys:
+            os.environ.pop(k, None)
+        if not os.environ.get("NO_PROXY") or os.environ.get("NO_PROXY") == "*":
+            os.environ["NO_PROXY"] = "*"
+            os.environ["no_proxy"] = "*"
+            _SYNTHETIC_NO_PROXY = True
+        _patch_proxy_getters(disable=True)
+        _close_hf_hub_session()
+        _BYPASSED_DEAD_PROXIES = list(dead_targets)
+        return f"已自动绕过失效本机代理 {', '.join(dead_targets)}（直连/国内镜像已恢复）"
+
+    # If dead proxies were previously bypassed and are now gone/alive, restore clean defaults
+    if _BYPASSED_DEAD_PROXIES:
+        _BYPASSED_DEAD_PROXIES = []
+        _patch_proxy_getters(disable=False)
+        if _SYNTHETIC_NO_PROXY:
+            os.environ.pop("NO_PROXY", None)
+            os.environ.pop("no_proxy", None)
+            _SYNTHETIC_NO_PROXY = False
+        _close_hf_hub_session()
+    return ""
 
 
 def check_models_cache_writable() -> tuple[bool, str]:
@@ -139,6 +253,7 @@ def _probe_url(url: str, timeout: float = 3.0) -> bool:
 
 
 def configure_hf_mirror(mode: str = "auto") -> str:
+    sanitize_dead_local_proxies()
     if mode == "mirror":
         os.environ["HF_ENDPOINT"] = HF_MIRROR_ENDPOINT
         _sync_hf_hub_endpoint(HF_MIRROR_ENDPOINT)
@@ -260,6 +375,9 @@ def get_hardware_summary() -> Dict[str, Any]:
         accel = gpu
 
     os_label = f"macOS {platform.mac_ver()[0]}" if sys.platform == "darwin" else f"{platform.system()} {platform.release()}"
+    ep_label = os.environ.get("HF_ENDPOINT", "https://huggingface.co (default)")
+    if _BYPASSED_DEAD_PROXIES:
+        ep_label += f" · 已绕过失效代理 {','.join(_BYPASSED_DEAD_PROXIES)}"
     return {
         "os": os_label,
         "python": sys.version.split()[0],
@@ -270,5 +388,5 @@ def get_hardware_summary() -> Dict[str, Any]:
         "accel_label": accel,
         "vram_gb": vram_gb,
         "cache_root": str(MODELS_CACHE_DIR),
-        "hf_endpoint": os.environ.get("HF_ENDPOINT", "https://huggingface.co (default)"),
+        "hf_endpoint": ep_label,
     }

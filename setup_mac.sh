@@ -40,6 +40,16 @@ echo "使用 Python: $PY_BIN ($("$PY_BIN" --version))"
 
 echo ""
 echo "=== 2. 网络与国内镜像探测 ==="
+for _pkey in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY; do
+  _pval="$(printenv "$_pkey" 2>/dev/null || true)"
+  if [[ "$_pval" =~ ^https?://(127\.0\.0\.1|localhost):([0-9]+) ]] || [[ "$_pval" =~ ^socks5?h?://(127\.0\.0\.1|localhost):([0-9]+) ]]; then
+    _pport="${BASH_REMATCH[2]}"
+    if ! nc -z -w 1 127.0.0.1 "$_pport" >/dev/null 2>&1; then
+      echo "[提示] 检测到失效本机代理 $_pkey=$_pval，已临时清理以防卡死。"
+      unset "$_pkey"
+    fi
+  fi
+done
 if [ "$USE_MIRROR" -eq 0 ]; then
   if ! curl -fsI --max-time 3 https://huggingface.co >/dev/null 2>&1; then
     USE_MIRROR=1

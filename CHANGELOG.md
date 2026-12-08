@@ -8,6 +8,15 @@
 
 ---
 
+## [v0.12.0] - 2026-12-08
+
+### Fixed
+- **Full-Stack Dead Local Proxy Auto-Bypass (`vc_eval/net_env.py`, `vc_eval/model_updater.py`, `vc_eval/gui/tab_env.py`, `setup_mac.sh`)**:
+  - Automatically detects dead loopback proxies (e.g., leftover `127.0.0.1:7890` in macOS System Preferences or shell env vars after Clash/VPN exits) that caused `[Errno 61] Connection refused` across `urllib` (SQUIM), `requests` (ModelScope FunASR/CAM++/emotion2vec+), and `httpx` (HuggingFace UTMOSv2/Audiobox/SCOREQ/Whisper).
+  - Clears dead env vars, sets `NO_PROXY=*`, bypasses dead OS `_scproxy` getters, closes stale `huggingface_hub` client sessions so mirror/direct connections recover immediately without restarting, and restores cleanly if the proxy comes back online later.
+
+---
+
 ## [v0.11.0] - 2026-12-08
 
 ### Added

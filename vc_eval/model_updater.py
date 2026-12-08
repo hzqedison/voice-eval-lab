@@ -26,6 +26,7 @@ from .net_env import (
     get_dnsmos_weight_path,
     get_nisqa_weight_path,
     inspect_models_status,
+    sanitize_dead_local_proxies,
 )
 
 MANIFEST_PATH = MODELS_CACHE_DIR / "manifest.json"
@@ -254,6 +255,7 @@ def check_all_updates(
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> Dict[str, Any]:
     """Query upstream metadata for repo + ALL registered engine plugins."""
+    sanitize_dead_local_proxies()
     configure_local_model_cache()
     reg = _build_registry()
     manifest = _load_manifest()
@@ -447,6 +449,7 @@ def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Option
 
 def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
     """Explicitly pull/refresh upstream weights for one registered engine into `models_cache/`."""
+    sanitize_dead_local_proxies()
     configure_local_model_cache()
     reg = _build_registry()
     spec = reg[key]
