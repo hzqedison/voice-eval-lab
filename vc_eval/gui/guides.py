@@ -62,8 +62,8 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>把 UTMOSv2 自然度、0.5 秒 MidHNR 清脆度/卡痰、CAM++ 音色漂移与 <b>第 4 轨实时波形进度条</b> 锁死在同一时间轴上精听对比。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 高效快捷键与操作：</b></p>"
             "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
-            "<li><b>悬浮红 × 看病灶 / 单击前移 0.4s 跳听：</b>鼠标停在曲线任意红叉上（或悬浮顶部异常标签），卡片直接提示该秒具体病因，单击即前移 0.4s 复听。</li>"
-            "<li><b>拖动框选 / [设起点 A][设终点 B]：</b>死磕 A-B 区间循环对比；按 <code>Tab</code> 或 <code>1–9</code> 原地切模型。</li>"
+            "<li><b>锁定选中声音看圆点与红叉：</b>点亮样本胶囊即锁定焦点——鼠标悬浮曲线普通圆点或红叉（或顶部卡点标签）只展示<b>当前声音</b>的数据与病因，绝不被背景曲线抢焦点。</li>"
+            "<li><b>逐个排查与只看当前：</b>点【只看当前】或双击胶囊进入独显排查；点【上一卡点 / 下一卡点】顺序步进（同步显示 <code>2/6</code> 进度并高亮图内气泡）；拖动框选或用【设起点 A / B】循环对比，<code>Tab</code> / <code>1–9</code> 原地切模型。</li>"
             "</ul>"
             "<p style='margin:4px 0 2px 0;color:#202124;'><b>③ 开启「对齐开口 (卡点)」前后差异：</b></p>"
             + _table(
@@ -193,8 +193,8 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
             "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Lock UTMOSv2 naturalness, 0.5s MidHNR vocal clarity, CAM++ timbre stability, and a <b>4th 1:1 Waveform Scrub Bar</b> onto one pixel-aligned timeline.</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>2. Precision Controls:</b></p>"
             "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
-            "<li><b>Hover / Click Red × Dips:</b> Hover any red × marker inside curves (or top chips) to preview root-cause details right on the spot; click to rewind 0.4s & audition.</li>"
-            "<li><b>Drag / Set A & B / Tab:</b> Loop tight A-B phrases and flip models at exact word alignment.</li>"
+            "<li><b>Locked Focus on Hover:</b> Click a sample pill to lock focus — hovering any curve node or red × only inspects the <b>selected voice</b> without cross-talk from dimmed curves.</li>"
+            "<li><b>Solo Active & Step-by-Step Dip Triage:</b> Toggle <b>Solo Active</b> (or double-click a pill) to isolate one voice; use <b>Prev/Next Dip</b> to step sequentially with <code>2/6</code> progress & auto-callout, drag/Set A-B to loop, and press <code>Tab</code> or <code>1–9</code> to flip models.</li>"
             "</ul>"
             + _table(
                 ("Behavior", "Sync Onset OFF (Default)", "Sync Onset ON"),
@@ -292,7 +292,7 @@ _JA_GUIDES: Dict[str, Dict[str, str]] = {
         "title": "時系列グラフ & 1:1 波形同期 · 使い方",
         "subtitle": "4 トラック同軸シーク + Tab キーで同位置を瞬時に比較",
         "html": (
-            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 目的：</b>UTMOSv2・0.5秒明瞭度・CAM++ 音色安定性と <b>1:1 波形バー</b> を単一時間軸にロックします。</p>"
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 目的：</b>UTMOSv2・0.5秒明瞭度・CAM++ 音色安定性と <b>1:1 波形バー</b> を単一時間軸にロックします。ピル選択後は<b>選択中音声のみ</b>にフォーカスを固定し、丸点・赤×のホバーで詳細を表示、「選択のみ」と「前/次の異常点」で1つずつ確認できます。</p>"
             + _table(
                 ("機能", "発話起点揃え OFF", "発話起点揃え ON"),
                 [
@@ -367,7 +367,7 @@ _KO_GUIDES: Dict[str, Dict[str, str]] = {
         "title": "시간축 곡선 & 1:1 파형 동기화 · 사용법",
         "subtitle": "4개 트랙 동축 밀리초 탐색 + Tab 키 제자리 전환 비교",
         "html": (
-            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 목적:</b> UTMOSv2·0.5초 명료도·CAM++ 음색 안정성·<b>1:1 파형 막대</b>를 단일 시간축에 고정합니다.</p>"
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 목적:</b> UTMOSv2·0.5초 명료도·CAM++ 음색 안정성·<b>1:1 파형 막대</b>를 단일 시간축에 고정합니다. 배지를 선택하면 <b>현재 음성에만 포커스가 고정</b>되어 노드/빨간 × 호버 시 다른 음성이 섞이지 않으며, 「현재만 보기」와 「이전/다음 이상점」으로 하나씩 점검할 수 있습니다.</p>"
             + _table(
                 ("항목", "발화 시작 정렬 OFF", "발화 시작 정렬 ON"),
                 [

@@ -8,6 +8,18 @@
 
 ---
 
+## [v0.29.0] - 2026-12-08
+
+### Timeline Focus Locking, Normal-Node Callouts & 3-Row Triage Layout
+- **Strict Active-Voice Focus Locking (`vc_eval/gui/debug_charts.py`)**:
+  - Prioritized explicitly selected `_playhead_name` in `_active_focus_name()`, `_on_mouse_move()`, `_find_nearest_axis_anomaly()`, and `_on_click()` so hovering or clicking along curves never steals focus or leaks background sample tooltips/anomalies once a voice is selected.
+  - Hidden background dimmed red-× scatter markers when focusing a single sample to eliminate visual clutter.
+- **In-Chart Hover Callout for All Nodes & Step-by-Step Dip Triage (`vc_eval/gui/debug_charts.py`, `styles.py`, `i18n.py`, `guides.py`)**:
+  - Extended floating chart callouts to inspect normal trajectory nodes (UTMOS window score & delta vs mean, MidHNR & wet smear %, CAM++ timbre similarity) alongside anomalous red-× dips.
+  - Replaced duplicate sample dropdown + pill rows with a streamlined 3-row header (`Sample Pills + Solo Active + Show All + A/B Flip + Guide` · `Prev / 2/6 Progress Badge / Next + Dip Chips` · `Live Readout + Cond. A/B Only + Sync Onset + A/B Loop`), removed the 190ms pill click timer, highlighted `MiniBtn:checked`, highlighted active anomaly chips while auto-displaying their in-chart callout on Prev/Next step, and increased bottom margin (`0.115`) so the 4th track X-axis label never clips.
+
+---
+
 ## [v0.28.0] - 2026-12-08
 
 ### Full 4-Language Localization (`en` / `zh` / `ja` / `ko`) & Anti-Clipping Responsive Layout Overhaul

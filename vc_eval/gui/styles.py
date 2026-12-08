@@ -400,6 +400,17 @@ QPushButton#MiniBtn:hover {
     background-color: #F1F3F4;
 }
 
+QPushButton#MiniBtn:checked {
+    background-color: #E8F0FE;
+    color: #1967D2;
+    border: 1.5px solid #1A73E8;
+    font-weight: 600;
+}
+
+QPushButton#MiniBtn:checked:hover {
+    background-color: #D2E3FC;
+}
+
 QPushButton#CellBtn {
     background-color: #FFFFFF;
     color: #3C4043;

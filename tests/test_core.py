@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.28.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.28.0")
+        # 1. Version 0.29.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.29.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.28.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.28.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.29.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.29.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -2783,6 +2783,123 @@ class TestVCEvalCore(unittest.TestCase):
 
                 win.player_bar.stop()
                 win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0290_timeline_focus_lock_solo_and_point_callout(self) -> None:
+        """v0.29.0: Strict active-voice focus lock, normal-node hover callout, Solo Active & 3-row timeline."""
+        from types import SimpleNamespace
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.gui.debug_charts import TimelineChartWidget
+        from vc_eval.gui.styles import APP_QSS
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            set_ui_language("zh")
+            chart = TimelineChartWidget()
+            chart.setStyleSheet(APP_QSS)
+            chart.resize(960, 620)
+            chart.show()
+
+            ra = _make_sample("VoiceA", 3.5, 0.0, is_source=False)
+            ra.dsp = {"duration_sec": 16.0}
+            ra.timelines = {
+                "utmos": [
+                    {"start": 0.0, "end": 4.0, "score": 4.2},
+                    {"start": 4.0, "end": 8.0, "score": 1.7},
+                    {"start": 8.0, "end": 12.0, "score": 4.1},
+                    {"start": 12.0, "end": 16.0, "score": 4.0},
+                ],
+                "clarity": [{"start": 1.0, "end": 1.5, "score": 4.0, "mid_hnr": 2.5, "smear_pct": 0.0}],
+                "timbre": [{"start": 0.0, "end": 4.0, "sim": 0.92}],
+            }
+            rb = _make_sample("VoiceB", 3.9, 0.0, is_source=False)
+            rb.dsp = {"duration_sec": 16.0}
+            rb.timelines = {
+                "utmos": [
+                    {"start": 0.0, "end": 4.0, "score": 4.0},
+                    {"start": 4.0, "end": 8.0, "score": 3.8},
+                    {"start": 8.0, "end": 12.0, "score": 1.6},
+                    {"start": 12.0, "end": 16.0, "score": 4.1},
+                ],
+                "clarity": [
+                    {"start": 5.5, "end": 6.0, "score": 3.9, "mid_hnr": 2.0, "smear_pct": 0.0},
+                    {"start": 13.75, "end": 14.25, "score": 1.4, "mid_hnr": -3.1, "smear_pct": 42.0},
+                ],
+                "timbre": [{"start": 0.0, "end": 4.0, "sim": 0.94}],
+            }
+
+            chart.plot_timelines([ra, rb])
+            app.processEvents()
+            self.assertTrue(chart.cmb_play_target.isHidden())
+            self.assertTrue(chart.btn_ab_only.isHidden())
+
+            chart.switch_to_sample_name("VoiceB")
+            app.processEvents()
+            self.assertEqual(chart.cmb_play_target.currentText(), "VoiceB")
+
+            # 1. Background sample red-X scatters must be hidden when focused on VoiceB
+            self.assertTrue(chart._series_artists["VoiceA"]["scatters"])
+            for sc in chart._series_artists["VoiceA"]["scatters"]:
+                self.assertFalse(sc.get_visible())
+            for sc in chart._series_artists["VoiceB"]["scatters"]:
+                self.assertTrue(sc.get_visible())
+
+            # 2. Hovering right over VoiceA's 6.0s red-X must NOT leak VoiceA anomaly details
+            leaked_anom = chart._find_nearest_axis_anomaly(
+                0, 6.0, 1.7, focus_name=chart._active_focus_name()
+            )
+            self.assertIsNone(leaked_anom)
+
+            # 3. Hovering VoiceB's normal 6.0s node keeps VoiceB locked & shows normal-node callout
+            chart._on_mouse_move(
+                SimpleNamespace(inaxes=chart._axes[0], xdata=6.0, ydata=3.8, button=1)
+            )
+            app.processEvents()
+            self.assertEqual(chart._active_focus_name(), "VoiceB")
+            self.assertIsNone(chart._chart_hovered_name)
+            self.assertTrue(chart._anom_callout.isVisible())
+            self.assertIsNotNone(chart._hovered_anom)
+            self.assertFalse(bool(chart._hovered_anom.get("is_anomaly")))
+            callout_txt = chart._anom_callout_lbl.text()
+            self.assertIn("VoiceB", callout_txt)
+            self.assertNotIn("VoiceA", callout_txt)
+
+            # 4. Solo Active isolates selected voice & auto-follows sample switches
+            chart.set_solo_active_mode(True)
+            app.processEvents()
+            self.assertFalse(chart._series_artists["VoiceA"]["visible"])
+            self.assertTrue(chart._series_artists["VoiceB"]["visible"])
+            chart.switch_to_sample_name("VoiceA")
+            app.processEvents()
+            self.assertTrue(chart._series_artists["VoiceA"]["visible"])
+            self.assertFalse(chart._series_artists["VoiceB"]["visible"])
+            chart.set_solo_active_mode(False)
+
+            # 5. Prev/Next dip stepping updates counter badge (1/2 -> 2/2) & opens red-X callout
+            chart.switch_to_sample_name("VoiceB")
+            chart.jump_next_anomaly()
+            app.processEvents()
+            self.assertEqual(chart.lbl_anom_count.text(), "1/2")
+            self.assertTrue(chart._anom_callout.isVisible())
+            chart.jump_next_anomaly()
+            app.processEvents()
+            self.assertEqual(chart.lbl_anom_count.text(), "2/2")
+            chart.jump_prev_anomaly()
+            app.processEvents()
+            self.assertEqual(chart.lbl_anom_count.text(), "1/2")
+
+            # 6. 3+ samples reveals A/B Only toggle cleanly
+            rc = _make_sample("VoiceC", 4.1, 0.0, is_source=True)
+            rc.dsp = {"duration_sec": 16.0}
+            rc.timelines = {"utmos": [{"start": 0.0, "end": 4.0, "score": 4.3}]}
+            chart.plot_timelines([rc, ra, rb])
+            app.processEvents()
+            self.assertFalse(chart.btn_ab_only.isHidden())
+            chart.close()
         finally:
             set_ui_language(prev_ui)
 
