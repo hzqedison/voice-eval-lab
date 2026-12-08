@@ -53,22 +53,36 @@ def get_score_columns() -> List[ScoreColumn]:
     return cols
 
 
-def get_default_engines_for_language(language: str, preset: str = "all") -> Dict[str, bool]:
-    """Compute recommended engine checkboxes for a given Language Profile + Preset."""
+def get_default_engines_for_language(
+    language: str,
+    preset: str = "all",
+    content_type: str = "speech",
+) -> Dict[str, bool]:
+    """Compute recommended engine checkboxes for a given Language Profile, Preset, and Content Type."""
     lang = (language or "zh").lower()
+    ctype = (content_type or "speech").lower()
+    is_singing = (preset == "singing") or (ctype == "singing" and preset == "all")
     out: Dict[str, bool] = {}
     for p in get_all_plugins():
-        in_preset = (preset == "all") or (preset in p.spec.presets)
+        k = p.spec.key
+        if is_singing:
+            in_preset = k not in {"nisqa_tts", "authenticity"}
+        else:
+            if p.spec.presets == ("singing",):
+                in_preset = False
+            else:
+                in_preset = (preset == "all") or (preset in p.spec.presets)
+
         # Language-specific ASR routing:
         # - zh uses FunASR Paraformer-zh by default (whisper optional / off by default to avoid double ASR)
         # - non-zh (en/ja/ko/global) disables Chinese-only Paraformer-zh and enables Whisper multilingual ASR!
-        if p.spec.key == "asr":
+        if k == "asr":
             lang_ok = lang == "zh"
-        elif p.spec.key == "whisper":
+        elif k == "whisper":
             lang_ok = lang != "zh"
         else:
             lang_ok = p.spec.supports_language(lang)
-        out[p.spec.key] = bool(in_preset and lang_ok)
+        out[k] = bool(in_preset and lang_ok)
     return out
 
 

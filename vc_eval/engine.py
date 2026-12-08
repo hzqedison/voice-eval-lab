@@ -97,6 +97,7 @@ class SerialMultiEngineEvaluator:
         self.vram_safe = bool(rt.get("serial_vram_safe", True))
         self.mirror_mode = str(rt.get("hf_mirror", "auto"))
         self.language = (language or str(rt.get("language", "zh"))).lower()
+        self.content_type = str(rt.get("content_type", "speech")).lower()
         self.profile = get_optimal_inference_profile(self.device)
         if not str(self.device).startswith("cuda"):
             try:
@@ -104,14 +105,18 @@ class SerialMultiEngineEvaluator:
             except Exception:
                 pass
 
-        lang_defaults = get_default_engines_for_language(self.language, preset="all")
+        lang_defaults = get_default_engines_for_language(self.language, preset="all", content_type=self.content_type)
         cfg_eng = rt.get("engines", {})
         self.engines: Dict[str, bool] = {}
         for plugin in get_all_plugins():
             key = plugin.spec.key
             if selected_engines is not None and key in selected_engines:
                 self.engines[key] = bool(selected_engines[key])
-            elif key in cfg_eng and self.language == str(rt.get("language", "zh")).lower():
+            elif (
+                key in cfg_eng
+                and self.language == str(rt.get("language", "zh")).lower()
+                and self.content_type == "speech"
+            ):
                 self.engines[key] = bool(cfg_eng[key])
             else:
                 self.engines[key] = bool(lang_defaults.get(key, plugin.spec.default_enabled))

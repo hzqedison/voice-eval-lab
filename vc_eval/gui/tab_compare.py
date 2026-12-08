@@ -179,14 +179,14 @@ class CompareTab(QWidget):
         seg_lay.addWidget(self.btn_mode2, 1)
         ctrl_lay.addWidget(seg_wrap)
 
-        # 1b. Compact Language Profile Selector (Chinese vs Overseas EN/JA/KO/Global)
+        # 1b. Compact Language Profile & Eval Domain (Speech vs Singing) Selectors
         lang_row = QHBoxLayout()
-        lang_row.setSpacing(8)
+        lang_row.setSpacing(6)
         lbl_lang = QLabel(tr("cmp.lang_label"))
         lbl_lang.setStyleSheet("font-weight: 600; color: #3C4043;")
         self.cmb_lang = QComboBox()
         self.cmb_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_lang.setMinimumContentsLength(12)
+        self.cmb_lang.setMinimumContentsLength(8)
         for code, label, tip in LANGUAGE_PROFILES:
             loc_label = tr(f"lang.{code}") if tr(f"lang.{code}") != f"lang.{code}" else label
             self.cmb_lang.addItem(loc_label, code)
@@ -197,8 +197,21 @@ class CompareTab(QWidget):
                 self.cmb_lang.setCurrentIndex(i)
                 break
         self.cmb_lang.currentIndexChanged.connect(self._on_language_changed)
+
+        self.cmb_content_type = QComboBox()
+        self.cmb_content_type.addItem(tr("cmp.content_speech"), "speech")
+        self.cmb_content_type.addItem(tr("cmp.content_singing"), "singing")
+        init_ctype = str(self.cfg.get("runtime", {}).get("content_type", "speech")).lower()
+        for i in range(self.cmb_content_type.count()):
+            if self.cmb_content_type.itemData(i) == init_ctype:
+                self.cmb_content_type.setCurrentIndex(i)
+                break
+        self.cmb_content_type.setToolTip("切换【说话评测】或【唱歌/翻唱评测】（自动启用 SingMOS-Pro、65-1100Hz 宽域音准与歌声推荐权重）")
+        self.cmb_content_type.currentIndexChanged.connect(self._on_content_type_changed)
+
         lang_row.addWidget(lbl_lang)
         lang_row.addWidget(self.cmb_lang, 1)
+        lang_row.addWidget(self.cmb_content_type, 1)
         ctrl_lay.addLayout(lang_row)
 
         # 2. Compact Source Audio Drop Slot (Mode 1 only)
@@ -270,7 +283,7 @@ class CompareTab(QWidget):
         grid.setSpacing(6)
         self.engine_checks: Dict[str, QCheckBox] = {}
         self._engine_base_names: Dict[str, str] = {}
-        init_defaults = get_default_engines_for_language(init_lang, preset="all")
+        init_defaults = get_default_engines_for_language(init_lang, preset="all", content_type=init_ctype)
         asr_plugins = []
         gen_idx = 0
         for plugin in plugins:
@@ -578,10 +591,14 @@ class CompareTab(QWidget):
         self.btn_preset_gaming = QPushButton(tr("cmp.w_preset_gaming"))
         self.btn_preset_gaming.setObjectName("MiniBtn")
         self.btn_preset_gaming.clicked.connect(lambda: self.apply_preset("gaming"))
+        self.btn_preset_singing = QPushButton(tr("cmp.w_preset_singing"))
+        self.btn_preset_singing.setObjectName("MiniBtn")
+        self.btn_preset_singing.clicked.connect(lambda: self.apply_preset("singing"))
         preset_row.addWidget(lbl_presets)
         preset_row.addWidget(self.btn_preset_balanced)
         preset_row.addWidget(self.btn_preset_entertainment)
         preset_row.addWidget(self.btn_preset_gaming)
+        preset_row.addWidget(self.btn_preset_singing)
         preset_row.addStretch(1)
         wl.addLayout(preset_row)
 
@@ -686,7 +703,7 @@ class CompareTab(QWidget):
             cb_wh.blockSignals(False)
 
     def _sync_engine_count_label(self) -> None:
-        rec_map = get_default_engines_for_language(self.get_language(), preset="all")
+        rec_map = get_default_engines_for_language(self.get_language(), preset="all", content_type=self.get_content_type())
         rec_total = max(1, sum(1 for v in rec_map.values() if v))
         checked = sum(1 for cb in self.engine_checks.values() if cb.isChecked() and cb.isEnabled())
         is_optimal = all(
@@ -717,11 +734,23 @@ class CompareTab(QWidget):
     def get_language(self) -> str:
         return str(self.cmb_lang.currentData() or "zh")
 
+    def get_content_type(self) -> str:
+        return str(self.cmb_content_type.currentData() or "speech") if hasattr(self, "cmb_content_type") else "speech"
+
+    def _on_content_type_changed(self) -> None:
+        ctype = self.get_content_type()
+        self.cfg.setdefault("runtime", {})["content_type"] = ctype
+        self._select_preset("singing" if ctype == "singing" else "all")
+        if ctype == "singing":
+            self.apply_preset("singing")
+        elif self._weight_source == "preset:singing":
+            self.apply_preset("balanced")
+
     def _on_language_changed(self) -> None:
         lang = self.get_language()
         self.cfg.setdefault("runtime", {})["language"] = lang
         self._sync_asr_routing_ui()
-        self._select_preset("all")
+        self._select_preset("singing" if self.get_content_type() == "singing" else "all")
         # Update reference text placeholder hint
         if lang == "zh":
             self.txt_ref.setPlaceholderText("粘贴中文原文案可精确检测吞字与错音 (CER)...")
@@ -731,7 +760,7 @@ class CompareTab(QWidget):
             self.txt_ref.setPlaceholderText("可选：粘贴对应语种参考文本，自动启用 Whisper 词/字错率核查...")
 
     def _select_preset(self, mode: str) -> None:
-        defaults = get_default_engines_for_language(self.get_language(), preset=mode)
+        defaults = get_default_engines_for_language(self.get_language(), preset=mode, content_type=self.get_content_type())
         for key, cb in self.engine_checks.items():
             cb.blockSignals(True)
             cb.setChecked(bool(defaults.get(key, False)) and cb.isEnabled())
@@ -772,6 +801,7 @@ class CompareTab(QWidget):
             "preset:balanced": ("cmp.w_src_preset_balanced", "#E8F0FE", "#1967D2"),
             "preset:entertainment": ("cmp.w_src_preset_entertainment", "#E8F0FE", "#1967D2"),
             "preset:gaming": ("cmp.w_src_preset_gaming", "#E8F0FE", "#1967D2"),
+            "preset:singing": ("cmp.w_src_preset_singing", "#FCE8E6", "#C5221F"),
             "manual": ("cmp.w_src_manual", "#FEF7E0", "#B06000"),
             "blind": ("cmp.w_src_blind", "#E6F4EA", "#137333"),
             "saved": ("cmp.w_src_saved", "#E6F4EA", "#137333"),

@@ -8,6 +8,18 @@
 
 ---
 
+## [v0.26.0] - 2026-12-08
+
+### Singing Evaluation Domain (`SingMOS-Pro` + Wide-Range Pitch/Crack) & In-Chart Red-× Anomaly Hover Callouts
+- **2 Dedicated Singing Voice Engines (Expanding Registry to 15 Engines) & Singing Weights (`vc_eval/metrics_singmos.py`, `vc_eval/engines/p14_singmos.py`, `vc_eval/metrics_sing_pitch.py`, `vc_eval/engines/p15_sing_pitch.py`)**:
+  - **Engine #14 `SingMOS-Pro`**: Official ICASSP / VoiceMOS Singing MOS predictor (`South-Twilight/SingMOS`, `wav2vec2_large_ll60k` + domain embedding) reconstructed in pure PyTorch + `torchaudio` with zero `s3prl`/`fairseq` dependency and strict state-dict key loading; cached cleanly in `models_cache/singmos/singmos_pro.pth`.
+  - **Engine #15 `Singing Pitch & Acoustics`**: Built-in deterministic `65–1100 Hz` wide-range F0 analyzer supporting automatic `±12/24 st` cross-octave key alignment, semitone RMSE, `±50 cents` Raw Pitch Accuracy (RPA), and sudden vocal crack / octave-jump detection (`sing_break_pct`).
+  - Added **Speech vs Singing** selector (`cmp.content_speech` / `cmp.content_singing`) and **`🎤 Singing / Cover (35/25/10/30)`** weight preset (`vc_eval/gui/session.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/scoring.py`) with singing sub-weight routing and off-key / crack penalty guards.
+- **In-Chart Floating Red-× Hover Callouts (`vc_eval/gui/debug_charts.py`)**:
+  - Hovering over any red `×` marker directly on the curve tracks (or over top anomaly chips) now highlights the marker with a red halo and pops an edge-clamped dark callout card showing the exact timestamp, root cause, metric values, and click-to-rewind-0.4s shortcut.
+
+---
+
 ## [v0.25.0] - 2026-12-08
 
 ### Cross-Platform PortAudio Playback Architecture, Weight Presets & Guided Blind Calibration Bridge

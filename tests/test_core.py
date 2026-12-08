@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.25.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.25.0")
+        # 1. Version 0.26.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.26.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.25.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.25.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.26.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.26.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1480,9 +1480,9 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.metrics_authenticity import _resolve_real_label_index
         from vc_eval.scoring import build_actionable_recommendations
 
-        # 1. Auto-discovered 13-engine registry
+        # 1. Auto-discovered engine registry (>= 13)
         plugins = get_all_plugins(force_reload=True)
-        self.assertEqual(len(plugins), 13)
+        self.assertGreaterEqual(len(plugins), 13)
         keys = {p.spec.key for p in plugins}
         self.assertIn("authenticity", keys)
         self.assertIn("wavlm_sv", keys)
@@ -2443,6 +2443,143 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertAlmostEqual(reloaded["weights"]["naturalness"], 0.30, places=3)
 
                 win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0260_singing_engines_weights_and_timeline_anomaly_callout(self) -> None:
+        """v0.26.0: 15-engine registry with SingMOS-Pro & Singing Pitch, Singing Mode presets, and in-chart red-X callout."""
+        import copy
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.engines import get_all_plugins, get_default_engines_for_language
+        from vc_eval.engines.p14_singmos import SingMOSPlugin
+        from vc_eval.engines.p15_sing_pitch import SingingPitchPlugin
+        from vc_eval.gui.debug_charts import TimelineChartWidget
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.metrics_sing_pitch import compute_singing_pitch_metrics
+        from vc_eval.metrics_singmos import SingMOSProModel, convert_s3prl_singmos_state_dict
+        from vc_eval.scoring import SampleEvalResult, compute_scores
+
+        prev_ui = get_ui_language()
+        try:
+            # 1. Auto-discovered 15 engines + Speech vs Singing default routing
+            plugins = get_all_plugins(force_reload=True)
+            self.assertEqual(len(plugins), 15)
+            keys = {p.spec.key for p in plugins}
+            self.assertIn("singmos", keys)
+            self.assertIn("sing_pitch", keys)
+
+            sp_def = get_default_engines_for_language("zh", preset="all", content_type="speech")
+            self.assertFalse(sp_def["singmos"])
+            self.assertFalse(sp_def["sing_pitch"])
+
+            sg_def = get_default_engines_for_language("zh", preset="all", content_type="singing")
+            self.assertTrue(sg_def["singmos"])
+            self.assertTrue(sg_def["sing_pitch"])
+            self.assertFalse(sg_def["nisqa_tts"])
+            self.assertFalse(sg_def["authenticity"])
+
+            # 2. Pure PyTorch SingMOS-Pro key converter maps strictly onto torchaudio wav2vec2_model
+            dummy_m = SingMOSProModel()
+            tgt_keys = set(dummy_m.backbone.state_dict().keys())
+            fake_raw = {
+                "ssl_model.ssl_model.model.feature_extractor.conv_layers.0.0.weight": dummy_m.backbone.feature_extractor.conv_layers[0].conv.weight,
+                "ssl_model.ssl_model.model.encoder.pos_conv.0.weight_g": dummy_m.backbone.encoder.transformer.pos_conv_embed.conv.parametrizations.weight.original0,
+                "ssl_model.ssl_model.model.encoder.pos_conv.0.weight_v": dummy_m.backbone.encoder.transformer.pos_conv_embed.conv.parametrizations.weight.original1,
+                "domain_emb.weight": dummy_m.domain_emb.weight,
+                "decoder.net.0.weight": dummy_m.decoder.net[0].weight,
+            }
+            bb_sd, dom_sd, dec_sd = convert_s3prl_singmos_state_dict(fake_raw, target_backbone_keys=tgt_keys)
+            self.assertIn("feature_extractor.conv_layers.0.conv.weight", bb_sd)
+            self.assertIn("encoder.transformer.pos_conv_embed.conv.parametrizations.weight.original0", bb_sd)
+            self.assertIn("weight", dom_sd)
+            self.assertIn("net.0.weight", dec_sd)
+
+            # 3. Singing Pitch wide-range 65-1100Hz: +12 st octave shift scores high; off-key crack scores low
+            sr = 16000
+            t = np.linspace(0.0, 2.5, int(sr * 2.5), endpoint=False, dtype=np.float32)
+            f_src = 261.63 * np.exp(0.012 * np.sin(2 * np.pi * 5.0 * t))
+            src_wav = (0.30 * np.sin(2 * np.pi * np.cumsum(f_src) / sr)).astype(np.float32)
+            f_oct = 523.25 * np.exp(0.012 * np.sin(2 * np.pi * 5.0 * t))  # exact +12 semitones up!
+            oct_wav = (0.30 * np.sin(2 * np.pi * np.cumsum(f_oct) / sr)).astype(np.float32)
+            f_bad = np.where((t > 0.8) & (t < 1.8), 261.63 * (2 ** (3.5 / 12.0)), 261.63)
+            bad_wav = (0.30 * np.sin(2 * np.pi * np.cumsum(f_bad) / sr)).astype(np.float32)
+
+            p_oct = compute_singing_pitch_metrics(oct_wav, src_wav_16k=src_wav)
+            p_bad = compute_singing_pitch_metrics(bad_wav, src_wav_16k=src_wav)
+            self.assertEqual(p_oct["sing_octave_shift_st"], 12.0)
+            self.assertGreater(p_oct["sing_rpa_50c"], 92.0)
+            self.assertLess(p_oct["sing_f0_rmse_st"], 0.30)
+            self.assertLess(p_bad["sing_rpa_50c"], 65.0)
+            self.assertGreater(p_bad["sing_f0_rmse_st"], 1.3)
+
+            sp_plugin = SingingPitchPlugin()
+            sm_plugin = SingMOSPlugin()
+            r_good = _make_sample("GoodSinger", 4.0, 0.0)
+            r_good.raw_metrics.update(p_oct)
+            r_good.raw_metrics.update({"singmos_mos": 4.35, "singmos_p20": 4.15, "singmos_min": 3.9})
+
+            r_bad = _make_sample("OffKeySinger", 3.6, 0.0)
+            r_bad.raw_metrics.update(p_bad)
+            r_bad.raw_metrics.update({"singmos_mos": 2.45, "singmos_p20": 2.05, "singmos_min": 1.65})
+
+            self.assertGreater(sp_plugin.normalize_scores(r_good, self.cfg)["sing_pitch"], 4.4)
+            self.assertLess(sp_plugin.normalize_scores(r_bad, self.cfg)["sing_pitch"], 2.8)
+            self.assertGreater(sm_plugin.normalize_scores(r_good, self.cfg)["singmos"], 4.2)
+            self.assertTrue(any("跑调" in d for d in sp_plugin.check_diagnostics(r_bad)))
+            self.assertTrue(any("SingMOS-Pro" in d for d in sm_plugin.check_diagnostics(r_bad)))
+
+            sing_cfg = copy.deepcopy(self.cfg)
+            sing_cfg.setdefault("runtime", {})["content_type"] = "singing"
+            compute_scores(r_good, sing_cfg)
+            compute_scores(r_bad, sing_cfg)
+            self.assertGreater(r_good.total_score, r_bad.total_score + 0.5)
+
+            # 4. CompareTab Speech <-> Singing toggle auto-switches engines & 35/25/10/30 weights
+            set_ui_language("zh")
+            app = QApplication.instance() or QApplication([])
+            cmp_tab = CompareTab(copy.deepcopy(self.cfg))
+            self.assertEqual(cmp_tab.get_content_type(), "speech")
+            cmp_tab.cmb_content_type.setCurrentIndex(1)
+            app.processEvents()
+            self.assertEqual(cmp_tab.get_content_type(), "singing")
+            self.assertEqual(cmp_tab.get_weight_source(), "preset:singing")
+            self.assertAlmostEqual(cmp_tab.get_current_weights()["stability"], 0.30, places=3)
+            self.assertTrue(cmp_tab.engine_checks["singmos"].isChecked())
+            self.assertTrue(cmp_tab.engine_checks["sing_pitch"].isChecked())
+            cmp_tab.close()
+
+            # 5. TimelineChartWidget in-chart floating red-X hover callout & halo highlight
+            chart = TimelineChartWidget()
+            r_tl = SampleEvalResult(name="VocalVC", path="v.wav")
+            r_tl.dsp = {"duration_sec": 12.0}
+            r_tl.timelines = {
+                "utmos": [{"start": 0.0, "end": 4.0, "score": 4.1}, {"start": 4.0, "end": 8.0, "score": 1.65}, {"start": 8.0, "end": 12.0, "score": 3.9}],
+                "clarity": [{"start": 2.0, "end": 2.5, "score": 1.5, "mid_hnr": -2.8, "smear_pct": 42.0}],
+                "timbre": [{"start": 0.0, "end": 4.0, "sim": 0.90}, {"start": 4.0, "end": 8.0, "sim": 0.63}],
+            }
+            chart.plot_timelines([r_tl])
+            chart.resize(960, 560)
+            chart.show()
+            app.processEvents()
+
+            near = chart._find_nearest_axis_anomaly(0, 6.0, 1.65, focus_name="VocalVC")
+            self.assertIsNotNone(near)
+            chart._show_anom_callout(near)
+            app.processEvents()
+            self.assertTrue(chart._anom_callout.isVisible())
+            self.assertTrue(chart._anom_halos[0].get_visible())
+            self.assertIn("6.0s", chart._anom_callout_lbl.text())
+            self.assertIn("VocalVC", chart._anom_callout_lbl.text())
+            crect = chart.canvas.rect()
+            self.assertGreaterEqual(chart._anom_callout.x(), 0)
+            self.assertLessEqual(chart._anom_callout.x() + chart._anom_callout.width(), crect.width() + 2)
+
+            chart._show_anom_callout(None)
+            self.assertFalse(chart._anom_callout.isVisible())
+            self.assertFalse(chart._anom_halos[0].get_visible())
+            chart.close()
         finally:
             set_ui_language(prev_ui)
 

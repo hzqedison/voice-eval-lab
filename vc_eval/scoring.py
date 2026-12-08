@@ -101,8 +101,33 @@ def compute_scores(
 
     plugins = get_all_plugins()
     m = result.raw_metrics
-    sw = cfg.get("sub_weights", {})
+    sw = dict(cfg.get("sub_weights", {}))
+    content_type = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
+    is_singing = content_type == "singing"
+    if is_singing:
+        # Singing domain emphasizes SingMOS-Pro & Audiobox Aesthetics inside G1, and Singing Pitch inside G4
+        sing_sw = {
+            "g1_singmos": 0.42,
+            "g1_audiobox": 0.28,
+            "g1_utmos": 0.12,
+            "g1_scoreq": 0.10,
+            "g1_nisqa_tts": 0.05,
+            "g1_authenticity": 0.03,
+            "g4_sing_pitch": 0.40,
+            "g4_campp": 0.25,
+            "g4_wavlm_sv": 0.20,
+            "g4_prosody": 0.10,
+            "g4_emotion": 0.05,
+        }
+        for sk, sv in sing_sw.items():
+            sw.setdefault(sk, sv)
+            # Only apply domain shift automatically when sub-weight equals factory speech default
+        if abs(float(sw.get("g1_utmos", 0.32)) - 0.32) < 1e-4:
+            sw.update(sing_sw)
+
     w = weights_override if weights_override is not None else cfg.get("weights", {})
+    if weights_override is None and is_singing:
+        w = {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
 
     # 1. Ask every registered engine plugin to normalize its own score column(s)
     eng_scores: Dict[str, Optional[float]] = {}
@@ -186,15 +211,16 @@ def compute_scores(
 
     cer_val = m.get("asr_cer")
     werr_val = m.get("whisper_err")
-    high_err = (cer_val is not None and float(cer_val) >= 0.05) or (werr_val is not None and float(werr_val) >= 0.05)
+    asr_err_thresh = 0.15 if is_singing else 0.05
+    high_err = (cer_val is not None and float(cer_val) >= asr_err_thresh) or (werr_val is not None and float(werr_val) >= asr_err_thresh)
     if high_err and asr_g3 is not None and g3 is not None:
-        g3 = round(min(float(g3), float(asr_g3) + 0.25), 4)
+        g3 = round(min(float(g3), float(asr_g3) + (0.45 if is_singing else 0.25)), 4)
 
-    # G4 stability: combine campp + wavlm_sv + prosody + emotion dynamically
+    # G4 stability: combine campp + wavlm_sv + prosody + emotion (+ sing_pitch when singing) dynamically
     g4 = _weighted_avg(group_parts["stability"])
 
     # Anti-inflation guards: penalize HF bandwidth cutoff, muddy 0.7-3.5kHz harmonics, low-end boom, wet smear,
-    # plus non-source F0 accent drift, background noise/glitch bursts, 0dBFS limiter stress, & local dip breakdown.
+    # plus non-source F0 accent drift (relaxed in singing), background noise/glitch bursts, 0dBFS limiter stress, & local dip breakdown.
     low_pct = result.dsp.get("band_low_60_300_pct")
     bw_pen = (
         min(0.55, (5200.0 - float(bw98)) / 2200.0 * 0.55)
@@ -206,9 +232,10 @@ def compute_scores(
         if (mid_hnr is not None and float(mid_hnr) < 0.5)
         else 0.0
     )
+    wet_thresh = 35.0 if is_singing else 20.0
     wet_pen = (
-        min(0.30, (float(wet_pct) - 20.0) * 0.005)
-        if (wet_pct is not None and float(wet_pct) > 20.0)
+        min(0.30, (float(wet_pct) - wet_thresh) * 0.005)
+        if (wet_pct is not None and float(wet_pct) > wet_thresh)
         else 0.0
     )
     boom_pen = (
@@ -220,7 +247,7 @@ def compute_scores(
     f0_c = m.get("prosody_f0_corr")
     f0_pen = (
         min(0.40, (0.42 - float(f0_c)) * 2.2)
-        if (not result.is_source and f0_c is not None and float(f0_c) < 0.42)
+        if (not is_singing and not result.is_source and f0_c is not None and float(f0_c) < 0.42)
         else 0.0
     )
     dns_bak = m.get("dns_bak") if m.get("dns_bak") is not None else m.get("dnsmos_bak")
@@ -238,16 +265,34 @@ def compute_scores(
     u_min = m.get("utmosv2_min")
     local_pen = (
         min(0.30, (1.50 - float(u_min)) * 0.40)
-        if (not result.is_source and u_min is not None and float(u_min) < 1.50)
+        if (not is_singing and not result.is_source and u_min is not None and float(u_min) < 1.50)
         else 0.0
     )
 
-    g1_pen = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + 0.50 * local_pen
+    # Singing-specific intonation & vocal crack guard
+    sing_pen = 0.0
+    if is_singing and not result.is_source:
+        s_rmse = m.get("sing_f0_rmse_st")
+        s_rpa = m.get("sing_rpa_50c")
+        s_brk = m.get("sing_break_pct")
+        s_mos_min = m.get("singmos_min")
+        if s_rmse is not None and float(s_rmse) > 1.0:
+            sing_pen += min(0.55, (float(s_rmse) - 1.0) * 0.28)
+        if s_rpa is not None and float(s_rpa) < 68.0:
+            sing_pen += min(0.45, (68.0 - float(s_rpa)) * 0.015)
+        if s_brk is not None and float(s_brk) > 3.5:
+            sing_pen += min(0.40, (float(s_brk) - 3.5) * 0.05)
+        if s_mos_min is not None and float(s_mos_min) < 2.0:
+            sing_pen += min(0.35, (2.0 - float(s_mos_min)) * 0.35)
+
+    g1_pen = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + 0.50 * local_pen + 0.35 * sing_pen
     g2_pen = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen
     if g1 is not None and g1_pen > 0.0:
         g1 = round(float(np.clip(g1 - g1_pen, 1.0, 5.0)), 4)
     if g2 is not None and g2_pen > 0.0:
         g2 = round(float(np.clip(g2 - g2_pen, 1.0, 5.0)), 4)
+    if g4 is not None and sing_pen > 0.0:
+        g4 = round(float(np.clip(g4 - sing_pen, 1.0, 5.0)), 4)
 
     result.dim_scores = {
         "naturalness": g1,
@@ -598,6 +643,43 @@ def build_actionable_recommendations(
                 "evidence": f"Low similarity to target reference voice ({ev_tgt})",
                 "action": "Increase target speaker embedding conditioning or refine voice conversion strength.",
             })
+
+    # 9b. Singing intonation & crack recommendations
+    s_rmse = m.get("sing_f0_rmse_st")
+    s_rpa = m.get("sing_rpa_50c")
+    s_brk = m.get("sing_break_pct")
+    if not target.is_source and s_rmse is not None and (float(s_rmse) > 1.2 or float(s_rpa or 100.0) < 65.0):
+        recs.append({
+            "severity": "high",
+            "tag": "高优必改" if is_zh else "HIGH PRIORITY",
+            "title": "校准歌声半音音准与音高追踪" if is_zh else "Fix Singing Pitch Drift & Intonation",
+            "evidence": (
+                f"音准误差 RMSE {float(s_rmse):.2f} 半音 · ±50音分命中 {float(s_rpa or 0):.1f}%"
+                if is_zh
+                else f"Pitch RMSE {float(s_rmse):.2f} st · RPA(±50c) {float(s_rpa or 0):.1f}%"
+            ),
+            "action": (
+                "检查歌唱 F0 提取（建议 RMVPE / FCPE 65–1100Hz 宽域）与移调半音对齐，收紧颤音滑音微调。"
+                if is_zh
+                else "Verify wide-range RMVPE/FCPE pitch extraction (65-1100 Hz) and semitone key shift alignment."
+            ),
+        })
+    if not target.is_source and s_brk is not None and float(s_brk) >= 3.5:
+        recs.append({
+            "severity": "high",
+            "tag": "高优必改" if is_zh else "HIGH PRIORITY",
+            "title": "消除高音破音与八度跳频" if is_zh else "Eliminate Vocal Cracks & Octave Jumps",
+            "evidence": (
+                f"异常八度/半音跳频帧占比 {float(s_brk):.1f}%"
+                if is_zh
+                else f"Sudden pitch-break frames {float(s_brk):.1f}%"
+            ),
+            "action": (
+                "在高音换声区平滑 F0 中值滤波或减弱极高音共振峰扭曲，点击【秒级排障曲线】红叉试听破音位置。"
+                if is_zh
+                else "Smooth F0 octave transitions around high passaggi and audit red-× dips on Timeline Curves."
+            ),
+        })
 
     # 10. Core strengths to protect
     strength_notes: List[str] = []

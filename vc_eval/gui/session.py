@@ -20,6 +20,7 @@ WEIGHT_PRESETS: List[Tuple[str, Dict[str, float]]] = [
     ("balanced", {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}),
     ("entertainment", {"naturalness": 0.40, "acoustic": 0.20, "intelligibility": 0.15, "stability": 0.25}),
     ("gaming", {"naturalness": 0.25, "acoustic": 0.30, "intelligibility": 0.25, "stability": 0.20}),
+    ("singing", {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}),
 ]
 
 WEIGHT_PRESET_MAP: Dict[str, Dict[str, float]] = {k: dict(v) for k, v in WEIGHT_PRESETS}

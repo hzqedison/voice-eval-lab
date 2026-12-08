@@ -363,12 +363,14 @@ class VCEvalMainWindow(QMainWindow):
             get_engines_fn=self.tab_compare.get_selected_engines,
             get_weights_fn=self.tab_compare.get_current_weights,
             get_language_fn=self.tab_compare.get_language,
+            get_content_type_fn=self.tab_compare.get_content_type,
         )
         self.tab_blind = BlindCalibrationTab(
             self.cfg,
             get_compare_items_fn=self.tab_compare.get_loaded_vc_items,
             get_engines_fn=self.tab_compare.get_selected_engines,
             get_language_fn=self.tab_compare.get_language,
+            get_content_type_fn=self.tab_compare.get_content_type,
         )
         self.tab_history = HistoryTab()
         self.tab_env = EnvModelsTab(self.cfg)
@@ -439,6 +441,7 @@ class VCEvalMainWindow(QMainWindow):
         prev_sub = self.tab_compare.res_tabs.currentIndex()
         prev_weights = self.tab_compare.get_current_weights()
         prev_w_src = self.tab_compare.get_weight_source()
+        prev_ctype = self.tab_compare.get_content_type()
         prev_dev_id = self.player_bar.get_output_device_id()
         prev_blind_trials = list(self.tab_blind.trials)
         prev_blind_idx = self.tab_blind.cur_idx
@@ -458,6 +461,12 @@ class VCEvalMainWindow(QMainWindow):
 
         self.player_bar.cleanup()
         self._build_all_ui(active_page=cur_page)
+        c_idx = self.tab_compare.cmb_content_type.findData(prev_ctype)
+        if c_idx >= 0:
+            self.tab_compare.cmb_content_type.blockSignals(True)
+            self.tab_compare.cmb_content_type.setCurrentIndex(c_idx)
+            self.tab_compare.cmb_content_type.blockSignals(False)
+            self.tab_compare._select_preset("singing" if prev_ctype == "singing" else "all")
         self.tab_compare.apply_external_weights(prev_weights, source=prev_w_src)
         if prev_dev_id:
             self.player_bar.set_output_device(prev_dev_id)

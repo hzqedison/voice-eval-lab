@@ -9,15 +9,15 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.25.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-13-built-in-open-source-evaluation-engines)
+[![Version](https://img.shields.io/badge/Version-v0.26.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-15%20Models%20%C2%B7%2010%20Orgs-1A73E8?style=flat-square)](#4-15-built-in-open-source-evaluation-engines)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-quick-start-windows--macos)
 [![UI Languages](https://img.shields.io/badge/UI%20i18n-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-4285F4?style=flat-square)](#3-desktop-studio-visual-tour)
 [![Speech Languages](https://img.shields.io/badge/Speech%20Profiles-ZH%20%C2%B7%20EN%20%C2%B7%20JA%20%C2%B7%20KO%20%C2%B7%20RU%20%C2%B7%20PT%20%C2%B7%20ES%20%C2%B7%2099%2B-F9AB00?style=flat-square)](#5-cross-lingual-speech-profiles)
 [![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#2-why-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
 
-[Highlights](#1-key-highlights) · [Why Voice Eval Lab](#2-why-voice-eval-lab) · [Visual Tour](#3-desktop-studio-visual-tour) · [13 Engines](#4-13-built-in-open-source-evaluation-engines) · [Cross-Lingual](#5-cross-lingual-speech-profiles) · [Quick Start](#6-quick-start-windows--macos) · [Plugins](#8-pluggable-n-engine-architecture) · [AI Debug & CLI](#9-ai-debugging-logs--cli)
+[Highlights](#1-key-highlights) · [Why Voice Eval Lab](#2-why-voice-eval-lab) · [Visual Tour](#3-desktop-studio-visual-tour) · [15 Engines](#4-15-built-in-open-source-evaluation-engines) · [Cross-Lingual](#5-cross-lingual-speech-profiles) · [Quick Start](#6-quick-start-windows--macos) · [Plugins](#8-pluggable-n-engine-architecture) · [AI Debug & CLI](#9-ai-debugging-logs--cli)
 
 <br />
 
@@ -37,7 +37,8 @@
   - **Worst-20% Tail Penalty (`p20`)**: Blends `0.78 × mean + 0.22 × p20` on `UTMOSv2` and `SCOREQ` to surface brief metallic glitches.
   - **Effective Bandwidth, Pitch/Accent Drift & Micro-Glitch Detection**: Computes 98% spectral bandwidth (`effective_bw98_hz`), `0.80 F0 + 0.20 Energy` prosody fidelity (`prosody_f0_corr`), `0.7–3.5 kHz` mid-band HNR (`mid_hnr_db`), wet-breath smear, `4kHz+` impulse glitches (`hf_glitch_per_10s`), and near-0 dBFS limiter stress (`0.0000` drift).
   - **DAW-Grade 1:1 Coaxial Waveform Scrub Bar & Speech-Onset Alignment**: Adds a 4th `sharex` **Active Waveform & 1:1 Synced Progress Bar** directly beneath the 3 timeline curves (exact pixel-locked vertical blue cursor & draggable scrub knob) plus a **`Sync Onset`** toggle using 10ms energy cross-correlation so clips with different pre-roll silence align word-for-word during `Tab` A/B flipping.
-  - **Interactive `? Guide & Impact` Hover Cards, Weight Presets & Blind Bridge**: Added screen-clamped rich hover guide pills across Blind Calibration, Timeline Curves, Weight Tuning, Batch Benchmark, History, and Model Cache; Weight Tuning includes scenario presets, a weight-source badge, and a 1-click Double-Blind Calibration auto-import card, while Blind Calibration previews exact composite score & rank changes before applying fitted weights.
+  - **Speech / Singing Evaluation Domain & Dedicated Singing Engines (`SingMOS-Pro` + 65–1100 Hz Pitch/Crack)**: Switch to **🎤 Singing / Cover** in one click to auto-enable **ICASSP / VoiceMOS `SingMOS-Pro`** and **65–1100 Hz octave-aligned intonation & vocal crack detection**, paired with the `35/25/10/30` singing weight preset and relaxed singing guards.
+  - **In-Chart Floating Red-× Anomaly Hover Callouts**: Hovering directly over any red `×` dip inside Timeline Curves (or top anomaly chips) highlights the point with a halo and pops a dark contextual diagnosis card right beside the marker; clicking rewinds `0.4s` for instant A/B auditioning.
   - **Cross-Platform Dual-Engine Audition Architecture (macOS Core Audio / Windows WASAPI + QtMultimedia Fallback)**: Primary stereo PortAudio playback with live output device switching, hot-plug refresh, bidirectional `-22 dBFS` equal-loudness normalization + soft limiter, and hardened stereo `PCM_16` Qt fallback with explicit error telemetry.
 - **Fast Model Sync & Team Offline Pack**: Real byte-range endpoint speed benchmarking (disabling `hf_xet` bypass on mirrors), 3-lane concurrent model sync, sanitized download diagnostic logs, and one-click `models_cache.zip` offline pack export/import.
 - **Bit-Exact `0.0000` Reproducibility & Pluggable N-Engine Design**: Pure-ASCII repo, live UI switching across **English / 简体中文 / 日本語 / 한국어**, native **Windows** & **macOS** launchers, and 1-file plugin auto-discovery under [`vc_eval/engines/`](vc_eval/engines/).
@@ -83,14 +84,14 @@ Built with PySide6 in a clean Google Material 3 aesthetic across **6 workspaces*
 
 ---
 
-## 4. 13 Built-In Open-Source Evaluation Engines
+## 4. 15 Built-In Open-Source Evaluation Engines
 
-| Group | Weight | Built-In Open-Source Engines (9 Orgs · 13 Models) |
+| Group | Weight (Speech / Singing) | Built-In Open-Source Engines (10 Orgs · 15 Models) |
 | :--- | :---: | :--- |
-| **G1. Naturalness** | **30%** | **UTMOSv2** (UTokyo) · **NISQA-TTS** (TU Berlin) · **Meta Audiobox** (PQ/CE) · **AI Authenticity** (MelodyMachine Wav2Vec2) · **SCOREQ ONNX** (Sony/Surrey) |
-| **G2. Acoustic & Denoise** | **30%** | **NISQA v2** (COL/DIS/NOI/MOS) · **Microsoft DNSMOS** (ITU-T P.835) · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
-| **G3. Clarity & ASR** | **20%** | **FunASR Paraformer-zh** (`zh` CER + hotwords) · **OpenAI Whisper-small** (99-lang WER/CER + auto Source ASR) |
-| **G4. Stability, Target & Emotion** | **20%** | **CAM++ & F0 Prosody** (3D-Speaker timbre, De-ID & target match) · **Microsoft WavLM-SV** (global cross-lingual speaker match) · **emotion2vec+** (9-class universal emotion) |
+| **G1. Naturalness** | **30% / 35%** | **UTMOSv2** (UTokyo) · **SingMOS-Pro** (🎤 ICASSP/VoiceMOS Singing) · **NISQA-TTS** (TU Berlin) · **Meta Audiobox** (PQ/CE) · **AI Authenticity** (MelodyMachine Wav2Vec2) · **SCOREQ ONNX** (Sony/Surrey) |
+| **G2. Acoustic & Denoise** | **30% / 25%** | **NISQA v2** (COL/DIS/NOI/MOS) · **Microsoft DNSMOS** (ITU-T P.835) · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
+| **G3. Clarity & ASR** | **20% / 10%** | **FunASR Paraformer-zh** (`zh` CER + hotwords) · **OpenAI Whisper-small** (99-lang WER/CER + auto Source ASR) |
+| **G4. Stability, Pitch & Emotion** | **20% / 30%** | **CAM++ & F0 Prosody** (3D-Speaker timbre, De-ID & target match) · **Microsoft WavLM-SV** (global cross-lingual speaker match) · **emotion2vec+** (9-class universal emotion) · **Singing Pitch** (🎤 65–1100 Hz octave-aligned RMSE/RPA/crack) |
 
 ---
 

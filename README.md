@@ -9,15 +9,15 @@
 
 **简体中文** | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.25.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#四内置-13-大开源评测引擎全景)
+[![Version](https://img.shields.io/badge/Version-v0.26.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-15%20Models%20%C2%B7%2010%20Orgs-1A73E8?style=flat-square)](#四内置-15-大开源评测引擎全景)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#六开箱即用windows--macos-双平台)
 [![UI i18n](https://img.shields.io/badge/UI%20i18n-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-4285F4?style=flat-square)](#三桌面端全景界面导览)
 [![Languages](https://img.shields.io/badge/Languages-ZH%20%C2%B7%20EN%20%C2%B7%20JA%20%C2%B7%20KO%20%C2%B7%20RU%20%C2%B7%20PT%20%C2%B7%20ES%20%C2%B7%2099%2B-F9AB00?style=flat-square)](#五国内中文与海外多语种测评方案)
 [![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#二为什么需要-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
 
-[核心亮点](#一核心亮点) · [痛点与方案](#二为什么需要-voice-eval-lab) · [界面全景导览](#三桌面端全景界面导览) · [13 大引擎矩阵](#四内置-13-大开源评测引擎全景) · [多语种支持](#五国内中文与海外多语种测评方案) · [快速上手](#六开箱即用windows--macos-双平台) · [插件扩展](#八插件化扩展1-个文件接入第-14-引擎) · [AI 排障与 CLI](#九研发-ai-排障与命令行-cli)
+[核心亮点](#一核心亮点) · [痛点与方案](#二为什么需要-voice-eval-lab) · [界面全景导览](#三桌面端全景界面导览) · [15 大引擎矩阵](#四内置-15-大开源评测引擎全景) · [多语种支持](#五国内中文与海外多语种测评方案) · [快速上手](#六开箱即用windows--macos-双平台) · [插件扩展](#八插件化扩展1-个文件接入第-16-引擎) · [AI 排障与 CLI](#九研发-ai-排障与命令行-cli)
 
 <br />
 
@@ -36,7 +36,8 @@
   - **有效语音帧门控**：所有滑窗引擎自动跳过录前/句间静音段，杜绝“开头静音 3 秒导致自然度误报 0.5 分”的经典失真；
   - **最差 20% 尾部惩罚（`p20`）**：贴合人耳对瞬间电音/破音的“短板放大效应”，不再被 30 秒长音频的平均值掩盖；
   - **全频段有效带宽、声调跑偏与高频突发毛刺识别**：自动测算 98% 能量有效带宽（`effective_bw98_hz`）、F0 语调相关性（`0.80 F0 + 0.20 能量`，严抓中文“老外腔”声调跑偏）、`4kHz+` 突发毛刺脉冲密度（`hf_glitch_per_10s`）及 `0 dBFS` 硬限幅削波风险；
-  - **全站悬浮式「`? 使用说明与效果`」交互导览 + 双盲应用前后预览**：在双盲校准、秒级曲线、权重调优、批量对标、历史记录、模型缓存 6 大核心页统一嵌入轻巧蓝调 `?` 胶囊入口——鼠标悬浮即弹出完整操作步骤与「使用前 vs 使用后」影响对照表（可移入滚动、点击固定窗口），双盲校准揭晓后更直接预览应用前后各样本总分与名次升降；权重调优页新增场景预设（均衡 / 娱乐主播 / 游戏开黑）、来源状态徽标与**一键导入去双盲校准**引导卡片；
+  - **说话 / 唱歌双模式引擎路由 & 歌声专项评估（`SingMOS-Pro` + 宽域音准破音检测）**：左侧一键切换 **「🗣️ 说话评测 / 🎤 唱歌评测」**，唱歌模式自动激活 **ICASSP / VoiceMOS 专项 `SingMOS-Pro`** 与 **65–1100 Hz 跨八度音准与高音破音检测**，并自动切换歌声权重预设（`35/25/10/30`）；
+  - **曲线红 `×` 悬浮原位卡片诊断**：在「秒级排障曲线」中鼠标悬浮任意曲线红 `×` 异常点（或悬浮顶部异常芯片）时，坐标轴内原位高亮红圈并弹出深色悬浮诊断卡，直出该秒具体病灶与分值差，单击自动前移 `0.4s` 复听；
   - **跨平台低延迟双引擎音频播放架构（macOS Core Audio / Windows WASAPI + 容错兜底）**：底层优先采用 PortAudio (`sounddevice`) 立体声实流输出并内置设备热插拔检测与底部播放设备切换下拉框，自动匹配并兜底加固 QtMultimedia（强制立体声 `PCM_16` 转码、错误可见提示与 `darwin` 后端保护），解决 macOS / Windows 上部分设备“进度条走动却无声音”的隐患；
   - **DAW 级 1:1 同轴波形进度轨 & 开口自动对齐卡点**：时间轴底部新增第 4 轨 **「当前音频波形 & 1:1 同步进度轨」**（与上方三条质量/音色曲线严格 `sharex` 像素级同轴，内置可拖动的蓝色圆点进度手柄与音频终点遮罩，消除底部全局滑块与曲线的视觉错位）；新增 **「对齐开口 (卡点)」** 开关，按 10ms 语音能量互相关自动对齐各样本开口起点，点红叉或按 `Tab` A/B 秒切精准落在同一句话上；
   - **概览「相对基准Δ」、目标音色参考槽与优先调优建议**：排名表新增 **`相对基准Δ`** 列并自动标红短板维度，左侧支持可选 **`目标音色参考`** 音频卡槽（双声纹引擎同步评估变声与目标说话人的贴合度）；底部直接输出按 **`[高优必改] / [建议优化] / [保持优势]`** 排序的声学/拟真/目标匹配调优结论；「原声 vs 变声」模式下不填参考文案也能**自动以原声 ASR 转写互检吞错字率**；
@@ -109,14 +110,14 @@ flowchart LR
 
 ---
 
-## 四、内置 13 大开源评测引擎全景
+## 四、内置 15 大开源评测引擎全景
 
-| 组别 | 默认权重 | 内置开源引擎（9 家机构 · 13 套模型） |
+| 组别 | 默认权重 (说话 / 唱歌) | 内置开源引擎（10 家机构 · 15 套模型） |
 | :--- | :---: | :--- |
-| **G1. 自然度与听感质感** | **30%** | **UTMOSv2**（东大 VoiceMOS 冠军 + `p20`）· **NISQA-TTS**（德国 TUB）· **Meta Audiobox**（Meta 2025 美学）· **AI 拟真检测**（MelodyMachine Wav2Vec2 鉴伪）· **SCOREQ**（NeurIPS ONNX + `p20`） |
-| **G2. 声学重建与抗噪洁净** | **30%** | **NISQA v2**（去闷/连贯/底噪/响度）· **微软 DNSMOS P.835**（SIG/BAK）· **TorchAudio SQUIM**（PESQ/STOI/SI-SDR） |
-| **G3. 清晰度与不吞字** | **20%** | **FunASR Paraformer-zh**（仅中文高精度 CER + 热词）· **OpenAI Whisper-small**（海外 99 语种 WER/CER） |
-| **G4. 音色稳定 · 去原声 · 目标 · 情感** | **20%** | **CAM++ & F0 韵律**（段内音色稳定 + 去原声 + 目标参考匹配 + F0）· **WavLM-SV**（微软全球跨语声纹验证 & 目标音色匹配）· **emotion2vec+**（跨语种情感保真） |
+| **G1. 自然度与听感质感** | **30% / 35%** | **UTMOSv2**（东大 VoiceMOS 冠军 + `p20`）· **SingMOS-Pro**（🎤 ICASSP/VoiceMOS 歌声自然度）· **NISQA-TTS**（德国 TUB）· **Meta Audiobox**（Meta 2025 美学）· **AI 拟真检测**（MelodyMachine Wav2Vec2 鉴伪）· **SCOREQ**（NeurIPS ONNX + `p20`） |
+| **G2. 声学重建与抗噪洁净** | **30% / 25%** | **NISQA v2**（去闷/连贯/底噪/响度）· **微软 DNSMOS P.835**（SIG/BAK）· **TorchAudio SQUIM**（PESQ/STOI/SI-SDR） |
+| **G3. 清晰度与不吞字** | **20% / 10%** | **FunASR Paraformer-zh**（仅中文高精度 CER + 热词）· **OpenAI Whisper-small**（海外 99 语种 WER/CER） |
+| **G4. 音色稳定 · 唱功 · 情感** | **20% / 30%** | **CAM++ & F0 韵律**（段内音色稳定 + 去原声 + 目标匹配 + F0）· **WavLM-SV**（微软全球跨语声纹 & 目标匹配）· **emotion2vec+**（跨语种情感保真）· **歌声宽域音准**（🎤 65–1100Hz 跨八度音准 & 高音破音检测） |
 
 > 综合技术分分档（满分 5.0）：**`S 级` ≥ 4.30（接近真人）** ｜ **`A 级` ≥ 3.85（商用优秀）** ｜ **`B 级` ≥ 3.30（基本可用）** ｜ **`C 级` < 3.30（需重点优化）**。
 
@@ -158,9 +159,9 @@ cd voice-eval-lab
 
 ---
 
-## 八、插件化扩展（1 个文件接入第 14 引擎）
+## 八、插件化扩展（1 个文件接入第 16 引擎）
 
-1. 在 [`vc_eval/engines/`](vc_eval/engines/) 新建 1 个继承 [`BaseEnginePlugin`](vc_eval/engines/base.py) 的插件文件（如 `p14_wespeaker.py`）；
+1. 在 [`vc_eval/engines/`](vc_eval/engines/) 新建 1 个继承 [`BaseEnginePlugin`](vc_eval/engines/base.py) 的插件文件（如 `p16_wespeaker.py`）；
 2. 在 [`config.yaml`](config.yaml) 补充默认开关与子权重即可自动注册到全套 GUI 与 CLI。
 
 ---

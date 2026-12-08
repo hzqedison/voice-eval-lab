@@ -6,6 +6,7 @@ runtime:
   device: auto            # auto (CUDA / Apple Silicon MPS / CPU) | cuda:0 | mps | cpu
   ui_language: auto       # auto (follow OS) | en | zh | ja | ko
   language: zh            # Speech language profile: zh | en | ru | pt | es | ja | ko | global
+  content_type: speech    # Evaluation domain: speech (说话评测) | singing (歌声/翻唱评测)
   hf_mirror: auto         # auto（直连不通自动切国内 hf-mirror）| mirror | official
   serial_vram_safe: true  # 串行跑完每个开源引擎后立即释放 GPU/MPS 内存
   engines:
@@ -22,6 +23,8 @@ runtime:
     speaker: true         # 11. FunASR CAM++（段内音色稳定 + 去原声 + 目标参考匹配）& F0 韵律保真
     wavlm_sv: true        # 12. 微软 WavLM-SV（全球多语声纹稳定 + 跨语种去原声 + 目标音色匹配）
     emotion: true         # 13. emotion2vec+（跨语种情感保留与情绪连贯度 · 防棒读）
+    singmos: false        # 14. SingMOS-Pro（歌声专项自然度 · 切【唱歌评测】模式自动启用）
+    sing_pitch: false     # 15. 歌声宽域音准（65-1100Hz 跑调/八度对齐/破音检测 · 切【唱歌评测】自动启用）
 
 # 4 大能力组综合权重（合计 1.00，避免同质化模型重复计票）
 weights:
@@ -38,6 +41,7 @@ sub_weights:
   g1_nisqa_tts: 0.19
   g1_audiobox: 0.19
   g1_authenticity: 0.06
+  g1_singmos: 0.42
   # G2 声学与抗噪组（3 方语言无关交叉印证）
   g2_nisqa: 0.40
   g2_dnsmos: 0.35
@@ -51,6 +55,7 @@ sub_weights:
   g4_wavlm_sv: 0.25
   g4_emotion: 0.20
   g4_prosody: 0.20
+  g4_sing_pitch: 0.40
 
 # A/B 胜负判定平局容差
 pairwise:

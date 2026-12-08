@@ -28,6 +28,7 @@ from .net_env import (
     configure_local_model_cache,
     get_dnsmos_weight_path,
     get_nisqa_weight_path,
+    get_singmos_weight_path,
     inspect_models_status,
     sanitize_dead_local_proxies,
 )
@@ -109,6 +110,15 @@ def _read_hf_local_sha(hf_dir_name: str) -> Optional[str]:
     return None
 
 
+def _resolve_github_weight_path(spec: Dict[str, Any]) -> Path:
+    lk = spec.get("local_kind", "")
+    if lk == "dnsmos":
+        return get_dnsmos_weight_path()
+    if lk == "singmos":
+        return get_singmos_weight_path(spec.get("filename") or "singmos_pro.pth")
+    return get_nisqa_weight_path(spec.get("filename") or Path(spec.get("gh_path", "nisqa.tar")).name)
+
+
 def _find_ms_weight_file(repo_id: str, weight_file: str) -> Optional[Path]:
     ms_dir = MODELS_CACHE_DIR / "modelscope"
     if not ms_dir.exists() or not weight_file:
@@ -174,14 +184,12 @@ def get_local_model_manifest() -> Dict[str, Dict[str, Any]]:
                 else:
                     local_ver = "本地已就绪"
             elif stype == "github_file":
-                wpath = (
-                    get_dnsmos_weight_path()
-                    if spec["local_kind"] == "dnsmos"
-                    else get_nisqa_weight_path(spec["filename"] or Path(spec["gh_path"]).name)
-                )
+                wpath = _resolve_github_weight_path(spec)
                 gh_sha = rec.get("remote_sha")
                 fhash = rec.get("file_sha256") or _file_sha256_short(wpath)
                 local_ver = f"{gh_sha[:8]}" if gh_sha else (f"sha:{fhash}" if fhash else "本地已就绪")
+            elif stype == "builtin":
+                local_ver = "内置确定性引擎"
             elif stype == "torchaudio":
                 try:
                     import torchaudio
@@ -369,11 +377,7 @@ def check_all_updates(
                 commits = _http_get_json(url, timeout=6.0)
                 remote_sha = str(commits[0]["sha"]) if commits else ""
                 entry["remote_version"] = remote_sha[:8] if remote_sha else "-"
-                wpath = (
-                    get_dnsmos_weight_path()
-                    if spec["local_kind"] == "dnsmos"
-                    else get_nisqa_weight_path(spec["filename"] or Path(spec["gh_path"]).name)
-                )
+                wpath = _resolve_github_weight_path(spec)
                 if not loc["ready"]:
                     entry["status"] = "not_installed"
                     entry["status_text"] = "待下载"
@@ -400,6 +404,11 @@ def check_all_updates(
                         entry["status"] = "up_to_date"
                         entry["status_text"] = "已是最新（标准基线）"
 
+            elif stype == "builtin":
+                entry["local_version"] = "内置确定性"
+                entry["remote_version"] = "免下载"
+                entry["status"] = "up_to_date"
+                entry["status_text"] = "内置就绪"
             elif stype == "torchaudio":
                 import torchaudio
 
@@ -566,27 +575,26 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
         return f"{spec['name']} 已同步至 {latest_tag}"
 
     if stype == "github_file":
-        dst = (
-            get_dnsmos_weight_path()
-            if spec["local_kind"] == "dnsmos"
-            else get_nisqa_weight_path(spec["filename"] or Path(spec["gh_path"]).name)
-        )
+        dst = _resolve_github_weight_path(spec)
         dst.parent.mkdir(parents=True, exist_ok=True)
         urls = list(spec["download_urls"])
         if (os.environ.get("HF_ENDPOINT") or "").rstrip("/") == HF_MIRROR_ENDPOINT:
-            mirrors = [u for u in urls if "raw.githubusercontent.com" not in u.split("/")[2]]
-            raws = [u for u in urls if "raw.githubusercontent.com" in u.split("/")[2]]
+            mirrors = [u for u in urls if "github.com" not in u.split("/")[2] and "raw.githubusercontent.com" not in u.split("/")[2]]
+            raws = [u for u in urls if u not in mirrors]
             urls = mirrors + raws
 
+        min_bytes = 10_000_000 if spec.get("local_kind") == "singmos" else 100_000
+        dl_timeout = 180.0 if spec.get("local_kind") == "singmos" else 20.0
         last_err = None
         for u in urls:
             tmp = dst.with_suffix(dst.suffix + ".tmp")
             try:
-                _stream_download_file(u, tmp, timeout=20.0)
-                if tmp.stat().st_size > 100_000:
+                _stream_download_file(u, tmp, timeout=dl_timeout)
+                if tmp.stat().st_size > min_bytes:
                     os.replace(str(tmp), str(dst))
                     last_err = None
                     break
+                raise RuntimeError(f"下载文件大小异常: {tmp.stat().st_size} bytes")
             except Exception as exc:
                 last_err = exc
                 tmp.unlink(missing_ok=True)
@@ -614,6 +622,9 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
         )
         ver_lbl = remote_sha[:8] if remote_sha else f"sha:{fhash}"
         return f"{spec['name']} 已同步至 {ver_lbl}"
+
+    if stype == "builtin":
+        return f"{spec['name']} 为内置确定性引擎（无需下载）"
 
     if stype == "torchaudio":
         from .metrics_squim import SQUIMMetric

@@ -93,12 +93,13 @@ class BlindCalibrationTab(QWidget):
     toggle_play_requested = Signal()
     weights_calibrated = Signal(dict)
 
-    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None) -> None:
+    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None) -> None:
         super().__init__(parent)
         self.cfg = cfg
         self.get_compare_items_fn = get_compare_items_fn
         self.get_engines_fn = get_engines_fn
         self.get_language_fn = get_language_fn or (lambda: "zh")
+        self.get_content_type_fn = get_content_type_fn or (lambda: "speech")
 
         # Each trial: {left_path, left_name, right_path, right_name, vote: None|'A'|'B'|'TIE'}
         self.trials: List[dict] = []
@@ -465,8 +466,10 @@ class BlindCalibrationTab(QWidget):
         self.txt_cal.setHtml("<p style='color:#1A73E8;'>正在补跑缺失音频的客观多引擎指标，完成后立即计算与人工双盲的一致率...</p>")
 
         lang = self.get_language_fn()
+        ctype = self.get_content_type_fn()
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg.setdefault("runtime", {})["language"] = lang
+        run_cfg.setdefault("runtime", {})["content_type"] = ctype
         self.worker = EvalWorker(
             run_cfg,
             items,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as html_lib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -10,7 +11,7 @@ import librosa.display
 import matplotlib
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 matplotlib.use("QtAgg")
 import matplotlib.pyplot as plt
@@ -195,6 +196,25 @@ class _SamplePill(QFrame):
         self.unhovered.emit(self.sample_name)
 
 
+class _AnomChipButton(QPushButton):
+    """Top anomaly chip pill that syncs hover glow directly with the matching red-X inside the chart."""
+
+    chip_hovered = Signal(float)
+    chip_unhovered = Signal()
+
+    def __init__(self, sec: float, text: str, parent=None) -> None:
+        super().__init__(text, parent)
+        self._sec = float(sec)
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self.chip_hovered.emit(self._sec)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.chip_unhovered.emit()
+
+
 class TimelineChartWidget(QWidget):
     """DAW-grade interactive 4-track timeline (3 quality tracks + 1:1 synced waveform scrub bar & onset alignment)."""
 
@@ -222,6 +242,8 @@ class TimelineChartWidget(QWidget):
         self._wave_clip_start_disp: float = 0.0
         self._anomalies_by_sample: Dict[str, List[Dict[str, Any]]] = {}
         self._anom_buttons: List[tuple[float, QPushButton]] = []
+        self._anom_halos: List[Any] = []
+        self._hovered_anom: Optional[Dict[str, Any]] = None
         self._crosshairs: List[Any] = []
         self._play_markers: List[Any] = []
         self._loop_spans: List[Any] = []
@@ -353,6 +375,25 @@ class TimelineChartWidget(QWidget):
         self.canvas.mpl_connect("button_release_event", self._on_mouse_release)
         self.canvas.mpl_connect("figure_leave_event", self._on_mouse_leave)
         lay.addWidget(self.canvas, 1)
+
+        self._anom_callout = QFrame(self.canvas)
+        self._anom_callout.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._anom_callout.setVisible(False)
+        self._anom_callout.setStyleSheet(
+            "QFrame{background:#202124;border:1px solid #3C4043;border-left:4px solid #D93025;"
+            "border-radius:8px;}"
+        )
+        co_lay = QVBoxLayout(self._anom_callout)
+        co_lay.setSizeConstraint(QLayout.SetFixedSize)
+        co_lay.setContentsMargins(10, 8, 10, 8)
+        co_lay.setSpacing(3)
+        self._anom_callout_lbl = QLabel("")
+        self._anom_callout_lbl.setTextFormat(Qt.RichText)
+        self._anom_callout_lbl.setWordWrap(True)
+        self._anom_callout_lbl.setFixedWidth(268)
+        self._anom_callout_lbl.setStyleSheet("color:#FFFFFF;font-size:11.5px;background:transparent;border:none;")
+        co_lay.addWidget(self._anom_callout_lbl)
+
         self.show_empty()
 
     def _clear_anomalies(self) -> None:
@@ -387,6 +428,10 @@ class TimelineChartWidget(QWidget):
         self.btn_ab_only.setChecked(False)
         self.btn_ab_only.blockSignals(False)
         self._anomalies_by_sample.clear()
+        self._anom_halos.clear()
+        self._hovered_anom = None
+        if hasattr(self, "_anom_callout"):
+            self._anom_callout.setVisible(False)
         self._sample_offsets.clear()
         self._waveform_cache.clear()
         self._wave_ax = None
@@ -552,6 +597,10 @@ class TimelineChartWidget(QWidget):
     def _draw_axes_content(self) -> None:
         self._series_artists.clear()
         self._anomalies_by_sample.clear()
+        self._anom_halos.clear()
+        self._hovered_anom = None
+        if hasattr(self, "_anom_callout"):
+            self._anom_callout.setVisible(False)
         self._crosshairs.clear()
         self._play_markers.clear()
         self._loop_spans.clear()
@@ -591,8 +640,12 @@ class TimelineChartWidget(QWidget):
             s_scats: List[Any] = []
             base_lws: List[float] = []
             raw_anoms: List[Dict[str, Any]] = []
+            axis_anoms: Dict[int, List[Dict[str, Any]]] = {0: [], 1: [], 2: []}
 
-            ut = r.timelines.get("utmos") or []
+            # Track 0: UTMOSv2 (or SingMOS-Pro in Singing Mode when UTMOS absent)
+            sm_tl = r.timelines.get("singmos") or []
+            ut = r.timelines.get("utmos") or sm_tl
+            ut_is_sing = bool(sm_tl) and not bool(r.timelines.get("utmos"))
             ut_pts = [((p["start"] + p["end"]) / 2.0 - off, float(p["score"]), p) for p in ut]
             if ut_pts:
                 has_ut = True
@@ -608,8 +661,25 @@ class TimelineChartWidget(QWidget):
                 if bad_pts:
                     sc = ax1.scatter([p[0] for p in bad_pts], [p[1] for p in bad_pts], color="#D93025", marker="x", s=46, zorder=5)
                     s_scats.append(sc)
-                    for bx, _ in bad_pts:
-                        raw_anoms.append({"sec": float(bx), "label": "UTMOS低谷" if is_zh else "UTMOS dip", "prio": 2})
+                    tag_nm = ("SingMOS 低谷" if is_zh else "SingMOS dip") if ut_is_sing else ("UTMOS低谷" if is_zh else "UTMOS dip")
+                    for bx, by in bad_pts:
+                        raw_anoms.append({"sec": float(bx), "label": tag_nm, "prio": 2})
+                        diff_m = float(by) - mean_y
+                        detail_txt = (
+                            f"窗口自然度 <b>{by:.2f}</b>（较均值 {diff_m:+.2f}）· 疑似电音/咬字断层或换声不自然"
+                            if is_zh
+                            else f"Window MOS <b>{by:.2f}</b> ({diff_m:+.2f} vs mean) · Vocoder glitch or timbre break"
+                        )
+                        axis_anoms[0].append({
+                            "ax_idx": 0,
+                            "x": float(bx),
+                            "raw_sec": max(0.0, float(bx) + off),
+                            "y": float(by),
+                            "sample_name": r.name,
+                            "color": color,
+                            "title": f"⚠ {float(bx):04.1f}s · {tag_nm}",
+                            "detail": detail_txt,
+                        })
 
             cl = r.timelines.get("clarity") or []
             cl_pts = [((p["start"] + p["end"]) / 2.0 - off, float(p["score"]), p) for p in cl]
@@ -630,10 +700,26 @@ class TimelineChartWidget(QWidget):
                 if bad_cl:
                     sc = ax_cl.scatter([p[0] for p in bad_cl], [p[1] for p in bad_cl], color="#D93025", marker="x", s=42, zorder=5)
                     s_scats.append(sc)
-                    for bx, _, rp in bad_cl:
+                    for bx, by, rp in bad_cl:
                         sm = float(rp.get("smear_pct") or 0.0)
+                        mh = float(rp.get("mid_hnr") or 0.0)
                         lbl = ("湿糊/痰音" if is_zh else "Smear") if sm >= 25.0 else ("发糊低清晰" if is_zh else "Low clarity")
                         raw_anoms.append({"sec": float(bx), "label": lbl, "prio": 3})
+                        detail_txt = (
+                            f"清脆度 <b>{by:.2f}</b> · MidHNR <b>{mh:+.1f} dB</b> · 湿糊气声 <b>{sm:.0f}%</b>"
+                            if is_zh
+                            else f"Clarity <b>{by:.2f}</b> · MidHNR <b>{mh:+.1f} dB</b> · Smear <b>{sm:.0f}%</b>"
+                        )
+                        axis_anoms[1].append({
+                            "ax_idx": 1,
+                            "x": float(bx),
+                            "raw_sec": max(0.0, float(bx) + off),
+                            "y": float(by),
+                            "sample_name": r.name,
+                            "color": color,
+                            "title": f"⚠ {float(bx):04.1f}s · {lbl}",
+                            "detail": detail_txt,
+                        })
 
             sp = r.timelines.get("timbre") or []
             sp_pts = [((p["start"] + p["end"]) / 2.0 - off, float(p["sim"]), p) for p in sp]
@@ -650,8 +736,57 @@ class TimelineChartWidget(QWidget):
                 if bad_pts:
                     sc = ax2.scatter([p[0] for p in bad_pts], [p[1] for p in bad_pts], color="#D93025", marker="x", s=46, zorder=5)
                     s_scats.append(sc)
-                    for bx, _ in bad_pts:
-                        raw_anoms.append({"sec": float(bx), "label": "音色漂移" if is_zh else "Timbre drift", "prio": 1})
+                    lbl_t = "音色漂移" if is_zh else "Timbre drift"
+                    for bx, by in bad_pts:
+                        raw_anoms.append({"sec": float(bx), "label": lbl_t, "prio": 1})
+                        detail_txt = (
+                            f"CAM++ 音色余弦相似度降至 <b>{by:.3f}</b>（&lt; 0.72 警戒线），出现音色走偏/露原声风险"
+                            if is_zh
+                            else f"CAM++ timbre similarity dropped to <b>{by:.3f}</b> (&lt; 0.72 threshold)"
+                        )
+                        axis_anoms[2].append({
+                            "ax_idx": 2,
+                            "x": float(bx),
+                            "raw_sec": max(0.0, float(bx) + off),
+                            "y": float(by),
+                            "sample_name": r.name,
+                            "color": color,
+                            "title": f"⚠ {float(bx):04.1f}s · {lbl_t}",
+                            "detail": detail_txt,
+                        })
+
+            sing_tl = r.timelines.get("sing_pitch") or []
+            bad_sing_pts = []
+            for p_item in sing_tl:
+                bx = (float(p_item["start"]) + float(p_item["end"])) / 2.0 - off
+                sc_val = float(p_item.get("score") or 5.0)
+                brk_v = float(p_item.get("break_pct") or 0.0)
+                rmse_v = p_item.get("rmse_st")
+                if brk_v >= 5.0 or (rmse_v is not None and float(rmse_v) >= 1.5) or sc_val < 2.6:
+                    lbl_s = ("歌声破音/跳频" if is_zh else "Vocal crack") if brk_v >= 5.0 else ("歌声跑调" if is_zh else "Off-key")
+                    raw_anoms.append({"sec": float(bx), "label": lbl_s, "prio": 3})
+                    y_mapped = float(np.clip(0.48 + 0.50 * (sc_val - 1.0) / 4.0, 0.48, 0.98))
+                    bad_sing_pts.append((bx, y_mapped, lbl_s, brk_v, rmse_v, sc_val))
+            if bad_sing_pts:
+                sc_s = ax2.scatter([p[0] for p in bad_sing_pts], [p[1] for p in bad_sing_pts], color="#D93025", marker="x", s=44, zorder=5)
+                s_scats.append(sc_s)
+                for bx, by_m, lbl_s, brk_v, rmse_v, sc_val in bad_sing_pts:
+                    rmse_str = f" · 跑调 {float(rmse_v):.2f} 半音" if (rmse_v is not None and is_zh) else (f" · RMSE {float(rmse_v):.2f} st" if rmse_v is not None else "")
+                    detail_txt = (
+                        f"唱功窗口 <b>{sc_val:.2f}</b> · 跳频破音 <b>{brk_v:.0f}%</b>{rmse_str}"
+                        if is_zh
+                        else f"Pitch score <b>{sc_val:.2f}</b> · Crack <b>{brk_v:.0f}%</b>{rmse_str}"
+                    )
+                    axis_anoms[2].append({
+                        "ax_idx": 2,
+                        "x": float(bx),
+                        "raw_sec": max(0.0, float(bx) + off),
+                        "y": float(by_m),
+                        "sample_name": r.name,
+                        "color": color,
+                        "title": f"⚠ {float(bx):04.1f}s · {lbl_s}",
+                        "detail": detail_txt,
+                    })
 
             self._anomalies_by_sample[r.name] = self._merge_sample_anomalies(raw_anoms)
             self._series_artists[r.name] = {
@@ -664,6 +799,7 @@ class TimelineChartWidget(QWidget):
                 "ut_pts": ut_pts,
                 "cl_pts": cl_pts,
                 "sp_pts": sp_pts,
+                "axis_anoms": axis_anoms,
             }
 
         for idx_ax, ax in enumerate((ax1, ax_cl, ax2, ax_wav)):
@@ -681,6 +817,19 @@ class TimelineChartWidget(QWidget):
             self._crosshairs.append(ch)
             self._play_markers.append(pm)
             self._loop_spans.append(sp_poly)
+            if idx_ax < 3:
+                (halo,) = ax.plot(
+                    [0.0],
+                    [0.0],
+                    marker="o",
+                    markersize=12,
+                    markerfacecolor="none",
+                    markeredgecolor="#D93025",
+                    markeredgewidth=2.2,
+                    visible=False,
+                    zorder=15,
+                )
+                self._anom_halos.append(halo)
 
         ax1.set_title(tr("tl.utmos_title"), fontsize=9.0, fontweight="bold", color="#202124", loc="left")
         ax1.set_ylabel(tr("tl.utmos_ylabel"), fontsize=8.4, color="#5F6368")
@@ -833,7 +982,7 @@ class TimelineChartWidget(QWidget):
         self.btn_next_anom.setEnabled(True)
         for it in anoms[:18]:
             sec = float(it["sec"])
-            btn = QPushButton(f"⚠ {sec:04.1f}s {it['label']}")
+            btn = _AnomChipButton(sec, f"⚠ {sec:04.1f}s {it['label']}")
             btn.setCursor(Qt.PointingHandCursor)
             btn.setFixedHeight(22)
             btn.setStyleSheet(
@@ -842,6 +991,8 @@ class TimelineChartWidget(QWidget):
                 "QPushButton:hover{background:#FAD2CF;}"
             )
             btn.clicked.connect(lambda _=False, s=sec, n=target: self.jump_to_anomaly(s, sample_name=n))
+            btn.chip_hovered.connect(lambda s, n=target: self._on_chip_hovered(s, n))
+            btn.chip_unhovered.connect(lambda: self._show_anom_callout(None))
             self._anom_lay.addWidget(btn)
             self._anom_buttons.append((sec, btn))
         self._anom_lay.addStretch(1)
@@ -1250,15 +1401,146 @@ class TimelineChartWidget(QWidget):
 
         changed_focus = best_name != self._chart_hovered_name
         self._chart_hovered_name = best_name
+        near_anom = (
+            self._find_nearest_axis_anomaly(ax_idx, x, event.ydata, focus_name=self._active_focus_name())
+            if ax_idx < 3 and event.ydata is not None
+            else None
+        )
+        if near_anom is not self._hovered_anom:
+            self._show_anom_callout(near_anom)
         if changed_focus:
             self._apply_visual_state()
         else:
             self._update_hover_readout(x, focus_name=self._active_focus_name())
             self.canvas.draw_idle()
 
+    def _on_chip_hovered(self, sec: float, sample_name: Optional[str]) -> None:
+        target = sample_name or self._playhead_name or self.cmb_play_target.currentText()
+        info = self._series_artists.get(target or "")
+        if not info or not info.get("visible"):
+            return
+        best = None
+        best_dx = float("inf")
+        for ax_idx in (1, 0, 2):
+            for anom in info.get("axis_anoms", {}).get(ax_idx, []):
+                dx = abs(float(anom["x"]) - float(sec))
+                if dx < best_dx:
+                    best_dx = dx
+                    best = anom
+        self._show_anom_callout(best if best_dx <= 0.9 else None)
+
+    def _find_nearest_axis_anomaly(
+        self,
+        ax_idx: int,
+        x: float,
+        yd: Optional[float],
+        focus_name: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        if not self._axes or ax_idx < 0 or ax_idx >= 3 or ax_idx >= len(self._axes):
+            return None
+        ax = self._axes[ax_idx]
+        xmin, xmax = ax.get_xlim()
+        ymin, ymax = ax.get_ylim()
+        xr = max(1e-6, abs(xmax - xmin))
+        yr = max(1e-6, abs(ymax - ymin))
+        max_dx = max(0.55, 0.04 * xr)
+
+        candidates: List[str] = []
+        for cand_n in (focus_name, self._playhead_name, self.cmb_play_target.currentText()):
+            if cand_n and cand_n not in candidates and self._series_artists.get(cand_n, {}).get("visible"):
+                candidates.append(cand_n)
+        for n, info in self._series_artists.items():
+            if n not in candidates and info.get("visible"):
+                candidates.append(n)
+
+        best_item: Optional[Dict[str, Any]] = None
+        best_score = float("inf")
+        for name in candidates:
+            info = self._series_artists.get(name, {})
+            anoms = info.get("axis_anoms", {}).get(ax_idx, [])
+            is_pref = name == candidates[0]
+            for anom in anoms:
+                dx = abs(float(anom["x"]) - float(x))
+                if dx > max_dx:
+                    continue
+                if yd is not None:
+                    dy_norm = abs(float(anom["y"]) - float(yd)) / yr
+                    if dy_norm > 0.24:
+                        continue
+                else:
+                    dy_norm = 0.0
+                dist = (dx / xr) * 1.4 + dy_norm
+                if is_pref:
+                    dist *= 0.65
+                if dist < best_score:
+                    best_score = dist
+                    best_item = anom
+        return best_item
+
+    def _show_anom_callout(self, anom: Optional[Dict[str, Any]]) -> None:
+        self._hovered_anom = anom
+        for h in self._anom_halos:
+            h.set_visible(False)
+        if anom is None or not self._axes:
+            self._anom_callout.setVisible(False)
+            if self.isVisible():
+                self.canvas.draw_idle()
+            return
+
+        ax_idx = int(anom["ax_idx"])
+        if 0 <= ax_idx < len(self._anom_halos):
+            halo = self._anom_halos[ax_idx]
+            halo.set_data([anom["x"]], [anom["y"]])
+            halo.set_visible(True)
+
+        col_hex = html_lib.escape(str(anom.get("color", "#D93025")))
+        sname = html_lib.escape(str(anom.get("sample_name", "")))
+        title_s = html_lib.escape(str(anom.get("title", "")))
+        detail_s = str(anom.get("detail", ""))
+        click_hint = html_lib.escape(tr("tl.anom_click_hint"))
+        self._anom_callout_lbl.setText(
+            f"<div style='font-weight:700;color:#FCA5A5;margin-bottom:2px;'>{title_s}</div>"
+            f"<div style='color:#E8EAED;font-size:11px;margin-bottom:3px;'>"
+            f"<span style='color:{col_hex};font-weight:700;'>●</span> {sname}：{detail_s}</div>"
+            f"<div style='color:#8AB4F8;font-size:10.5px;'>{click_hint}</div>"
+        )
+        self._anom_callout_lbl.adjustSize()
+        self._anom_callout.adjustSize()
+
+        cw = max(120, self._anom_callout.width())
+        ch = max(44, self._anom_callout.height())
+        canv_w = max(240, self.canvas.width())
+        canv_h = max(180, self.canvas.height())
+
+        ax = self._axes[ax_idx]
+        try:
+            disp_x, disp_y = ax.transData.transform((float(anom["x"]), float(anom["y"])))
+            dpr = max(1.0, float(self.canvas.devicePixelRatioF() or 1.0))
+            px = float(disp_x) / dpr
+            py = float(canv_h) - (float(disp_y) / dpr)
+        except Exception:
+            px, py = canv_w * 0.5, canv_h * 0.4
+
+        pos_x = px + 14.0
+        if pos_x + cw > canv_w - 8.0:
+            pos_x = px - cw - 14.0
+        pos_x = max(8.0, min(canv_w - cw - 8.0, pos_x))
+
+        pos_y = py - ch - 12.0
+        if pos_y < 8.0:
+            pos_y = py + 14.0
+        pos_y = max(8.0, min(canv_h - ch - 8.0, pos_y))
+
+        self._anom_callout.move(int(round(pos_x)), int(round(pos_y)))
+        self._anom_callout.raise_()
+        self._anom_callout.setVisible(True)
+        if self.isVisible():
+            self.canvas.draw_idle()
+
     def _on_mouse_leave(self, event) -> None:
         self._last_hover_sec = None
         self._chart_hovered_name = None
+        self._show_anom_callout(None)
         for ch in self._crosshairs:
             ch.set_visible(False)
         if self._playhead_sec is not None:
@@ -1315,6 +1597,10 @@ class TimelineChartWidget(QWidget):
                 self._sync_playhead_visuals(lo)
                 self._apply_visual_state()
                 self.seek_play_requested.emit(path, name, lo_raw)
+            return
+        if self._hovered_anom is not None and event.inaxes in self._axes[:3]:
+            anom = self._hovered_anom
+            self.jump_to_anomaly(float(anom["x"]), sample_name=str(anom["sample_name"]))
             return
         self._on_click(event)
 

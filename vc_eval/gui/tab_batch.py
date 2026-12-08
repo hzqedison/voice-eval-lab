@@ -143,12 +143,13 @@ class FolderDropList(QFrame):
 class BatchTab(QWidget):
     results_updated = Signal(list)
 
-    def __init__(self, cfg: dict, get_engines_fn, get_weights_fn, get_language_fn=None, parent=None) -> None:
+    def __init__(self, cfg: dict, get_engines_fn, get_weights_fn, get_language_fn=None, parent=None, get_content_type_fn=None) -> None:
         super().__init__(parent)
         self.cfg = cfg
         self.get_engines_fn = get_engines_fn
         self.get_weights_fn = get_weights_fn
         self.get_language_fn = get_language_fn or (lambda: "zh")
+        self.get_content_type_fn = get_content_type_fn or (lambda: "speech")
         self.worker: Optional[EvalWorker] = None
         self.results: List[SampleEvalResult] = []
         self._build_ui()
@@ -305,9 +306,11 @@ class BatchTab(QWidget):
             return
 
         lang = self.get_language_fn()
+        ctype = self.get_content_type_fn()
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
         run_cfg.setdefault("runtime", {})["language"] = lang
+        run_cfg.setdefault("runtime", {})["content_type"] = ctype
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.progress.setValue(2)

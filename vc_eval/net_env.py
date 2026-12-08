@@ -116,8 +116,9 @@ def configure_local_model_cache() -> Path:
     torch_dir = MODELS_CACHE_DIR / "torch"
     dns_dir = MODELS_CACHE_DIR / "dnsmos"
     nisqa_dir = MODELS_CACHE_DIR / "nisqa"
+    singmos_dir = MODELS_CACHE_DIR / "singmos"
 
-    for d in (hf_hub, ms_dir, torch_dir, dns_dir, nisqa_dir):
+    for d in (hf_hub, ms_dir, torch_dir, dns_dir, nisqa_dir, singmos_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     os.environ["HF_HOME"] = str(hf_dir)
@@ -158,6 +159,11 @@ def get_nisqa_weight_path(filename: str = "nisqa.tar") -> Path:
         return primary
     legacy = ROOT_DIR / "vendor" / "NISQA" / "weights" / filename
     return legacy if legacy.exists() else primary
+
+
+def get_singmos_weight_path(filename: str = "singmos_pro.pth") -> Path:
+    primary = MODELS_CACHE_DIR / "singmos" / filename
+    return primary
 
 
 def resolve_local_modelscope_dir(repo_id: str, weight_file: str) -> str | None:
@@ -545,10 +551,22 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
                 ready = any(d.rglob(cs.get("glob", "*")))
         elif stype == "github_file":
             lk = cs.get("local_kind")
-            w = get_dnsmos_weight_path() if lk == "dnsmos" else get_nisqa_weight_path(cs.get("filename", "nisqa.tar"))
+            if lk == "dnsmos":
+                w = get_dnsmos_weight_path()
+                min_bytes = 10_000
+            elif lk == "singmos":
+                w = get_singmos_weight_path(cs.get("filename", "singmos_pro.pth"))
+                min_bytes = 10_000_000
+            else:
+                w = get_nisqa_weight_path(spec_file := cs.get("filename", "nisqa.tar"))
+                min_bytes = 10_000
             target_path = w
             fallback_path = w
-            ready = w.exists() and w.stat().st_size > 10_000
+            ready = w.exists() and w.stat().st_size > min_bytes
+        elif stype == "builtin":
+            ready = True
+            target_path = None
+            fallback_path = MODELS_CACHE_DIR
         elif stype == "torchaudio":
             fallback_path = torch_dir
             w = _find_first(torch_dir, cs.get("glob", "*.pth"))
@@ -563,8 +581,8 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
             "source": spec.source_label or spec.upstream_repo,
             "language_badge": spec.language_badge,
             "ready": bool(ready),
-            "size_mb": _dir_size_mb(target_path),
-            "path": str(target_path or fallback_path),
+            "size_mb": 0.0 if stype == "builtin" else _dir_size_mb(target_path),
+            "path": "built-in DSP" if stype == "builtin" else str(target_path or fallback_path),
         })
     with _STATUS_CACHE_LOCK:
         _STATUS_CACHE = (time.monotonic(), [dict(item) for item in out])

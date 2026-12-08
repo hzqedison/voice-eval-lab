@@ -62,9 +62,8 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>把 UTMOSv2 自然度、0.5 秒 MidHNR 清脆度/卡痰、CAM++ 音色漂移与 <b>第 4 轨实时波形进度条</b> 锁死在同一时间轴上精听对比。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 高效快捷键与操作：</b></p>"
             "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
-            "<li><b>单击 / 拖动第 4 轨波形：</b>精准跳点或拖动进度手柄实时擦洗，蓝线与曲线红叉 0px 同轴。</li>"
-            "<li><b>顶部曲线按住拖动 / [设起点 A][设终点 B]：</b>框选 A-B 区间死磕循环复听；<code>[</code> / <code>]</code> 跳上/下卡点。</li>"
-            "<li><b>按 Tab 或数字 1–9 / 点胶囊：</b>保持当前播放位置原地秒切不同方案；双击胶囊独显 (Solo)。</li>"
+            "<li><b>悬浮红 × 看病灶 / 单击前移 0.4s 跳听：</b>鼠标停在曲线任意红叉上（或悬浮顶部异常标签），卡片直接提示该秒具体病因，单击即前移 0.4s 复听。</li>"
+            "<li><b>拖动框选 / [设起点 A][设终点 B]：</b>死磕 A-B 区间循环对比；按 <code>Tab</code> 或 <code>1–9</code> 原地切模型。</li>"
             "</ul>"
             "<p style='margin:4px 0 2px 0;color:#202124;'><b>③ 开启「对齐开口 (卡点)」前后差异：</b></p>"
             + _table(
@@ -85,7 +84,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 为什么默认是 30/30/20/20：</b>这并非学术唯一标准，而是针对实时变声的<b>通用工程起点</b>（自然度+声学 60% 守住听感底线，清晰度+稳定情感 40% 守住不吞字不露原声）。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 怎么用：</b></p>"
             "<ol style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
-            "<li>可直接点上方<b>场景预设</b>（均衡 / 娱乐主播 / 游戏开黑）或拖动滑块实时重排。</li>"
+            "<li>可直接点上方<b>场景预设</b>（均衡 / 娱乐主播 / 游戏开黑 / 🎤 唱歌翻唱 35/25/10/30）或拖动滑块实时重排；测唱歌时切左侧「🎤 唱歌评测」会自动激活 <code>SingMOS-Pro</code> 与 <code>歌声宽域音准</code>。</li>"
             "<li>不确定怎么拉时，点底部引导卡<b>一键导入当前样本去双盲校准</b>，靠人耳盲听反推比重。</li>"
             "<li>顶部徽标随时展示当前权重来源；点 <b>保存为默认权重</b> 才写入 <code>config.yaml</code>。</li>"
             "</ol>"
@@ -194,9 +193,8 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
             "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Lock UTMOSv2 naturalness, 0.5s MidHNR vocal clarity, CAM++ timbre stability, and a <b>4th 1:1 Waveform Scrub Bar</b> onto one pixel-aligned timeline.</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>2. Precision Controls:</b></p>"
             "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
-            "<li><b>Click / Drag Waveform (Track 4):</b> Scrub smoothly at ms precision; blue playhead aligns 1:1 with red-× dips above.</li>"
-            "<li><b>Drag Top Curves / Set A & B:</b> Create tight A-B audition loops; <code>[</code> / <code>]</code> jumps prev/next dip.</li>"
-            "<li><b>Tab or Keys 1–9:</b> Flip models at the same phrase position; double-click pills to Solo.</li>"
+            "<li><b>Hover / Click Red × Dips:</b> Hover any red × marker inside curves (or top chips) to preview root-cause details right on the spot; click to rewind 0.4s & audition.</li>"
+            "<li><b>Drag / Set A & B / Tab:</b> Loop tight A-B phrases and flip models at exact word alignment.</li>"
             "</ul>"
             + _table(
                 ("Behavior", "Sync Onset OFF (Default)", "Sync Onset ON"),
@@ -212,7 +210,7 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
         "title": "Weight Tuning & Blind Guide · Quick Guide",
         "subtitle": "Zero-rerun recomputation with scenario presets & 1-click Blind Calibration bridge",
         "html": (
-            "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Why 30/30/20/20 by default?</b> It is an engineering prior for real-time VC (60% perceptual naturalness + acoustics, 40% intelligibility + stability/de-ID), not a fixed academic standard.</p>"
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Why 30/30/20/20 (Speech) vs 35/25/10/30 (Singing)?</b> Both are domain priors — Singing boosts Naturalness (SingMOS-Pro 35%) + Pitch Stability (65–1100 Hz 30%) while lowering spoken ASR weight (10%).</p>"
             + _table(
                 ("Action", "Scope", "Overwrites config.yaml"),
                 [
