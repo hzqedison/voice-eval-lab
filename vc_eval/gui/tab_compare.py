@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..badcase_miner import export_badcase_bundle
 from ..diagnostics_ai import build_ai_debug_markdown, detect_timeline_anomalies
 from ..engine import ROOT_DIR
 from ..engines import (
@@ -270,6 +271,9 @@ class CompareTab(QWidget):
         btn_all = QPushButton(tr("cmp.preset_all"))
         btn_all.setObjectName("MiniBtn")
         btn_all.clicked.connect(lambda: self._select_preset("all"))
+        btn_flagship = QPushButton(tr("cmp.preset_flagship"))
+        btn_flagship.setObjectName("TonalBtn")
+        btn_flagship.clicked.connect(lambda: self._select_preset("flagship"))
         btn_std = QPushButton(tr("cmp.preset_std"))
         btn_std.setObjectName("MiniBtn")
         btn_std.clicked.connect(lambda: self._select_preset("standard"))
@@ -277,6 +281,7 @@ class CompareTab(QWidget):
         btn_fast.setObjectName("MiniBtn")
         btn_fast.clicked.connect(lambda: self._select_preset("fast"))
         preset_row.addWidget(btn_all)
+        preset_row.addWidget(btn_flagship)
         preset_row.addWidget(btn_std)
         preset_row.addWidget(btn_fast)
         preset_row.addStretch(1)
@@ -332,6 +337,50 @@ class CompareTab(QWidget):
 
         self._sync_asr_routing_ui()
         self._sync_engine_count_label()
+
+        # Compact Whisper Tier + VoIP Link Sim inside collapsible Engines drawer (0 sidebar width bloat)
+        tier_row = QHBoxLayout()
+        tier_row.setSpacing(6)
+        lbl_wt = QLabel(tr("cmp.whisper_tier_lbl"))
+        lbl_wt.setStyleSheet("color:#5F6368;font-size:11.5px;")
+        self.cmb_whisper_tier = QComboBox()
+        self.cmb_whisper_tier.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_whisper_tier.setMinimumContentsLength(6)
+        self.cmb_whisper_tier.addItem(tr("cmp.whisper_small"), "small")
+        self.cmb_whisper_tier.addItem(tr("cmp.whisper_turbo"), "large-v3-turbo")
+        cur_wt = str(self.cfg.get("runtime", {}).get("whisper_model", "small")).strip().lower()
+        for wi in range(self.cmb_whisper_tier.count()):
+            if self.cmb_whisper_tier.itemData(wi) == cur_wt:
+                self.cmb_whisper_tier.setCurrentIndex(wi)
+                break
+        tier_row.addWidget(lbl_wt)
+        tier_row.addWidget(self.cmb_whisper_tier, 1)
+        self.sec_engines.body_layout.addLayout(tier_row)
+
+        voip_row = QHBoxLayout()
+        voip_row.setSpacing(6)
+        lbl_vp = QLabel(tr("cmp.voip_lbl"))
+        lbl_vp.setStyleSheet("color:#5F6368;font-size:11.5px;")
+        self.cmb_voip_profile = QComboBox()
+        self.cmb_voip_profile.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_voip_profile.setMinimumContentsLength(6)
+        for v_code, v_key in (
+            ("none", "cmp.voip_none"),
+            ("discord_32k", "cmp.voip_discord32"),
+            ("discord_64k", "cmp.voip_discord64"),
+            ("game_voip_24k", "cmp.voip_game24"),
+            ("tiktok_live_48k", "cmp.voip_live48"),
+        ):
+            self.cmb_voip_profile.addItem(tr(v_key), v_code)
+        cur_vp = str(self.cfg.get("runtime", {}).get("voip_profile", "none")).strip().lower()
+        for vi in range(self.cmb_voip_profile.count()):
+            if self.cmb_voip_profile.itemData(vi) == cur_vp:
+                self.cmb_voip_profile.setCurrentIndex(vi)
+                break
+        voip_row.addWidget(lbl_vp)
+        voip_row.addWidget(self.cmb_voip_profile, 1)
+        self.sec_engines.body_layout.addLayout(voip_row)
+
         ctrl_lay.addWidget(self.sec_engines)
 
         left_scroll.setWidget(ctrl_box)
@@ -562,14 +611,23 @@ class CompareTab(QWidget):
         self.spec_widget = SpectrogramCompareWidget()
         self.res_tabs.addTab(self.spec_widget, tr("cmp.sub_mel"))
 
-        # --- Sub-tab 5: Diagnostics & ASR Diff ---
+        # --- Sub-tab 5: Diagnostics & ASR Diff + 1-Click Badcase Slicer ---
         tab_diag = QWidget()
         dg_lay = QVBoxLayout(tab_diag)
-        dg_lay.setContentsMargins(16, 14, 16, 14)
+        dg_lay.setContentsMargins(16, 12, 16, 14)
+        dg_lay.setSpacing(8)
+        dg_bar = QHBoxLayout()
+        dg_bar.addStretch(1)
+        self.btn_export_badcases = QPushButton(tr("cmp.btn_badcases"))
+        self.btn_export_badcases.setObjectName("TonalBtn")
+        self.btn_export_badcases.setEnabled(False)
+        self.btn_export_badcases.clicked.connect(self._export_badcases)
+        dg_bar.addWidget(self.btn_export_badcases)
+        dg_lay.addLayout(dg_bar)
         self.txt_diag = QTextBrowser()
         self.txt_diag.setStyleSheet("border: none;")
         self.txt_diag.setHtml(f"<p style='color:#5F6368;'>{tr('cmp.diag_empty')}</p>")
-        dg_lay.addWidget(self.txt_diag)
+        dg_lay.addWidget(self.txt_diag, 1)
         self.res_tabs.addTab(tab_diag, tr("cmp.sub_diag"))
 
         # --- Sub-tab 6: Real-Time Weight Sliders ---
@@ -618,6 +676,25 @@ class CompareTab(QWidget):
         preset_grid.setColumnStretch(0, 1)
         preset_grid.setColumnStretch(1, 1)
         wl.addLayout(preset_grid)
+
+        lbl_reg_p = QLabel(tr("cmp.w_regional_lbl"))
+        lbl_reg_p.setStyleSheet("font-weight: 600; color: #3C4043; margin-top: 2px;")
+        wl.addWidget(lbl_reg_p)
+        reg_grid = QGridLayout()
+        reg_grid.setSpacing(8)
+        for idx_r, (p_key, i18n_k) in enumerate((
+            ("us_eu_gaming", "cmp.w_preset_us_eu"),
+            ("jp_kr_vtuber", "cmp.w_preset_jp_kr"),
+            ("cn_voiceroom", "cmp.w_preset_cn_vr"),
+            ("sea_mobile_voip", "cmp.w_preset_sea"),
+        )):
+            btn_reg = QPushButton(tr(i18n_k))
+            btn_reg.setObjectName("MiniBtn")
+            btn_reg.clicked.connect(lambda _=False, pk=p_key: self.apply_preset(pk))
+            reg_grid.addWidget(btn_reg, idx_r // 2, idx_r % 2)
+        reg_grid.setColumnStretch(0, 1)
+        reg_grid.setColumnStretch(1, 1)
+        wl.addLayout(reg_grid)
 
         lbl_prior = QLabel(tr("cmp.w_prior_note"))
         lbl_prior.setObjectName("SubHint")
@@ -819,6 +896,10 @@ class CompareTab(QWidget):
             "preset:entertainment": ("cmp.w_src_preset_entertainment", "#E8F0FE", "#1967D2"),
             "preset:gaming": ("cmp.w_src_preset_gaming", "#E8F0FE", "#1967D2"),
             "preset:singing": ("cmp.w_src_preset_singing", "#FCE8E6", "#C5221F"),
+            "preset:us_eu_gaming": ("cmp.w_src_preset_us_eu_gaming", "#E8F0FE", "#1967D2"),
+            "preset:jp_kr_vtuber": ("cmp.w_src_preset_jp_kr_vtuber", "#FCE8E6", "#C5221F"),
+            "preset:cn_voiceroom": ("cmp.w_src_preset_cn_voiceroom", "#E8F0FE", "#1967D2"),
+            "preset:sea_mobile_voip": ("cmp.w_src_preset_sea_mobile_voip", "#FEF7E0", "#B06000"),
             "manual": ("cmp.w_src_manual", "#FEF7E0", "#B06000"),
             "blind": ("cmp.w_src_blind", "#E6F4EA", "#137333"),
             "saved": ("cmp.w_src_saved", "#E6F4EA", "#137333"),
@@ -879,6 +960,12 @@ class CompareTab(QWidget):
     def get_loaded_vc_items(self) -> List[tuple]:
         return self.vc_list.get_items()
 
+    def get_voip_profile(self) -> str:
+        return str(self.cmb_voip_profile.currentData() or "none") if hasattr(self, "cmb_voip_profile") else "none"
+
+    def get_whisper_model(self) -> str:
+        return str(self.cmb_whisper_tier.currentData() or "small") if hasattr(self, "cmb_whisper_tier") else "small"
+
     def start_eval(self) -> None:
         vc_items = self.vc_list.get_items()
         if not vc_items:
@@ -923,11 +1010,15 @@ class CompareTab(QWidget):
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_current_weights()
         run_cfg.setdefault("runtime", {})["language"] = self.get_language()
+        run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile()
+        run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model()
 
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.btn_export.setEnabled(False)
         self.btn_copy_ai.setEnabled(False)
+        if hasattr(self, "btn_export_badcases"):
+            self.btn_export_badcases.setEnabled(False)
         self.progress.setValue(4)
         self.lbl_status.setText(tr("cmp.status_init", lang=self.get_language()))
 
@@ -959,6 +1050,8 @@ class CompareTab(QWidget):
         self.btn_cancel.setEnabled(False)
         self.btn_export.setEnabled(True)
         self.btn_copy_ai.setEnabled(True)
+        if hasattr(self, "btn_export_badcases"):
+            self.btn_export_badcases.setEnabled(True)
         self.progress.setValue(100)
         self.lbl_status.setText(tr("cmp.status_done", ts=datetime.now().strftime("%H:%M:%S")))
         self._render_results()
@@ -1239,11 +1332,26 @@ class CompareTab(QWidget):
             tr("cmp.msg_copied_body"),
         )
 
+    def _export_badcases(self) -> None:
+        if not self.results:
+            return
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_dir = ROOT_DIR / "results" / f"badcases_{stamp}"
+        res = export_badcase_bundle(self.results, out_dir, top_k=5)
+        open_in_file_manager(out_dir)
+        QMessageBox.information(
+            self,
+            tr("cmp.badcases_done_title"),
+            tr("cmp.badcases_done_body", n=res["exported_count"], out_dir=res["out_dir"]),
+        )
+
     def export_current(self) -> None:
         if not self.results:
             return
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_current_weights()
+        run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile()
+        run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         out = export_artifacts(
             self.results,
@@ -1256,7 +1364,9 @@ class CompareTab(QWidget):
         QMessageBox.information(
             self,
             tr("cmp.msg_export_title"),
-            tr("cmp.msg_export_body", md=out["md"], xlsx=out["xlsx"], ai=out["ai_debug_md"]),
+            tr("cmp.msg_export_body", md=out["md"], xlsx=out["xlsx"], ai=out["ai_debug_md"])
+            + "\n"
+            + tr("cmp.msg_export_html_line", html=out.get("html", "")),
         )
 
     def _on_res_tab_changed(self, idx: int) -> None:

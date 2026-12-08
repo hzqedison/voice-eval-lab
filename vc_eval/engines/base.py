@@ -26,6 +26,12 @@ LANGUAGE_PROFILES: List[Tuple[str, str, str]] = [
     ("es", "西班牙语 (es)", "关闭中文 ASR，启用 Whisper 西语 ASR（词错率 WER）+ 全球引擎"),
     ("ja", "日语 (ja)", "关闭中文 ASR，启用 Whisper 日语 ASR（字错率 CER）+ 全球引擎"),
     ("ko", "韩语 (ko)", "关闭中文 ASR，启用 Whisper 韩语 ASR（字错率 CER）+ 全球引擎"),
+    ("fr", "法语 (fr)", "关闭中文 ASR，启用 Whisper 法语 ASR（词错率 WER）+ 全球引擎"),
+    ("de", "德语 (de)", "关闭中文 ASR，启用 Whisper 德语 ASR（词错率 WER）+ 全球引擎"),
+    ("id", "印尼语 (id)", "关闭中文 ASR，启用 Whisper 印尼语 ASR（词错率 WER）+ 全球引擎"),
+    ("vi", "越南语 (vi)", "关闭中文 ASR，启用 Whisper 越南语 ASR（声调词错率 WER）+ 全球引擎"),
+    ("th", "泰语 (th)", "关闭中文 ASR，启用 Whisper 泰语 ASR（无空格字错率 CER）+ 全球引擎"),
+    ("ar", "阿拉伯语 (ar)", "关闭中文 ASR，启用 Whisper 阿拉伯语 ASR（词错率 WER）+ 全球引擎"),
     ("global", "海外多语 / 混读 (global)", "自动语种识别 Whisper（99 语种）+ 全部语言无关引擎"),
 ]
 

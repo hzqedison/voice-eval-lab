@@ -8,6 +8,25 @@
 
 ---
 
+## [v0.32.0] - 2026-12-08
+
+### Human-Aligned Self-Evolution Loop, 18 Perceptual Engines & Full Global VC R&D Suite
+- **3 New International Perceptual Benchmarks (Expanding Registry to 18 Engines)**:
+  - **Engine #16 `Microsoft DistillMOS`**: XLS-R distilled multilingual perceptual MOS (`distillmos_mos`, `distillmos_p20`, `distillmos_min`), stronger alignment on non-English speech.
+  - **Engine #17 `DNSMOS Pro`**: Interspeech Gaussian MOS + uncertainty variance (`dnsmos_pro_mos`, `dnsmos_pro_var`), sensitive to neural denoiser & vocoder instability.
+  - **Engine #18 `SpeechBERTScore`**: CMU VERSA WavLM layer-8 SSL articulation F1 (`speech_bert_f1`) reusing locally cached WavLM weights (zero extra download).
+  - Tiered presets (`standard` Golden Balanced default vs 1-click `flagship` Full Alignment + optional `openai/whisper-large-v3-turbo` tier with 1-click download in Model Cache).
+- **Robotic/Metallic Veto, Cross-Gender Formants & Streaming Clicks (`vc_eval/voice_diagnostics.py`, `scoring.py`, `diagnostics_ai.py`)**:
+  - Added metallic ringing & vocoder buzz detection (`metallic_harshness_index`, `vocoder_buzz_index`), F0 octave-jump glitch detection, LPC F1/F2/F3 cross-gender formant-to-F0 coherence & male chest-leak detection, and 2ms streaming chunk-click / VAD edge-clipping diagnostics with transparent perceptual veto scoring guards and 4-language localized alerts.
+- **Self-Evolving Human-Perception Aligner (`vc_eval/human_aligner.py`, `calibrate.py`, `tab_blind.py`, `blind_web.py`)**:
+  - Added Bradley-Terry / Elo solver with 95% bootstrap CIs, Spearman SRCC / Kendall KTAU / Pearson LCC correlation reporting, Leave-One-Out / 5-Fold Cross-Validation Promotion Gate, persistent `vote_bank.json` & `evolution_log.json`, Active Disagreement Pair Picker (`Smart Pick`), and per-language regional blind calibration CSVs.
+- **Global Markets, Stress Corpus, VoIP Sim, Badcases, Pareto, CI Gate & Interactive HTML Battle Report**:
+  - Expanded speech profiles to **14 global languages** (`+ fr, de, id, vi, th, ar`) and `GAMING_SCRIPTS` across all 13 concrete languages, plus **S5 (Whisper/ASMR)**, **S6 (Game BGM Bleed)**, and **S7 (Laugh/Cough Burst)** stress conditions (`mode="extended"`).
+  - Added real-time PyAV `libopus` **VoIP Link Simulator** (`discord_32k`, `discord_64k`, `game_voip_24k`, `tiktok_live_48k`).
+  - Added **Badcase Auto-Miner** (`vc_eval/badcase_miner.py`), **Batch Multi-Dim Breakdown & Quality-Latency-CPU Pareto** (`vc_eval/batch_analytics.py`), **History Multi-Version Trend & CLI CI Regression Gate** (`eval_vc.py --baseline`, exit code 2), **Regional Aesthetic Weight Presets**, and offline **Single-File Interactive HTML Battle Report** (`vc_eval/html_report.py`).
+
+---
+
 ## [v0.31.0] - 2026-12-08
 
 ### Beginner-Friendly Test Wizard Overhaul, Synchronized Multi-Mic Capture & 1-Click Compare Handoff

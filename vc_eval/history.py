@@ -149,3 +149,156 @@ def build_cross_version_diff_md(old_run: Dict[str, Any], new_run: Dict[str, Any]
             ),
         ]
     return "\n".join(lines)
+
+
+def build_history_trend_series(
+    entries: Optional[List[Dict[str, Any]]] = None,
+    limit: int = 30,
+    name_filter: str = "",
+) -> List[Dict[str, Any]]:
+    """Build chronological multi-version score series (`total` + 4 groups) from archived runs."""
+    rows = entries if entries is not None else list_history()
+    flt = (name_filter or "").strip().lower()
+    series: List[Dict[str, Any]] = []
+    # list_history() stores newest first; reverse for chronological trend
+    for e in reversed(rows):
+        if flt:
+            hay = f"{e.get('label', '')} {e.get('best_name', '')}".lower()
+            if flt not in hay:
+                continue
+        run_id = str(e.get("run_id") or "")
+        run_obj = load_history_run(run_id) if run_id else None
+        dims: Dict[str, Optional[float]] = {"naturalness": None, "acoustic": None, "intelligibility": None, "stability": None}
+        lang = "-"
+        if run_obj:
+            lang = str(run_obj.get("language") or "-")
+            vcs = [s for s in run_obj.get("samples", []) if not s.get("is_source")]
+            if vcs:
+                best = max(vcs, key=lambda x: float(x.get("total_score") or 0.0))
+                gs = best.get("group_scores") or {}
+                for k in dims:
+                    if gs.get(k) is not None:
+                        dims[k] = round(float(gs[k]), 4)
+        series.append({
+            "run_id": run_id,
+            "timestamp": str(e.get("timestamp", "")),
+            "label": str(e.get("label") or e.get("best_name") or run_id),
+            "best_name": str(e.get("best_name") or "-"),
+            "total_score": round(float(e.get("best_score") or 0.0), 4),
+            "language": lang,
+            **dims,
+        })
+    if limit > 0 and len(series) > limit:
+        series = series[-limit:]
+    return series
+
+
+def _extract_gate_snapshot(doc: Dict[str, Any], target_system: Optional[str] = None) -> Dict[str, Any]:
+    """Normalize either a batch_analytics JSON or an ai_debug/history JSON into comparable summary dict."""
+    if "system_summary" in doc and doc["system_summary"]:
+        rows = doc["system_summary"]
+        picked = rows[0]
+        if target_system:
+            low = target_system.strip().lower()
+            picked = next((r for r in rows if str(r.get("system", "")).strip().lower() == low), rows[0])
+        sys_name = str(picked.get("system") or "")
+        conds = {
+            c: float(vals[sys_name])
+            for c, vals in (doc.get("condition_matrix") or {}).items()
+            if sys_name in vals and vals[sys_name] is not None
+        }
+        return {
+            "target": sys_name,
+            "total_score": float(picked.get("total_score") or 0.0),
+            "dims": {
+                "naturalness": picked.get("dim_naturalness"),
+                "acoustic": picked.get("dim_acoustic"),
+                "intelligibility": picked.get("dim_intelligibility"),
+                "stability": picked.get("dim_stability"),
+            },
+            "avg_latency_ms": picked.get("avg_latency_ms"),
+            "conditions": conds,
+        }
+
+    samples = [s for s in (doc.get("samples") or []) if not s.get("is_source")]
+    if not samples:
+        raise ValueError("Snapshot contains no non-source samples for regression gate comparison")
+    picked = max(samples, key=lambda x: float(x.get("total_score") or 0.0))
+    if target_system:
+        low = target_system.strip().lower()
+        picked = next((s for s in samples if low in str(s.get("name", "")).lower()), picked)
+    gs = picked.get("group_scores") or {}
+    return {
+        "target": str(picked.get("name") or "unknown"),
+        "total_score": float(picked.get("total_score") or 0.0),
+        "dims": {k: gs.get(k) for k in ("naturalness", "acoustic", "intelligibility", "stability")},
+        "avg_latency_ms": (picked.get("dsp_and_spectral") or {}).get("avg_latency_ms"),
+        "conditions": {},
+    }
+
+
+def evaluate_regression_gate(
+    baseline: Dict[str, Any],
+    current: Dict[str, Any],
+    max_drop: float = 0.05,
+    max_dim_drop: float = 0.08,
+    max_latency_ms: Optional[float] = None,
+    target_system: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Automated CI/release regression check comparing current run against baseline JSON."""
+    base_s = _extract_gate_snapshot(baseline, target_system=target_system)
+    curr_s = _extract_gate_snapshot(current, target_system=target_system)
+
+    failures: List[str] = []
+    warnings: List[str] = []
+    tot_delta = round(curr_s["total_score"] - base_s["total_score"], 4)
+    if tot_delta < -abs(float(max_drop)):
+        failures.append(
+            f"Total score regressed {tot_delta:+.4f} (allowed drop <= {abs(float(max_drop)):.4f}; baseline {base_s['total_score']:.4f} -> current {curr_s['total_score']:.4f})"
+        )
+
+    dim_deltas: Dict[str, Optional[float]] = {}
+    for k in ("naturalness", "acoustic", "intelligibility", "stability"):
+        bv, cv = base_s["dims"].get(k), curr_s["dims"].get(k)
+        if bv is not None and cv is not None:
+            d = round(float(cv) - float(bv), 4)
+            dim_deltas[k] = d
+            if d < -abs(float(max_dim_drop)):
+                failures.append(
+                    f"Dimension '{k}' regressed {d:+.4f} (allowed drop <= {abs(float(max_dim_drop)):.4f}; {float(bv):.3f} -> {float(cv):.3f})"
+                )
+        else:
+            dim_deltas[k] = None
+
+    cond_deltas: Dict[str, float] = {}
+    for cond, bv in base_s["conditions"].items():
+        if cond in curr_s["conditions"]:
+            cd = round(curr_s["conditions"][cond] - bv, 4)
+            cond_deltas[cond] = cd
+            if cd < -abs(float(max_dim_drop)):
+                warnings.append(f"Condition {cond} dropped {cd:+.4f} ({bv:.3f} -> {curr_s['conditions'][cond]:.3f})")
+
+    lat_cur = curr_s.get("avg_latency_ms")
+    if max_latency_ms is not None and lat_cur is not None and float(lat_cur) > float(max_latency_ms):
+        failures.append(f"Latency {float(lat_cur):.1f}ms exceeded budget {float(max_latency_ms):.1f}ms")
+
+    passed = len(failures) == 0
+    lines = [
+        f"# Release Regression Gate: **{'PASS' if passed else 'FAIL'}**",
+        f"- Target: `{curr_s['target']}` vs baseline `{base_s['target']}`",
+        f"- Total Score: `{base_s['total_score']:.4f}` -> `{curr_s['total_score']:.4f}` (`{tot_delta:+.4f}`)",
+        *(f"- **FAIL**: {f}" for f in failures),
+        *(f"- **WARN**: {w}" for w in warnings),
+    ]
+    return {
+        "passed": passed,
+        "baseline_target": base_s["target"],
+        "current_target": curr_s["target"],
+        "total_delta": tot_delta,
+        "dim_deltas": dim_deltas,
+        "condition_deltas": cond_deltas,
+        "avg_latency_ms": lat_cur,
+        "failures": failures,
+        "warnings": warnings,
+        "summary_md": "\n".join(lines),
+    }

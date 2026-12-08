@@ -343,6 +343,46 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
             "hint": "0.7-3.5kHz 人声谐波散乱、咬字清脆度不足，可点曲线红叉直接复听" if is_zh else "0.7-3.5kHz harmonics are smeared/noisy causing muffled or phlegmy articulation",
         })
 
+    # Metallic harshness / ringing comb artifacts
+    for me in (result.timelines.get("metallic") or []):
+        anomalies.append({
+            "time_range": f"{_fmt_sec(me['start'])}-{_fmt_sec(me['end'])}",
+            "start_sec": float(me["start"]),
+            "end_sec": float(me["end"]),
+            "type": "金属电音/声码器刺耳伪影 (DSP)" if is_zh else "Metallic / Robotic Ringing (DSP)",
+            "value": round(float(me.get("harshness", 0.0)), 1),
+            "delta_vs_mean": None,
+            "hint": "2.4-6.5kHz 出现窄带共振峰刺或机械音色，建议排查声码器相位与高频阻尼" if is_zh else "Narrowband comb/ringing in 2.4-6.5kHz indicating metallic/robotic vocoder trace",
+        })
+
+    # Pitch octave jumps / vocal cracks
+    for pg in (result.timelines.get("pitch_glitches") or []):
+        anomalies.append({
+            "time_range": f"{_fmt_sec(pg['start'])}-{_fmt_sec(pg['end'])}",
+            "start_sec": float(pg["start"]),
+            "end_sec": float(pg["end"]),
+            "type": "基频八度跳变/破音 (F0 Glitch)" if is_zh else "Pitch Octave-Jump / Crack (F0 Glitch)",
+            "value": f"{float(pg.get('jump_st', 0.0)):.1f} st",
+            "delta_vs_mean": None,
+            "hint": (
+                f"基频由 {pg.get('f0_from', '?')}Hz 突跳至 {pg.get('f0_to', '?')}Hz，检查 F0 提取器与八度平滑"
+                if is_zh
+                else f"Sudden pitch jump {pg.get('f0_from', '?')}Hz -> {pg.get('f0_to', '?')}Hz; check F0 tracker & octave smoothing"
+            ),
+        })
+
+    # Streaming chunk boundary clicks / pops
+    for ck in (result.timelines.get("clicks") or []):
+        anomalies.append({
+            "time_range": f"{_fmt_sec(ck['start'])}-{_fmt_sec(ck['end'])}",
+            "start_sec": float(ck["start"]),
+            "end_sec": float(ck["end"]),
+            "type": "流式分块咔嗒爆音 (Chunk Click)" if is_zh else "Streaming Chunk Click / Pop (DSP)",
+            "value": f"+{float(ck.get('peak_ratio_db', 0.0)):.1f} dB",
+            "delta_vs_mean": None,
+            "hint": "高频存在孤立脉冲爆音（常见于流式推理重叠窗衔接或相位跳变）" if is_zh else "Isolated HF impulse click typical of streaming chunk overlap discontinuity",
+        })
+
     anomalies.sort(key=lambda x: x["start_sec"])
     return anomalies
 
@@ -490,6 +530,13 @@ def build_ai_debug_markdown(
             f"低/中/高频 `{dsp.get('band_low_60_300_pct')}% / {dsp.get('band_mid_300_3k_pct')}% / {dsp.get('band_high_3k_7k5_pct')}%` | "
             f"空气感(7.5-16k) `{dsp.get('band_air_7k5_16k_pct', 0)}%` | 语调动态 `{dsp.get('f0_dynamic_std_st', 'N/A')} 半音`{hf_g_str}"
         )
+        if dsp.get("f0_median_hz"):
+            lines.append(
+                f"- **音色共振峰与流式健康度**：F0中位 `{dsp.get('f0_median_hz')}Hz` (`{dsp.get('voice_register', '-')}`) | "
+                f"F1/F2 `{dsp.get('f1_median_hz')}/{dsp.get('f2_median_hz')}Hz` (失配度 `{dsp.get('formant_f0_mismatch', 0)}`, 胸声漏 `{dsp.get('chest_leak_pct', 0)}%`) | "
+                f"金属刺耳度 `{dsp.get('metallic_harshness_index', 0):.1f}/100` | 电音嗡鸣 `{dsp.get('vocoder_buzz_index', 0):.1f}/100` | "
+                f"八度破音 `{dsp.get('pitch_glitch_count', 0)}` 处 (`{dsp.get('pitch_glitch_pct', 0)}%`) | 分块爆音 `{dsp.get('chunk_click_count', 0)}` 处"
+            )
         if s["asr_transcription"]:
             lines.append(f"- **ASR 转写**：`{s['asr_transcription']}`")
         if s["asr_phoneme_diff"]:

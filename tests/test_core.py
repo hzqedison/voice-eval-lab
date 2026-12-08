@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.31.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.31.0")
+        # 1. Version 0.32.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.32.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.31.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.31.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.32.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.32.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1438,9 +1438,10 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.i18n import UI_LANGUAGES
 
         codes = {c for c, _, _ in LANGUAGE_PROFILES if c != "global"} | {c for c, _ in UI_LANGUAGES}
-        self.assertEqual(codes, {"zh", "en", "ja", "ko", "ru", "pt", "es"})
+        self.assertEqual(codes, {"zh", "en", "ja", "ko", "ru", "pt", "es", "fr", "de", "id", "vi", "th", "ar"})
 
-        readme_files = {c: (ROOT / "README.md" if c == "zh" else ROOT / f"README_{c.upper()}.md") for c in codes}
+        readme_codes = {"zh", "en", "ja", "ko", "ru", "pt", "es"}
+        readme_files = {c: (ROOT / "README.md" if c == "zh" else ROOT / f"README_{c.upper()}.md") for c in readme_codes}
         readme_files["zh_alias"] = ROOT / "README_ZH.md"
 
         default_txt = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -1448,7 +1449,7 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertIn("**简体中文**", default_txt)
         self.assertEqual(default_txt, (ROOT / "README_ZH.md").read_text(encoding="utf-8"))
 
-        expected_links = ["README.md"] + [f"README_{c.upper()}.md" for c in sorted(codes) if c != "zh"]
+        expected_links = ["README.md"] + [f"README_{c.upper()}.md" for c in sorted(readme_codes) if c != "zh"]
         for key, path in readme_files.items():
             self.assertTrue(path.is_file(), f"Missing README for {key}: {path}")
             self.assertTrue(path.name.isascii(), f"Non-ASCII README name: {path.name}")
@@ -2463,9 +2464,9 @@ class TestVCEvalCore(unittest.TestCase):
 
         prev_ui = get_ui_language()
         try:
-            # 1. Auto-discovered 15 engines + Speech vs Singing default routing
+            # 1. Auto-discovered engines (>=15 historical baseline, now 18) + Speech vs Singing default routing
             plugins = get_all_plugins(force_reload=True)
-            self.assertEqual(len(plugins), 15)
+            self.assertGreaterEqual(len(plugins), 18)
             keys = {p.spec.key for p in plugins}
             self.assertIn("singmos", keys)
             self.assertIn("sing_pitch", keys)
@@ -2945,7 +2946,8 @@ class TestVCEvalCore(unittest.TestCase):
             (["es-MX"], "es"),
             (["ja-JP"], "ja"),
             (["ko-KR"], "ko"),
-            (["de-DE", "fr-FR"], "en"),
+            (["de-DE", "fr-FR"], "de"),
+            (["sv-SE", "nb-NO"], "en"),
             (["C"], "en"),
         ]
         for tags, expected in speech_cases:
@@ -2959,7 +2961,7 @@ class TestVCEvalCore(unittest.TestCase):
         try:
             for mock_tags, exp_lang, exp_asr, exp_wh in [
                 (["ja-JP"], "ja", False, True),
-                (["de-DE"], "en", False, True),
+                (["sv-SE"], "en", False, True),
                 (["zh-CN"], "zh", True, False),
             ]:
                 with mock.patch.object(i18n_mod, "get_system_preferred_languages", return_value=mock_tags):
@@ -3178,6 +3180,407 @@ class TestVCEvalCore(unittest.TestCase):
                 loaded_names = [nm for _p, nm in cmp_t.vc_list.get_items()]
                 self.assertEqual(loaded_names, ["Voicemod", "VoiceWave"])
 
+                win.player_bar.stop()
+                win.close()
+            finally:
+                set_ui_language(prev_ui)
+
+    def test_v0320_new_perceptual_engines_and_presets(self) -> None:
+        """v0.32.0: 18-engine registry (DistillMOS, DNSMOS Pro, SpeechBERTScore) + Golden vs Flagship presets."""
+        from unittest import mock
+
+        from vc_eval.engines import get_all_plugins, get_default_engines_for_language, get_plugin
+        from vc_eval.engines.p16_distillmos import DistillMOSPlugin
+        from vc_eval.engines.p17_dnsmos_pro import DNSMOSProPlugin
+        from vc_eval.engines.p18_speech_bert import SpeechBERTPlugin
+        from vc_eval.metrics_speech_bert import SpeechBERTScoreMetric
+        from vc_eval.net_env import get_dnsmos_pro_weight_path, inspect_models_status
+
+        plugins = get_all_plugins(force_reload=True)
+        self.assertEqual(len(plugins), 18)
+        keys = {p.spec.key for p in plugins}
+        for k in ("distillmos", "dnsmos_pro", "speech_bert"):
+            self.assertIn(k, keys)
+            self.assertIsNotNone(get_plugin(k))
+
+        # Tiered presets: 'all' stays 12 fast core engines; 'flagship' adds DistillMOS + DNSMOS Pro + SpeechBERTScore
+        std_zh = get_default_engines_for_language("zh", preset="all", content_type="speech")
+        flg_zh = get_default_engines_for_language("zh", preset="flagship", content_type="speech")
+        self.assertFalse(std_zh["distillmos"])
+        self.assertFalse(std_zh["dnsmos_pro"])
+        self.assertFalse(std_zh["speech_bert"])
+        self.assertTrue(flg_zh["distillmos"])
+        self.assertTrue(flg_zh["dnsmos_pro"])
+        self.assertTrue(flg_zh["speech_bert"])
+
+        # Inference check on DistillMOS & DNSMOS Pro + SpeechBERTScore cosine logic
+        sr = 16000
+        t = np.linspace(0, 2.0, 2 * sr, endpoint=False)
+        sig = (0.25 * np.sin(2 * np.pi * 210.0 * t)).astype(np.float32)
+
+        from vc_eval.metrics_distillmos import DistillMOSMetric
+        dm = DistillMOSMetric(device="cpu")
+        dm_out = dm.evaluate(sig, sr=sr)
+        self.assertTrue(1.0 <= dm_out["distillmos_mos"] <= 5.0)
+        self.assertTrue(len(dm_out["_timeline"]) >= 1)
+
+        wp = get_dnsmos_pro_weight_path()
+        if wp.is_file():
+            from vc_eval.metrics_dnsmos_pro import DNSMOSProMetric
+            dp = DNSMOSProMetric(wp, device="cpu")
+            dp_out = dp.evaluate(sig, sr=sr)
+            self.assertTrue(1.0 <= dp_out["dnsmos_pro_mos"] <= 5.0)
+            self.assertGreaterEqual(dp_out["dnsmos_pro_var"], 0.0)
+
+        # SpeechBERTScore F1 & score mapping
+        sbm = SpeechBERTScoreMetric.__new__(SpeechBERTScoreMetric)
+        v1 = np.eye(4, dtype=np.float32)
+        v2 = v1.copy()
+        res_same = sbm.evaluate_pair(v1, v2)
+        self.assertAlmostEqual(res_same["speech_bert_f1"], 1.0, places=3)
+
+        # Model readiness tracking includes new plugins cleanly
+        statuses = {x["key"]: x for x in inspect_models_status(force_refresh=True)}
+        self.assertTrue(statuses["distillmos"]["ready"])
+
+        # Normalize & diagnostic paths
+        r = _make_sample("NewFlag", 3.8, 0.0)
+        r.raw_metrics.update({"distillmos_mos": 2.4, "distillmos_min": 1.8, "dnsmos_pro_mos": 2.5, "dnsmos_pro_var": 0.65, "speech_bert_f1": 0.65})
+        self.assertLess(DistillMOSPlugin().normalize_scores(r, self.cfg)["distillmos"], 2.5)
+        self.assertTrue(DistillMOSPlugin().check_diagnostics(r))
+        self.assertTrue(DNSMOSProPlugin().check_diagnostics(r))
+        self.assertTrue(SpeechBERTPlugin().check_diagnostics(r))
+
+    def test_v0320_metallic_pitch_formant_click_diagnostics(self) -> None:
+        """v0.32.0: Metallic ringing/buzz, F0 octave-jump glitch, LPC formants, streaming chunk clicks & EN localization."""
+        from vc_eval.i18n import get_ui_language, localize_diagnostic, set_ui_language
+        from vc_eval.voice_diagnostics import (
+            compute_metallic_vocoder_profile,
+            compute_pitch_and_formant_profile,
+            compute_streaming_glitch_profile,
+        )
+
+        sr = 16000
+        dur = 2.4
+        t = np.arange(int(sr * dur), dtype=np.float32) / float(sr)
+
+        # 1. Clean voiced pulse train vs harsh 55Hz ring-mod + high-band comb spike + pitch jump + chunk clicks
+        clean = (0.28 * np.sin(2 * np.pi * 150.0 * t) + 0.14 * np.sin(2 * np.pi * 300.0 * t)).astype(np.float32)
+        m_clean, _ = compute_metallic_vocoder_profile(clean, sr=sr)
+
+        harsh = clean.copy()
+        # High-frequency comb/ringing + 55Hz ring-modulator AM buzz
+        harsh = harsh * (0.25 + 0.75 * np.sin(2 * np.pi * 55.0 * t))
+        harsh += 0.28 * np.sin(2 * np.pi * 3600.0 * t) + 0.22 * np.sin(2 * np.pi * 4900.0 * t)
+        m_harsh, ev_m = compute_metallic_vocoder_profile(harsh, sr=sr)
+        self.assertGreater(m_harsh["metallic_harshness_index"], m_clean["metallic_harshness_index"] + 15.0)
+        self.assertGreater(m_harsh["vocoder_buzz_index"], 15.0)
+        self.assertTrue(len(ev_m) >= 1)
+
+        # 2. Pitch octave jump (140 Hz -> 420 Hz -> 140 Hz abruptly in middle)
+        y_jump = np.sin(2 * np.pi * 140.0 * t).astype(np.float32) * 0.28
+        mid0, mid1 = int(0.9 * sr), int(1.3 * sr)
+        y_jump[mid0:mid1] = np.sin(2 * np.pi * 420.0 * t[mid0:mid1]).astype(np.float32) * 0.28
+        p_prof, p_ev = compute_pitch_and_formant_profile(y_jump, sr=sr)
+        self.assertGreaterEqual(p_prof["pitch_glitch_count"], 1)
+        self.assertTrue(len(p_ev) >= 1)
+        self.assertGreater(p_prof["f1_median_hz"], 200.0)
+
+        # 3. Streaming impulsive chunk clicks (2ms high-pass spikes spaced 0.4s apart)
+        y_clk = clean.copy() * 0.25
+        for sec in (0.4, 0.9, 1.4, 1.9):
+            i0 = int(sec * sr)
+            y_clk[i0 : i0 + 8] = 0.85 * np.array([1, -1, 1, -1, 1, -1, 1, -1], dtype=np.float32)
+        c_prof, c_ev = compute_streaming_glitch_profile(y_clk, sr=sr)
+        self.assertGreaterEqual(c_prof["chunk_click_count"], 3)
+        self.assertTrue(len(c_ev) >= 3)
+
+        # 4. Perceptual veto penalty & 4-language diagnostic localization (0 CJK in EN)
+        r_bad = _make_sample("MetalFail", 3.9, 0.0)
+        r_good = _make_sample("CleanWin", 3.9, 0.0)
+        r_bad.dsp.update({
+            "metallic_harshness_index": 78.0,
+            "vocoder_buzz_index": 72.0,
+            "pitch_glitch_count": 4,
+            "pitch_glitch_pct": 5.5,
+            "chunk_click_count": 5,
+            "formant_issue": "pitch_only_shift",
+            "f0_median_hz": 235.0,
+            "formant_f0_mismatch": -0.18,
+            "vad_onset_clip_risk": True,
+        })
+        compute_scores(r_bad, self.cfg)
+        compute_scores(r_good, self.cfg)
+        self.assertLess(r_bad.total_score, r_good.total_score - 0.25)
+
+        prev_ui = get_ui_language()
+        try:
+            set_ui_language("en")
+            import re
+            cjk = re.compile(r"[\u4e00-\u9fff]")
+            for diag in r_bad.diagnostics:
+                loc = localize_diagnostic(diag)
+                self.assertFalse(cjk.search(loc), f"CJK leak in EN diag: {loc}")
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0320_voip_opus_link_simulation(self) -> None:
+        """v0.32.0: Real PyAV libopus VoIP link roundtrip (Discord 32k / Game VoIP 24k / Live 48k)."""
+        from vc_eval.voip_sim import VOIP_PROFILES, simulate_voip_chain
+
+        self.assertIn("discord_32k", VOIP_PROFILES)
+        self.assertIn("game_voip_24k", VOIP_PROFILES)
+        sr = 48000
+        t = np.arange(sr * 2, dtype=np.float32) / float(sr)
+        wav = (0.30 * np.sin(2 * np.pi * 220.0 * t) + 0.12 * np.sin(2 * np.pi * 4500.0 * t)).astype(np.float32)
+
+        out_none, m_none = simulate_voip_chain(wav, sr, profile="none")
+        self.assertEqual(len(out_none), len(wav))
+        self.assertEqual(m_none["voip_profile"], "none")
+
+        out_32, m_32 = simulate_voip_chain(wav, sr, profile="discord_32k")
+        self.assertEqual(len(out_32), len(wav))
+        self.assertEqual(m_32["voip_codec"], "opus")
+        self.assertEqual(m_32["voip_bitrate_kbps"], 32)
+        self.assertGreater(m_32["voip_hf_retention_pct"], 10.0)
+
+        out_24, m_24 = simulate_voip_chain(wav, sr, profile="game_voip_24k")
+        self.assertEqual(len(out_24), len(wav))
+        self.assertEqual(m_24["voip_bitrate_kbps"], 24)
+
+    def test_v0320_extended_stress_corpus_and_global_languages(self) -> None:
+        """v0.32.0: 14 global languages, 13 GAMING_SCRIPTS, S1-S7 extended stress pack, Whisper tiers + Thai CER."""
+        from vc_eval.corpus import (
+            FLEURS_LANG_MAP,
+            GAMING_SCRIPTS,
+            apply_vocalization_burst,
+            apply_whisper_breath,
+            build_gaming_corpus,
+            synthesize_game_bgm_bleed,
+        )
+        from vc_eval.engines import LANGUAGE_PROFILES
+        from vc_eval.metrics_whisper import compute_wer_or_cer_diff, resolve_whisper_repo
+
+        codes = {c for c, _, _ in LANGUAGE_PROFILES}
+        for need in ("zh", "en", "ru", "pt", "es", "ja", "ko", "fr", "de", "id", "vi", "th", "ar", "global"):
+            self.assertIn(need, codes)
+            if need != "global":
+                self.assertIn(need, GAMING_SCRIPTS)
+                self.assertIn(need, FLEURS_LANG_MAP)
+                self.assertGreaterEqual(len(GAMING_SCRIPTS[need]), 4)
+
+        self.assertEqual(resolve_whisper_repo("small")[1], "openai/whisper-small")
+        self.assertEqual(resolve_whisper_repo("turbo")[1], "openai/whisper-large-v3-turbo")
+
+        err_th, _, kind_th = compute_wer_or_cer_diff("สวัสดีครับ", "สวัสดี", language="th")
+        self.assertEqual(kind_th, "CER")
+        self.assertGreater(err_th, 0.2)
+
+        sr = 48000
+        t = np.arange(sr * 2, dtype=np.float32) / float(sr)
+        speech = (0.28 * np.sin(2 * np.pi * 200.0 * t)).astype(np.float32)
+        whisp = apply_whisper_breath(speech, sr=sr)
+        bgm = synthesize_game_bgm_bleed(len(speech), sr=sr)
+        burst = apply_vocalization_burst(speech, sr=sr)
+        self.assertEqual(len(whisp), len(speech))
+        self.assertEqual(len(bgm), len(speech))
+        self.assertEqual(len(burst), len(speech))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            in_d = td / "raw"
+            out_d = td / "ext"
+            in_d.mkdir()
+            sf.write(in_d / "ja_01.wav", speech, sr, subtype="PCM_16")
+            res = build_gaming_corpus(in_d, out_d, language="ja", sr=sr, mode="extended")
+            self.assertEqual(res["generated_clips"], 7)
+            for sub in ("S5_whisper_breath", "S6_bgm_bleed", "S7_vocalization_burst"):
+                self.assertTrue((out_d / sub).is_dir())
+
+    def test_v0320_human_aligner_elo_active_learning_and_self_evolution(self) -> None:
+        """v0.32.0: Bradley-Terry Elo, SRCC/KTAU, CV promotion gate, persistent bank, active picker & regional blind."""
+        from vc_eval.blind_web import analyze_blind_responses, export_blind_web_bundle
+        from vc_eval.human_aligner import (
+            evolve_alignment_profile,
+            fit_bradley_terry_elo,
+            load_evolution_history,
+            load_vote_bank,
+            suggest_active_blind_pairs,
+        )
+
+        # Construct 4 clear samples & synthetic blind votes aligning closely with naturalness+stability
+        s1 = compute_scores(_make_sample("ModelA", 4.3, 0.0), self.cfg)
+        s2 = compute_scores(_make_sample("ModelB", 3.7, 0.02), self.cfg)
+        s3 = compute_scores(_make_sample("ModelC", 3.1, 0.06), self.cfg)
+        s4 = compute_scores(_make_sample("ModelD", 2.4, 0.12), self.cfg)
+        recs = []
+        for idx, r in enumerate((s1, s2, s3, s4)):
+            rec = {"name": r.name, "path": r.path, "total_score": r.total_score, "dsp_metallic_harshness_index": idx * 25.0}
+            rec.update({f"dim_{k}": v for k, v in r.dim_scores.items()})
+            rec.update({f"eng_{k}": v for k, v in r.engine_scores.items()})
+            recs.append(rec)
+
+        votes = [
+            ("ModelA", "ModelB", "A"),
+            ("ModelA", "ModelC", "A"),
+            ("ModelA", "ModelD", "A"),
+            ("ModelB", "ModelC", "A"),
+            ("ModelB", "ModelD", "A"),
+            ("ModelC", "ModelD", "A"),
+        ]
+        bt = fit_bradley_terry_elo(votes, n_bootstrap=40)
+        self.assertEqual([x["name"] for x in bt["elo_ranking"]], ["ModelA", "ModelB", "ModelC", "ModelD"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            bank_p = td / "vote_bank.json"
+            log_p = td / "evo_log.json"
+            ev = evolve_alignment_profile(
+                recs,
+                votes,
+                self.cfg,
+                region="us_eu",
+                persist=True,
+                vote_bank_path=bank_p,
+                evolution_log_path=log_p,
+            )
+            self.assertGreaterEqual(ev["srcc_after"], 0.90)
+            self.assertGreaterEqual(ev["cv_after_acc"], 80.0)
+            self.assertEqual(len(load_vote_bank(bank_p)), 6)
+            self.assertEqual(len(load_evolution_history(log_p)), 1)
+
+            # Active disagreement picker excludes voted pairs & returns informative remaining or handles all-voted cleanly
+            picks_all = suggest_active_blind_pairs(recs, existing_votes=votes[:2], top_k=4)
+            self.assertGreaterEqual(len(picks_all), 2)
+
+            # Regional blind web analysis with multiple participant languages
+            sys_a = td / "OurVC"
+            sys_b = td / "CompVC"
+            sys_a.mkdir()
+            sys_b.mkdir()
+            sr = 24000
+            t = np.arange(sr, dtype=np.float32) / sr
+            for i in range(4):
+                sf.write(sys_a / f"clip_{i}.wav", 0.25 * np.sin(2 * np.pi * 220 * t), sr, subtype="PCM_16")
+                sf.write(sys_b / f"clip_{i}.wav", 0.25 * np.sin(2 * np.pi * 180 * t), sr, subtype="PCM_16")
+            bundle = export_blind_web_bundle([("OurVC", str(sys_a)), ("CompVC", str(sys_b))], td / "web", max_pairs=4)
+            key_obj = json.loads(Path(bundle["answer_key_json"]).read_text(encoding="utf-8"))
+            resp_dir = td / "resps"
+            resp_dir.mkdir()
+            for r_i, ui_l in enumerate(("ja", "ja", "en", "en")):
+                ans = []
+                for tr_item in key_obj["trials"]:
+                    vote_val = tr_item["expected"] if tr_item.get("is_anchor") else "A"
+                    ans.append({"trial_id": tr_item["trial_id"], "vote": vote_val, "swapped": False})
+                (resp_dir / f"r_{r_i}.json").write_text(json.dumps({"ui_language": ui_l, "answers": ans}), encoding="utf-8")
+            ana = analyze_blind_responses(bundle["answer_key_json"], resp_dir, out_dir=td / "ana")
+            self.assertTrue(ana["elo_ranking"])
+            self.assertIn("ja", ana["per_language_summaries"])
+            self.assertIn("ja", ana["regional_calibrate_csvs"])
+
+    def test_v0320_badcase_html_batch_pareto_trend_and_ci_gate(self) -> None:
+        """v0.32.0: Badcase Auto-Miner, HTML battle report, Batch matrix+Pareto, History trend, CI gate & 4-lang GUI."""
+        import copy
+        import subprocess
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        from vc_eval.badcase_miner import export_badcase_bundle
+        from vc_eval.batch_analytics import build_batch_analytics, export_batch_analytics_files
+        from vc_eval.history import build_history_trend_series, evaluate_regression_gate
+        from vc_eval.html_report import build_interactive_html_report
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            sr = 16000
+            t = np.arange(sr * 3, dtype=np.float32) / float(sr)
+            wav = (0.25 * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
+
+            src_p = td / "src.wav"
+            d_our = td / "OurVC"
+            d_comp = td / "CompVC"
+            d_our.mkdir()
+            d_comp.mkdir()
+            sf.write(src_p, wav, sr, subtype="PCM_16")
+            sf.write(d_our / "en_01_M_S1.wav", wav, sr, subtype="PCM_16")
+            sf.write(d_our / "en_02_F_S2.wav", wav, sr, subtype="PCM_16")
+            sf.write(d_comp / "en_01_M_S1.wav", wav, sr, subtype="PCM_16")
+            sf.write(d_comp / "en_02_F_S2.wav", wav, sr, subtype="PCM_16")
+            (d_our / "capture_summary.json").write_text(
+                json.dumps({"avg_latency_ms": 42.0, "latency_grade": "S", "process_perf": {"cpu_avg_pct": 11.5}}),
+                encoding="utf-8",
+            )
+            (d_comp / "capture_summary.json").write_text(
+                json.dumps({"avg_latency_ms": 88.0, "latency_grade": "A", "process_perf": {"cpu_avg_pct": 22.0}}),
+                encoding="utf-8",
+            )
+
+            r_src = compute_scores(_make_sample("Source", 4.4, 0.0, is_source=True), self.cfg)
+            r_src.path = str(src_p)
+            r1 = compute_scores(_make_sample("OurVC/en_01_M_S1.wav", 4.1, 0.01), self.cfg)
+            r1.group = "OurVC"
+            r1.path = str(d_our / "en_01_M_S1.wav")
+            r2 = compute_scores(_make_sample("OurVC/en_02_F_S2.wav", 3.8, 0.02), self.cfg)
+            r2.group = "OurVC"
+            r2.path = str(d_our / "en_02_F_S2.wav")
+            r3 = compute_scores(_make_sample("CompVC/en_01_M_S1.wav", 3.2, 0.08), self.cfg)
+            r3.group = "CompVC"
+            r3.path = str(d_comp / "en_01_M_S1.wav")
+            r4 = compute_scores(_make_sample("CompVC/en_02_F_S2.wav", 2.9, 0.12), self.cfg)
+            r4.group = "CompVC"
+            r4.path = str(d_comp / "en_02_F_S2.wav")
+
+            # 1. Badcase Auto-Miner
+            bc = export_badcase_bundle([r_src, r1, r3], td / "badcases", top_k=2)
+            self.assertGreaterEqual(bc["exported_count"], 2)
+            self.assertTrue(Path(bc["manifest_json"]).is_file())
+            self.assertTrue(Path(bc["readme_md"]).is_file())
+
+            # 2. Batch Analytics + Pareto Frontier
+            analytics = build_batch_analytics([r1, r2, r3, r4], system_dirs={"OurVC": str(d_our), "CompVC": str(d_comp)})
+            self.assertIn("S1", analytics["condition_matrix"])
+            self.assertIn("en", analytics["language_matrix"])
+            self.assertTrue(analytics["system_summary"][0]["is_pareto"])
+            an_files = export_batch_analytics_files(analytics, td / "an", prefix="t")
+            self.assertTrue(Path(an_files["breakdown_csv"]).is_file())
+
+            # 3. Single-File Interactive HTML Battle Report (with embedded audio + SVG radar)
+            html_str = build_interactive_html_report([r_src, r1, r3], self.cfg, batch_analytics=analytics, embed_audio=True)
+            self.assertIn("<svg", html_str)
+            self.assertIn("data:audio/", html_str)
+            self.assertIn("seekPlay", html_str)
+
+            # 4. CI Regression Gate PASS vs FAIL
+            base_doc = copy.deepcopy(analytics)
+            cur_good = copy.deepcopy(analytics)
+            cur_bad = copy.deepcopy(analytics)
+            cur_bad["system_summary"][0]["total_score"] -= 0.25
+            self.assertTrue(evaluate_regression_gate(base_doc, cur_good, max_drop=0.05)["passed"])
+            self.assertFalse(evaluate_regression_gate(base_doc, cur_bad, max_drop=0.05)["passed"])
+
+            # 5. History trend series builder (list_history() is newest-first -> reversed chronologically)
+            trend = build_history_trend_series([
+                {"run_id": "", "timestamp": "2026-12-08T11:00:00", "label": "v2", "best_name": "OurVC", "best_score": 3.9},
+                {"run_id": "", "timestamp": "2026-12-08T10:00:00", "label": "v1", "best_name": "OurVC", "best_score": 3.5},
+            ])
+            self.assertEqual(len(trend), 2)
+            self.assertEqual(trend[1]["total_score"], 3.9)
+
+            # 6. Full GUI render across v0.32.0 Batch / History / Wizard / Compare widgets
+            app = QApplication.instance() or QApplication([])
+            prev_ui = get_ui_language()
+            try:
+                set_ui_language("en")
+                win = gui_mod.VCEvalMainWindow(copy.deepcopy(self.cfg), initial_page=1)
+                win.resize(1340, 820)
+                win.show()
+                app.processEvents()
+                win.tab_batch._populate_matrix_tab(analytics)
+                win.tab_batch._render_pareto_tab(analytics)
+                self.assertEqual(win.tab_batch.res_tabs.count(), 3)
+                win.tab_wizard.cmb_syn_mode.setCurrentIndex(1)
+                self.assertEqual(win.tab_wizard.cmb_syn_mode.currentData(), "extended")
                 win.player_bar.stop()
                 win.close()
             finally:

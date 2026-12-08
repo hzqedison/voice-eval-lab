@@ -12,7 +12,8 @@ from rich.console import Console
 from rich.table import Table
 
 from .diagnostics_ai import build_ai_debug_markdown, build_ai_debug_payload
-from .i18n import resolve_speech_language
+from .html_report import build_interactive_html_report
+from .i18n import get_ui_language, localize_diagnostics, resolve_speech_language, tr
 from .scoring import GROUP_META, SampleEvalResult, compare_pair, generate_plain_summary
 
 
@@ -25,27 +26,32 @@ def _fmt(v: Any, digits: int = 3) -> str:
 
 
 def print_console_summary(results: List[SampleEvalResult], cfg: dict) -> None:
+    from .engines import get_all_plugins
+
     console = Console()
+    is_zh = get_ui_language() == "zh"
     src_rows = [r for r in results if r.is_source]
     vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
     summary = generate_plain_summary(results, cfg)
+    n_plugins = len(get_all_plugins())
 
-    console.print(f"\n[bold green]结论：{summary['headline']}[/bold green]")
+    console.print(f"\n[bold green]{'结论' if is_zh else 'Verdict'}: {summary['headline']}[/bold green]")
     for b in summary.get("bullets", []):
         console.print(f"  • {b}")
 
-    t = Table(title="8 引擎客观标准化测评汇总（100% 确定性）", show_lines=True)
-    t.add_column("排名", justify="center", style="bold cyan")
-    t.add_column("样本", style="bold")
-    t.add_column("自然度与听感", justify="right")
-    t.add_column("声学与抗噪", justify="right")
-    t.add_column("清晰不吞字", justify="right")
-    t.add_column("稳定/去原声/韵律", justify="right")
-    t.add_column("综合总分", justify="right", style="bold green")
+    t_title = f"{n_plugins} {'引擎客观标准化测评汇总（100% 确定性）' if is_zh else 'Engine Objective Benchmark Summary (Deterministic)'}"
+    t = Table(title=t_title, show_lines=True)
+    t.add_column("排名" if is_zh else "Rank", justify="center", style="bold cyan")
+    t.add_column("样本" if is_zh else "Sample", style="bold")
+    t.add_column(tr("grp.naturalness"), justify="right")
+    t.add_column(tr("grp.acoustic"), justify="right")
+    t.add_column(tr("grp.intelligibility"), justify="right")
+    t.add_column(tr("grp.stability"), justify="right")
+    t.add_column("综合总分" if is_zh else "Total", justify="right", style="bold green")
 
     for r in src_rows:
         t.add_row(
-            "原声",
+            tr("diag.src_badge"),
             r.name,
             _fmt(r.dim_scores.get("naturalness")),
             _fmt(r.dim_scores.get("acoustic")),
@@ -67,12 +73,12 @@ def print_console_summary(results: List[SampleEvalResult], cfg: dict) -> None:
 
     if len(vc_ranked) == 2:
         rows = compare_pair(vc_ranked[0], vc_ranked[1], cfg)
-        pt = Table(title=f"A/B 胜负矩阵（{vc_ranked[0].name} vs {vc_ranked[1].name}）", show_lines=True)
-        pt.add_column("能力维度", style="bold")
+        pt = Table(title=f"A/B Matrix ({vc_ranked[0].name} vs {vc_ranked[1].name})", show_lines=True)
+        pt.add_column(tr("cmp.ab_headers").split("|")[0], style="bold")
         pt.add_column(vc_ranked[0].name, justify="right")
         pt.add_column(vc_ranked[1].name, justify="right")
-        pt.add_column("差值", justify="right")
-        pt.add_column("判定", justify="center", style="bold yellow")
+        pt.add_column("差值" if is_zh else "Delta", justify="right")
+        pt.add_column("判定" if is_zh else "Winner", justify="center", style="bold yellow")
         for row in rows:
             diff_str = f"{row['diff']:+.4f}" if row["diff"] is not None else "N/A"
             pt.add_row(row["dim"], _fmt(row["a"]), _fmt(row["b"]), diff_str, row["winner"])
@@ -84,27 +90,38 @@ def build_markdown_report(
     cfg: dict,
     ref_text: str | None = None,
     source_path: str | None = None,
-    title: str = "实时变声 8 引擎客观标准化测评报告",
+    title: str | None = None,
 ) -> str:
     from .engines import get_all_plugins, get_score_columns
 
+    is_zh = get_ui_language() == "zh"
+    plugins = get_all_plugins()
+    n_plugins = len(plugins)
+    eff_title = title or (
+        f"实时变声 {n_plugins} 引擎客观标准化测评报告" if is_zh else f"Voice Eval Lab {n_plugins}-Engine Objective Benchmark Report"
+    )
     src_rows = [r for r in results if r.is_source]
     vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
     summary = generate_plain_summary(results, cfg)
     w = cfg.get("weights", {})
     lang = resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto")))
-    mode_str = "模式一：原声基准 vs 多变声对比" if (source_path or src_rows) else "模式二：多变声直接 PK"
-    eng_names = " + ".join(p.spec.name for p in get_all_plugins())
+    voip = str(cfg.get("runtime", {}).get("voip_profile", "none"))
+    if is_zh:
+        mode_str = "模式一：原声基准 vs 多变声对比" if (source_path or src_rows) else "模式二：多变声直接 PK"
+        eng_names = " + ".join(p.spec.name for p in plugins)
+    else:
+        mode_str = "Mode 1: Source Reference vs Converted Samples" if (source_path or src_rows) else "Mode 2: Direct A/B Comparison"
+        eng_names = " + ".join(p.spec.key for p in plugins)
 
     lines: List[str] = [
-        f"# {title}",
+        f"# {eff_title}",
         "",
-        f"- **生成时间**：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        f"- **对比模式**：{mode_str} · **测评语种**：`{lang}`",
-        f"- **已注册评测引擎**：{eng_names}",
-        f"- **参考文本**：{'已提供（精确 CER/WER 吞字漏词模式）' if ref_text else '未提供（信号清晰度模式 + 自动转写对照）'}",
+        f"- **{'生成时间' if is_zh else 'Generated'}**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"- **{'对比模式' if is_zh else 'Mode'}**: {mode_str} · **{'测评语种' if is_zh else 'Language'}**: `{lang}` · **VoIP**: `{voip}`",
+        f"- **{'已注册评测引擎' if is_zh else 'Registered Engines'} ({n_plugins})**: {eng_names}",
+        f"- **{'参考文本' if is_zh else 'Reference Text'}**: {'Yes' if ref_text else 'Auto ASR / Signal clarity'}",
         "",
-        "## 一、一句话结论（易懂摘要）",
+        "## " + ("一、一句话结论（易懂摘要）" if is_zh else "1. Executive Verdict"),
         "",
         f"> **{summary['headline']}**",
         "",
@@ -114,14 +131,14 @@ def build_markdown_report(
 
     lines += [
         "",
-        "## 二、4 大能力组综合排名（满分 5.0）",
+        "## " + ("二、4 大能力组综合排名（满分 5.0）" if is_zh else "2. 4-Group Composite Ranking (out of 5.0)"),
         "",
-        f"| 排名 | 样本名称 | 自然度与听感 ({int(w.get('naturalness',0.30)*100)}%) | 声学与抗噪 ({int(w.get('acoustic',0.30)*100)}%) | 清晰不吞字 ({int(w.get('intelligibility',0.20)*100)}%) | 稳定/去原声/韵律 ({int(w.get('stability',0.20)*100)}%) | **综合技术总分** |",
+        f"| {'排名' if is_zh else 'Rank'} | {'样本名称' if is_zh else 'Sample'} | {tr('grp.naturalness')} ({int(w.get('naturalness',0.30)*100)}%) | {tr('grp.acoustic')} ({int(w.get('acoustic',0.30)*100)}%) | {tr('grp.intelligibility')} ({int(w.get('intelligibility',0.20)*100)}%) | {tr('grp.stability')} ({int(w.get('stability',0.20)*100)}%) | **{'综合总分' if is_zh else 'Total Score'}** |",
         "| :---: | :--- | :---: | :---: | :---: | :---: | :---: |",
     ]
     for r in src_rows:
         lines.append(
-            f"| 原声基准 | **{r.name}** | {_fmt(r.dim_scores.get('naturalness'))} | "
+            f"| {tr('diag.src_badge')} | **{r.name}** | {_fmt(r.dim_scores.get('naturalness'))} | "
             f"{_fmt(r.dim_scores.get('acoustic'))} | {_fmt(r.dim_scores.get('intelligibility'))} | "
             f"{_fmt(r.dim_scores.get('stability'))} | **{_fmt(r.total_score, 4)}** |"
         )
@@ -136,9 +153,9 @@ def build_markdown_report(
         rows = compare_pair(vc_ranked[0], vc_ranked[1], cfg)
         lines += [
             "",
-            f"## 三、A/B 胜负矩阵（{vc_ranked[0].name} vs {vc_ranked[1].name}）",
+            f"## {'三、A/B 胜负矩阵' if is_zh else '3. Pairwise A/B Matrix'} ({vc_ranked[0].name} vs {vc_ranked[1].name})",
             "",
-            f"| 能力维度 | {vc_ranked[0].name} | {vc_ranked[1].name} | 差值 | 客观判定 |",
+            f"| Dimension | {vc_ranked[0].name} | {vc_ranked[1].name} | Delta | Verdict |",
             "| :--- | :---: | :---: | :---: | :---: |",
         ]
         for row in rows:
@@ -148,9 +165,9 @@ def build_markdown_report(
     cols = get_score_columns()
     lines += [
         "",
-        f"## 四、{len(get_all_plugins())} 大开源引擎归一化得分全景（各自折算 1~5 分）",
+        f"## {'四、开源引擎归一化得分全景' if is_zh else '4. Per-Engine Normalized Scores'} ({n_plugins} Engines)",
         "",
-        "| 样本 | " + " | ".join(c.header for c in cols) + " |",
+        "| Sample | " + " | ".join(c.header for c in cols) + " |",
         "| :--- | " + " | ".join(":---:" for _ in cols) + " |",
     ]
     for r in src_rows + vc_ranked:
@@ -159,40 +176,44 @@ def build_markdown_report(
 
     lines += [
         "",
-        "## 五、底层原始客观指标明细（100% 确定性零漂移）",
+        "## " + ("五、底层原始客观与声学故障指标明细" if is_zh else "5. Raw Objective & Defect Telemetry"),
         "",
-        "| 样本 | 时长(s) | UTMOSv2 | NISQA_TTS | AES_PQ | AES_CE | NISQA_MOS | NISQA_COL | NISQA_NOI | DNS_OVR | SQUIM_PESQ | SQUIM_STOI | CER(%) | 原声相似度 | 段内一致性 | F0韵律 |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| Sample | Dur(s) | UTMOSv2 | DistillMOS | DNSMOSPro | NISQA | DNS_OVR | SQUIM_STOI | WER/CER | SrcSim | MetalIdx | F0Glitch | Clicks |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for r in src_rows + vc_ranked:
         m = r.raw_metrics
-        cer_s = f"{m['asr_cer']*100:.2f}%" if m.get("asr_cer") is not None else "N/A"
+        dsp = r.dsp or {}
+        err = m.get("asr_cer") if m.get("asr_cer") is not None else m.get("whisper_err")
+        err_s = f"{float(err)*100:.2f}%" if err is not None else "N/A"
         lines.append(
-            f"| {r.name} | {r.dsp.get('duration_sec', 'N/A')} | {_fmt(m.get('utmosv2_mos'),4)} | "
-            f"{_fmt(m.get('nisqa_tts_mos'),4)} | {_fmt(m.get('aes_pq'),3)} | {_fmt(m.get('aes_ce'),3)} | "
-            f"{_fmt(m.get('nisqa_mos'),3)} | {_fmt(m.get('nisqa_col'),3)} | {_fmt(m.get('nisqa_noi'),3)} | "
-            f"{_fmt(m.get('dns_ovr'),3)} | {_fmt(m.get('squim_pesq'),3)} | {_fmt(m.get('squim_stoi'),3)} | "
-            f"{cer_s} | {_fmt(m.get('src_speaker_sim'),3)} | {_fmt(m.get('timbre_consistency_mean'),3)} | {_fmt(m.get('prosody_f0_corr'),3)} |"
+            f"| {r.name} | {dsp.get('duration_sec', 'N/A')} | {_fmt(m.get('utmosv2_mos'),3)} | "
+            f"{_fmt(m.get('distillmos_mos'),3)} | {_fmt(m.get('dnsmos_pro_mos'),3)} | "
+            f"{_fmt(m.get('nisqa_mos'),3)} | {_fmt(m.get('dns_ovr'),3)} | {_fmt(m.get('squim_stoi'),3)} | "
+            f"{err_s} | {_fmt(m.get('src_speaker_sim'),3)} | {_fmt(dsp.get('metallic_harshness_index'),1)} | "
+            f"{dsp.get('pitch_glitch_count', 0)} | {dsp.get('chunk_click_count', 0)} |"
         )
 
-    lines += ["", "## 六、逐样本诊断与 ASR 吞字核查", ""]
+    lines += ["", "## " + ("六、逐样本诊断与 ASR 吞字核查" if is_zh else "6. Per-Sample Diagnostics & ASR Diff"), ""]
     for r in src_rows + vc_ranked:
-        tag = "【原声基准】" if r.is_source else ""
-        lines.append(f"### {tag}{r.name}（综合总分 `{r.total_score:.4f}`）")
+        tag = f"[{tr('diag.src_badge')}] " if r.is_source else ""
+        dsp = r.dsp or {}
+        lines.append(f"### {tag}{r.name} (`{r.total_score:.4f}` · {r.grade})")
         lines.append(
-            f"- **基础声学**：原采样率 `{r.dsp.get('orig_sr')} Hz`，时长 `{r.dsp.get('duration_sec')} s`，"
-            f"RMS `{r.dsp.get('rms_db')} dBFS`，底噪 `{r.dsp.get('noise_floor_db')} dBFS`"
+            f"- **DSP**: `orig_sr={dsp.get('orig_sr')} Hz`, `dur={dsp.get('duration_sec')}s`, "
+            f"`RMS={dsp.get('rms_db')} dBFS`, `F0_med={dsp.get('f0_median_hz', 0)} Hz`, "
+            f"`Metal={dsp.get('metallic_harshness_index', 0)}`, `FormantCoherence={dsp.get('formant_coherence_score', '-')}`"
         )
         if r.asr_text:
-            lines.append(f"- **ASR 转写**：`{r.asr_text}`")
+            lines.append(f"- **ASR**: `{r.asr_text}`")
         if r.asr_diff:
-            lines.append(f"- **逐字吞错明细**：{' ； '.join(r.asr_diff)}")
+            lines.append(f"- **ASR Diff**: {' ; '.join(r.asr_diff)}")
         if r.diagnostics:
-            lines.append("- **自动检出问题**：")
-            for d in r.diagnostics:
+            lines.append(f"- **{'自动检出问题' if is_zh else 'Diagnostic Alerts'}**:")
+            for d in localize_diagnostics(r.diagnostics):
                 lines.append(f"  - {d}")
         else:
-            lines.append("- **自动检出问题**：未触发告警。")
+            lines.append(f"- **{'自动检出问题' if is_zh else 'Diagnostic Alerts'}**: None")
         lines.append("")
 
     return "\n".join(lines)
@@ -205,9 +226,11 @@ def export_artifacts(
     prefix: str = "vc_eval_report",
     ref_text: str | None = None,
     source_path: str | None = None,
+    batch_analytics: Dict[str, Any] | None = None,
 ) -> Dict[str, str]:
     os.makedirs(out_dir, exist_ok=True)
     md_path = os.path.join(out_dir, f"{prefix}.md")
+    html_path = os.path.join(out_dir, f"{prefix}.html")
     ai_md_path = os.path.join(out_dir, f"{prefix}_ai_debug.md")
     ai_json_path = os.path.join(out_dir, f"{prefix}_ai_debug.json")
     json_path = os.path.join(out_dir, f"{prefix}.json")
@@ -217,6 +240,16 @@ def export_artifacts(
     md = build_markdown_report(results, cfg, ref_text=ref_text, source_path=source_path)
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md)
+
+    html_doc = build_interactive_html_report(
+        results,
+        cfg,
+        ref_text=ref_text,
+        source_path=source_path,
+        batch_analytics=batch_analytics,
+    )
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(html_doc)
 
     ai_md = build_ai_debug_markdown(results, cfg, ref_text=ref_text, source_path=source_path)
     with open(ai_md_path, "w", encoding="utf-8") as f:
@@ -261,6 +294,7 @@ def export_artifacts(
 
     return {
         "md": md_path,
+        "html": html_path,
         "ai_debug_md": ai_md_path,
         "ai_debug_json": ai_json_path,
         "json": json_path,

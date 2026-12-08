@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from calibrate import fit_weights_from_votes
 from ..engine import ROOT_DIR
+from ..human_aligner import suggest_active_blind_pairs
 from ..i18n import tr
 from ..scoring import SampleEvalResult
 from .widgets import AUDIO_EXTS, HoverGuideButton
@@ -145,10 +146,14 @@ class BlindCalibrationTab(QWidget):
         btn_from_cmp.clicked.connect(self._load_from_compare)
         btn_from_dirs = QPushButton(tr("blind.btn_from_dirs"))
         btn_from_dirs.clicked.connect(self._load_from_two_dirs)
+        self.btn_active_pick = QPushButton(tr("blind.btn_active_pick"))
+        self.btn_active_pick.setObjectName("MiniBtn")
+        self.btn_active_pick.clicked.connect(self._load_active_disputed_pairs)
         self.btn_guide = HoverGuideButton("blind")
         tl.addWidget(lbl)
         tl.addWidget(btn_from_cmp)
         tl.addWidget(btn_from_dirs)
+        tl.addWidget(self.btn_active_pick)
         tl.addStretch(1)
         tl.addWidget(self.btn_guide)
         lay.addWidget(top)
@@ -261,6 +266,22 @@ class BlindCalibrationTab(QWidget):
         bot.addWidget(self.tbl_trials, 1)
         bot.addWidget(self.txt_cal, 1)
         lay.addLayout(bot, 1)
+
+    def _load_active_disputed_pairs(self) -> None:
+        if len(self.eval_cache) < 2:
+            QMessageBox.information(self, tr("blind.btn_active_pick"), tr("blind.active_none"))
+            return
+        voted_existing = [(t["left_path"], t["right_path"], t["vote"]) for t in self.trials if t.get("vote")]
+        picks = suggest_active_blind_pairs(list(self.eval_cache.values()), existing_votes=voted_existing, top_k=8)
+        if not picks:
+            QMessageBox.information(self, tr("blind.btn_active_pick"), tr("blind.active_none"))
+            return
+        pairs = [((pk["left_path"], pk["left_name"]), (pk["right_path"], pk["right_name"])) for pk in picks]
+        self._init_trials(pairs)
+        self.txt_cal.setHtml(
+            f"<p style='color:#137333;font-weight:600;'>{tr('blind.active_picked', n=len(pairs))}</p>"
+            + "".join(f"<div style='font-size:12px;color:#5F6368;'>• {pk['left_name']} vs {pk['right_name']} ({pk['reason']})</div>" for pk in picks)
+        )
 
     def _load_from_compare(self) -> None:
         items = self.get_compare_items_fn()
@@ -501,7 +522,13 @@ class BlindCalibrationTab(QWidget):
                 grp = winner_name.split("/")[0]
                 win_counts[grp] = win_counts.get(grp, 0) + 1
 
-        fit = fit_weights_from_votes(list(self.eval_cache.values()), votes_tuples, self.cfg)
+        fit = fit_weights_from_votes(
+            list(self.eval_cache.values()),
+            votes_tuples,
+            self.cfg,
+            region=str(self.get_language_fn() or "global"),
+            persist=True,
+        )
         self.last_fit = fit
         self.btn_apply.setEnabled(True)
 
@@ -548,11 +575,31 @@ class BlindCalibrationTab(QWidget):
                 + "</table>"
             )
 
+        elo_html = ""
+        if fit.get("elo_ranking"):
+            e_items = "".join(
+                f"<li><b>#{er['rank']} {er['name']}</b> — Elo {er['elo']:.1f} (CI [{er['ci_low']:.0f}, {er['ci_high']:.0f}] · Win {er['win_rate_pct']:.0f}%)</li>"
+                for er in fit["elo_ranking"][:8]
+            )
+            elo_html = f"<h3 style='color:#202124;'>{tr('blind.res_elo_hdr')}</h3><ul>{e_items}</ul>"
+
+        gate_str = "PASS" if fit.get("promoted") else "HOLD"
+        cv_line = tr(
+            "blind.res_cv_line",
+            cv_b=fit.get("cv_before_acc", fit["before_acc"]),
+            cv_a=fit.get("cv_after_acc", fit["after_acc"]),
+            sb=fit.get("srcc_before", 0.0),
+            sa=fit.get("srcc_after", 0.0),
+            ka=fit.get("ktau_after", 0.0),
+            gate=gate_str,
+        )
+
         html = (
             f"<h3 style='color:#202124;'>{tr('blind.res_h1', n=len(voted))}</h3><ul>{win_lines}</ul>"
+            f"{elo_html}"
             f"<h3 style='color:#202124;'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
             f"<h3 style='color:#202124;'>{tr('blind.res_h3')}</h3>"
-            f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}</p>"
+            f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}<br>{cv_line}</p>"
             f"<ul>{w_lines}</ul>{preview_html}"
         )
         self.txt_cal.setHtml(html)

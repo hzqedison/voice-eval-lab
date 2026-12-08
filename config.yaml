@@ -7,6 +7,8 @@ runtime:
   ui_language: auto       # auto (follow OS, fallback en) | en | zh | ja | ko
   language: auto          # auto (follow OS, fallback en) | zh | en | ru | pt | es | ja | ko | global
   content_type: speech    # Evaluation domain: speech (说话评测) | singing (歌声/翻唱评测)
+  voip_profile: none      # none | discord_32k | discord_64k | game_voip_24k | tiktok_live_48k
+  whisper_model: small    # small (fast default) | large-v3-turbo (high-accuracy multilingual)
   hf_mirror: auto         # auto（直连不通自动切国内 hf-mirror）| mirror | official
   serial_vram_safe: true  # 串行跑完每个开源引擎后立即释放 GPU/MPS 内存
   engines:
@@ -25,6 +27,9 @@ runtime:
     emotion: true         # 13. emotion2vec+（跨语种情感保留与情绪连贯度 · 防棒读）
     singmos: false        # 14. SingMOS-Pro（歌声专项自然度 · 切【唱歌评测】模式自动启用）
     sing_pitch: false     # 15. 歌声宽域音准（65-1100Hz 跑调/八度对齐/破音检测 · 切【唱歌评测】自动启用）
+    distillmos: false     # 16. 微软 DistillMOS（XLS-R 蒸馏跨语种 MOS · 切【旗舰全开】启用）
+    dnsmos_pro: false     # 17. DNSMOS Pro（概率高斯 MOS + 失真方差 · 切【旗舰全开】启用）
+    speech_bert: false    # 18. SpeechBERTScore（VERSA WavLM 隐层语义咬字 F1 · 切【旗舰全开】启用）
 
 # 4 大能力组综合权重（合计 1.00，避免同质化模型重复计票）
 weights:
@@ -41,14 +46,17 @@ sub_weights:
   g1_nisqa_tts: 0.19
   g1_audiobox: 0.19
   g1_authenticity: 0.06
+  g1_distillmos: 0.14
   g1_singmos: 0.42
   # G2 声学与抗噪组（3 方语言无关交叉印证）
   g2_nisqa: 0.40
   g2_dnsmos: 0.35
   g2_squim: 0.25
-  # G3 清晰度组（中文 CER / 海外 WER 惩罚系数）
+  g2_dnsmos_pro: 0.22
+  # G3 清晰度组（中文 CER / 海外 WER 惩罚系数 / 隐层 SpeechBERTScore）
   g3_asr: 1.0
   g3_whisper: 1.0
+  g3_speech_bert: 0.35
   cer_penalty_scale: 4.0
   # G4 稳定、去原声/目标匹配、韵律与情感保真
   g4_campp: 0.35

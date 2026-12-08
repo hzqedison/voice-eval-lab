@@ -171,6 +171,41 @@ def compute_scores(
     if not result.is_source and peak_chk is not None and float(peak_chk) > -0.5:
         diags.append("峰值逼近 0 dBFS 硬限幅临界，易产生毛刺与削波听感")
 
+    metal_idx = result.dsp.get("metallic_harshness_index")
+    buzz_idx = result.dsp.get("vocoder_buzz_index")
+    if not result.is_source and ((metal_idx is not None and float(metal_idx) >= 48.0) or (buzz_idx is not None and float(buzz_idx) >= 38.0)):
+        diags.append(
+            f"检测到机械金属感/电音嗡鸣 (金属指数 {float(metal_idx or 0):.1f} · 嗡鸣 {float(buzz_idx or 0):.1f}/100)"
+        )
+
+    pg_cnt = result.dsp.get("pitch_glitch_count")
+    pg_pct = result.dsp.get("pitch_glitch_pct")
+    if not result.is_source and ((pg_pct is not None and float(pg_pct) >= 2.5) or (pg_cnt is not None and int(pg_cnt) >= 3)):
+        diags.append(
+            f"检测到明显基频八度跳变/破音 (共 {int(pg_cnt or 0)} 处 · 占发声帧 {float(pg_pct or 0):.1f}%)"
+        )
+
+    f_issue = result.dsp.get("formant_issue")
+    if not result.is_source and f_issue == "pitch_only_shift":
+        diags.append(
+            f"跨性别变声共振峰未跟随基频上移 (F0 {float(result.dsp.get('f0_median_hz') or 0):.0f} Hz, 失配 {float(result.dsp.get('formant_f0_mismatch') or 0):+.2f}，易呈花栗鼠或掐嗓感)"
+        )
+    elif not result.is_source and f_issue == "formant_over_shifted":
+        diags.append(
+            f"共振峰过度上拉导致尖锐失真 (失配 {float(result.dsp.get('formant_f0_mismatch') or 0):+.2f})"
+        )
+    elif not result.is_source and f_issue == "male_chest_leak":
+        diags.append(
+            f"高音女声下残留男声胸腔低频底噪 (80–170 Hz 占 {float(result.dsp.get('chest_leak_pct') or 0):.1f}%)"
+        )
+
+    clk_cnt = result.dsp.get("chunk_click_count")
+    if not result.is_source and clk_cnt is not None and int(clk_cnt) >= 3:
+        diags.append(f"检测到流式分块拼接咔嗒爆音 (共 {int(clk_cnt)} 处)")
+
+    if not result.is_source and (result.dsp.get("vad_onset_clip_risk") or result.dsp.get("vad_tail_clip_risk")):
+        diags.append("存在 VAD 门限切头/截尾突变风险，检查起音与尾音保留窗口")
+
     for plugin in plugins:
         col_vals = plugin.normalize_scores(result, cfg)
         for col in plugin.spec.score_columns:
@@ -285,14 +320,34 @@ def compute_scores(
         if s_mos_min is not None and float(s_mos_min) < 2.0:
             sing_pen += min(0.35, (2.0 - float(s_mos_min)) * 0.35)
 
-    g1_pen = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + 0.50 * local_pen + 0.35 * sing_pen
-    g2_pen = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen
+    # Perceptual veto penalty for #1 human-veto artifacts (metallic ringing, vocoder buzz, pitch breaks, formant mismatch, chunk clicks)
+    metal_pen = 0.0
+    if not result.is_source:
+        if metal_idx is not None and float(metal_idx) >= 48.0:
+            metal_pen += min(0.50, (float(metal_idx) - 48.0) / 52.0 * 0.50)
+        if buzz_idx is not None and float(buzz_idx) >= 38.0:
+            metal_pen += min(0.60, (float(buzz_idx) - 38.0) / 62.0 * 0.60)
+    pitch_break_pen = (
+        min(0.40, (float(pg_pct) - 2.5) * 0.06)
+        if (not result.is_source and pg_pct is not None and float(pg_pct) > 2.5)
+        else 0.0
+    )
+    formant_pen = 0.22 if (not result.is_source and f_issue in ("pitch_only_shift", "formant_over_shifted", "male_chest_leak")) else 0.0
+    click_pen = (
+        min(0.30, max(0, int(clk_cnt) - 2) * 0.05)
+        if (not result.is_source and clk_cnt is not None and int(clk_cnt) >= 3)
+        else 0.0
+    )
+
+    g1_pen = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + 0.50 * local_pen + 0.35 * sing_pen + metal_pen + 0.55 * pitch_break_pen + formant_pen
+    g2_pen = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen + 0.45 * metal_pen + click_pen
+    g4_pen = sing_pen + 0.70 * pitch_break_pen + 0.80 * formant_pen
     if g1 is not None and g1_pen > 0.0:
         g1 = round(float(np.clip(g1 - g1_pen, 1.0, 5.0)), 4)
     if g2 is not None and g2_pen > 0.0:
         g2 = round(float(np.clip(g2 - g2_pen, 1.0, 5.0)), 4)
-    if g4 is not None and sing_pen > 0.0:
-        g4 = round(float(np.clip(g4 - sing_pen, 1.0, 5.0)), 4)
+    if g4 is not None and g4_pen > 0.0:
+        g4 = round(float(np.clip(g4 - g4_pen, 1.0, 5.0)), 4)
 
     result.dim_scores = {
         "naturalness": g1,
@@ -686,6 +741,61 @@ def build_actionable_recommendations(
                 "在高音换声区平滑 F0 中值滤波或减弱极高音共振峰扭曲，点击【秒级排障曲线】红叉试听破音位置。"
                 if is_zh
                 else "Smooth F0 octave transitions around high passaggi and audit red-× dips on Timeline Curves."
+            ),
+        })
+
+    # 9c. Metallic harshness, cross-gender formant, pitch glitch & chunk-click R&D actions
+    metal_i = float(dsp.get("metallic_harshness_index") or 0.0)
+    buzz_i = float(dsp.get("vocoder_buzz_index") or 0.0)
+    if not target.is_source and (metal_i >= 55.0 or buzz_i >= 55.0):
+        recs.append({
+            "severity": "high",
+            "tag": "高优必改" if is_zh else "HIGH PRIORITY",
+            "title": "消除机械金属音与声码器高频刺耳感" if is_zh else "Eliminate Metallic / Robotic Vocoder Harshness",
+            "evidence": (
+                f"金属刺耳 {metal_i:.1f}/100 · 电音嗡鸣 {buzz_i:.1f}/100"
+                if is_zh
+                else f"Metallic harshness {metal_i:.1f}/100 · Vocoder buzz {buzz_i:.1f}/100"
+            ),
+            "action": (
+                "检查声码器 2.4–6.5kHz 谐波相位重建、共振峰平滑度及非周期激励能量比例，避免窄带梳状共振。"
+                if is_zh
+                else "Inspect 2.4-6.5kHz vocoder phase reconstruction, aperiodic excitation ratio, and narrowband comb ringing."
+            ),
+        })
+
+    f_issue = str(dsp.get("formant_issue") or "none")
+    if not target.is_source and f_issue != "none":
+        recs.append({
+            "severity": "high",
+            "tag": "高优必改" if is_zh else "HIGH PRIORITY",
+            "title": "联动校准基频(F0)与共振峰(Formant)移调比例" if is_zh else "Align Formant Shift with Target Pitch Register",
+            "evidence": (
+                f"F0={float(dsp.get('f0_median_hz') or 0):.0f}Hz · F1/F2={float(dsp.get('f1_median_hz') or 0):.0f}/{float(dsp.get('f2_median_hz') or 0):.0f}Hz ({f_issue})"
+            ),
+            "action": (
+                "男变女等跨性别场景请同步上移共振峰缩放比例并压低 80–170Hz 胸腔底噪，消除掐嗓/花栗鼠感。"
+                if is_zh
+                else "Co-shift vocal-tract formant scaling with pitch shift and attenuate 80-170Hz chest residue for cross-gender conversion."
+            ),
+        })
+
+    pg_c = int(dsp.get("pitch_glitch_count") or 0)
+    clk_c = int(dsp.get("chunk_click_count") or 0)
+    if not target.is_source and (pg_c >= 3 or clk_c >= 3):
+        recs.append({
+            "severity": "high",
+            "tag": "高优必改" if is_zh else "HIGH PRIORITY",
+            "title": "修复八度跳频破音与流式分块咔嗒声" if is_zh else "Fix Pitch Octave Jumps & Streaming Chunk Clicks",
+            "evidence": (
+                f"八度破音 {pg_c} 处 · 分块爆音 {clk_c} 处"
+                if is_zh
+                else f"Pitch glitches {pg_c} · Chunk clicks {clk_c}"
+            ),
+            "action": (
+                "对实时 F0 增加 3–5 帧八度跳转抑制/中值平滑，并核查流式 inference chunk 重叠淡入淡出(SOLA/crossfade)。"
+                if is_zh
+                else "Add octave-jump smoothing to real-time F0 extraction and verify streaming SOLA/crossfade overlap buffers."
             ),
         })
 

@@ -5,23 +5,27 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List
 
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
-from ..history import build_cross_version_diff_md, delete_history_run, list_history, load_history_run
+from ..history import build_cross_version_diff_md, build_history_trend_series, delete_history_run, list_history, load_history_run
 from ..i18n import tr
 from .widgets import HoverGuideButton
 
@@ -90,11 +94,30 @@ class HistoryTab(QWidget):
             self.table.setColumnWidth(c, w)
         self.table.itemSelectionChanged.connect(self._on_select_single)
 
+        self.right_tabs = QTabWidget()
         self.viewer = QTextBrowser()
         self.viewer.setPlainText(tr("hist.viewer_idle"))
+        self.right_tabs.addTab(self.viewer, tr("hist.tab_detail"))
+
+        trend_box = QWidget()
+        tl = QVBoxLayout(trend_box)
+        tl.setContentsMargins(8, 8, 8, 8)
+        tl.setSpacing(6)
+        self.inp_trend_filter = QLineEdit()
+        self.inp_trend_filter.setPlaceholderText(tr("hist.trend_filter_ph"))
+        self.inp_trend_filter.textChanged.connect(lambda _s: self._render_trend_chart())
+        self.lbl_trend_empty = QLabel(tr("hist.trend_empty"))
+        self.lbl_trend_empty.setObjectName("SubHint")
+        self.trend_fig = Figure(figsize=(6.4, 3.6), dpi=100)
+        self.trend_canvas = FigureCanvasQTAgg(self.trend_fig)
+        self.trend_canvas.setMinimumHeight(230)
+        tl.addWidget(self.inp_trend_filter)
+        tl.addWidget(self.lbl_trend_empty)
+        tl.addWidget(self.trend_canvas, 1)
+        self.right_tabs.addTab(trend_box, tr("hist.tab_trend"))
 
         splitter.addWidget(self.table)
-        splitter.addWidget(self.viewer)
+        splitter.addWidget(self.right_tabs)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         lay.addWidget(splitter, 1)
@@ -119,6 +142,48 @@ class HistoryTab(QWidget):
                 if c in (1, 3, 4):
                     it.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(i, c, it)
+        self._render_trend_chart()
+
+    def _render_trend_chart(self) -> None:
+        if not hasattr(self, "trend_fig"):
+            return
+        self.trend_fig.clear()
+        ax = self.trend_fig.add_subplot(111)
+        flt = self.inp_trend_filter.text() if hasattr(self, "inp_trend_filter") else ""
+        pts = build_history_trend_series(self._entries, limit=25, name_filter=flt)
+        if len(pts) < 2:
+            self.lbl_trend_empty.setVisible(True)
+            self.trend_canvas.draw_idle()
+            return
+        self.lbl_trend_empty.setVisible(False)
+        xs = list(range(len(pts)))
+        ax.plot(xs, [p["total_score"] for p in pts], marker="o", linewidth=2.2, color="#1A73E8", label="Total")
+        for dim, col_hex, lbl in (
+            ("naturalness", "#0F9D58", "Nat"),
+            ("acoustic", "#F4B400", "Aco"),
+            ("intelligibility", "#9334E6", "Intg"),
+            ("stability", "#EA4335", "Stab"),
+        ):
+            vals = [p.get(dim) for p in pts]
+            if any(v is not None for v in vals):
+                ax.plot(
+                    [x for x, v in zip(xs, vals) if v is not None],
+                    [float(v) for v in vals if v is not None],
+                    linestyle="--",
+                    marker=".",
+                    alpha=0.82,
+                    color=col_hex,
+                    label=lbl,
+                )
+        ax.set_xticks(xs)
+        ax.set_xticklabels([p["run_id"].replace("run_", "")[-6:] for p in pts], rotation=28, fontsize=8)
+        ax.set_ylim(1.0, 5.05)
+        ax.set_ylabel("Score (1-5)")
+        ax.set_title("Cross-Version Evaluation Trend")
+        ax.grid(True, linestyle=":", alpha=0.45)
+        ax.legend(loc="lower right", fontsize=8, ncol=3)
+        self.trend_fig.tight_layout()
+        self.trend_canvas.draw_idle()
 
     def _selected_run_ids(self) -> List[str]:
         rows = sorted({idx.row() for idx in self.table.selectedIndexes()})

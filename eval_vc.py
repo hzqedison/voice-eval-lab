@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -14,9 +15,14 @@ from vc_eval.net_env import configure_local_model_cache
 
 configure_local_model_cache()
 from vc_eval.audio_io import AUDIO_EXTS
+from vc_eval.badcase_miner import export_badcase_bundle
+from vc_eval.batch_analytics import build_batch_analytics, export_batch_analytics_files
 from vc_eval.engine import SerialMultiEngineEvaluator
-from vc_eval.engines import LANGUAGE_PROFILES
+from vc_eval.engines import LANGUAGE_PROFILES, get_default_engines_for_language
+from vc_eval.history import evaluate_regression_gate
+from vc_eval.i18n import resolve_speech_language
 from vc_eval.report import export_artifacts, print_console_summary
+from vc_eval.voip_sim import VOIP_PROFILES
 
 ROOT_DIR = Path(__file__).resolve().parent
 
@@ -38,6 +44,41 @@ def _load_texts_file(path: str) -> Dict[str, str]:
     return mapping
 
 
+def _selected_engines_from_preset(preset: Optional[str], cfg: dict) -> Optional[Dict[str, bool]]:
+    if not preset:
+        return None
+    rt = cfg.get("runtime", {})
+    lang = resolve_speech_language(str(rt.get("language", "auto")))
+    ctype = str(rt.get("content_type", "speech"))
+    return get_default_engines_for_language(lang, preset=preset, content_type=ctype)
+
+
+def _post_eval_actions(args: argparse.Namespace, results, out_files: dict, analytics: Optional[dict] = None) -> None:
+    if getattr(args, "export_badcases", False):
+        bc_dir = Path(args.out_dir) / f"{args.prefix}_badcases"
+        bc_res = export_badcase_bundle(results, bc_dir, top_k=int(getattr(args, "badcase_topk", 5)))
+        print(f"Badcases exported ({bc_res['exported_count']} slices): {bc_res['readme_md']}")
+
+    baseline_path = getattr(args, "baseline", None)
+    if baseline_path:
+        base_doc = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
+        curr_doc = analytics if analytics is not None else json.loads(Path(out_files["ai_debug_json"]).read_text(encoding="utf-8"))
+        gate = evaluate_regression_gate(
+            baseline=base_doc,
+            current=curr_doc,
+            max_drop=float(getattr(args, "max_drop", 0.05)),
+            max_dim_drop=float(getattr(args, "max_dim_drop", 0.08)),
+            max_latency_ms=getattr(args, "max_latency_ms", None),
+            target_system=getattr(args, "target_system", None),
+        )
+        gate_path = Path(args.out_dir) / f"{args.prefix}_gate.json"
+        gate_path.write_text(json.dumps(gate, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("\n" + gate["summary_md"])
+        print(f"Gate report: {gate_path}")
+        if not gate["passed"]:
+            raise SystemExit(2)
+
+
 def run_compare(args: argparse.Namespace, cfg: dict) -> None:
     names = args.names or [Path(f).stem for f in args.files]
     if len(names) != len(args.files):
@@ -57,7 +98,8 @@ def run_compare(args: argparse.Namespace, cfg: dict) -> None:
         for f, n in zip(args.files, names)
     ]
 
-    evaluator = SerialMultiEngineEvaluator(cfg, language=cfg.get("runtime", {}).get("language", "zh"))
+    sel_eng = _selected_engines_from_preset(getattr(args, "preset", None), cfg)
+    evaluator = SerialMultiEngineEvaluator(cfg, selected_engines=sel_eng, language=cfg.get("runtime", {}).get("language", "zh"))
     results = evaluator.evaluate_items(items, include_source_baseline=bool(args.source))
     print_console_summary(results, cfg)
 
@@ -72,7 +114,8 @@ def run_compare(args: argparse.Namespace, cfg: dict) -> None:
     print("\n已导出报告文件:")
     for k, v in out_files.items():
         if v:
-            print(f"  - {k.upper():4s}: {v}")
+            print(f"  - {k.upper():12s}: {v}")
+    _post_eval_actions(args, results, out_files, analytics=None)
 
 
 def run_batch(args: argparse.Namespace, cfg: dict) -> None:
@@ -88,7 +131,7 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
 
     source_map: Dict[str, str] = {}
     if args.source_dir:
-        for f in Path(args.source_dir).iterdir():
+        for f in Path(args.source_dir).rglob("*"):
             if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
                 source_map[f.stem] = str(f.resolve())
                 source_map[f.name] = str(f.resolve())
@@ -97,17 +140,18 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
 
     items: List[Dict[str, Optional[str]]] = []
     for sys_name, folder in sys_dirs.items():
-        for f in sorted(folder.iterdir()):
+        for f in sorted(folder.rglob("*")):
             if not f.is_file() or f.suffix.lower() not in AUDIO_EXTS:
                 continue
+            rel = str(f.relative_to(folder)).replace("\\", "/")
             items.append(
                 {
                     "path": str(f.resolve()),
-                    "name": f"{sys_name}/{f.name}",
+                    "name": f"{sys_name}/{rel}",
                     "group": sys_name,
-                    "ref_text": text_map.get(f.name) or text_map.get(f.stem),
+                    "ref_text": text_map.get(rel) or text_map.get(f.name) or text_map.get(f.stem),
                     "hotwords": args.hotwords,
-                    "source_path": source_map.get(f.name) or source_map.get(f.stem),
+                    "source_path": source_map.get(rel) or source_map.get(f.name) or source_map.get(f.stem),
                     "target_path": None,
                     "is_source": False,
                 }
@@ -116,9 +160,19 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
     if not items:
         raise SystemExit("未在指定目录中找到任何音频文件。")
 
-    evaluator = SerialMultiEngineEvaluator(cfg, language=cfg.get("runtime", {}).get("language", "zh"))
+    sel_eng = _selected_engines_from_preset(getattr(args, "preset", None), cfg)
+    evaluator = SerialMultiEngineEvaluator(cfg, selected_engines=sel_eng, language=cfg.get("runtime", {}).get("language", "zh"))
     results = evaluator.evaluate_items(items, include_source_baseline=False)
-    out_files = export_artifacts(results, cfg, out_dir=args.out_dir, prefix=args.prefix)
+
+    analytics = build_batch_analytics(results, system_dirs={k: str(v) for k, v in sys_dirs.items()})
+    out_files = export_artifacts(
+        results,
+        cfg,
+        out_dir=args.out_dir,
+        prefix=args.prefix,
+        batch_analytics=analytics,
+    )
+    an_files = export_batch_analytics_files(analytics, out_dir=args.out_dir, prefix=args.prefix)
 
     df = pd.read_csv(out_files["csv"])
     vc_df = df[df["is_source"] == False] if "is_source" in df.columns else df
@@ -131,7 +185,9 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
             "dim_intelligibility",
             "dim_stability",
             "eng_utmos",
-            "eng_nisqa_tts",
+            "eng_distillmos",
+            "eng_dnsmos_pro",
+            "eng_speech_bert",
             "eng_audiobox",
             "eng_nisqa",
             "eng_dnsmos",
@@ -148,7 +204,20 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
     summary_csv = os.path.join(args.out_dir, f"{args.prefix}_summary.csv")
     summary.to_csv(summary_csv, encoding="utf-8-sig")
     print(f"\n已导出批量汇总表: {summary_csv}")
-    print(f"详细逐条报告: {out_files['md']}")
+    print(f"拆解矩阵与 Pareto: {an_files['breakdown_csv']} | {an_files['analytics_json']}")
+    print(f"交互式战报 HTML: {out_files['html']} | Markdown: {out_files['md']}")
+    _post_eval_actions(args, results, out_files, analytics=analytics)
+
+
+def _add_shared_post_args(subparser: argparse.ArgumentParser) -> None:
+    subparser.add_argument("--preset", default=None, choices=["all", "standard", "flagship", "fast", "singing"], help="引擎档位 (standard=黄金均衡 | flagship=旗舰全开)")
+    subparser.add_argument("--export-badcases", action="store_true", help="自动裁切并导出 Top-K 坏例片段诊断包")
+    subparser.add_argument("--badcase-topk", type=int, default=5, help="每个样本导出的坏例窗口数量")
+    subparser.add_argument("--baseline", default=None, help="基线快照路径 (ai_debug.json 或 analytics.json) 用于 CI 防劣化门禁")
+    subparser.add_argument("--max-drop", type=float, default=0.05, help="总分最大允许回退阈值")
+    subparser.add_argument("--max-dim-drop", type=float, default=0.08, help="单维度/单工况最大允许回退阈值")
+    subparser.add_argument("--max-latency-ms", type=float, default=None, help="端到端延迟上限预算 (ms)")
+    subparser.add_argument("--target-system", default=None, help="门禁检查的目标产品名称")
 
 
 def main() -> None:
@@ -162,6 +231,8 @@ def main() -> None:
         choices=p_lang_codes,
         help=f"测评语种 ({' / '.join(p_lang_codes)})",
     )
+    parser.add_argument("--voip", default=None, choices=list(VOIP_PROFILES.keys()), help="VoIP 实网压缩仿真 (discord_32k 等)")
+    parser.add_argument("--whisper-model", default=None, choices=["small", "large-v3-turbo"], help="多语 Whisper 精度档位")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_cmp = sub.add_parser("compare", help="模式一（原声 vs 多变声）或模式二（多变声 PK）")
@@ -173,6 +244,7 @@ def main() -> None:
     p_cmp.add_argument("--hotwords", default=None, help="可选：专有名词热词（空格分隔，如：产品名 术语）")
     p_cmp.add_argument("--out-dir", default=str(ROOT_DIR / "results"), help="报告输出目录")
     p_cmp.add_argument("--prefix", default="compare_report", help="报告文件名前缀")
+    _add_shared_post_args(p_cmp)
 
     p_bat = sub.add_parser("batch", help="按目录批量对比自家与竞品测试集")
     p_bat.add_argument("--system", action="append", required=True, help="产品名=目录路径（可重复）")
@@ -181,6 +253,7 @@ def main() -> None:
     p_bat.add_argument("--hotwords", default=None, help="可选：专有名词热词")
     p_bat.add_argument("--out-dir", default=str(ROOT_DIR / "results"), help="报告输出目录")
     p_bat.add_argument("--prefix", default="batch_report", help="报告文件名前缀")
+    _add_shared_post_args(p_bat)
 
     args = parser.parse_args()
     with open(args.config, "r", encoding="utf-8") as f:
@@ -189,6 +262,10 @@ def main() -> None:
         cfg.setdefault("runtime", {})["device"] = args.device
     if args.lang:
         cfg.setdefault("runtime", {})["language"] = args.lang
+    if args.voip:
+        cfg.setdefault("runtime", {})["voip_profile"] = args.voip
+    if args.whisper_model:
+        cfg.setdefault("runtime", {})["whisper_model"] = args.whisper_model
 
     if args.cmd == "compare":
         run_compare(args, cfg)

@@ -26,6 +26,7 @@ from .net_env import (
     ROOT_DIR,
     configure_hf_mirror,
     configure_local_model_cache,
+    get_dnsmos_pro_weight_path,
     get_dnsmos_weight_path,
     get_nisqa_weight_path,
     get_singmos_weight_path,
@@ -114,6 +115,8 @@ def _resolve_github_weight_path(spec: Dict[str, Any]) -> Path:
     lk = spec.get("local_kind", "")
     if lk == "dnsmos":
         return get_dnsmos_weight_path()
+    if lk == "dnsmos_pro":
+        return get_dnsmos_pro_weight_path(spec.get("filename") or "model_best.pt")
     if lk == "singmos":
         return get_singmos_weight_path(spec.get("filename") or "singmos_pro.pth")
     return get_nisqa_weight_path(spec.get("filename") or Path(spec.get("gh_path", "nisqa.tar")).name)
@@ -471,7 +474,7 @@ def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Option
             max_workers=8,
             endpoint=endpoint,
         )
-    elif key == "wavlm_sv":
+    elif key in {"wavlm_sv", "speech_bert"}:
         snapshot_download(
             repo_id=spec["repo_id"],
             cache_dir=hf_cache,
@@ -740,3 +743,62 @@ def import_models_cache_pack(
         "ready_count": ready_cnt,
         "total_engines": len(statuses),
     }
+
+
+def get_optional_whisper_turbo_status() -> Dict[str, Any]:
+    """Inspect whether optional high-accuracy `openai/whisper-large-v3-turbo` is cached locally."""
+    configure_local_model_cache()
+    hf_hub = MODELS_CACHE_DIR / "huggingface" / "hub"
+    d = hf_hub / "models--openai--whisper-large-v3-turbo"
+    ready = d.is_dir() and (any(d.rglob("*.safetensors")) or any(d.rglob("*.bin")))
+    sha = _read_hf_local_sha("models--openai--whisper-large-v3-turbo") if ready else None
+    size_mb = 0.0
+    if d.is_dir():
+        size_mb = round(sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) / (1024 * 1024), 1)
+    return {
+        "repo_id": "openai/whisper-large-v3-turbo",
+        "ready": bool(ready),
+        "local_version": sha[:8] if sha else "-",
+        "size_mb": size_mb,
+        "path": str(d),
+    }
+
+
+def download_optional_whisper_turbo(progress_cb: Optional[Callable[[int, str], None]] = None) -> str:
+    """Download optional `openai/whisper-large-v3-turbo` safely into `models_cache/` with mirror fallback."""
+    sanitize_dead_local_proxies()
+    configure_local_model_cache()
+    configure_hf_mirror("auto")
+    if progress_cb:
+        progress_cb(15, "Downloading openai/whisper-large-v3-turbo (High-Accuracy Multilingual ASR)...")
+    from huggingface_hub import snapshot_download
+
+    hf_cache = str(MODELS_CACHE_DIR / "huggingface" / "hub")
+    endpoint = os.environ.get("HF_ENDPOINT") or None
+    note = ""
+    try:
+        snapshot_download(
+            repo_id="openai/whisper-large-v3-turbo",
+            cache_dir=hf_cache,
+            local_files_only=False,
+            ignore_patterns=["*.h5", "*.msgpack", "*.ot", "pytorch_model.bin", "*.tflite"],
+            max_workers=8,
+            endpoint=endpoint,
+        )
+    except Exception:
+        if (endpoint or "").rstrip("/") != HF_MIRROR_ENDPOINT:
+            configure_hf_mirror("mirror")
+            snapshot_download(
+                repo_id="openai/whisper-large-v3-turbo",
+                cache_dir=hf_cache,
+                local_files_only=False,
+                ignore_patterns=["*.h5", "*.msgpack", "*.ot", "pytorch_model.bin", "*.tflite"],
+                max_workers=8,
+                endpoint=HF_MIRROR_ENDPOINT,
+            )
+            note = " (via hf-mirror.com)"
+        else:
+            raise
+    if progress_cb:
+        progress_cb(100, "openai/whisper-large-v3-turbo ready.")
+    return f"openai/whisper-large-v3-turbo ready{note}"

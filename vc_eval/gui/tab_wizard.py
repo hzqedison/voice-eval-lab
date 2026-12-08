@@ -496,13 +496,21 @@ class TestWizardTab(QWidget):
         for code, key in [
             ("zh", "wiz.s1_lang_zh"),
             ("en", "wiz.s1_lang_en"),
+            ("ja", "wiz.s1_lang_ja"),
+            ("ko", "wiz.s1_lang_ko"),
             ("ru", "wiz.s1_lang_ru"),
             ("pt", "wiz.s1_lang_pt"),
             ("es", "wiz.s1_lang_es"),
+            ("fr", "wiz.s1_lang_fr"),
+            ("de", "wiz.s1_lang_de"),
+            ("id", "wiz.s1_lang_id"),
+            ("vi", "wiz.s1_lang_vi"),
+            ("th", "wiz.s1_lang_th"),
+            ("ar", "wiz.s1_lang_ar"),
         ]:
             self.cmb_wiz_lang.addItem(tr(key), code)
         init_wiz_l = resolve_speech_language(str(self.cfg.get("runtime", {}).get("language", "auto")))
-        if init_wiz_l not in ("zh", "en", "ru", "pt", "es"):
+        if init_wiz_l == "global":
             init_wiz_l = "en"
         wiz_idx = self.cmb_wiz_lang.findData(init_wiz_l)
         if wiz_idx >= 0:
@@ -633,6 +641,7 @@ class TestWizardTab(QWidget):
         self.cmb_syn_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_syn_mode.setMinimumContentsLength(18)
         self.cmb_syn_mode.addItem(tr("wiz.s1_syn_all"), "all")
+        self.cmb_syn_mode.addItem(tr("wiz.s1_syn_ext"), "extended")
         self.cmb_syn_mode.addItem(tr("wiz.s1_syn_split"), "split")
         r_syn.addWidget(self.cmb_syn_mode, 1)
         r_syn.addWidget(QLabel(tr("wiz.s1_snr_lbl")))

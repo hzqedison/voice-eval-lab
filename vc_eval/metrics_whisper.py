@@ -21,6 +21,19 @@ from .i18n import get_ui_language
 from .net_env import configure_local_model_cache
 
 WHISPER_REPO_ID = "openai/whisper-small"
+WHISPER_MODEL_TIERS: Dict[str, str] = {
+    "small": "openai/whisper-small",
+    "large-v3-turbo": "openai/whisper-large-v3-turbo",
+}
+
+
+def resolve_whisper_repo(tier: Optional[str] = None) -> Tuple[str, str]:
+    """Resolve user-friendly Whisper tier name into `(canonical_tier, hf_repo_id)`."""
+    t = str(tier or "small").strip().lower()
+    if t in ("large-v3-turbo", "turbo", "large_v3_turbo", "large"):
+        return "large-v3-turbo", WHISPER_MODEL_TIERS["large-v3-turbo"]
+    return "small", WHISPER_MODEL_TIERS["small"]
+
 
 # Map our Language Profile codes to Whisper language hints (None = auto-detect)
 WHISPER_LANG_MAP = {
@@ -33,11 +46,15 @@ WHISPER_LANG_MAP = {
     "de": "german",
     "ja": "japanese",
     "ko": "korean",
+    "id": "indonesian",
+    "vi": "vietnamese",
+    "th": "thai",
+    "ar": "arabic",
     "zh": "chinese",
     "global": None,
 }
 
-CJK_LANGS = {"zh", "ja", "ko"}
+CJK_LANGS = {"zh", "ja", "ko", "th"}
 
 
 def _norm_words(text: str, language: str = "en") -> List[str]:
@@ -63,7 +80,10 @@ def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") 
     is_zh_ui = get_ui_language() == "zh"
     # If global mode and ref_text contains mostly CJK chars, automatically use CER
     is_cjk = lang in CJK_LANGS or (
-        lang == "global" and sum(1 for ch in ref_text if "\u4e00" <= ch <= "\u9fff" or "\u3040" <= ch <= "\u30ff") > len(ref_text) * 0.25
+        lang == "global" and sum(
+            1 for ch in ref_text
+            if ("\u4e00" <= ch <= "\u9fff") or ("\u3040" <= ch <= "\u30ff") or ("\u0e00" <= ch <= "\u0e7f")
+        ) > len(ref_text) * 0.25
     )
 
     if is_cjk:

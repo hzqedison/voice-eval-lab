@@ -18,8 +18,14 @@ from typing import Callable, Dict, List, Optional
 import numpy as np
 import torch
 
-from .audio_io import AudioData, compute_dsp_stats, prepare_audio
+from .audio_io import AudioData, compute_dsp_stats, prepare_audio, resample_deterministic
 from .diagnostics_ai import compute_spectral_profile, compute_vocal_clarity_profile
+from .voice_diagnostics import (
+    compute_metallic_vocoder_profile,
+    compute_pitch_and_formant_profile,
+    compute_streaming_glitch_profile,
+)
+from .voip_sim import simulate_voip_chain
 from .engines import (
     EvalStageContext,
     get_all_plugins,
@@ -101,6 +107,7 @@ class SerialMultiEngineEvaluator:
         rt_resolved_lang = resolve_speech_language(raw_rt_lang)
         self.language = resolve_speech_language(language if language else raw_rt_lang)
         self.content_type = str(rt.get("content_type", "speech")).lower()
+        self.voip_profile = str(rt.get("voip_profile", "none")).strip().lower() or "none"
         self.profile = get_optimal_inference_profile(self.device)
         if not str(self.device).startswith("cuda"):
             try:
@@ -191,6 +198,26 @@ class SerialMultiEngineEvaluator:
             def _prep_one(it: Dict[str, Optional[str]]):
                 _check_cancel()
                 a = prepare_audio(str(it["path"]), work_dir, alias=it.get("name"))
+                voip_meta: Dict[str, object] = {}
+                if self.voip_profile != "none" and not bool(it.get("is_source", False)):
+                    import soundfile as sf_io
+
+                    proc_orig, voip_meta = simulate_voip_chain(a.waveform_orig, a.orig_sr, profile=self.voip_profile)
+                    proc_16k = resample_deterministic(proc_orig, a.orig_sr, 16000)
+                    proc_48k = resample_deterministic(proc_orig, a.orig_sr, 48000)
+                    sf_io.write(a.wav16k_path, np.clip(proc_16k, -1.0, 1.0), 16000, subtype="PCM_16")
+                    sf_io.write(a.wav48k_path, np.clip(proc_48k, -1.0, 1.0), 48000, subtype="PCM_16")
+                    a = AudioData(
+                        path=a.path,
+                        name=a.name,
+                        waveform_16k=proc_16k,
+                        waveform_orig=proc_orig,
+                        orig_sr=a.orig_sr,
+                        duration_sec=a.duration_sec,
+                        wav16k_path=a.wav16k_path,
+                        wav48k_path=a.wav48k_path,
+                        media_info=a.media_info,
+                    )
                 r = SampleEvalResult(
                     name=a.name,
                     path=a.path,
@@ -198,11 +225,25 @@ class SerialMultiEngineEvaluator:
                     is_source=bool(it.get("is_source", False)),
                 )
                 r.dsp = compute_dsp_stats(a, edge_window_sec=edge_w)
+                if voip_meta:
+                    r.dsp.update(voip_meta)
                 r.dsp.update(compute_spectral_profile(a.waveform_16k, a.waveform_orig, a.orig_sr))
                 clarity_dsp, clarity_tl = compute_vocal_clarity_profile(a.waveform_16k)
                 r.dsp.update(clarity_dsp)
                 if clarity_tl:
                     r.timelines["clarity"] = clarity_tl
+                metal_dsp, metal_ev = compute_metallic_vocoder_profile(a.waveform_16k)
+                r.dsp.update(metal_dsp)
+                if metal_ev:
+                    r.timelines["metallic"] = metal_ev
+                pf_dsp, pitch_ev = compute_pitch_and_formant_profile(a.waveform_16k)
+                r.dsp.update(pf_dsp)
+                if pitch_ev:
+                    r.timelines["pitch_glitches"] = pitch_ev
+                clk_dsp, clk_ev = compute_streaming_glitch_profile(a.waveform_16k)
+                r.dsp.update(clk_dsp)
+                if clk_ev:
+                    r.timelines["clicks"] = clk_ev
                 return a, r
 
             max_w = min(len(eval_items), max(1, int(self.profile.get("decode_workers", 2))))

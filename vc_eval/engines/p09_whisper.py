@@ -41,9 +41,11 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
-        from ..metrics_whisper import WhisperMultilingualASRMetric
+        from ..metrics_whisper import WhisperMultilingualASRMetric, resolve_whisper_repo
 
-        m = WhisperMultilingualASRMetric(device=ctx.effective_device(self.spec))
+        tier_pref = str(ctx.cfg.get("runtime", {}).get("whisper_model", "small"))
+        tier, repo_id = resolve_whisper_repo(tier_pref)
+        m = WhisperMultilingualASRMetric(device=ctx.effective_device(self.spec), repo_id=repo_id)
         try:
             auto_src_ref: Optional[str] = None
             for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
@@ -63,6 +65,7 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
                     r.asr_diff = list(out["whisper_diff"])
                 r.raw_metrics["whisper_err"] = out.get("whisper_err")
                 r.raw_metrics["whisper_metric_kind"] = out.get("whisper_metric_kind")
+                r.raw_metrics["whisper_model_tier"] = tier
                 if r.is_source and w_text.strip():
                     auto_src_ref = w_text.strip()
                 if not manual_ref and eff_ref:

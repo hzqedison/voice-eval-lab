@@ -20,11 +20,19 @@ from .net_env import configure_hf_mirror, configure_local_model_cache
 FLEURS_LANG_MAP: Dict[str, str] = {
     "zh": "cmn_hans_cn",
     "en": "en_us",
+    "en_gb": "en_gb",
+    "en_in": "en_in",
     "ru": "ru_ru",
     "pt": "pt_br",
     "es": "es_419",
     "ja": "ja_jp",
     "ko": "ko_kr",
+    "fr": "fr_fr",
+    "de": "de_de",
+    "id": "id_id",
+    "vi": "vi_vn",
+    "th": "th_th",
+    "ar": "ar_eg",
 }
 
 CONDITION_DIRS: Tuple[Tuple[str, str], ...] = (
@@ -33,6 +41,14 @@ CONDITION_DIRS: Tuple[Tuple[str, str], ...] = (
     ("S3", "S3_shout"),
     ("S4", "S4_fast"),
 )
+
+STRESS_CONDITION_DIRS: Tuple[Tuple[str, str], ...] = (
+    ("S5", "S5_whisper_breath"),
+    ("S6", "S6_bgm_bleed"),
+    ("S7", "S7_vocalization_burst"),
+)
+
+EXTENDED_CONDITION_DIRS: Tuple[Tuple[str, str], ...] = CONDITION_DIRS + STRESS_CONDITION_DIRS
 
 # Ready-to-read 12-line gaming voice acting scripts (covering S1/S2/S3/S4 + phonetic edge cases)
 GAMING_SCRIPTS: Dict[str, List[Dict[str, str]]] = {
@@ -68,6 +84,60 @@ GAMING_SCRIPTS: Dict[str, List[Dict[str, str]]] = {
         {"id": "pt_02", "cond": "S2", "gender": "M", "text": "Tem um miado no céu da A, tô jogando a smoke e rotacionando rápido pelo corredor."},
         {"id": "pt_03", "cond": "S3", "gender": "M", "text": "Boa mano, que jogada absurda, hahaha! Olha a esquerda, ele tá sem bala, avança logo!"},
         {"id": "pt_04", "cond": "S4", "gender": "F", "text": "Fala baixo agora, ouvi dois passos atrás da caixa, vamos abrir juntos no três dois um."},
+    ],
+    "es": [
+        {"id": "es_01", "cond": "S1", "gender": "M", "text": "Equipo, juguemos tranquilo por medio esta ronda y guardemos utilidades para entrar al sitio."},
+        {"id": "es_02", "cond": "S2", "gender": "F", "text": "Uno tocado en cielo de A, tiro humo en conector y roto rápido por corta."},
+        {"id": "es_03", "cond": "S3", "gender": "M", "text": "¡Buenísimo clutch, jajaja! ¡Cuidado izquierda, está a un tiro detrás de la caja, empújenlo!"},
+        {"id": "es_04", "cond": "S4", "gender": "F", "text": "Shh habla bajito, escuché dos pasos subiendo las escaleras, salimos en tres dos uno."},
+    ],
+    "ja": [
+        {"id": "ja_01", "cond": "S1", "gender": "F", "text": "みんな、このラウンドはミッドの視界を取ってからゆっくり動こう、スキルは温存ね。"},
+        {"id": "ja_02", "cond": "S2", "gender": "M", "text": "Aヘブン残りわずか、スモーク焚いてショートからカバー入るからちょっと待って。"},
+        {"id": "ja_03", "cond": "S3", "gender": "F", "text": "ナイスナイス！今のクラッチやばすぎハハハ！左にまだ一人いる、そのまま押し切って！"},
+        {"id": "ja_04", "cond": "S4", "gender": "M", "text": "しーっ小声で、箱の裏に足音二つ聞こえた、カウント三二一で同時にピークしよう。"},
+    ],
+    "ko": [
+        {"id": "ko_01", "cond": "S1", "gender": "F", "text": "다들 이번 라운드는 미드 시야 먼저 잡고 천천히 들어가자, 스킬 아껴둬."},
+        {"id": "ko_02", "cond": "S2", "gender": "M", "text": "A 헤븐 한 명 반피야, 연막 던지고 숏으로 빠르게 백업 갈게 잠깐만."},
+        {"id": "ko_03", "cond": "S3", "gender": "F", "text": "나이스 클러치! 미쳤다 하하하! 왼쪽 한 명 남았어 총알 없으니까 바로 밀어!"},
+        {"id": "ko_04", "cond": "S4", "gender": "M", "text": "조용히 해봐, 박스 뒤에 발소리 두 명 들렸어, 셋 둘 하나 하면 동시에 피킹하자."},
+    ],
+    "fr": [
+        {"id": "fr_01", "cond": "S1", "gender": "M", "text": "Les gars, on joue calme au mid cette manche et on garde nos fumigènes pour l'entrée sur site."},
+        {"id": "fr_02", "cond": "S2", "gender": "F", "text": "Un joueur touché sur A, je mets une smoke et je décale par le couloir maintenant."},
+        {"id": "fr_03", "cond": "S3", "gender": "M", "text": "Incroyable ce clutch, hahaha ! Attention à gauche derrière la caisse, il n'a plus de balles !"},
+        {"id": "fr_04", "cond": "S4", "gender": "F", "text": "Chut parle doucement, deux pas sur les escaliers, on décale ensemble à trois deux un."},
+    ],
+    "de": [
+        {"id": "de_01", "cond": "S1", "gender": "M", "text": "Leute, wir spielen diese Runde ruhig über die Mitte und sparen die Granaten für den späten Push."},
+        {"id": "de_02", "cond": "S2", "gender": "F", "text": "Einer low auf A, ich werfe die Smoke und rotiere sofort durch den Gang."},
+        {"id": "de_03", "cond": "S3", "gender": "M", "text": "Mega Clutch, hahaha! Pass links auf hinter der Kiste, er hat keine Munition mehr!"},
+        {"id": "de_04", "cond": "S4", "gender": "F", "text": "Psst ganz leise, ich höre zwei Schritte auf der Treppe, wir peeken bei drei zwei eins."},
+    ],
+    "id": [
+        {"id": "id_01", "cond": "S1", "gender": "M", "text": "Teman-teman, ronde ini main pelan dulu kontrol mid dan simpan skill buat masuk site nanti."},
+        {"id": "id_02", "cond": "S2", "gender": "F", "text": "Satu low di site A, aku lempar smoke dulu terus rotasi cepat lewat mid."},
+        {"id": "id_03", "cond": "S3", "gender": "M", "text": "Gila clutch banget haha! Awas kiri di balik kotak, pelurunya udah habis gas terus!"},
+        {"id": "id_04", "cond": "S4", "gender": "F", "text": "Sttt pelan-pelan, aku dengar langkah kaki di tangga, siap rush bareng tiga dua satu."},
+    ],
+    "vi": [
+        {"id": "vi_01", "cond": "S1", "gender": "M", "text": "Anh em ơi vòng này đánh chậm kiểm soát đường giữa rồi giữ kỹ năng để vào site sau nhé."},
+        {"id": "vi_02", "cond": "S2", "gender": "F", "text": "Một đứa yếu máu ở khu A, mình ném khói rồi xoay sang hỗ trợ ngay đây."},
+        {"id": "vi_03", "cond": "S3", "gender": "M", "text": "Quá đỉnh pha clutch luôn hahaha! Coi chừng bên trái sau thùng, nó hết đạn rồi đẩy lên!"},
+        {"id": "vi_04", "cond": "S4", "gender": "F", "text": "Suỵt nói nhỏ thôi, nghe tiếng bước chân trên cầu thang rồi, chuẩn bị ba hai một đẩy."},
+    ],
+    "th": [
+        {"id": "th_01", "cond": "S1", "gender": "F", "text": "ทุกคนรอบนี้เล่นช้าคุมกลางก่อนนะ เก็บสกิลไว้ใช้ตอนเข้าจุดทีหลัง"},
+        {"id": "th_02", "cond": "S2", "gender": "M", "text": "มีตัวเจ็บหนักตรงจุดเอ กำลังปาสโมคแล้วหมุนไปช่วยทันที"},
+        {"id": "th_03", "cond": "S3", "gender": "F", "text": "สวยมากคลัตช์สุดยอด ฮ่าๆๆ ระวังซ้ายหลังกล่อง กระสุนหมดแล้วบุกเลย"},
+        {"id": "th_04", "cond": "S4", "gender": "M", "text": "ชู่ว์เบาเสียงหน่อย ได้ยินเสียงฝีเท้าบนบันได เตรียมพร้อมสามสองหนึ่งออกพร้อมกัน"},
+    ],
+    "ar": [
+        {"id": "ar_01", "cond": "S1", "gender": "M", "text": "يا شباب لنلعب بهدوء في الوسط هذه الجولة ونحتفظ بالأدوات للهجوم المتأخر."},
+        {"id": "ar_02", "cond": "S2", "gender": "F", "text": "هناك لاعب مصاب في الموقع أ، سألقي الدخان وأتحرك بسرعة من الممر."},
+        {"id": "ar_03", "cond": "S3", "gender": "M", "text": "لقطة رائعة جدا هههه! انتبه على اليسار خلف الصندوق، لقد نفدت ذخيرته تقدموا!"},
+        {"id": "ar_04", "cond": "S4", "gender": "F", "text": "اخفضوا الصوت، أسمع خطوات على الدرج، نستعد للهجوم معاً عند ثلاثة اثنان واحد."},
     ],
 }
 
@@ -232,6 +302,79 @@ def apply_fast_callout(speech: np.ndarray, sr: int, rate: float = 1.18) -> np.nd
     return np.clip(stretched, -0.98, 0.98).astype(np.float32)
 
 
+def apply_whisper_breath(speech: np.ndarray, sr: int = 48000, seed: int = 42) -> np.ndarray:
+    """S5: Emulate intimate breathy whisper / ASMR close-mic speech (attenuated pitch + aspiration noise)."""
+    from scipy import signal as sps
+
+    sp = np.asarray(speech, dtype=np.float32).reshape(-1)
+    if len(sp) < int(0.2 * sr):
+        return sp
+    rng = np.random.default_rng(seed)
+    # Attenuate chest fundamental (<260 Hz) while extracting envelope-following aspiration hiss (1.2-6 kHz)
+    sos_hp = sps.butter(4, 280.0, btype="highpass", fs=sr, output="sos")
+    sp_hp = sps.sosfiltfilt(sos_hp, sp.astype(np.float64)).astype(np.float32)
+
+    win = max(1, int(0.020 * sr))
+    env = np.convolve(np.abs(sp_hp), np.ones(win, dtype=np.float32) / float(win), mode="same")
+    white = rng.normal(0.0, 1.0, size=len(sp_hp)).astype(np.float64)
+    sos_air = sps.butter(3, [1100.0, min(6500.0, sr * 0.42)], btype="bandpass", fs=sr, output="sos")
+    air = sps.sosfiltfilt(sos_air, white).astype(np.float32)
+    air = air / (float(np.std(air)) + 1e-6)
+    whisper = 0.36 * sp_hp + 0.55 * env * air
+    # Whisper sits roughly 8-9 dB quieter than normal conversational speech
+    cur = max(1e-6, _active_speech_rms(whisper, sr=sr))
+    tgt = 10.0 ** (-30.0 / 20.0)
+    out = whisper * (tgt / cur)
+    return np.clip(out, -0.85, 0.85).astype(np.float32)
+
+
+def synthesize_game_bgm_bleed(n_samples: int, sr: int = 48000, seed: int = 42) -> np.ndarray:
+    """S6 helper: Synthesize deterministic game soundtrack + synth combat pulse bed for speaker-bleed stress."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(n_samples, dtype=np.float64) / float(sr)
+    # Warm low-mid synth pad chord + 125 BPM rhythmic pulse + crisp hi-hat burst
+    chord = (
+        0.35 * np.sin(2.0 * np.pi * 130.81 * t)
+        + 0.25 * np.sin(2.0 * np.pi * 196.00 * t)
+        + 0.20 * np.sin(2.0 * np.pi * 246.94 * t)
+        + 0.15 * np.sin(2.0 * np.pi * 329.63 * t)
+    )
+    beat = 0.55 + 0.45 * np.maximum(0.0, np.sin(2.0 * np.pi * (125.0 / 60.0) * t)) ** 4
+    hihat = rng.normal(0.0, 0.08, size=n_samples) * (np.maximum(0.0, np.sin(2.0 * np.pi * (250.0 / 60.0) * t)) ** 12)
+    bed = (chord * beat + hihat).astype(np.float32)
+    peak = float(np.max(np.abs(bed)) + 1e-8)
+    return (bed / peak * 0.80).astype(np.float32)
+
+
+def apply_vocalization_burst(speech: np.ndarray, sr: int = 48000, seed: int = 42) -> np.ndarray:
+    """S7: Stress non-speech vocalization bursts (rapid ha-ha staccato pulses + cough/exhale transient)."""
+    from scipy import signal as sps
+
+    sp = np.asarray(speech, dtype=np.float32).copy().reshape(-1)
+    n = len(sp)
+    if n < int(0.8 * sr):
+        return sp
+    rng = np.random.default_rng(seed)
+
+    # Inject 4 rapid laugh-like AM pulses at ~0.35s..0.75s region + breathy cough transient at 0.82*n
+    burst_dur = min(int(0.55 * sr), n // 3)
+    st = int(0.18 * n)
+    t_b = np.arange(burst_dur, dtype=np.float64) / float(sr)
+    # 5.5 Hz ha-ha syllable gate + high harmonic energy boost
+    mod = 0.55 + 0.85 * np.maximum(0.0, np.sin(2.0 * np.pi * 5.5 * t_b))
+    sp[st : st + burst_dur] = sp[st : st + burst_dur] * mod.astype(np.float32)
+
+    cough_len = min(int(0.16 * sr), n // 6)
+    c_st = min(n - cough_len, int(0.76 * n))
+    tc = np.arange(cough_len, dtype=np.float64) / float(sr)
+    raw_c = rng.normal(0.0, 1.0, size=cough_len)
+    sos_c = sps.butter(2, [350.0, min(3800.0, sr * 0.4)], btype="bandpass", fs=sr, output="sos")
+    cough = sps.sosfiltfilt(sos_c, raw_c) * np.exp(-tc / 0.045)
+    cough = cough / (float(np.max(np.abs(cough))) + 1e-8) * max(0.18, _active_speech_rms(sp, sr=sr) * 2.2)
+    sp[c_st : c_st + cough_len] += cough.astype(np.float32)
+    return np.clip(sp, -0.95, 0.95).astype(np.float32)
+
+
 def _load_texts_csv(path: Optional[Path]) -> Dict[str, str]:
     if not path or not path.exists():
         return {}
@@ -259,8 +402,9 @@ def build_gaming_corpus(
     mode: str = "all",
     texts_map: Optional[Dict[str, str]] = None,
     seed: int = 42,
+    conditions: Optional[Tuple[Tuple[str, str], ...]] = None,
 ) -> Dict[str, Any]:
-    """Build 48 kHz S1_clean / S2_keyboard / S3_shout / S4_fast gaming benchmark corpus + manifest.csv & texts.csv."""
+    """Build 48 kHz gaming & voice-chat stress corpus (`mode='all'` -> S1..S4; `mode='extended'` -> S1..S7)."""
     in_root = Path(input_dir).resolve()
     out_root = Path(out_dir).resolve()
     out_root.mkdir(parents=True, exist_ok=True)
@@ -303,7 +447,14 @@ def build_gaming_corpus(
         dry = np.clip(dry * (target_dry_rms / dry_rms), -0.92, 0.92).astype(np.float32)
 
         ref_text = auto_texts.get(fp.name) or auto_texts.get(fp.stem) or script_lookup.get(fp.stem, "")
-        conds = CONDITION_DIRS if mode == "all" else (CONDITION_DIRS[idx % len(CONDITION_DIRS)],)
+        if conditions is not None:
+            conds = tuple(conditions)
+        elif mode == "extended":
+            conds = EXTENDED_CONDITION_DIRS
+        elif mode == "all":
+            conds = CONDITION_DIRS
+        else:
+            conds = (CONDITION_DIRS[idx % len(CONDITION_DIRS)],)
 
         for cond_code, sub_name in conds:
             if cond_code == "S1":
@@ -315,8 +466,17 @@ def build_gaming_corpus(
                 proc = mix_at_active_snr(dry, nz, sr=sr, snr_db=snr_db)
             elif cond_code == "S3":
                 proc = apply_shout_burst(dry, sr=sr, boost_db=7.5)
-            else:
+            elif cond_code == "S4":
                 proc = apply_fast_callout(dry, sr=sr, rate=1.18)
+            elif cond_code == "S5":
+                proc = apply_whisper_breath(dry, sr=sr, seed=seed + idx)
+            elif cond_code == "S6":
+                bgm = synthesize_game_bgm_bleed(len(dry), sr=sr, seed=seed + idx)
+                proc = mix_at_active_snr(dry, bgm, sr=sr, snr_db=10.0)
+            elif cond_code == "S7":
+                proc = apply_vocalization_burst(dry, sr=sr, seed=seed + idx)
+            else:
+                proc = dry
 
             out_sub = out_root / sub_name
             out_sub.mkdir(parents=True, exist_ok=True)

@@ -60,7 +60,16 @@ WEIGHT_PRESETS: List[Tuple[str, Dict[str, float]]] = [
     ("singing", {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}),
 ]
 
-WEIGHT_PRESET_MAP: Dict[str, Dict[str, float]] = {k: dict(v) for k, v in WEIGHT_PRESETS}
+REGIONAL_WEIGHT_PRESETS: List[Tuple[str, Dict[str, float]]] = [
+    ("us_eu_gaming", {"naturalness": 0.28, "acoustic": 0.32, "intelligibility": 0.22, "stability": 0.18}),
+    ("jp_kr_vtuber", {"naturalness": 0.42, "acoustic": 0.18, "intelligibility": 0.12, "stability": 0.28}),
+    ("cn_voiceroom", {"naturalness": 0.34, "acoustic": 0.28, "intelligibility": 0.18, "stability": 0.20}),
+    ("sea_mobile_voip", {"naturalness": 0.22, "acoustic": 0.34, "intelligibility": 0.28, "stability": 0.16}),
+]
+
+WEIGHT_PRESET_MAP: Dict[str, Dict[str, float]] = {
+    k: dict(v) for k, v in (WEIGHT_PRESETS + REGIONAL_WEIGHT_PRESETS)
+}
 
 
 def save_ui_language_only(cfg_path: Path, lang: str) -> None:

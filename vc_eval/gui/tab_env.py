@@ -40,9 +40,11 @@ from .widgets import HoverGuideButton
 from ..model_updater import (
     _build_registry,
     check_all_updates,
+    download_optional_whisper_turbo,
     export_models_cache_pack,
     filter_targets_for_language,
     get_local_model_manifest,
+    get_optional_whisper_turbo_status,
     import_models_cache_pack,
     pull_repo_update,
     sync_engine_update,
@@ -317,6 +319,7 @@ class EnvModelsTab(QWidget):
         self.sync_worker: Optional[ModelSyncWorker] = None
         self.check_worker: Optional[CheckUpdatesWorker] = None
         self.pack_worker: Optional[PackTransferWorker] = None
+        self.turbo_worker: Optional[QThread] = None
         self._last_check: Optional[Dict[str, Any]] = None
         self._build_ui()
         self.refresh()
@@ -390,10 +393,24 @@ class EnvModelsTab(QWidget):
         util_row.addWidget(self.btn_import_pack)
         util_row.addWidget(self.btn_copy_diag)
 
+        turbo_row = QHBoxLayout()
+        turbo_row.setSpacing(8)
+        lbl_t = QLabel(tr("env.turbo_lbl"))
+        lbl_t.setStyleSheet("font-weight: 600; color: #3C4043;")
+        self.lbl_turbo_status = QLabel(tr("env.turbo_missing"))
+        self.lbl_turbo_status.setObjectName("SubHint")
+        self.btn_dl_turbo = QPushButton(tr("env.btn_turbo_dl"))
+        self.btn_dl_turbo.setObjectName("MiniBtn")
+        self.btn_dl_turbo.clicked.connect(self._start_download_turbo)
+        turbo_row.addWidget(lbl_t)
+        turbo_row.addWidget(self.lbl_turbo_status, 1)
+        turbo_row.addWidget(self.btn_dl_turbo)
+
         hl.addLayout(top_hdr)
         hl.addWidget(self.lbl_hw)
         hl.addLayout(m_row)
         hl.addLayout(util_row)
+        hl.addLayout(turbo_row)
         lay.addWidget(hw_card)
 
         # Model Status Table Toolbar
@@ -455,6 +472,15 @@ class EnvModelsTab(QWidget):
         items = inspect_models_status()
         manifest = get_local_model_manifest()
         checked_eng = (self._last_check or {}).get("engines", {})
+
+        if hasattr(self, "lbl_turbo_status"):
+            tst = get_optional_whisper_turbo_status()
+            if tst["ready"]:
+                self.lbl_turbo_status.setText(tr("env.turbo_ready", mb=tst["size_mb"], ver=tst["local_version"]))
+                self.btn_dl_turbo.setEnabled(False)
+            else:
+                self.lbl_turbo_status.setText(tr("env.turbo_missing"))
+                self.btn_dl_turbo.setEnabled(True)
 
         self.table.setRowCount(len(items))
         ready_cnt = 0
@@ -689,3 +715,34 @@ class EnvModelsTab(QWidget):
             QMessageBox.warning(self, tr("env.diag_fail_title"), tr("env.diag_fail_body", err=exc))
         finally:
             self.btn_copy_diag.setEnabled(True)
+
+    def _start_download_turbo(self) -> None:
+        if self.turbo_worker and self.turbo_worker.isRunning():
+            return
+
+        class _TurboDLWorker(QThread):
+            progress = Signal(int, str)
+            finished_msg = Signal(bool, str)
+
+            def run(self) -> None:
+                try:
+                    msg = download_optional_whisper_turbo(progress_cb=lambda p, m: self.progress.emit(p, m))
+                    self.finished_msg.emit(True, msg)
+                except Exception as exc:
+                    self.finished_msg.emit(False, str(exc))
+
+        self.btn_dl_turbo.setEnabled(False)
+        self.progress.setVisible(True)
+        self.progress.setValue(5)
+        self.turbo_worker = _TurboDLWorker(parent=self)
+        self.turbo_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
+        self.turbo_worker.finished_msg.connect(self._on_turbo_done)
+        self.turbo_worker.start()
+
+    def _on_turbo_done(self, ok: bool, msg: str) -> None:
+        self.progress.setVisible(False)
+        self.refresh()
+        if ok:
+            self.lbl_prog.setText(msg)
+        else:
+            QMessageBox.warning(self, tr("env.turbo_lbl"), msg)

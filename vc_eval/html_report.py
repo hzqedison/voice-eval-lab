@@ -1,0 +1,323 @@
+"""Self-contained zero-CDN Interactive HTML Battle Report (radar + matrix + Pareto + embedded A/B player)."""
+
+from __future__ import annotations
+
+import base64
+import html as html_lib
+import io
+import json
+import math
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+import soundfile as sf
+
+from .audio_io import LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+from .diagnostics_ai import detect_timeline_anomalies
+from .engines import get_all_plugins, get_score_columns
+from .i18n import get_ui_language, resolve_speech_language, tr, tr_score_col
+from .scoring import GROUP_META, SampleEvalResult, generate_plain_summary
+
+
+def _encode_audio_data_uri(path_str: str, max_sec: float = 12.0) -> Optional[str]:
+    p = Path(path_str)
+    if not p.is_file():
+        return None
+    try:
+        if p.suffix.lower() in LOSSLESS_EXTS:
+            data, sr = sf.read(str(p), dtype="float32", always_2d=True)
+            mono = np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0)
+            wav_24k = resample_deterministic(mono, int(sr), 24000)
+        else:
+            orig, _, _, orig_sr = load_audio_multi(str(p))
+            wav_24k = resample_deterministic(orig, int(orig_sr), 24000)
+        max_len = int(max(1.0, float(max_sec)) * 24000)
+        if len(wav_24k) > max_len:
+            wav_24k = wav_24k[:max_len]
+
+        # Prefer lightweight MP3 via PyAV to keep standalone HTML file compact
+        try:
+            import av
+
+            buf = io.BytesIO()
+            with av.open(buf, mode="w", format="mp3") as container:
+                stream = container.add_stream("libmp3lame", rate=24000)
+                stream.layout = "mono"
+                stream.bit_rate = 96000
+                pcm16 = (np.clip(wav_24k, -1.0, 1.0) * 32767.0).astype(np.int16)[None, :]
+                frame = av.AudioFrame.from_ndarray(pcm16, format="s16", layout="mono")
+                frame.sample_rate = 24000
+                for pkt in stream.encode(frame):
+                    container.mux(pkt)
+                for pkt in stream.encode(None):
+                    container.mux(pkt)
+            raw = buf.getvalue()
+            if len(raw) > 256:
+                return "data:audio/mpeg;base64," + base64.b64encode(raw).decode("ascii")
+        except Exception:
+            pass
+
+        wav_16k = resample_deterministic(wav_24k, 24000, 16000)
+        buf_w = io.BytesIO()
+        sf.write(buf_w, wav_16k, 16000, format="WAV", subtype="PCM_16")
+        return "data:audio/wav;base64," + base64.b64encode(buf_w.getvalue()).decode("ascii")
+    except Exception:
+        return None
+
+
+def _build_radar_svg(samples: List[SampleEvalResult]) -> str:
+    colors = ["#1A73E8", "#0F9D58", "#F4B400", "#EA4335", "#9334E6"]
+    cx, cy, rad = 165.0, 155.0, 108.0
+    axes = [
+        (tr("grp.naturalness"), "naturalness", -math.pi / 2),
+        (tr("grp.acoustic"), "acoustic", 0.0),
+        (tr("grp.intelligibility"), "intelligibility", math.pi / 2),
+        (tr("grp.stability"), "stability", math.pi),
+    ]
+    parts = [f'<svg viewBox="0 0 330 315" width="330" height="315" style="max-width:100%;">']
+    for lvl in (1, 2, 3, 4, 5):
+        r = rad * lvl / 5.0
+        pts = " ".join(f"{cx + r * math.cos(a):.1f},{cy + r * math.sin(a):.1f}" for _, _, a in axes)
+        parts.append(f'<polygon points="{pts}" fill="none" stroke="#DADCE0" stroke-width="1"/>')
+    for lbl, _, a in axes:
+        x2, y2 = cx + rad * math.cos(a), cy + rad * math.sin(a)
+        lx, ly = cx + (rad + 18) * math.cos(a), cy + (rad + 18) * math.sin(a)
+        parts.append(f'<line x1="{cx}" y1="{cy}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="#DADCE0" stroke-width="1"/>')
+        anc = "middle" if abs(math.cos(a)) < 0.2 else ("start" if math.cos(a) > 0 else "end")
+        parts.append(
+            f'<text x="{lx:.1f}" y="{ly + 4:.1f}" text-anchor="{anc}" font-size="11" fill="#3C4043" font-weight="600">{html_lib.escape(lbl)}</text>'
+        )
+
+    for idx, r_item in enumerate(samples[:5]):
+        c = "#80868B" if r_item.is_source else colors[idx % len(colors)]
+        dash = ' stroke-dasharray="4 3"' if r_item.is_source else ""
+        pts = []
+        for _, key, a in axes:
+            val = float(r_item.dim_scores.get(key) or 0.0)
+            rr = rad * max(0.0, min(5.0, val)) / 5.0
+            pts.append(f"{cx + rr * math.cos(a):.1f},{cy + rr * math.sin(a):.1f}")
+        parts.append(
+            f'<polygon points="{" ".join(pts)}" fill="{c}" fill-opacity="0.14" stroke="{c}" stroke-width="2.2"{dash}/>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _cell_bg(val: Optional[float]) -> str:
+    if val is None:
+        return "#F8F9FA"
+    v = float(val)
+    if v >= 4.20:
+        return "#D1FAE5"
+    if v >= 3.70:
+        return "#E8F0FE"
+    if v >= 3.20:
+        return "#FEF7E0"
+    return "#FCE8E6"
+
+
+def build_interactive_html_report(
+    results: List[SampleEvalResult],
+    cfg: dict,
+    ref_text: Optional[str] = None,
+    source_path: Optional[str] = None,
+    batch_analytics: Optional[Dict[str, Any]] = None,
+    embed_audio: bool = True,
+    max_embed_sec: float = 12.0,
+) -> str:
+    """Build standalone interactive HTML battle report usable offline by global teams."""
+    ui_lang = get_ui_language()
+    lang_eval = resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto")))
+    voip = str(cfg.get("runtime", {}).get("voip_profile", "none"))
+    src_rows = [r for r in results if r.is_source]
+    vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
+    summary = generate_plain_summary(results, cfg)
+    cols = get_score_columns()
+    n_plugins = len(get_all_plugins())
+
+    t_title = f"Voice Eval Lab Battle Report ({n_plugins} Engines)"
+    t_sub = (
+        f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} · Speech Lang: {lang_eval} · VoIP Link: {voip}"
+        + (f" · Ref Text: {html_lib.escape(ref_text[:60])}" if ref_text else "")
+    )
+
+    radar_svg = _build_radar_svg(src_rows[:1] + vc_ranked[:4])
+
+    score_rows_html = []
+    for idx, r in enumerate(src_rows + vc_ranked):
+        rank_lbl = tr("diag.src_badge") if r.is_source else f"#{idx - len(src_rows) + 1}"
+        score_rows_html.append(
+            "<tr>"
+            f"<td><b>{html_lib.escape(rank_lbl)}</b></td>"
+            f"<td>{html_lib.escape(r.name)}</td>"
+            f"<td><span class='pill'>{html_lib.escape(r.grade)}</span></td>"
+            f"<td>{r.dim_scores.get('naturalness', '-')}</td>"
+            f"<td>{r.dim_scores.get('acoustic', '-')}</td>"
+            f"<td>{r.dim_scores.get('intelligibility', '-')}</td>"
+            f"<td>{r.dim_scores.get('stability', '-')}</td>"
+            f"<td><b>{r.total_score:.4f}</b></td>"
+            f"<td>{float((r.dsp or {}).get('metallic_harshness_index') or 0.0):.1f}</td>"
+            f"<td>{int((r.dsp or {}).get('pitch_glitch_count') or 0)}</td>"
+            f"<td>{int((r.dsp or {}).get('chunk_click_count') or 0)}</td>"
+            "</tr>"
+        )
+
+    eng_headers = "".join(
+        f"<th>{html_lib.escape(tr_score_col(c.key, c.header, c.tooltip)[0])}</th>" for c in cols
+    )
+    eng_rows_html = []
+    for r in (src_rows + vc_ranked)[:24]:
+        cells = []
+        for c in cols:
+            val = r.engine_scores.get(c.key)
+            txt = f"{val:.2f}" if val is not None else "-"
+            cells.append(f"<td style='background:{_cell_bg(val)};'>{txt}</td>")
+        eng_rows_html.append(f"<tr><td><b>{html_lib.escape(r.name)}</b></td>{''.join(cells)}</tr>")
+
+    # Optional Batch Breakdown Matrix & Pareto section
+    batch_html = ""
+    if batch_analytics and batch_analytics.get("condition_matrix"):
+        sys_names = [s["system"] for s in batch_analytics.get("system_summary", [])]
+        mat_rows = []
+        for cond, mp in batch_analytics["condition_matrix"].items():
+            cs = "".join(
+                f"<td style='background:{_cell_bg(mp.get(sn))};'>{mp[sn]:.3f}</td>" if mp.get(sn) is not None else "<td>-</td>"
+                for sn in sys_names
+            )
+            mat_rows.append(f"<tr><td><b>{html_lib.escape(cond)}</b></td>{cs}</tr>")
+        for lng, mp in batch_analytics.get("language_matrix", {}).items():
+            if lng == "unknown":
+                continue
+            cs = "".join(
+                f"<td style='background:{_cell_bg(mp.get(sn))};'>{mp[sn]:.3f}</td>" if mp.get(sn) is not None else "<td>-</td>"
+                for sn in sys_names
+            )
+            mat_rows.append(f"<tr><td><i>Lang:{html_lib.escape(lng)}</i></td>{cs}</tr>")
+        pareto_rows = []
+        for s in batch_analytics.get("system_summary", []):
+            lat_s = f"{s['avg_latency_ms']:.1f}ms ({s['latency_grade']})" if s.get("avg_latency_ms") is not None else "-"
+            cpu_s = f"{s['cpu_avg_pct']:.1f}%" if s.get("cpu_avg_pct") is not None else "-"
+            star = " ★ Pareto" if s.get("is_pareto") else ""
+            pareto_rows.append(
+                f"<tr><td>#{s['rank']}</td><td><b>{html_lib.escape(s['system'])}</b>{star}</td>"
+                f"<td>{s['count']}</td><td><b>{s['total_score']:.4f}</b></td><td>{lat_s}</td><td>{cpu_s}</td></tr>"
+            )
+        batch_html = f"""
+        <div class="card">
+          <h2>Batch Matrix &amp; Pareto Perf</h2>
+          <table><thead><tr><th>Rank</th><th>System</th><th>Clips</th><th>Total</th><th>Latency</th><th>CPU</th></tr></thead>
+          <tbody>{''.join(pareto_rows)}</tbody></table>
+          <h3 style="margin-top:14px;">Condition / Language Breakdown</h3>
+          <table><thead><tr><th>Slice</th>{''.join(f'<th>{html_lib.escape(sn)}</th>' for sn in sys_names)}</tr></thead>
+          <tbody>{''.join(mat_rows)}</tbody></table>
+        </div>
+        """
+
+    # Embedded A/B audio deck + clickable anomaly jump pills
+    audition_cards: List[str] = []
+    if embed_audio:
+        for idx, r in enumerate((src_rows[:1] + vc_ranked[:5])):
+            uri = _encode_audio_data_uri(r.path, max_sec=max_embed_sec) if r.path else None
+            anoms = detect_timeline_anomalies(r)[:6]
+            aid = f"aud_{idx}"
+            pills = "".join(
+                f"<button class='anom-btn' onclick=\"seekPlay('{aid}', {float(a.get('start_sec', 0.0)):.2f})\">"
+                f"⚠ {float(a.get('start_sec', 0.0)):.1f}s · {html_lib.escape(str(a.get('type', ''))[:24])}</button>"
+                for a in anoms
+            )
+            audio_tag = f"<audio id='{aid}' controls preload='none' src='{uri}'></audio>" if uri else "<em>Audio file not embedded</em>"
+            diags = "".join(f"<li>{html_lib.escape(d)}</li>" for d in (r.diagnostics or [])[:4])
+            audition_cards.append(
+                f"<div class='aud-card'>"
+                f"<div class='aud-head'><b>{html_lib.escape(r.name)}</b> <span class='pill'>{r.grade} · {r.total_score:.3f}</span></div>"
+                f"{audio_tag}"
+                f"<div class='anom-row'>{pills}</div>"
+                + (f"<ul class='diag-list'>{diags}</ul>" if diags else "")
+                + "</div>"
+            )
+
+    recs_html = "".join(
+        f"<div class='rec'><b>[{html_lib.escape(str(rc.get('tag', '')))}] {html_lib.escape(str(rc.get('title', '')))}</b>"
+        f" — <span class='muted'>{html_lib.escape(str(rc.get('evidence', '')))}</span>"
+        f"<div>→ {html_lib.escape(str(rc.get('action', '')))}</div></div>"
+        for rc in summary.get("recommendations", [])
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="{html_lib.escape(ui_lang)}">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>{html_lib.escape(t_title)}</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#F8F9FA; color:#202124; margin:0; padding:20px; }}
+  .wrap {{ max-width: 1220px; margin: 0 auto; }}
+  .hero {{ background:#fff; border:1px solid #DADCE0; border-radius:14px; padding:18px 22px; margin-bottom:16px; }}
+  .hero h1 {{ margin:0 0 6px; font-size:20px; color:#1A73E8; }}
+  .headline {{ font-size:16px; font-weight:700; margin:8px 0 4px; }}
+  .muted {{ color:#5F6368; font-size:12.5px; }}
+  .grid2 {{ display:grid; grid-template-columns: 350px 1fr; gap:16px; margin-bottom:16px; }}
+  @media (max-width: 900px) {{ .grid2 {{ grid-template-columns: 1fr; }} }}
+  .card {{ background:#fff; border:1px solid #DADCE0; border-radius:12px; padding:16px; margin-bottom:16px; overflow-x:auto; }}
+  .card h2 {{ margin:0 0 12px; font-size:15px; color:#202124; }}
+  table {{ width:100%; border-collapse:collapse; font-size:12.5px; }}
+  th, td {{ border-bottom:1px solid #E8EAED; padding:7px 8px; text-align:center; white-space:nowrap; }}
+  th {{ background:#F8F9FA; color:#3C4043; font-weight:600; }}
+  td:first-child, th:first-child {{ text-align:left; }}
+  .pill {{ background:#E8F0FE; color:#1967D2; border-radius:999px; padding:2px 8px; font-weight:700; font-size:11.5px; }}
+  .aud-card {{ border:1px solid #E8EAED; border-radius:10px; padding:12px; margin-bottom:10px; background:#FCFDFE; }}
+  .aud-head {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }}
+  audio {{ width:100%; height:36px; }}
+  .anom-row {{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }}
+  .anom-btn {{ background:#FEF7E0; color:#B06000; border:1px solid #FDD663; border-radius:999px; padding:3px 10px; font-size:11.5px; cursor:pointer; }}
+  .anom-btn:hover {{ background:#FCE8E6; color:#C5221F; }}
+  .rec {{ border-left:3px solid #1A73E8; background:#F8F9FA; padding:8px 12px; border-radius:6px; margin-bottom:8px; font-size:13px; }}
+  .diag-list {{ margin:6px 0 0; padding-left:18px; color:#C5221F; font-size:12px; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>{html_lib.escape(t_title)}</h1>
+    <div class="muted">{html_lib.escape(t_sub)}</div>
+    <div class="headline">{html_lib.escape(summary['headline'])}</div>
+    <div class="muted">{' · '.join(html_lib.escape(b) for b in summary.get('bullets', []))}</div>
+  </div>
+  <div class="grid2">
+    <div class="card" style="display:flex;align-items:center;justify-content:center;">{radar_svg}</div>
+    <div class="card">
+      <h2>4-Group Scoreboard &amp; Defect Telemetry</h2>
+      <table>
+        <thead><tr><th>Rank</th><th>Sample</th><th>Grade</th><th>Nat</th><th>Aco</th><th>Intg</th><th>Stab</th><th>Total</th><th>Metal</th><th>F0-Jump</th><th>Clicks</th></tr></thead>
+        <tbody>{''.join(score_rows_html)}</tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <h2>{n_plugins}-Engine Normalized Heatmap (1.0 - 5.0)</h2>
+    <table>
+      <thead><tr><th>Sample</th>{eng_headers}</tr></thead>
+      <tbody>{''.join(eng_rows_html)}</tbody>
+    </table>
+  </div>
+  {batch_html}
+  {f'<div class="card"><h2>Interactive A/B Audition &amp; Click-to-Seek Anomalies</h2>{"".join(audition_cards)}</div>' if audition_cards else ''}
+  <div class="card">
+    <h2>R&amp;D Recommendations</h2>
+    {recs_html or '<div class="muted">No critical alerts.</div>'}
+  </div>
+</div>
+<script>
+function seekPlay(id, t) {{
+  var el = document.getElementById(id);
+  if (!el) return;
+  document.querySelectorAll('audio').forEach(function(a) {{ if (a !== el) a.pause(); }});
+  el.currentTime = Math.max(0, t);
+  el.play();
+}}
+</script>
+</body>
+</html>
+"""

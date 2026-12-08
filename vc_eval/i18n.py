@@ -27,8 +27,8 @@ UI_LANGUAGES: List[Tuple[str, str]] = [
 ]
 
 SUPPORTED_UI_LANGUAGES: Tuple[str, ...] = ("en", "zh", "ja", "ko")
-SUPPORTED_SPEECH_LANGUAGES: Tuple[str, ...] = ("zh", "en", "ru", "pt", "es", "ja", "ko")
-CONCRETE_SPEECH_LANGUAGES: Tuple[str, ...] = ("zh", "en", "ru", "pt", "es", "ja", "ko", "global")
+SUPPORTED_SPEECH_LANGUAGES: Tuple[str, ...] = ("zh", "en", "ru", "pt", "es", "ja", "ko", "fr", "de", "id", "vi", "th", "ar")
+CONCRETE_SPEECH_LANGUAGES: Tuple[str, ...] = ("zh", "en", "ru", "pt", "es", "ja", "ko", "fr", "de", "id", "vi", "th", "ar", "global")
 
 _ALIAS_BASE_MAP: Dict[str, str] = {
     "chinese": "zh",
@@ -48,6 +48,20 @@ _ALIAS_BASE_MAP: Dict[str, str] = {
     "por": "pt",
     "spanish": "es",
     "spa": "es",
+    "french": "fr",
+    "fra": "fr",
+    "fre": "fr",
+    "german": "de",
+    "deu": "de",
+    "ger": "de",
+    "indonesian": "id",
+    "ind": "id",
+    "vietnamese": "vi",
+    "vie": "vi",
+    "thai": "th",
+    "tha": "th",
+    "arabic": "ar",
+    "ara": "ar",
 }
 
 _ACTIVE_LANG: str = "en"
@@ -846,7 +860,70 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lang.es": "Spanish (es)",
         "lang.ja": "Japanese (ja)",
         "lang.ko": "Korean (ko)",
+        "lang.fr": "French (fr)",
+        "lang.de": "German (de)",
+        "lang.id": "Indonesian (id)",
+        "lang.vi": "Vietnamese (vi)",
+        "lang.th": "Thai (th)",
+        "lang.ar": "Arabic (ar)",
         "lang.global": "Multilingual / Global",
+        # v0.32.0 Flagship / VoIP / Regional / Self-Evolution / Analytics
+        "cmp.preset_flagship": "Flagship",
+        "cmp.whisper_tier_lbl": "Whisper Tier:",
+        "cmp.whisper_small": "whisper-small (Fast)",
+        "cmp.whisper_turbo": "large-v3-turbo (High-Acc)",
+        "cmp.voip_lbl": "VoIP Link:",
+        "cmp.voip_none": "Off (Studio WAV)",
+        "cmp.voip_discord32": "Discord 32k Opus",
+        "cmp.voip_discord64": "Discord 64k HQ",
+        "cmp.voip_game24": "Game VoIP 24k",
+        "cmp.voip_live48": "TikTok Live 48k",
+        "cmp.btn_badcases": "Export Badcases",
+        "cmp.badcases_done_title": "Badcases Exported",
+        "cmp.badcases_done_body": "Exported {n} worst failure clips + Source/Peer refs to:\n{out_dir}",
+        "cmp.w_regional_lbl": "Regional Market Aesthetics:",
+        "cmp.w_preset_us_eu": "US/EU Gaming",
+        "cmp.w_preset_jp_kr": "JP/KR VTuber",
+        "cmp.w_preset_cn_vr": "CN VoiceRoom",
+        "cmp.w_preset_sea": "SEA VoIP",
+        "cmp.w_src_preset_us_eu_gaming": "US/EU Gaming",
+        "cmp.w_src_preset_jp_kr_vtuber": "JP/KR VTuber",
+        "cmp.w_src_preset_cn_voiceroom": "CN VoiceRoom",
+        "cmp.w_src_preset_sea_mobile_voip": "SEA Mobile VoIP",
+        "cmp.msg_export_html_line": "Interactive HTML Battle Report:\n{html}",
+        "batch.voip_lbl": "VoIP Sim:",
+        "batch.tab_leader": "Leaderboard & Perf",
+        "batch.tab_matrix": "Condition × Lang Matrix",
+        "batch.tab_pareto": "Quality vs Latency Pareto",
+        "batch.btn_badcases": "Badcases",
+        "batch.btn_html": "HTML Report",
+        "batch.sum_hdrs_v2": "Rank|Product / Version|Clips|Nat|Aco|Intg|Total|Latency / CPU",
+        "batch.pareto_hint": "Run Step ② loopback capture in Test Wizard (or add capture_summary.json) to unlock Quality × Latency Pareto.",
+        "batch.matrix_empty": "Name audio files with S1–S7 / lang codes (e.g. zh_01_S2.wav) to view Condition × Language heatmaps.",
+        "blind.btn_active_pick": "Smart Pick",
+        "blind.active_picked": "Loaded {n} high-disagreement pairs for maximum alignment gain.",
+        "blind.active_none": "Run Compare or Batch on 2+ VC samples first to suggest high-disagreement pairs.",
+        "blind.btn_save_evolve": "Save Vote Bank & Evolve",
+        "blind.evolved_msg": "Saved to vote bank & logged CV evolution step (Gate: {gate}).",
+        "blind.res_elo_hdr": "Human Bradley-Terry Elo Leaderboard",
+        "blind.res_cv_line": "Cross-Val Agreement: {cv_b:.1f}% → {cv_a:.1f}% · SRCC: {sb:+.3f} → {sa:+.3f} · KTAU: {ka:+.3f} · Gate: <b>{gate}</b>",
+        "hist.tab_detail": "Run Detail / Diff",
+        "hist.tab_trend": "Version Trend",
+        "hist.trend_filter_ph": "Filter by product / label...",
+        "hist.trend_empty": "Run at least 2 evaluations to plot version evolution trends.",
+        "wiz.s1_syn_ext": "Full 7-Condition Stress Pack (S1–S7: + Whisper / BGM / LaughBurst)",
+        "wiz.s1_lang_ja": "Japanese (ja)",
+        "wiz.s1_lang_ko": "Korean (ko)",
+        "wiz.s1_lang_fr": "French (fr)",
+        "wiz.s1_lang_de": "German (de)",
+        "wiz.s1_lang_id": "Indonesian (id)",
+        "wiz.s1_lang_vi": "Vietnamese (vi)",
+        "wiz.s1_lang_th": "Thai (th)",
+        "wiz.s1_lang_ar": "Arabic (ar)",
+        "env.turbo_lbl": "Whisper large-v3-turbo:",
+        "env.turbo_ready": "Cached ({mb:.0f} MB · {ver})",
+        "env.turbo_missing": "Optional ~1.6 GB (not cached)",
+        "env.btn_turbo_dl": "Get Turbo",
         # Summary / Scoring
         "sum.tie": "Tie: {a} ({sa:.3f}) vs {b} ({sb:.3f}) within tolerance",
         "sum.win": "Best Overall: {a} ({sa:.3f}), ahead of #2 {b} by +{diff:.3f}",
@@ -1504,7 +1581,69 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lang.es": "西班牙语 (es)",
         "lang.ja": "日语 (ja)",
         "lang.ko": "韩语 (ko)",
+        "lang.fr": "法语 (fr)",
+        "lang.de": "德语 (de)",
+        "lang.id": "印尼语 (id)",
+        "lang.vi": "越南语 (vi)",
+        "lang.th": "泰语 (th)",
+        "lang.ar": "阿拉伯语 (ar)",
         "lang.global": "海外多语 (global)",
+        "cmp.preset_flagship": "旗舰全开",
+        "cmp.whisper_tier_lbl": "Whisper 档:",
+        "cmp.whisper_small": "small (轻量)",
+        "cmp.whisper_turbo": "large-v3-turbo (高精)",
+        "cmp.voip_lbl": "VoIP 链路:",
+        "cmp.voip_none": "关闭 (直出无损)",
+        "cmp.voip_discord32": "Discord 32k Opus",
+        "cmp.voip_discord64": "Discord 64k HQ",
+        "cmp.voip_game24": "游戏连麦 24k",
+        "cmp.voip_live48": "直播推流 48k",
+        "cmp.btn_badcases": "导出坏例切片",
+        "cmp.badcases_done_title": "坏例诊断包已导出",
+        "cmp.badcases_done_body": "已自动裁切 {n} 段最差片段 + 原声/竞品对照：\n{out_dir}",
+        "cmp.w_regional_lbl": "全球市场审美权重模板：",
+        "cmp.w_preset_us_eu": "欧美游戏",
+        "cmp.w_preset_jp_kr": "日韩虚拟主播",
+        "cmp.w_preset_cn_vr": "国内语聊房",
+        "cmp.w_preset_sea": "东南亚手游",
+        "cmp.w_src_preset_us_eu_gaming": "欧美游戏连麦",
+        "cmp.w_src_preset_jp_kr_vtuber": "日韩 VTB",
+        "cmp.w_src_preset_cn_voiceroom": "国内语聊",
+        "cmp.w_src_preset_sea_mobile_voip": "东南亚手游",
+        "cmp.msg_export_html_line": "交互式 HTML 战报：\n{html}",
+        "batch.voip_lbl": "VoIP 仿真:",
+        "batch.tab_leader": "总榜与性能",
+        "batch.tab_matrix": "工况×语种矩阵",
+        "batch.tab_pareto": "音质-延迟帕累托",
+        "batch.btn_badcases": "坏例切片",
+        "batch.btn_html": "HTML战报",
+        "batch.sum_hdrs_v2": "排名|产品 / 版本名|样本数|自然度|声学抗噪|清晰度|综合均分|延迟 / CPU",
+        "batch.pareto_hint": "使用【测试向导 ②】回环录样（或放入 capture_summary.json）即可解锁音质×延迟帕累托分析。",
+        "batch.matrix_empty": "音频命名包含 S1-S7 或语种前缀（如 zh_01_S2.wav）即可自动生成多维矩阵热力图。",
+        "blind.btn_active_pick": "智能挑样",
+        "blind.active_picked": "已自动挑出 {n} 对多引擎分歧最大的样本进行高频校准。",
+        "blind.active_none": "请先对 2 个以上变声样本跑一遍评测，即可智能挑选高分歧配对。",
+        "blind.btn_save_evolve": "入库自进化",
+        "blind.evolved_msg": "已写入人耳票仓并完成 CV 自进化门禁评估（{gate}）。",
+        "blind.res_elo_hdr": "人耳 Bradley-Terry Elo 排行榜",
+        "blind.res_cv_line": "交叉验证一致率：{cv_b:.1f}% → {cv_a:.1f}% · SRCC: {sb:+.3f} → {sa:+.3f} · KTAU: {ka:+.3f} · 晋级门禁：<b>{gate}</b>",
+        "hist.tab_detail": "详情与版本Diff",
+        "hist.tab_trend": "多版本趋势图",
+        "hist.trend_filter_ph": "按产品/标签过滤趋势...",
+        "hist.trend_empty": "至少积累 2 条历史评测记录后自动绘制演进趋势图。",
+        "wiz.s1_syn_ext": "全套 7 工况极限压测（S1–S7：含气声耳语 / BGM 漏音 / 笑咳突发）",
+        "wiz.s1_lang_ja": "日语 (ja)",
+        "wiz.s1_lang_ko": "韩语 (ko)",
+        "wiz.s1_lang_fr": "法语 (fr)",
+        "wiz.s1_lang_de": "德语 (de)",
+        "wiz.s1_lang_id": "印尼语 (id)",
+        "wiz.s1_lang_vi": "越南语 (vi)",
+        "wiz.s1_lang_th": "泰语 (th)",
+        "wiz.s1_lang_ar": "阿拉伯语 (ar)",
+        "env.turbo_lbl": "Whisper 高精版:",
+        "env.turbo_ready": "已就绪 ({mb:.0f} MB · {ver})",
+        "env.turbo_missing": "可选约 1.6 GB（未缓存）",
+        "env.btn_turbo_dl": "下载Turbo",
         "sum.tie": "综合打平：{a}（{sa:.3f}）与 {b}（{sb:.3f}）难分高下",
         "sum.win": "综合最佳：{a}（{sa:.3f} 分），领先第 2 名 {b} +{diff:.3f} 分",
         "sum.single": "单样本评测：{a} 综合得分 {sa:.3f} / 5.0",
@@ -2154,7 +2293,69 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lang.es": "スペイン語 (es)",
         "lang.ja": "日本語 (ja)",
         "lang.ko": "韓国語 (ko)",
+        "lang.fr": "フランス語 (fr)",
+        "lang.de": "ドイツ語 (de)",
+        "lang.id": "インドネシア語 (id)",
+        "lang.vi": "ベトナム語 (vi)",
+        "lang.th": "タイ語 (th)",
+        "lang.ar": "アラビア語 (ar)",
         "lang.global": "多言語 / グローバル",
+        "cmp.preset_flagship": "最高精度",
+        "cmp.whisper_tier_lbl": "Whisper:",
+        "cmp.whisper_small": "whisper-small (高速)",
+        "cmp.whisper_turbo": "large-v3-turbo (高精度)",
+        "cmp.voip_lbl": "VoIP回線:",
+        "cmp.voip_none": "オフ (原音WAV)",
+        "cmp.voip_discord32": "Discord 32k Opus",
+        "cmp.voip_discord64": "Discord 64k HQ",
+        "cmp.voip_game24": "ゲーム通話 24k",
+        "cmp.voip_live48": "ライブ配信 48k",
+        "cmp.btn_badcases": "不良例抽出",
+        "cmp.badcases_done_title": "不良例クリップ抽出完了",
+        "cmp.badcases_done_body": "最悪区間 {n} 件と原音・比較用クリップを保存しました:\n{out_dir}",
+        "cmp.w_regional_lbl": "地域別・市場好み重みテンプレート：",
+        "cmp.w_preset_us_eu": "欧米ゲーム",
+        "cmp.w_preset_jp_kr": "日韓VTuber",
+        "cmp.w_preset_cn_vr": "中国通話",
+        "cmp.w_preset_sea": "東南アジア",
+        "cmp.w_src_preset_us_eu_gaming": "欧米ゲーム",
+        "cmp.w_src_preset_jp_kr_vtuber": "日韓VTuber",
+        "cmp.w_src_preset_cn_voiceroom": "中国通話",
+        "cmp.w_src_preset_sea_mobile_voip": "東南アジア",
+        "cmp.msg_export_html_line": "対話型 HTML レポート:\n{html}",
+        "batch.voip_lbl": "VoIP模擬:",
+        "batch.tab_leader": "総合順位・性能",
+        "batch.tab_matrix": "条件×言語行列",
+        "batch.tab_pareto": "品質×遅延パレート",
+        "batch.btn_badcases": "不良抽出",
+        "batch.btn_html": "HTML出力",
+        "batch.sum_hdrs_v2": "順位|製品 / バージョン|件数|自然さ|音響耐性|明瞭度|総合点|遅延 / CPU",
+        "batch.pareto_hint": "ウィザード ② のループバック録音（または capture_summary.json）でパレート図が表示されます。",
+        "batch.matrix_empty": "ファイル名に S1〜S7 や言語コードを含めると条件別ヒートマップが生成されます。",
+        "blind.btn_active_pick": "最適ペア選択",
+        "blind.active_picked": "エンジン間の見解が最も割れた {n} ペアを自動抽出しました。",
+        "blind.active_none": "先に 2 件以上のサンプルを比較評価してからお試しください。",
+        "blind.btn_save_evolve": "票保存・自己進化",
+        "blind.evolved_msg": "投票バンクに保存し CV 進化ゲートを実行しました（判定: {gate}）。",
+        "blind.res_elo_hdr": "人間聴感 Bradley-Terry Elo 順位",
+        "blind.res_cv_line": "交差検証一致率：{cv_b:.1f}% → {cv_a:.1f}% · SRCC: {sb:+.3f} → {sa:+.3f} · KTAU: {ka:+.3f} · ゲート: <b>{gate}</b>",
+        "hist.tab_detail": "詳細・差分",
+        "hist.tab_trend": "推移グラフ",
+        "hist.trend_filter_ph": "製品名・ラベルで絞り込み...",
+        "hist.trend_empty": "2 件以上の評価履歴があると推移グラフが表示されます。",
+        "wiz.s1_syn_ext": "全 7 条件ストレステスト (S1–S7: + ささやき / BGM / 笑い声)",
+        "wiz.s1_lang_ja": "日本語 (ja)",
+        "wiz.s1_lang_ko": "韓国語 (ko)",
+        "wiz.s1_lang_fr": "フランス語 (fr)",
+        "wiz.s1_lang_de": "ドイツ語 (de)",
+        "wiz.s1_lang_id": "インドネシア語 (id)",
+        "wiz.s1_lang_vi": "ベトナム語 (vi)",
+        "wiz.s1_lang_th": "タイ語 (th)",
+        "wiz.s1_lang_ar": "アラビア語 (ar)",
+        "env.turbo_lbl": "Whisper 高精度版:",
+        "env.turbo_ready": "キャッシュ済 ({mb:.0f} MB · {ver})",
+        "env.turbo_missing": "任意 約1.6 GB (未取得)",
+        "env.btn_turbo_dl": "Turbo取得",
         "sum.tie": "引き分け：{a}（{sa:.3f}）と {b}（{sb:.3f}）は僅差",
         "sum.win": "総合1位：{a}（{sa:.3f}）、2位 {b} に +{diff:.3f} リード",
         "sum.single": "単独評価：{a} 総合スコア {sa:.3f} / 5.0",
@@ -2804,7 +3005,69 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lang.es": "스페인어 (es)",
         "lang.ja": "일본어 (ja)",
         "lang.ko": "한국어 (ko)",
+        "lang.fr": "프랑스어 (fr)",
+        "lang.de": "독일어 (de)",
+        "lang.id": "인도네시아어 (id)",
+        "lang.vi": "베트남어 (vi)",
+        "lang.th": "태국어 (th)",
+        "lang.ar": "아랍어 (ar)",
         "lang.global": "다국어 / 글로벌",
+        "cmp.preset_flagship": "플래그십",
+        "cmp.whisper_tier_lbl": "Whisper:",
+        "cmp.whisper_small": "whisper-small (고속)",
+        "cmp.whisper_turbo": "large-v3-turbo (고정밀)",
+        "cmp.voip_lbl": "VoIP링크:",
+        "cmp.voip_none": "끄기 (무손실 WAV)",
+        "cmp.voip_discord32": "Discord 32k Opus",
+        "cmp.voip_discord64": "Discord 64k HQ",
+        "cmp.voip_game24": "게임 보이스 24k",
+        "cmp.voip_live48": "라이브 48k",
+        "cmp.btn_badcases": "불량 추출",
+        "cmp.badcases_done_title": "불량 클립 내보내기 완료",
+        "cmp.badcases_done_body": "최악 구간 {n}개 + 원음/대조 클립 저장 완료:\n{out_dir}",
+        "cmp.w_regional_lbl": "글로벌 시장별 음질 선호 템플릿:",
+        "cmp.w_preset_us_eu": "북미/유럽",
+        "cmp.w_preset_jp_kr": "한/일 VTuber",
+        "cmp.w_preset_cn_vr": "중국 보이스룸",
+        "cmp.w_preset_sea": "동남아 모바일",
+        "cmp.w_src_preset_us_eu_gaming": "북미/유럽 게이밍",
+        "cmp.w_src_preset_jp_kr_vtuber": "한/일 VTuber",
+        "cmp.w_src_preset_cn_voiceroom": "중국 보이스룸",
+        "cmp.w_src_preset_sea_mobile_voip": "동남아 VoIP",
+        "cmp.msg_export_html_line": "인터랙티브 HTML 리포트:\n{html}",
+        "batch.voip_lbl": "VoIP 모의:",
+        "batch.tab_leader": "순위 및 성능",
+        "batch.tab_matrix": "조건×언어 행렬",
+        "batch.tab_pareto": "품질×지연 파레토",
+        "batch.btn_badcases": "불량추출",
+        "batch.btn_html": "HTML리포트",
+        "batch.sum_hdrs_v2": "순위|제품 / 버전|샘플수|자연도|음향내성|명료도|종합평균|지연 / CPU",
+        "batch.pareto_hint": "테스트 마법사 ② 루프백 캡처(또는 capture_summary.json) 실행 시 파레토 차트가 표시됩니다.",
+        "batch.matrix_empty": "파일명에 S1-S7 및 언어 코드가 있으면 조건별 히트맵이 생성됩니다.",
+        "blind.btn_active_pick": "핵심쌍 추천",
+        "blind.active_picked": "엔진 간 의견이 가장 엇갈린 {n}개 쌍을 자동 로드했습니다.",
+        "blind.active_none": "먼저 2개 이상 샘플에 대해 비교 평가를 실행하세요.",
+        "blind.btn_save_evolve": "투표저장·진화",
+        "blind.evolved_msg": "투표 은행에 저장하고 CV 진화 게이트를 실행했습니다 ({gate}).",
+        "blind.res_elo_hdr": "청감 Bradley-Terry Elo 순위",
+        "blind.res_cv_line": "교차검증 일치율: {cv_b:.1f}% → {cv_a:.1f}% · SRCC: {sb:+.3f} → {sa:+.3f} · KTAU: {ka:+.3f} · 게이트: <b>{gate}</b>",
+        "hist.tab_detail": "상세 및 비교",
+        "hist.tab_trend": "버전 추세",
+        "hist.trend_filter_ph": "제품명/라벨로 필터링...",
+        "hist.trend_empty": "2회 이상 평가 기록이 쌓이면 추세 그래프가 표시됩니다.",
+        "wiz.s1_syn_ext": "전체 7조건 스트레스 (S1–S7: + 속삭임 / BGM / 웃음폭발)",
+        "wiz.s1_lang_ja": "일본어 (ja)",
+        "wiz.s1_lang_ko": "한국어 (ko)",
+        "wiz.s1_lang_fr": "프랑스어 (fr)",
+        "wiz.s1_lang_de": "독일어 (de)",
+        "wiz.s1_lang_id": "인도네시아어 (id)",
+        "wiz.s1_lang_vi": "베트남어 (vi)",
+        "wiz.s1_lang_th": "태국어 (th)",
+        "wiz.s1_lang_ar": "아랍어 (ar)",
+        "env.turbo_lbl": "Whisper 고정밀:",
+        "env.turbo_ready": "캐시됨 ({mb:.0f} MB · {ver})",
+        "env.turbo_missing": "선택 약 1.6 GB (미설치)",
+        "env.btn_turbo_dl": "Turbo받기",
         "sum.tie": "무승부: {a} ({sa:.3f}) vs {b} ({sb:.3f}) 오차 범위 내",
         "sum.win": "종합 1위: {a} ({sa:.3f}점), 2위 {b} 대비 +{diff:.3f}점 앞섬",
         "sum.single": "단일 샘플 평가: {a} 종합 점수 {sa:.3f} / 5.0",
@@ -2852,6 +3115,9 @@ ENGINE_EN_META: Dict[str, Tuple[str, str, str]] = {
     "emotion": ("emotion2vec+", "Global Emotion", "USTC / DAMO · 9-Class Emotion Fidelity"),
     "singmos": ("SingMOS-Pro", "Singing Dedicated", "South-Twilight / ICASSP · Singing Naturalness"),
     "sing_pitch": ("Singing Pitch", "Singing Dedicated", "65-1100 Hz Intonation & Vocal Crack"),
+    "distillmos": ("DistillMOS", "Flagship · Multi", "Microsoft Research · XLS-R Distilled MOS"),
+    "dnsmos_pro": ("DNSMOS Pro", "Flagship · Artifact", "KTH / Interspeech · Gaussian MOS & Variance"),
+    "speech_bert": ("SpeechBERT", "Flagship · SSL", "CMU VERSA · WavLM Layer-8 Semantic F1"),
 }
 
 ENGINE_JA_META: Dict[str, Tuple[str, str, str]] = {
@@ -2870,6 +3136,9 @@ ENGINE_JA_META: Dict[str, Tuple[str, str, str]] = {
     "emotion": ("emotion2vec+", "全言語感情", "USTC / DAMO · 感情再現・一貫性"),
     "singmos": ("SingMOS-Pro", "歌唱専用", "ICASSP / VoiceMOS · 歌唱自然度"),
     "sing_pitch": ("歌唱音程エンジン", "歌唱専用", "65–1100Hz 音程・声割れ検出（内蔵）"),
+    "distillmos": ("Microsoft DistillMOS", "最高精度・多言語", "Microsoft · XLS-R 蒸留 MOS"),
+    "dnsmos_pro": ("DNSMOS Pro", "最高精度・歪み", "KTH / Interspeech · 確率的 MOS・分散"),
+    "speech_bert": ("SpeechBERTScore", "最高精度・構造", "CMU VERSA · WavLM 意味構音 F1"),
 }
 
 ENGINE_KO_META: Dict[str, Tuple[str, str, str]] = {
@@ -2888,6 +3157,9 @@ ENGINE_KO_META: Dict[str, Tuple[str, str, str]] = {
     "emotion": ("emotion2vec+", "글로벌 감정", "USTC / DAMO · 감정 보존/연속성"),
     "singmos": ("SingMOS-Pro", "노래 전용", "ICASSP / VoiceMOS · 가창 자연도"),
     "sing_pitch": ("가창 음정 엔진", "노래 전용", "65–1100Hz 음정 및 삑사리 검출 (내장)"),
+    "distillmos": ("Microsoft DistillMOS", "플래그십·다국어", "Microsoft · XLS-R 증류 MOS"),
+    "dnsmos_pro": ("DNSMOS Pro", "플래그십·왜곡", "KTH / Interspeech · 확률적 MOS 및 분산"),
+    "speech_bert": ("SpeechBERTScore", "플래그십·SSL", "CMU VERSA · WavLM 은닉층 의미 F1"),
 }
 
 
@@ -2909,6 +3181,9 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "wavlm_sv": ("WavLM-SV", "Microsoft WavLM-Base-Plus-SV cross-lingual timbre stability & de-ID/target match."),
         "emotion": ("Emotion", "emotion2vec+ cross-lingual emotion preservation (Mode 1) & expressiveness continuity (Mode 2)."),
         "sing_pitch": ("SingPitch", "Wide-range singing F0 (65–1100 Hz) octave-aligned RMSE, ±50c RPA & vocal crack score."),
+        "distillmos": ("DistillMOS", "Microsoft XLS-R distilled multilingual MOS aligned with human subjective ratings."),
+        "dnsmos_pro": ("DNSMOS Pro", "Interspeech Gaussian MOS + uncertainty variance sensitive to vocoder artifacts."),
+        "speech_bert": ("SpeechBERT", "CMU VERSA WavLM layer-8 BERTScore F1 measuring articulation vs source."),
     },
     "ja": {
         "utmos": ("UTMOSv2", "VoiceMOS 自然さスコア（4秒窓平均）。低いほど電子音・合成感が強い。"),
@@ -2927,6 +3202,9 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "wavlm_sv": ("WavLM声紋", "Microsoft WavLM 多言語話者安定性・目標一致。"),
         "emotion": ("感情再現", "emotion2vec+ 感情保持度（モード1）と抑揚連続性（モード2）。"),
         "sing_pitch": ("歌唱音程", "65–1100Hz 歌唱 F0 オクターブ自動補正・音程正確率・声割れ指標。"),
+        "distillmos": ("DistillMOS", "Microsoft XLS-R 蒸留の多言語 MOS（非英語の聴感相関が高い）。"),
+        "dnsmos_pro": ("DNSMOS Pro", "Interspeech 確率的 MOS 平均と不確実性分散。"),
+        "speech_bert": ("SpeechBERT", "VERSA WavLM 第8層に基づく意味・構音一致 F1（テキスト不要）。"),
     },
     "ko": {
         "utmos": ("UTMOSv2", "VoiceMOS 자연스러움 점수(4초 창 평균). 낮을수록 기계음/합성감이 강함."),
@@ -2945,6 +3223,9 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "wavlm_sv": ("WavLM성문", "Microsoft WavLM 다국어 성문 일관성 및 목표 일치도."),
         "emotion": ("감정 보존", "emotion2vec+ 감정 보존도(모드 1) 및 감정 연속성(모드 2)."),
         "sing_pitch": ("가창 음정", "65–1100Hz 가창 F0 옥타브 정렬 음정 정확률(RPA) 및 삑사리 검출."),
+        "distillmos": ("DistillMOS", "Microsoft XLS-R 증류 기반 다국어 지각 MOS."),
+        "dnsmos_pro": ("DNSMOS Pro", "Interspeech 확률적 MOS 평균 및 불확실성 분산."),
+        "speech_bert": ("SpeechBERT", "VERSA WavLM 은닉층 기반 조음·의미 충실도 F1."),
     },
 }
 
@@ -3206,6 +3487,97 @@ def _translate_diag_single(msg: str, lang: str) -> str:
         if lang == "ko":
             return f"고음 삑사리 / 이상 옥타브 튐 감지 (프레임 {brk}% — 시간축 곡선에서 확인 가능)"
         return f"Vocal crack / sudden octave jump detected ({brk}% frames — inspect red × dips on Timeline Curves)"
+
+    # 11. Metallic / Formant / Pitch Glitch / Streaming Clicks / DistillMOS / DNSMOS Pro / SpeechBERT
+    mt = re.search(r"金属指数\s*([\d.]+)\s*·\s*嗡鸣\s*([\d.]+)/100", msg)
+    if mt:
+        m_i, b_i = mt.group(1), mt.group(2)
+        if lang == "ja":
+            return f"金属音・機械感・ボコーダバズを検出 (金属={m_i}, バズ={b_i}/100)"
+        if lang == "ko":
+            return f"기계음/금속성 및 보코더 버즈 감지 (금속={m_i}, 버즈={b_i}/100)"
+        return f"Metallic ringing / robotic vocoder buzz detected (metallic={m_i}, buzz={b_i}/100)"
+
+    mt = re.search(r"检测到明显基频八度跳变/破音\s*\(共\s*(\d+)\s*处\s*·\s*占发声帧\s*([\d.]+)%\)", msg)
+    if mt:
+        cnt, pct = mt.group(1), mt.group(2)
+        if lang == "ja":
+            return f"オクターブ跳躍・音割れ検出 ({cnt} 箇所 · {pct}% フレーム)"
+        if lang == "ko":
+            return f"옥타브 튐/음성 갈라짐 감지 ({cnt}곳 · 발성 프레임 {pct}%)"
+        return f"Pitch octave jumps / vocal cracks detected ({cnt} events · {pct}% voiced frames)"
+
+    mt = re.search(r"跨性别变声共振峰未跟随基频上移\s*\(F0\s*([\d.]+)\s*Hz,\s*失配\s*([+-]?[\d.]+)", msg)
+    if mt:
+        f0v, mm = mt.group(1), mt.group(2)
+        if lang == "ja":
+            return f"フォルマント追従不足 (F0 {f0v} Hz, ズレ {mm} — チップマンク感・締め付け感リスク)"
+        if lang == "ko":
+            return f"포먼트 이동 불일치 (F0 {f0v} Hz, 편차 {mm} — 쥐소리/목 조임 현상)"
+        return f"Formant did not follow pitch shift (F0 {f0v} Hz, mismatch {mm} — chipmunk/pinched risk)"
+
+    mt = re.search(r"共振峰过度上拉导致尖锐失真\s*\(失配\s*([+-]?[\d.]+)\)", msg)
+    if mt:
+        mm = mt.group(1)
+        if lang == "ja":
+            return f"フォルマント過剰シフトによる刺さり歪み (ズレ {mm})"
+        if lang == "ko":
+            return f"과도한 포먼트 상승으로 인한 날카로운 왜곡 (편차 {mm})"
+        return f"Over-shifted formants causing shrill harshness (mismatch {mm})"
+
+    mt = re.search(r"高音女声下残留男声胸腔低频底噪\s*\(80–170 Hz 占\s*([\d.]+)%\)", msg)
+    if mt:
+        pct = mt.group(1)
+        if lang == "ja":
+            return f"高音目標下で男性胸声の低域残留 (80–170 Hz {pct}%)"
+        if lang == "ko":
+            return f"고음 여성 타깃에서 남성 흉성 저역 잔류 (80–170 Hz {pct}%)"
+        return f"Male chest low-end residue under female register (80-170 Hz {pct}%)"
+
+    mt = re.search(r"检测到流式分块拼接咔嗒爆音\s*\(共\s*(\d+)\s*处\)", msg)
+    if mt:
+        cnt = mt.group(1)
+        if lang == "ja":
+            return f"ストリーミングチャンク境界クリック・ポップ音 ({cnt} 箇所)"
+        if lang == "ko":
+            return f"스트리밍 청크 경계 클릭/팝 잡음 감지 ({cnt}곳)"
+        return f"Streaming chunk boundary clicks/pops detected ({cnt} events)"
+
+    if "VAD 门限切头/截尾突变风险" in msg:
+        if lang == "ja":
+            return "VAD ゲートによる語頭・語尾の急峻な途切れリスクを検出"
+        if lang == "ko":
+            return "VAD 게이트 어두/어미 급격한 잘림 위험 감지"
+        return "Abrupt VAD onset/tail clipping risk detected; widen holdover window"
+
+    mt = re.search(r"DistillMOS 跨语种自然度偏低\s*\(([\d.]+)/5\.0\)", msg)
+    if mt:
+        v = mt.group(1)
+        if lang == "ja":
+            return f"DistillMOS 多言語自然度が低い ({v}/5.0)"
+        if lang == "ko":
+            return f"DistillMOS 다국어 자연스러움 저하 ({v}/5.0)"
+        return f"Low DistillMOS cross-lingual naturalness ({v}/5.0)"
+
+    mt = re.search(r"DistillMOS 检测到局部音质骤降窗\s*\(最低\s*([\d.]+)\)", msg)
+    if mt:
+        v = mt.group(1)
+        return f"DistillMOS local quality drop (min {v})" if lang == "en" else (f"DistillMOS 局所品質低下 (最低 {v})" if lang == "ja" else f"DistillMOS 국소 음질 급락 (최저 {v})")
+
+    mt = re.search(r"DNSMOS Pro 感知抗噪评分偏低\s*\(([\d.]+)/5\.0\)", msg)
+    if mt:
+        v = mt.group(1)
+        return f"Low DNSMOS Pro perceptual clean score ({v}/5.0)" if lang == "en" else (f"DNSMOS Pro 知覚ノイズ品質低下 ({v}/5.0)" if lang == "ja" else f"DNSMOS Pro 지각 음질 저하 ({v}/5.0)")
+
+    mt = re.search(r"DNSMOS Pro 听感分布方差异常\s*\(([\d.]+)\)", msg)
+    if mt:
+        v = mt.group(1)
+        return f"High DNSMOS Pro quality uncertainty variance ({v})" if lang == "en" else (f"DNSMOS Pro 品質分散異常 ({v})" if lang == "ja" else f"DNSMOS Pro 품질 분산 이상 ({v})")
+
+    mt = re.search(r"SpeechBERTScore 隐层语义咬字保真偏低\s*\(F1=([\d.]+)\)", msg)
+    if mt:
+        v = mt.group(1)
+        return f"Low SpeechBERTScore SSL articulation fidelity (F1={v})" if lang == "en" else (f"SpeechBERTScore 意味・構音忠実度低下 (F1={v})" if lang == "ja" else f"SpeechBERTScore 의미/조음 충실도 저하 (F1={v})")
 
     return msg
 

@@ -166,6 +166,11 @@ def get_singmos_weight_path(filename: str = "singmos_pro.pth") -> Path:
     return primary
 
 
+def get_dnsmos_pro_weight_path(filename: str = "model_best.pt") -> Path:
+    primary = MODELS_CACHE_DIR / "dnsmos_pro" / filename
+    return primary
+
+
 def resolve_local_modelscope_dir(repo_id: str, weight_file: str) -> str | None:
     """Return local cached ModelScope snapshot dir inside `models_cache/` for 0-network instant load."""
     configure_local_model_cache()
@@ -557,6 +562,9 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
             elif lk == "singmos":
                 w = get_singmos_weight_path(cs.get("filename", "singmos_pro.pth"))
                 min_bytes = 10_000_000
+            elif lk == "dnsmos_pro":
+                w = get_dnsmos_pro_weight_path(cs.get("filename", "model_best.pt"))
+                min_bytes = 100_000
             else:
                 w = get_nisqa_weight_path(spec_file := cs.get("filename", "nisqa.tar"))
                 min_bytes = 10_000
@@ -564,7 +572,16 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
             fallback_path = w
             ready = w.exists() and w.stat().st_size > min_bytes
         elif stype == "builtin":
-            ready = True
+            pkg_name = str(cs.get("package", "") or "").strip()
+            if pkg_name:
+                try:
+                    import importlib.util
+
+                    ready = importlib.util.find_spec(pkg_name) is not None
+                except Exception:
+                    ready = False
+            else:
+                ready = True
             target_path = None
             fallback_path = MODELS_CACHE_DIR
         elif stype == "torchaudio":

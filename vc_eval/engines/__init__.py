@@ -66,9 +66,11 @@ def get_default_engines_for_language(
     for p in get_all_plugins():
         k = p.spec.key
         if is_singing:
-            in_preset = k not in {"nisqa_tts", "authenticity"}
+            in_preset = k not in {"nisqa_tts", "authenticity", "distillmos", "dnsmos_pro"}
+        elif preset == "flagship":
+            in_preset = p.spec.presets != ("singing",)
         else:
-            if p.spec.presets == ("singing",):
+            if p.spec.presets == ("singing",) or p.spec.presets == ("flagship",):
                 in_preset = False
             else:
                 in_preset = (preset == "all") or (preset in p.spec.presets)

@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QDragEnterEvent, QDropEvent
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -23,10 +26,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from ..badcase_miner import export_badcase_bundle
+from ..batch_analytics import build_batch_analytics, export_batch_analytics_files
 from ..engine import ROOT_DIR
 from ..i18n import tr
 from ..net_env import open_in_file_manager
@@ -144,15 +150,29 @@ class FolderDropList(QFrame):
 class BatchTab(QWidget):
     results_updated = Signal(list)
 
-    def __init__(self, cfg: dict, get_engines_fn, get_weights_fn, get_language_fn=None, parent=None, get_content_type_fn=None) -> None:
+    def __init__(
+        self,
+        cfg: dict,
+        get_engines_fn,
+        get_weights_fn,
+        get_language_fn=None,
+        parent=None,
+        get_content_type_fn=None,
+        get_voip_profile_fn=None,
+        get_whisper_model_fn=None,
+    ) -> None:
         super().__init__(parent)
         self.cfg = cfg
         self.get_engines_fn = get_engines_fn
         self.get_weights_fn = get_weights_fn
         self.get_language_fn = get_language_fn or (lambda: "zh")
         self.get_content_type_fn = get_content_type_fn or (lambda: "speech")
+        self.get_voip_profile_fn = get_voip_profile_fn or (lambda: "none")
+        self.get_whisper_model_fn = get_whisper_model_fn or (lambda: "small")
         self.worker: Optional[EvalWorker] = None
         self.results: List[SampleEvalResult] = []
+        self._last_html_path: str = ""
+        self._last_analytics: Optional[Dict[str, Any]] = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -198,6 +218,21 @@ class BatchTab(QWidget):
         r2.addWidget(self.inp_texts, 1)
         r2.addWidget(btn_t)
         r2.addWidget(self.inp_hw)
+        lbl_vp = QLabel(tr("batch.voip_lbl"))
+        lbl_vp.setStyleSheet("color:#5F6368;font-size:12px;")
+        self.cmb_voip = QComboBox()
+        self.cmb_voip.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_voip.setMinimumContentsLength(8)
+        for v_code, v_key in (
+            ("none", "cmp.voip_none"),
+            ("discord_32k", "cmp.voip_discord32"),
+            ("discord_64k", "cmp.voip_discord64"),
+            ("game_voip_24k", "cmp.voip_game24"),
+            ("tiktok_live_48k", "cmp.voip_live48"),
+        ):
+            self.cmb_voip.addItem(tr(v_key), v_code)
+        r2.addWidget(lbl_vp)
+        r2.addWidget(self.cmb_voip)
 
         ol.addLayout(r1)
         ol.addLayout(r2)
@@ -214,12 +249,24 @@ class BatchTab(QWidget):
         self.btn_cancel.setFixedHeight(36)
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self.cancel_batch)
+        self.btn_export_badcases = QPushButton(tr("batch.btn_badcases"))
+        self.btn_export_badcases.setObjectName("TonalBtn")
+        self.btn_export_badcases.setFixedHeight(36)
+        self.btn_export_badcases.setEnabled(False)
+        self.btn_export_badcases.clicked.connect(self._export_badcases)
+        self.btn_open_html = QPushButton(tr("batch.btn_html"))
+        self.btn_open_html.setObjectName("TonalBtn")
+        self.btn_open_html.setFixedHeight(36)
+        self.btn_open_html.setEnabled(False)
+        self.btn_open_html.clicked.connect(self._open_html_report)
         self.btn_open = QPushButton(tr("batch.btn_open"))
         self.btn_open.setFixedHeight(36)
         self.btn_open.clicked.connect(self._open_dir)
         act.addWidget(self.btn_run)
         act.addWidget(self.btn_cancel)
         act.addStretch(1)
+        act.addWidget(self.btn_export_badcases)
+        act.addWidget(self.btn_open_html)
         act.addWidget(self.btn_open)
         lay.addLayout(act)
 
@@ -229,17 +276,51 @@ class BatchTab(QWidget):
         lay.addWidget(self.progress)
         lay.addWidget(self.lbl_status)
 
-        lbl_sum = QLabel(tr("batch.sec_sum"))
-        lbl_sum.setObjectName("SectionTitle")
-        self.tbl_sum = QTableWidget(0, 7)
-        self.tbl_sum.setHorizontalHeaderLabels(tr("batch.sum_hdrs").split("|"))
+        self.res_tabs = QTabWidget()
+
+        # Tab 1: Leaderboard & Perf (8 non-clipping columns)
+        tab_lead = QWidget()
+        ll = QVBoxLayout(tab_lead)
+        ll.setContentsMargins(6, 6, 6, 6)
+        self.tbl_sum = QTableWidget(0, 8)
+        self.tbl_sum.setHorizontalHeaderLabels(tr("batch.sum_hdrs_v2").split("|"))
         self.tbl_sum.verticalHeader().setVisible(False)
         self.tbl_sum.verticalHeader().setDefaultSectionSize(34)
         self.tbl_sum.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_sum.setAlternatingRowColors(True)
+        ll.addWidget(self.tbl_sum, 1)
+        self.res_tabs.addTab(tab_lead, tr("batch.tab_leader"))
 
-        lay.addWidget(lbl_sum)
-        lay.addWidget(self.tbl_sum, 1)
+        # Tab 2: Multi-Dimensional Condition x Language x Gender Heatmap
+        tab_mat = QWidget()
+        ml = QVBoxLayout(tab_mat)
+        ml.setContentsMargins(6, 6, 6, 6)
+        self.lbl_matrix_hint = QLabel(tr("batch.matrix_empty"))
+        self.lbl_matrix_hint.setObjectName("SubHint")
+        self.tbl_matrix = QTableWidget(0, 2)
+        self.tbl_matrix.verticalHeader().setVisible(False)
+        self.tbl_matrix.verticalHeader().setDefaultSectionSize(30)
+        self.tbl_matrix.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.tbl_matrix.setAlternatingRowColors(True)
+        ml.addWidget(self.lbl_matrix_hint)
+        ml.addWidget(self.tbl_matrix, 1)
+        self.res_tabs.addTab(tab_mat, tr("batch.tab_matrix"))
+
+        # Tab 3: Quality x Latency x CPU/GPU Pareto Frontier
+        tab_par = QWidget()
+        pl = QVBoxLayout(tab_par)
+        pl.setContentsMargins(6, 6, 6, 6)
+        self.lbl_pareto_hint = QLabel(tr("batch.pareto_hint"))
+        self.lbl_pareto_hint.setObjectName("SubHint")
+        self.lbl_pareto_hint.setWordWrap(True)
+        self.pareto_fig = Figure(figsize=(7.5, 3.2), dpi=100)
+        self.pareto_canvas = FigureCanvasQTAgg(self.pareto_fig)
+        self.pareto_canvas.setMinimumHeight(210)
+        pl.addWidget(self.lbl_pareto_hint)
+        pl.addWidget(self.pareto_canvas, 1)
+        self.res_tabs.addTab(tab_par, tr("batch.tab_pareto"))
+
+        lay.addWidget(self.res_tabs, 1)
 
     def _pick_src_dir(self) -> None:
         d = QFileDialog.getExistingDirectory(self, tr("batch.dlg_src_dir"))
@@ -310,12 +391,17 @@ class BatchTab(QWidget):
 
         lang = self.get_language_fn()
         ctype = self.get_content_type_fn()
+        voip_p = str(self.cmb_voip.currentData() or self.get_voip_profile_fn() or "none")
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
         run_cfg.setdefault("runtime", {})["language"] = lang
         run_cfg.setdefault("runtime", {})["content_type"] = ctype
+        run_cfg.setdefault("runtime", {})["voip_profile"] = voip_p
+        run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
+        self.btn_export_badcases.setEnabled(False)
+        self.btn_open_html.setEnabled(False)
         self.progress.setValue(2)
         self.lbl_status.setText(tr("batch.status_running", n=len(items), lang=lang))
 
@@ -340,39 +426,53 @@ class BatchTab(QWidget):
         self.results = results
         self.btn_run.setEnabled(True)
         self.btn_cancel.setEnabled(False)
+        self.btn_export_badcases.setEnabled(bool(results))
         self.progress.setValue(100)
 
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
+        run_cfg.setdefault("runtime", {})["voip_profile"] = str(self.cmb_voip.currentData() or "none")
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        out = export_artifacts(results, run_cfg, str(ROOT_DIR / "results"), prefix=f"batch_report_{stamp}")
+        sys_dirs = {name: folder for name, folder in self.folder_list.get_systems()}
+        analytics = build_batch_analytics(results, system_dirs=sys_dirs)
+        self._last_analytics = analytics
 
-        df = pd.read_csv(out["csv"])
-        grp = (
-            df.groupby("group")
-            .agg(
-                count=("name", "count"),
-                nat=("dim_naturalness", "mean"),
-                aco=("dim_acoustic", "mean"),
-                intg=("dim_intelligibility", "mean"),
-                tot=("total_score", "mean"),
-            )
-            .sort_values("tot", ascending=False)
-            .reset_index()
+        out = export_artifacts(
+            results,
+            run_cfg,
+            str(ROOT_DIR / "results"),
+            prefix=f"batch_report_{stamp}",
+            batch_analytics=analytics,
         )
-        sum_csv = str(ROOT_DIR / "results" / f"批量竞品对标_{stamp}_产品均值汇总.csv")
-        grp.to_csv(sum_csv, index=False, encoding="utf-8-sig")
+        export_batch_analytics_files(analytics, ROOT_DIR / "results", prefix=f"batch_report_{stamp}")
+        self._last_html_path = out.get("html", "")
+        self.btn_open_html.setEnabled(bool(self._last_html_path))
 
-        self.tbl_sum.setRowCount(len(grp))
-        for i, row in grp.iterrows():
+        summary_rows = analytics.get("system_summary", [])
+        pd.DataFrame(summary_rows).to_csv(
+            str(ROOT_DIR / "results" / f"批量竞品对标_{stamp}_产品均值汇总.csv"),
+            index=False,
+            encoding="utf-8-sig",
+        )
+
+        self.tbl_sum.setRowCount(len(summary_rows))
+        for i, row in enumerate(summary_rows):
+            lat_s = (
+                f"{row['avg_latency_ms']:.1f}ms"
+                + (f" ({row['cpu_avg_pct']:.0f}%)" if row.get("cpu_avg_pct") is not None else "")
+                + (" ★" if row.get("is_pareto") else "")
+                if row.get("avg_latency_ms") is not None
+                else "-"
+            )
             vals = [
-                tr("batch.rank_fmt", n=i + 1),
-                str(row["group"]),
+                tr("batch.rank_fmt", n=row["rank"]),
+                str(row["system"]),
                 str(int(row["count"])),
-                f"{row['nat']:.3f}" if pd.notna(row["nat"]) else "-",
-                f"{row['aco']:.3f}" if pd.notna(row["aco"]) else "-",
-                f"{row['intg']:.3f}" if pd.notna(row["intg"]) else "-",
-                f"{row['tot']:.4f}",
+                f"{row['dim_naturalness']:.3f}" if row.get("dim_naturalness") is not None else "-",
+                f"{row['dim_acoustic']:.3f}" if row.get("dim_acoustic") is not None else "-",
+                f"{row['dim_intelligibility']:.3f}" if row.get("dim_intelligibility") is not None else "-",
+                f"{row['total_score']:.4f}",
+                lat_s,
             ]
             for c, txt in enumerate(vals):
                 it = QTableWidgetItem(txt)
@@ -380,8 +480,98 @@ class BatchTab(QWidget):
                 it.setTextAlignment(Qt.AlignCenter)
                 self.tbl_sum.setItem(i, c, it)
 
+        self._populate_matrix_tab(analytics)
+        self._render_pareto_tab(analytics)
         self.lbl_status.setText(tr("batch.status_done"))
         self.results_updated.emit(results)
+
+    def _populate_matrix_tab(self, analytics: dict) -> None:
+        sys_names = [s["system"] for s in analytics.get("system_summary", [])]
+        rows: List[Tuple[str, Dict[str, float]]] = []
+        for cond, mp in (analytics.get("condition_matrix") or {}).items():
+            if cond != "Other" or len(analytics.get("condition_matrix", {})) == 1:
+                rows.append((f"Cond:{cond}", mp))
+        for lng, mp in (analytics.get("language_matrix") or {}).items():
+            if lng != "unknown":
+                rows.append((f"Lang:{lng}", mp))
+        for gen, mp in (analytics.get("gender_matrix") or {}).items():
+            if gen != "U":
+                rows.append((f"Sex:{gen}", mp))
+
+        self.tbl_matrix.setColumnCount(1 + len(sys_names))
+        self.tbl_matrix.setHorizontalHeaderLabels(["Slice"] + sys_names)
+        self.tbl_matrix.setRowCount(len(rows))
+        self.lbl_matrix_hint.setVisible(len(rows) == 0)
+        for ri, (slice_lbl, mp) in enumerate(rows):
+            it0 = QTableWidgetItem(slice_lbl)
+            it0.setFlags(it0.flags() & ~Qt.ItemIsEditable)
+            self.tbl_matrix.setItem(ri, 0, it0)
+            for ci, sn in enumerate(sys_names, 1):
+                val = mp.get(sn)
+                it = QTableWidgetItem(f"{val:.3f}" if val is not None else "-")
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                it.setTextAlignment(Qt.AlignCenter)
+                if val is not None:
+                    if val >= 4.15:
+                        it.setBackground(QColor("#D1FAE5"))
+                    elif val >= 3.65:
+                        it.setBackground(QColor("#E8F0FE"))
+                    elif val < 3.20:
+                        it.setBackground(QColor("#FCE8E6"))
+                self.tbl_matrix.setItem(ri, ci, it)
+
+    def _render_pareto_tab(self, analytics: dict) -> None:
+        self.pareto_fig.clear()
+        ax = self.pareto_fig.add_subplot(111)
+        pts = analytics.get("pareto_points") or []
+        with_lat = [p for p in pts if p.get("avg_latency_ms") is not None]
+        if with_lat:
+            self.lbl_pareto_hint.setVisible(False)
+            xs = [float(p["avg_latency_ms"]) for p in with_lat]
+            ys = [float(p["total_score"]) for p in with_lat]
+            sizes = [max(90.0, min(420.0, float(p.get("cpu_avg_pct") or 12.0) * 9.0)) for p in with_lat]
+            colors = ["#047857" if p.get("is_pareto") else "#1A73E8" for p in with_lat]
+            ax.scatter(xs, ys, s=sizes, c=colors, alpha=0.82, edgecolors="#202124", linewidths=1.0)
+            for p, x, y in zip(with_lat, xs, ys):
+                ax.annotate(f"{p['system']} ({'★' if p.get('is_pareto') else ''})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9)
+            front = sorted([p for p in with_lat if p.get("is_pareto")], key=lambda z: float(z["avg_latency_ms"]))
+            if len(front) >= 2:
+                ax.plot([float(p["avg_latency_ms"]) for p in front], [float(p["total_score"]) for p in front], "--", color="#047857", linewidth=1.4)
+            ax.set_xlabel("End-to-End Latency (ms · Lower is better)")
+            ax.set_ylabel("Composite Quality (0-5 · Higher is better)")
+            ax.set_title("Quality × Latency × CPU Pareto Frontier (★ = Non-dominated)")
+        else:
+            self.lbl_pareto_hint.setVisible(True)
+            rows = analytics.get("system_summary") or []
+            if rows:
+                xs = [float(r.get("dim_acoustic") or 0.0) for r in rows]
+                ys = [float(r.get("dim_naturalness") or 0.0) for r in rows]
+                ax.scatter(xs, ys, s=140, c="#1A73E8", alpha=0.82, edgecolors="#202124")
+                for r, x, y in zip(rows, xs, ys):
+                    ax.annotate(f"{r['system']} ({r['total_score']:.2f})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9)
+                ax.set_xlabel("Acoustic & Denoise Score")
+                ax.set_ylabel("Naturalness & Perceptual Score")
+                ax.set_title("System Quality Positioning")
+        ax.grid(True, linestyle=":", alpha=0.45)
+        self.pareto_fig.tight_layout()
+        self.pareto_canvas.draw_idle()
+
+    def _export_badcases(self) -> None:
+        if not self.results:
+            return
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_dir = ROOT_DIR / "results" / f"batch_badcases_{stamp}"
+        res = export_badcase_bundle(self.results, out_dir, top_k=5)
+        open_in_file_manager(out_dir)
+        QMessageBox.information(
+            self,
+            tr("cmp.badcases_done_title"),
+            tr("cmp.badcases_done_body", n=res["exported_count"], out_dir=res["out_dir"]),
+        )
+
+    def _open_html_report(self) -> None:
+        if self._last_html_path and Path(self._last_html_path).is_file():
+            open_in_file_manager(Path(self._last_html_path))
 
     def _on_err(self, err: str) -> None:
         self.btn_run.setEnabled(True)

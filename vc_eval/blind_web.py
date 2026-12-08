@@ -698,8 +698,14 @@ def analyze_blind_responses(
         lambda: {"a_wins": 0, "b_wins": 0, "ties": 0, "a_flaws": Counter(), "b_flaws": Counter()}
     )
     calib_votes: List[Tuple[str, str, str]] = []
+    elo_votes: List[Tuple[str, str, str]] = []
+    lang_pair_stats: Dict[str, Dict[Tuple[str, str], Dict[str, int]]] = defaultdict(
+        lambda: defaultdict(lambda: {"a_wins": 0, "b_wins": 0, "ties": 0})
+    )
+    lang_calib_votes: Dict[str, List[Tuple[str, str, str]]] = defaultdict(list)
 
     for p in valid_participants:
+        r_lang = str(p.get("ui_language", "unknown") or "unknown").lower()
         for ans in p.get("answers", []):
             tid = str(ans.get("trial_id"))
             tmeta = trial_map.get(tid)
@@ -708,17 +714,27 @@ def analyze_blind_responses(
             winner = _decode_raw_vote(str(ans.get("vote")), bool(ans.get("swapped")))
             sa, sb = tmeta["sys_a"], tmeta["sys_b"]
             st = pair_stats[(sa, sb)]
+            lst = lang_pair_stats[r_lang][(sa, sb)]
             reasons = [str(r) for r in (ans.get("reasons") or []) if r]
             if winner == "A":
                 st["a_wins"] += 1
                 st["b_flaws"].update(reasons)
+                lst["a_wins"] += 1
             elif winner == "B":
                 st["b_wins"] += 1
                 st["a_flaws"].update(reasons)
+                lst["b_wins"] += 1
             else:
                 st["ties"] += 1
+                lst["ties"] += 1
 
             calib_votes.append((tmeta["a_path"], tmeta["b_path"], winner))
+            elo_votes.append((sa, sb, winner))
+            lang_calib_votes[r_lang].append((tmeta["a_path"], tmeta["b_path"], winner))
+
+    from .human_aligner import fit_bradley_terry_elo
+
+    bt_out = fit_bradley_terry_elo(elo_votes, n_bootstrap=100, seed=42)
 
     pair_summaries: List[Dict[str, Any]] = []
     for (sa, sb), st in sorted(pair_stats.items()):
@@ -756,6 +772,32 @@ def analyze_blind_responses(
         w.writerow(["sample_a", "sample_b", "human_winner"])
         w.writerows(calib_votes)
 
+    # Regional / per-language statistical summaries & per-region calibration CSVs
+    per_language_summaries: Dict[str, List[Dict[str, Any]]] = {}
+    regional_calib_csvs: Dict[str, str] = {}
+    reg_dir = out_root / "regional_calib"
+    for rl, p_dict in sorted(lang_pair_stats.items()):
+        per_language_summaries[rl] = [
+            {
+                "sys_a": rsa,
+                "sys_b": rsb,
+                "a_wins": rst["a_wins"],
+                "b_wins": rst["b_wins"],
+                "ties": rst["ties"],
+                "a_win_rate_pct": round(rst["a_wins"] / max(1, rst["a_wins"] + rst["b_wins"]) * 100.0, 1),
+            }
+            for (rsa, rsb), rst in sorted(p_dict.items())
+        ]
+        rv = lang_calib_votes.get(rl, [])
+        if len(rv) >= 3:
+            reg_dir.mkdir(parents=True, exist_ok=True)
+            rc_path = reg_dir / f"blind_votes_{rl}.csv"
+            with open(rc_path, "w", newline="", encoding="utf-8-sig") as rf:
+                rw = csv.writer(rf)
+                rw.writerow(["sample_a", "sample_b", "human_winner"])
+                rw.writerows(rv)
+            regional_calib_csvs[rl] = str(rc_path)
+
     report_lines = [
         f"# Double-Blind Human Listening Analysis — {key_obj.get('title', 'Voice Eval Lab')}",
         "",
@@ -776,6 +818,25 @@ def analyze_blind_responses(
         if ps["a_flaw_tags"] or ps["b_flaw_tags"]:
             report_lines.append(f"  - Flaw Tags → **{ps['sys_a']}**: `{ps['a_flaw_tags']}` | **{ps['sys_b']}**: `{ps['b_flaw_tags']}`")
 
+    if bt_out["elo_ranking"]:
+        report_lines.extend([
+            "",
+            "## Bradley-Terry Elo Human Leaderboard (95% Bootstrap CI)",
+            "",
+            "| Rank | System | Elo | 95% CI | Win Rate | W-L-T |",
+            "| :---: | :--- | :---: | :---: | :---: | :---: |",
+        ])
+        for er in bt_out["elo_ranking"]:
+            report_lines.append(
+                f"| #{er['rank']} | {er['name']} | **{er['elo']:.1f}** | [{er['ci_low']:.1f}, {er['ci_high']:.1f}] | {er['win_rate_pct']:.1f}% | {er['wins']}-{er['losses']}-{er['ties']} |"
+            )
+
+    if per_language_summaries:
+        report_lines.extend(["", "## Regional / Language Breakdown", ""])
+        for rl, rows_rl in per_language_summaries.items():
+            summary_bits = ", ".join(f"{r['sys_a']} vs {r['sys_b']} ({r['a_win_rate_pct']:.1f}%)" for r in rows_rl)
+            report_lines.append(f"- **`{rl}`**: {summary_bits}")
+
     report_lines.extend(
         [
             "",
@@ -795,6 +856,9 @@ def analyze_blind_responses(
         "language_breakdown": dict(lang_counts),
         "total_real_votes": len(calib_votes),
         "pair_summaries": pair_summaries,
+        "elo_ranking": bt_out["elo_ranking"],
+        "per_language_summaries": per_language_summaries,
+        "regional_calibrate_csvs": regional_calib_csvs,
         "calibrate_csv": str(calib_csv),
         "report_md": str(md_path),
     }

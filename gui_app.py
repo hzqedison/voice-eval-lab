@@ -387,6 +387,8 @@ class VCEvalMainWindow(QMainWindow):
             get_weights_fn=self.tab_compare.get_current_weights,
             get_language_fn=self.tab_compare.get_language,
             get_content_type_fn=self.tab_compare.get_content_type,
+            get_voip_profile_fn=self.tab_compare.get_voip_profile,
+            get_whisper_model_fn=self.tab_compare.get_whisper_model,
         )
         self.tab_blind = BlindCalibrationTab(
             self.cfg,
