@@ -171,7 +171,18 @@ cd voice-eval-lab
 
 # 虚拟声卡同源回环自动采集 + 毫秒延迟测算 + CPU/GPU 占用监控（配合 VB-Cable / BlackHole）
 .venv/Scripts/python tools/loopback_capture.py devices
-.venv/Scripts/python tools/loopback_capture.py loopback --corpus ./sample_audio/corpus --play "CABLE Input" --rec "Voicemod" --out ./captured/voicemod --name voicemod --process Voicemod
+.venv/Scripts/python tools/loopback_capture.py loopback --corpus ./sample_audio/corpus/en --play "CABLE Input" --rec "Voicemod" --out ./captured/voicemod --name voicemod --process Voicemod
+
+# 一键导出自录台词 / 拉取 Google FLEURS 海外真人干声 / 合成 4 类游戏实战工况
+.venv/Scripts/python tools/build_gaming_corpus.py script --lang zh --out ./sample_audio/recording_script_zh.md
+.venv/Scripts/python tools/build_gaming_corpus.py fetch --lang en --out ./sample_audio/raw/en --count 12
+.venv/Scripts/python tools/build_gaming_corpus.py build --input ./sample_audio/raw/en --out ./sample_audio/corpus/en --lang en --mode split
+
+# 一键生成零后端多语种双盲网页 (EN/RU/PT-BR/ZH) + 统计检验与 calibrate.py 权重回灌
+.venv/Scripts/python tools/export_blind_web.py export --system ours=./captured/ours --system comp=./captured/voicemod --out ./blind_study
+.venv/Scripts/python tools/export_blind_web.py analyze --key ./blind_study/answer_key.json --responses ./blind_study/votes
 ```
+
+> 零脑力负担实操手册（含自录 12 句台词、同源采集、海外群盲测分发与权重校准完整命令）：见 **[docs/AUDIO_ACQUISITION_SOP_ZH.md](docs/AUDIO_ACQUISITION_SOP_ZH.md)**。
 
 完整第三方开源协议与归属见 **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)**，贡献指南见 **[CONTRIBUTING.md](CONTRIBUTING.md)**。

@@ -229,8 +229,18 @@ All engines are auto-discovered from [`vc_eval/engines/`](vc_eval/engines/). Add
 
 # 5) Virtual-Cable Loopback Capture, ms Latency & CPU/GPU Monitor (Windows VB-Cable / macOS BlackHole)
 .venv/Scripts/python tools/loopback_capture.py devices
-.venv/Scripts/python tools/loopback_capture.py loopback --corpus ./sample_audio/corpus --play "CABLE Input" --rec "Voicemod" --out ./captured/voicemod --name voicemod --process Voicemod
+.venv/Scripts/python tools/loopback_capture.py loopback --corpus ./sample_audio/corpus/en --play "CABLE Input" --rec "Voicemod" --out ./captured/voicemod --name voicemod --process Voicemod
+
+# 6) Fetch Native Speech Corpus + Synthesize 4 Gaming Conditions (S1 Clean / S2 Keyboard / S3 Shout / S4 Fast)
+.venv/Scripts/python tools/build_gaming_corpus.py fetch --lang en --out ./sample_audio/raw/en --count 12
+.venv/Scripts/python tools/build_gaming_corpus.py build --input ./sample_audio/raw/en --out ./sample_audio/corpus/en --lang en --mode split
+
+# 7) Export Zero-Backend Multilingual H5 Double-Blind Test & Analyze Statistically
+.venv/Scripts/python tools/export_blind_web.py export --system ours=./captured/ours --system comp=./captured/voicemod --out ./blind_study
+.venv/Scripts/python tools/export_blind_web.py analyze --key ./blind_study/answer_key.json --responses ./blind_study/votes
 ```
+
+> Step-by-step Chinese execution playbook (from 12-line dry recording to overseas Discord/TG blind testing): see [docs/AUDIO_ACQUISITION_SOP_ZH.md](docs/AUDIO_ACQUISITION_SOP_ZH.md).
 
 ---
 

@@ -1,0 +1,497 @@
+"""T3: Multi-language gaming voice corpus fetcher, prompt scripts & 4-condition acoustic synthesizer."""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import tarfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import librosa
+import numpy as np
+import pandas as pd
+import soundfile as sf
+
+from .audio_io import LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+from .net_env import configure_hf_mirror, configure_local_model_cache
+
+AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
+
+FLEURS_LANG_MAP: Dict[str, str] = {
+    "zh": "cmn_hans_cn",
+    "en": "en_us",
+    "ru": "ru_ru",
+    "pt": "pt_br",
+    "es": "es_419",
+    "ja": "ja_jp",
+    "ko": "ko_kr",
+}
+
+CONDITION_DIRS: Tuple[Tuple[str, str], ...] = (
+    ("S1", "S1_clean"),
+    ("S2", "S2_keyboard"),
+    ("S3", "S3_shout"),
+    ("S4", "S4_fast"),
+)
+
+# Ready-to-read 12-line gaming voice acting scripts (covering S1/S2/S3/S4 + phonetic edge cases)
+GAMING_SCRIPTS: Dict[str, List[Dict[str, str]]] = {
+    "zh": [
+        {"id": "zh_01", "cond": "S1", "gender": "M", "text": "兄弟们，今晚这把排位咱们稳一点打，先拿中路视野，别单独去野区瞎逛。"},
+        {"id": "zh_02", "cond": "S1", "gender": "M", "text": "我这边刚换了一套麦克风和声卡参数，你帮我仔细听听看像不像真人说话，有没有闷罐或者电流声。"},
+        {"id": "zh_03", "cond": "S1", "gender": "F", "text": "欢迎来到语音实验室测试，今天天气还挺舒服的，一会儿下播一起去吃火锅吧，记得叫上老陈。"},
+        {"id": "zh_04", "cond": "S2", "gender": "M", "text": "B点包匪已经进沙地了，等下我闪光弹弹墙之后直接拉出去清点，烟雾弹封在警家过道。"},
+        {"id": "zh_05", "cond": "S2", "gender": "M", "text": "等等，我先敲一下配置把键位改回来，键盘声音有点大你别介意，能听清我报点就行。"},
+        {"id": "zh_06", "cond": "S2", "gender": "F", "text": "我技能全在冷却中，还有五秒钟好，你们先拉扯别硬接团，我绕后帮你们补个控制。"},
+        {"id": "zh_07", "cond": "S3", "gender": "M", "text": "漂亮漂亮！这波反杀太帅了哈哈哈！对面打野肯定没想到我蹲在草里，快推高地别回家！"},
+        {"id": "zh_08", "cond": "S3", "gender": "M", "text": "左边两个左边两个！大残大残！快奶我一口啊兄弟！他没子弹了直接冲脸干掉他！"},
+        {"id": "zh_09", "cond": "S3", "gender": "F", "text": "哇塞这个残局一打三居然都能翻盘！笑死我了，刚才手都在抖，差点以为要被刀了！"},
+        {"id": "zh_10", "cond": "S4", "gender": "M", "text": "中路消失两个可能往小道摸了，狙击手盯好二楼窗台，我小声摸过去偷他们背身别出声。"},
+        {"id": "zh_11", "cond": "S4", "gender": "M", "text": "三十秒转A大，两颗闪光一颗火全往包点里灌，打完第一枪立刻拉回掩体别贪枪。"},
+        {"id": "zh_12", "cond": "S4", "gender": "F", "text": "嘘别说话，我听到包点箱子后面有切枪的脚步声了，就在右手边贴墙蹲着，准备三二一一起拉。"},
+    ],
+    "en": [
+        {"id": "en_01", "cond": "S1", "gender": "M", "text": "Hey team, let's play slow around mid control this round and save utility for the late execute."},
+        {"id": "en_02", "cond": "S1", "gender": "F", "text": "Testing my new voice setup on Discord right now, let me know if it sounds natural without metallic harshness."},
+        {"id": "en_03", "cond": "S2", "gender": "M", "text": "One lit eighty heaven, rotating toward A site through connector, dropping smoke for the cross."},
+        {"id": "en_04", "cond": "S3", "gender": "M", "text": "Watch left watch left! He is one shot behind the box! Nice clutch, let's go!"},
+        {"id": "en_05", "cond": "S4", "gender": "F", "text": "Whispering right now so listen closely, two footsteps creeping quietly up short stairs, swing on three two one."},
+    ],
+    "ru": [
+        {"id": "ru_01", "cond": "S1", "gender": "M", "text": "Ребята, давайте сыграем спокойно через центр карты и сохраним гранаты для выхода на точку."},
+        {"id": "ru_02", "cond": "S2", "gender": "M", "text": "Один на миде с маленьким здоровьем, даю флешку и сразу выхожу проверять правый угол."},
+        {"id": "ru_03", "cond": "S3", "gender": "M", "text": "Красавчик! Просто лучший клатч, ха-ха-ха! Осторожно слева, он уже без патронов, добивай его быстрее!"},
+        {"id": "ru_04", "cond": "S4", "gender": "F", "text": "Тише, я слышу шаги за ящиком на точке Б, держим прицел и выходим строго на счёт три."},
+    ],
+    "pt": [
+        {"id": "pt_01", "cond": "S1", "gender": "M", "text": "Galera, vamos jogar com calma dominando o meio primeiro e guardar as granadas para entrar no bomb."},
+        {"id": "pt_02", "cond": "S2", "gender": "M", "text": "Tem um miado no céu da A, tô jogando a smoke e rotacionando rápido pelo corredor."},
+        {"id": "pt_03", "cond": "S3", "gender": "M", "text": "Boa mano, que jogada absurda, hahaha! Olha a esquerda, ele tá sem bala, avança logo!"},
+        {"id": "pt_04", "cond": "S4", "gender": "F", "text": "Fala baixo agora, ouvi dois passos atrás da caixa, vamos abrir juntos no três dois um."},
+    ],
+}
+
+
+def export_recording_script_md(out_path: str | Path, lang: str = "zh") -> Path:
+    """Export clean, ready-to-read gaming voice acting prompts to Markdown."""
+    code = (lang or "zh").lower()
+    rows = GAMING_SCRIPTS.get(code, GAMING_SCRIPTS["zh"])
+    lines = [
+        f"# Voice Eval Lab · Recording Script ({code.upper()})",
+        "",
+        "> 建议录制规范：用你日常游戏耳机/桌面麦，安静环境下以 `.wav`（48 kHz 16-bit 或 24-bit）录成单独文件，`S1` 安静说完，`S2` 边打机械键盘边说，`S3` 真情实感大喊/大笑，`S4` 加快语速或气声报点；每个文件名对应左侧 `ID`（如 `zh_01.wav`）。",
+        "",
+        "| File ID | Condition | Voice | Acting Tip | Script Text (照着念即可) |",
+        "| :--- | :---: | :---: | :--- | :--- |",
+    ]
+    cond_tips = {
+        "S1": "安静麦·正常自然语速语调",
+        "S2": "机械键盘·边敲键盘/点鼠标边说",
+        "S3": "团战爆发·高音量喊麦与自然大笑",
+        "S4": "快语速报点·急促连读 / 结尾轻声",
+    }
+    for r in rows:
+        lines.append(f"| `{r['id']}.wav` | **{r['cond']}** | {r['gender']} | {cond_tips.get(r['cond'], '')} | {r['text']} |")
+
+    fp = Path(out_path)
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return fp
+
+
+def _load_mono_at_sr(path: str | Path, sr: int = 48000) -> np.ndarray:
+    p = Path(path)
+    if p.suffix.lower() in LOSSLESS_EXTS:
+        try:
+            data, orig_sr = sf.read(str(p), dtype="float32", always_2d=True)
+            mono = np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0)
+            return resample_deterministic(mono, int(orig_sr), sr)
+        except Exception:
+            pass
+    orig, _, wav_48k, orig_sr = load_audio_multi(str(p))
+    if sr == 48000:
+        return np.asarray(wav_48k, dtype=np.float32).reshape(-1)
+    return resample_deterministic(orig, int(orig_sr), sr)
+
+
+def _active_speech_rms(wav: np.ndarray, sr: int) -> float:
+    arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    frame_len = max(1, int(0.025 * sr))
+    n_f = len(arr) // frame_len
+    if n_f > 0:
+        f_rms = np.sqrt(np.mean(arr[: n_f * frame_len].reshape(n_f, frame_len) ** 2, axis=1) + 1e-10)
+        act = f_rms[f_rms > 0.01]
+        if len(act):
+            return float(np.sqrt(np.mean(act ** 2) + 1e-10))
+    return float(np.sqrt(np.mean(arr ** 2) + 1e-10))
+
+
+def synthesize_mechanical_keyboard_noise(
+    n_samples: int,
+    sr: int = 48000,
+    clicks_per_sec: float = 6.0,
+    seed: int = 42,
+) -> np.ndarray:
+    """Synthesize realistic deterministic mechanical-switch keyclicks + mouse micro-clicks."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(n_samples, dtype=np.float32)
+    dur = n_samples / float(sr)
+    n_clicks = max(1, int(round(dur * clicks_per_sec)))
+
+    # Cluster click timestamps into typing bursts plus occasional mouse double-clicks
+    raw_times = np.sort(rng.uniform(0.05, max(0.06, dur - 0.08), size=n_clicks))
+    click_len = int(0.045 * sr)
+    tc = np.arange(click_len, dtype=np.float32) / float(sr)
+
+    for t_s in raw_times:
+        st = int(round(t_s * sr))
+        ed = min(n_samples, st + click_len)
+        m = ed - st
+        if m <= 0:
+            continue
+        t_sub = tc[:m]
+        # Crisp tactile click transient (2.5-6.5 kHz) + housing thock (420-880 Hz)
+        f_hi = float(rng.uniform(2600.0, 6200.0))
+        f_lo = float(rng.uniform(420.0, 880.0))
+        amp = float(rng.uniform(0.45, 1.0))
+        transient = (
+            0.70 * np.exp(-t_sub / 0.0022) * np.sin(2.0 * np.pi * f_hi * t_sub + rng.uniform(0, 6.28))
+            + 0.45 * np.exp(-t_sub / 0.0085) * np.sin(2.0 * np.pi * f_lo * t_sub)
+            + 0.28 * np.exp(-t_sub / 0.0035) * rng.normal(0.0, 1.0, size=m)
+        ).astype(np.float32)
+        out[st:ed] += amp * transient
+
+        # ~18% chance of mouse double-click / key release clack 22ms later
+        if rng.random() < 0.18:
+            st2 = st + int(0.022 * sr)
+            ed2 = min(n_samples, st2 + m)
+            if ed2 > st2:
+                out[st2:ed2] += 0.52 * transient[: ed2 - st2]
+
+    # Subtle room mic self-noise floor (-58 dBFS relative)
+    out += rng.normal(0.0, 0.0025, size=n_samples).astype(np.float32)
+    peak = float(np.max(np.abs(out)) + 1e-8)
+    return (out / peak * 0.85).astype(np.float32)
+
+
+def mix_at_active_snr(speech: np.ndarray, noise: np.ndarray, sr: int, snr_db: float = 12.0) -> np.ndarray:
+    """Mix background/transient noise into `speech` at exact target active-speech SNR (dB)."""
+    sp = np.asarray(speech, dtype=np.float32).reshape(-1)
+    nz = np.asarray(noise, dtype=np.float32).reshape(-1)
+    if len(nz) < len(sp):
+        reps = int(np.ceil(len(sp) / max(1, len(nz))))
+        nz = np.tile(nz, reps)
+    nz = nz[: len(sp)]
+
+    sp_rms = max(1e-6, _active_speech_rms(sp, sr=sr))
+    nz_rms = max(1e-6, float(np.sqrt(np.mean(nz * nz) + 1e-10)))
+    target_nz_rms = sp_rms / (10.0 ** (float(snr_db) / 20.0))
+    scaled_nz = nz * (target_nz_rms / nz_rms)
+
+    mixed = sp + scaled_nz
+    peak = float(np.max(np.abs(mixed)))
+    if peak > 0.94:
+        mixed = mixed * (0.94 / peak)
+    return np.clip(mixed, -1.0, 1.0).astype(np.float32)
+
+
+def apply_shout_burst(speech: np.ndarray, sr: int, boost_db: float = 7.5) -> np.ndarray:
+    """Simulate sudden teamfight callout shout / near-clipping dynamic surge in the middle third."""
+    sp = np.asarray(speech, dtype=np.float32).copy().reshape(-1)
+    n = len(sp)
+    if n < int(0.5 * sr):
+        return sp
+
+    gain_env = np.ones(n, dtype=np.float32)
+    c1, c2 = int(0.32 * n), int(0.72 * n)
+    ramp = max(1, int(0.08 * sr))
+    peak_gain = float(10.0 ** (float(boost_db) / 20.0))
+
+    if c2 > c1 + 2 * ramp:
+        gain_env[c1 : c1 + ramp] = np.linspace(1.0, peak_gain, ramp, dtype=np.float32)
+        gain_env[c1 + ramp : c2 - ramp] = peak_gain
+        gain_env[c2 - ramp : c2] = np.linspace(peak_gain, 1.0, ramp, dtype=np.float32)
+
+    boosted = sp * gain_env
+    # Soft-clip limiter peaking around -0.8 dBFS (0.91) to emulate loud gaming mic excitation
+    threshold = 0.72
+    over = np.abs(boosted) > threshold
+    if np.any(over):
+        sign = np.sign(boosted[over])
+        excess = np.abs(boosted[over]) - threshold
+        boosted[over] = sign * (threshold + 0.19 * np.tanh(excess / 0.35))
+    return np.clip(boosted, -0.95, 0.95).astype(np.float32)
+
+
+def apply_fast_callout(speech: np.ndarray, sr: int, rate: float = 1.18) -> np.ndarray:
+    """Apply pitch-preserving time stretch (1.18x) to emulate rapid gaming callouts."""
+    sp = np.asarray(speech, dtype=np.float32).reshape(-1)
+    if len(sp) < int(0.4 * sr) or abs(float(rate) - 1.0) < 1e-3:
+        return sp
+    stretched = librosa.effects.time_stretch(sp, rate=float(rate)).astype(np.float32)
+    return np.clip(stretched, -0.98, 0.98).astype(np.float32)
+
+
+def _load_texts_csv(path: Optional[Path]) -> Dict[str, str]:
+    if not path or not path.exists():
+        return {}
+    df = pd.read_csv(path, header=None)
+    out: Dict[str, str] = {}
+    for _, row in df.iterrows():
+        if len(row) < 2 or pd.isna(row[0]) or pd.isna(row[1]):
+            continue
+        k = str(row[0]).strip()
+        v = str(row[1]).strip()
+        if k.lower() in {"file", "filename", "id", "name", "stem"}:
+            continue
+        out[k] = v
+        out[Path(k).stem] = v
+    return out
+
+
+def build_gaming_corpus(
+    input_dir: str | Path,
+    out_dir: str | Path,
+    language: str = "zh",
+    sr: int = 48000,
+    noise_wav: Optional[str | Path] = None,
+    snr_db: float = 12.0,
+    mode: str = "all",
+    texts_map: Optional[Dict[str, str]] = None,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Build 48 kHz S1_clean / S2_keyboard / S3_shout / S4_fast gaming benchmark corpus + manifest.csv & texts.csv."""
+    in_root = Path(input_dir).resolve()
+    out_root = Path(out_dir).resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    dry_files = sorted(
+        p for p in in_root.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXTS
+    )
+    if not dry_files:
+        raise FileNotFoundError(f"No audio files found under {in_root}")
+
+    auto_texts: Dict[str, str] = {}
+    for cand in (in_root / "texts.csv", in_root / "manifest.csv"):
+        if cand.exists():
+            if cand.name == "manifest.csv":
+                try:
+                    mdf = pd.read_csv(cand)
+                    if "filename" in mdf.columns and "ref_text" in mdf.columns:
+                        for _, r in mdf.iterrows():
+                            fn, tx = str(r["filename"]), str(r["ref_text"])
+                            auto_texts[fn] = tx
+                            auto_texts[Path(fn).stem] = tx
+                except Exception:
+                    pass
+            else:
+                auto_texts.update(_load_texts_csv(cand))
+    if texts_map:
+        auto_texts.update(texts_map)
+
+    custom_noise = _load_mono_at_sr(noise_wav, sr=sr) if noise_wav else None
+    script_lookup = {s["id"]: s["text"] for s in GAMING_SCRIPTS.get(language.lower(), [])}
+
+    manifest_rows: List[Dict[str, Any]] = []
+    texts_rows: List[Tuple[str, str]] = []
+
+    for idx, fp in enumerate(dry_files):
+        dry = _load_mono_at_sr(fp, sr=sr)
+        # Align dry peak cleanly around -3 dBFS while preserving quiet/normal contrast
+        dry_rms = max(1e-6, _active_speech_rms(dry, sr=sr))
+        target_dry_rms = 10.0 ** (-22.0 / 20.0)
+        dry = np.clip(dry * (target_dry_rms / dry_rms), -0.92, 0.92).astype(np.float32)
+
+        ref_text = auto_texts.get(fp.name) or auto_texts.get(fp.stem) or script_lookup.get(fp.stem, "")
+        conds = CONDITION_DIRS if mode == "all" else (CONDITION_DIRS[idx % len(CONDITION_DIRS)],)
+
+        for cond_code, sub_name in conds:
+            if cond_code == "S1":
+                proc = dry
+            elif cond_code == "S2":
+                nz = custom_noise if custom_noise is not None else synthesize_mechanical_keyboard_noise(
+                    len(dry), sr=sr, clicks_per_sec=6.0, seed=seed + idx
+                )
+                proc = mix_at_active_snr(dry, nz, sr=sr, snr_db=snr_db)
+            elif cond_code == "S3":
+                proc = apply_shout_burst(dry, sr=sr, boost_db=7.5)
+            else:
+                proc = apply_fast_callout(dry, sr=sr, rate=1.18)
+
+            out_sub = out_root / sub_name
+            out_sub.mkdir(parents=True, exist_ok=True)
+            out_name = f"{fp.stem}_{cond_code}.wav"
+            out_wav = out_sub / out_name
+            sf.write(str(out_wav), proc, sr, subtype="PCM_16")
+
+            manifest_rows.append(
+                {
+                    "relative_path": f"{sub_name}/{out_name}",
+                    "filename": out_name,
+                    "source_stem": fp.stem,
+                    "condition": cond_code,
+                    "language": language,
+                    "duration_sec": round(len(proc) / float(sr), 3),
+                    "ref_text": ref_text,
+                }
+            )
+            if ref_text:
+                texts_rows.append((out_name, ref_text))
+
+    m_path = out_root / "manifest.csv"
+    with open(m_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(
+            f,
+            fieldnames=["relative_path", "filename", "source_stem", "condition", "language", "duration_sec", "ref_text"],
+        )
+        w.writeheader()
+        w.writerows(manifest_rows)
+
+    t_path = out_root / "texts.csv"
+    with open(t_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        for fn, tx in texts_rows:
+            w.writerow([fn, tx])
+
+    return {
+        "input_files": len(dry_files),
+        "generated_clips": len(manifest_rows),
+        "out_dir": str(out_root),
+        "manifest_csv": str(m_path),
+        "texts_csv": str(t_path),
+    }
+
+
+def fetch_fleurs_corpus(
+    language: str,
+    out_dir: str | Path,
+    count: int = 12,
+    male_ratio: float = 0.67,
+    min_sec: float = 6.0,
+    max_sec: float = 15.0,
+    split: str = "dev",
+    mirror_mode: str = "auto",
+    sr: int = 48000,
+) -> Dict[str, Any]:
+    """Download native real-speaker clips + exact transcripts from Google FLEURS (`models_cache/`)."""
+    configure_local_model_cache()
+    configure_hf_mirror(mirror_mode)
+
+    code = (language or "en").lower()
+    if code not in FLEURS_LANG_MAP:
+        raise ValueError(f"Unsupported FLEURS language {language!r}; choose from {sorted(FLEURS_LANG_MAP)}")
+    cfg_name = FLEURS_LANG_MAP[code]
+
+    from huggingface_hub import hf_hub_download
+
+    tsv_path = hf_hub_download(
+        repo_id="google/fleurs",
+        repo_type="dataset",
+        filename=f"data/{cfg_name}/{split}.tsv",
+    )
+    tar_path = hf_hub_download(
+        repo_id="google/fleurs",
+        repo_type="dataset",
+        filename=f"data/{cfg_name}/audio/{split}.tar.gz",
+    )
+
+    # Parse FLEURS metadata TSV (id, filename, raw_text, norm_text, char_seq, num_samples_16k, gender)
+    candidates: List[Dict[str, Any]] = []
+    seen_texts: set[str] = set()
+    with open(tsv_path, "r", encoding="utf-8") as f:
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 7:
+                continue
+            fname, raw_text, num_samples_s, gender = parts[1].strip(), parts[2].strip(), parts[5].strip(), parts[6].strip().upper()
+            try:
+                dur_s = int(num_samples_s) / 16000.0
+            except ValueError:
+                continue
+            if dur_s < min_sec or dur_s > max_sec:
+                continue
+            if raw_text in seen_texts:
+                continue
+            seen_texts.add(raw_text)
+            candidates.append(
+                {
+                    "archive_wav": fname,
+                    "text": raw_text,
+                    "duration_sec": round(dur_s, 2),
+                    "gender": "M" if "MALE" == gender else ("F" if "FEMALE" == gender else "U"),
+                }
+            )
+
+    want_male = int(round(count * float(male_ratio)))
+    want_female = max(0, count - want_male)
+    males = [c for c in candidates if c["gender"] == "M"][:want_male]
+    females = [c for c in candidates if c["gender"] == "F"][:want_female]
+    selected = males + females
+    if len(selected) < count:
+        used = {s["archive_wav"] for s in selected}
+        for c in candidates:
+            if c["archive_wav"] not in used:
+                selected.append(c)
+                used.add(c["archive_wav"])
+                if len(selected) >= count:
+                    break
+
+    wanted_map = {s["archive_wav"]: s for s in selected}
+    out_root = Path(out_dir).resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    saved_rows: List[Dict[str, Any]] = []
+    with tarfile.open(tar_path, "r:gz") as tf:
+        for member in tf:
+            if not member.isfile():
+                continue
+            bname = os.path.basename(member.name)
+            if bname not in wanted_map:
+                continue
+            meta = wanted_map[bname]
+            fobj = tf.extractfile(member)
+            if fobj is None:
+                continue
+            raw_bytes = fobj.read()
+            wav, orig_sr = sf.read(io.BytesIO(raw_bytes), dtype="float32", always_2d=True)
+            mono = wav.mean(axis=1).astype(np.float32)
+            wav_out = resample_deterministic(mono, int(orig_sr), sr)
+
+            idx_num = len(saved_rows) + 1
+            out_name = f"{code}_{idx_num:02d}_{meta['gender']}.wav"
+            sf.write(str(out_root / out_name), wav_out, sr, subtype="PCM_16")
+            saved_rows.append(
+                {
+                    "filename": out_name,
+                    "gender": meta["gender"],
+                    "duration_sec": round(len(wav_out) / float(sr), 2),
+                    "language": code,
+                    "ref_text": meta["text"],
+                    "source_dataset": f"google/fleurs:{cfg_name}/{split}/{bname}",
+                }
+            )
+            if len(saved_rows) >= len(selected):
+                break
+
+    m_path = out_root / "manifest.csv"
+    with open(m_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=["filename", "gender", "duration_sec", "language", "ref_text", "source_dataset"])
+        w.writeheader()
+        w.writerows(saved_rows)
+
+    t_path = out_root / "texts.csv"
+    with open(t_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        for r in saved_rows:
+            w.writerow([r["filename"], r["ref_text"]])
+
+    return {
+        "language": code,
+        "fleurs_config": cfg_name,
+        "fetched_clips": len(saved_rows),
+        "out_dir": str(out_root),
+        "manifest_csv": str(m_path),
+        "texts_csv": str(t_path),
+    }

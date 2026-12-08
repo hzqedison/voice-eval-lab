@@ -1,0 +1,806 @@
+"""T4: Zero-backend global multilingual double-blind listening web exporter & statistical analyzer."""
+
+from __future__ import annotations
+
+import csv
+import json
+import random
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import soundfile as sf
+from scipy.signal import butter, sosfilt
+from scipy.stats import binomtest
+
+from .audio_io import LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+
+AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
+
+
+def _load_24k_mono(path: Path, sr: int = 24000) -> np.ndarray:
+    if path.suffix.lower() in LOSSLESS_EXTS:
+        try:
+            data, orig_sr = sf.read(str(path), dtype="float32", always_2d=True)
+            mono = np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0)
+            return resample_deterministic(mono, int(orig_sr), sr)
+        except Exception:
+            pass
+    orig, _, _, orig_sr = load_audio_multi(str(path))
+    return resample_deterministic(orig, int(orig_sr), sr)
+
+
+def _normalize_to_target_rms(wav: np.ndarray, sr: int = 24000, target_db: float = -22.0) -> np.ndarray:
+    """Align active speech RMS strictly to target_db (-22 dBFS) with peak protection."""
+    arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    frame_len = max(1, int(0.025 * sr))
+    n_f = len(arr) // frame_len
+    if n_f > 0:
+        f_rms = np.sqrt(np.mean(arr[: n_f * frame_len].reshape(n_f, frame_len) ** 2, axis=1) + 1e-10)
+        act = f_rms[f_rms > 0.01]
+        cur_rms = float(np.sqrt(np.mean((act if len(act) else f_rms) ** 2) + 1e-10))
+    else:
+        cur_rms = float(np.sqrt(np.mean(arr * arr) + 1e-10))
+
+    target_rms = 10.0 ** (float(target_db) / 20.0)
+    gain = target_rms / max(1e-6, cur_rms)
+    scaled = arr * gain
+    peak = float(np.max(np.abs(scaled)))
+    if peak > 0.89:  # -1.0 dBFS ceiling
+        scaled = scaled * (0.89 / peak)
+    return np.clip(scaled, -1.0, 1.0).astype(np.float32)
+
+
+def _make_anchor_degraded(wav: np.ndarray, sr: int = 24000) -> np.ndarray:
+    """Create an unmistakably muffled + metallic vocoder-like degraded anchor clip."""
+    arr = np.asarray(wav, dtype=np.float64).reshape(-1)
+    sos = butter(6, min(2000.0, sr * 0.4), btype="lowpass", fs=sr, output="sos")
+    muffled = sosfilt(sos, arr)
+    t = np.arange(len(arr), dtype=np.float64) / float(sr)
+    # Subtle 55 Hz ring modulation + quantization buzz so any attentive human easily rejects it
+    buzzy = muffled * (0.72 + 0.28 * np.sin(2.0 * np.pi * 55.0 * t))
+    buzzy = np.round(buzzy * 24.0) / 24.0
+    return _normalize_to_target_rms(buzzy.astype(np.float32), sr=sr, target_db=-22.0)
+
+
+def _write_web_audio(wav: np.ndarray, sr: int, dest_stem: Path) -> str:
+    """Encode audio to lightweight MP3 via PyAV if available, else fall back cleanly to 24kHz PCM WAV."""
+    try:
+        import av
+
+        mp3_path = dest_stem.with_suffix(".mp3")
+        with av.open(str(mp3_path), mode="w") as container:
+            stream = container.add_stream("libmp3lame", rate=sr)
+            stream.layout = "mono"
+            stream.bit_rate = 128000
+            pcm16 = (np.clip(wav, -1.0, 1.0) * 32767.0).astype(np.int16)[None, :]
+            frame = av.AudioFrame.from_ndarray(pcm16, format="s16", layout="mono")
+            frame.sample_rate = sr
+            for pkt in stream.encode(frame):
+                container.mux(pkt)
+            for pkt in stream.encode(None):
+                container.mux(pkt)
+        if mp3_path.exists() and mp3_path.stat().st_size > 512:
+            return mp3_path.name
+    except Exception:
+        pass
+
+    wav_path = dest_stem.with_suffix(".wav")
+    sf.write(str(wav_path), wav, sr, subtype="PCM_16")
+    return wav_path.name
+
+
+def _index_audio_files(folder: Path) -> Dict[str, Path]:
+    """Map relative stem (without extension) -> resolved file path."""
+    out: Dict[str, Path] = {}
+    for p in sorted(folder.rglob("*")):
+        if p.is_file() and p.suffix.lower() in AUDIO_EXTS:
+            rel = str(p.relative_to(folder).with_suffix("")).replace("\\", "/")
+            out[rel] = p.resolve()
+    return out
+
+
+def _render_html(
+    title: str,
+    trials_json: str,
+    default_lang: str,
+    min_listen_sec: float,
+    submit_url: str,
+) -> str:
+    """Render a self-contained Google Material 3 mobile-friendly H5 blind listening app."""
+    return f"""<!DOCTYPE html>
+<html lang="{default_lang}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{title}</title>
+<style>
+  :root {{
+    --bg: #f8f9fa; --card: #ffffff; --ink: #202124; --muted: #5f6368;
+    --line: #dadce0; --blue: #1a73e8; --blue-soft: #e8f0fe; --green: #137333;
+  }}
+  * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif; }}
+  body {{ margin: 0; background: var(--bg); color: var(--ink); padding: 16px; }}
+  .wrap {{ max-width: 720px; margin: 0 auto; }}
+  .topbar {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }}
+  .brand {{ font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 8px; }}
+  .dot {{ width: 10px; height: 10px; border-radius: 50%; background: var(--blue); display: inline-block; }}
+  select, button, input {{ font-size: 14px; }}
+  .lang-sel {{ padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }}
+  .card {{ background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }}
+  .prog-track {{ height: 6px; background: #e8eaed; border-radius: 99px; overflow: hidden; margin-bottom: 14px; }}
+  .prog-fill {{ height: 100%; background: var(--blue); width: 0%; transition: width .25s ease; }}
+  .ab-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }}
+  @media (max-width: 600px) {{ .ab-grid {{ grid-template-columns: 1fr; }} }}
+  .sample-box {{ border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; background: #fcfcfd; }}
+  .sample-box.heard {{ border-color: #81c995; background: #f6fbf7; }}
+  .sample-hdr {{ display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 8px; }}
+  .badge {{ font-size: 12px; padding: 2px 8px; border-radius: 99px; background: #f1f3f4; color: var(--muted); font-weight: 600; }}
+  .badge.ok {{ background: #e6f4ea; color: var(--green); }}
+  audio {{ width: 100%; height: 38px; }}
+  .vote-row {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 12px; }}
+  .vote-btn {{ padding: 12px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); font-weight: 600; cursor: pointer; transition: all .15s; }}
+  .vote-btn:disabled {{ opacity: .45; cursor: not-allowed; }}
+  .vote-btn.active {{ border-color: var(--blue); background: var(--blue-soft); color: var(--blue); }}
+  .tags {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }}
+  .tag {{ padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px; font-size: 13px; cursor: pointer; background: var(--card); user-select: none; }}
+  .tag.active {{ border-color: #c5221f; background: #fce8e6; color: #c5221f; font-weight: 600; }}
+  .nav-row {{ display: flex; justify-content: space-between; align-items: center; margin-top: 14px; gap: 10px; }}
+  .btn-primary {{ background: var(--blue); color: #fff; border: none; padding: 10px 20px; border-radius: 9px; font-weight: 600; cursor: pointer; }}
+  .btn-primary:disabled {{ opacity: .45; cursor: not-allowed; }}
+  .btn-ghost {{ background: var(--card); color: var(--ink); border: 1px solid var(--line); padding: 9px 16px; border-radius: 9px; cursor: pointer; }}
+  .muted {{ color: var(--muted); font-size: 13.5px; line-height: 1.5; }}
+  .hidden {{ display: none; }}
+  textarea {{ width: 100%; height: 96px; font-family: monospace; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-top: 8px; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span><span id="ui_title">{title}</span></div>
+    <select id="lang_sel" class="lang-sel" onchange="setLang(this.value)">
+      <option value="en">English</option>
+      <option value="ru">Русский</option>
+      <option value="pt">Português (BR)</option>
+      <option value="zh">简体中文</option>
+    </select>
+  </div>
+
+  <div id="view_quiz" class="card">
+    <div class="prog-track"><div id="prog_fill" class="prog-fill"></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong id="q_counter" style="font-size:16px;"></strong>
+      <span id="q_hint" class="muted"></span>
+    </div>
+    <p id="q_prompt" style="margin:10px 0 4px;font-weight:600;"></p>
+    <p class="muted" id="q_sub" style="margin:0;"></p>
+
+    <div class="ab-grid">
+      <div id="box_L" class="sample-box">
+        <div class="sample-hdr"><span id="lbl_a">Sample A</span><span id="st_L" class="badge"></span></div>
+        <audio id="aud_L" controls preload="auto"></audio>
+      </div>
+      <div id="box_R" class="sample-box">
+        <div class="sample-hdr"><span id="lbl_b">Sample B</span><span id="st_R" class="badge"></span></div>
+        <audio id="aud_R" controls preload="auto"></audio>
+      </div>
+    </div>
+
+    <div class="vote-row">
+      <button id="btn_vL" class="vote-btn" onclick="pickVote('L')"></button>
+      <button id="btn_vT" class="vote-btn" onclick="pickVote('TIE')"></button>
+      <button id="btn_vR" class="vote-btn" onclick="pickVote('R')"></button>
+    </div>
+
+    <div id="reason_wrap" style="margin-top:14px;">
+      <div id="lbl_reason" class="muted" style="font-weight:600;color:#202124;"></div>
+      <div id="tag_list" class="tags"></div>
+    </div>
+
+    <div class="nav-row">
+      <button id="btn_prev" class="btn-ghost" onclick="go(-1)"></button>
+      <button id="btn_next" class="btn-primary" onclick="go(1)"></button>
+    </div>
+  </div>
+
+  <div id="view_done" class="card hidden">
+    <h2 id="done_title" style="margin-top:0;"></h2>
+    <p id="done_desc" class="muted"></p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;">
+      <button id="btn_submit_hook" class="btn-primary hidden" onclick="postWebhook()"></button>
+      <button id="btn_dl" class="btn-primary" onclick="downloadJson()"></button>
+      <button id="btn_cp" class="btn-ghost" onclick="copyJson()"></button>
+    </div>
+    <p id="submit_msg" class="muted"></p>
+    <textarea id="raw_json" readonly></textarea>
+  </div>
+</div>
+
+<script>
+const RAW_TRIALS = {trials_json};
+const MIN_LISTEN_SEC = {float(min_listen_sec):.2f};
+const SUBMIT_URL = {json.dumps(submit_url)};
+
+const I18N = {{
+  en: {{
+    q_fmt: "Pair {{i}} / {{n}}",
+    listen_need: "Listen to both A & B for at least {{s}}s to unlock voting",
+    listen_ok: "Both listened · Ready to vote",
+    prompt: "In gaming voice chat, which clip sounds more natural / pleasant like a real person?",
+    sub: "Equal loudness applied automatically (-22 dBFS). Focus on human naturalness, clarity & lack of robotic noise.",
+    sample_a: "Voice A", sample_b: "Voice B",
+    wait_s: "Need {{r}}s", heard: "Heard ✓",
+    vote_a: "Voice A is Better", vote_tie: "Tie / Similar", vote_b: "Voice B is Better",
+    reason_q: "Main flaw in the worse clip (optional, multi-select):",
+    tags: [["robotic","Robotic / Metallic"],["muffled","Muffled / Low-Fi"],["omissions","Mumbling / Dropped Words"],["source_leak","Original Voice Bleed / Pitch Break"],["noise_glitch","Keyboard / Noise Artifacts"]],
+    prev: "← Previous", next: "Next →", finish: "Finish & Export",
+    done_t: "Thank you for completing the blind listening test!",
+    done_d: "Download the result JSON file (or click Submit) and send it back to the organizer.",
+    dl_btn: "Download Result (.json)", cp_btn: "Copy Result Code", post_btn: "Submit Online",
+    copied: "Copied to clipboard!", post_ok: "Submitted successfully!", post_err: "Submit failed, please download the JSON instead: "
+  }},
+  ru: {{
+    q_fmt: "Пара {{i}} из {{n}}",
+    listen_need: "Прослушайте оба варианта минимум {{s}} сек., чтобы проголосовать",
+    listen_ok: "Прослушано · Можно голосовать",
+    prompt: "В игровом голосовом чате какой вариант звучит естественнее и ближе к живому человеку?",
+    sub: "Громкость выровнена (-22 dBFS). Оценивайте естественность, разборчивость речи и отсутствие роботизации.",
+    sample_a: "Голос A", sample_b: "Голос B",
+    wait_s: "Ещё {{r}}с", heard: "Прослушано ✓",
+    vote_a: "Голос A лучше", vote_tie: "Ничья / Похожи", vote_b: "Голос B лучше",
+    reason_q: "Главная проблема более слабого варианта (необязательно):",
+    tags: [["robotic","Робот / Металлический призвук"],["muffled","Глухой звук (как из бочки)"],["omissions","Проглатывание слов / Нечётко"],["source_leak","Пробивается исходный голос"],["noise_glitch","Артефакты от клавиатуры / Шум"]],
+    prev: "← Назад", next: "Далее →", finish: "Завершить",
+    done_t: "Спасибо! Слепое тестирование завершено",
+    done_d: "Скачайте JSON-файл с ответами и отправьте организатору.",
+    dl_btn: "Скачать результат (.json)", cp_btn: "Скопировать код", post_btn: "Отправить ответы",
+    copied: "Скопировано в буфер!", post_ok: "Ответы успешно отправлены!", post_err: "Ошибка отправки — скачайте JSON-файл вручную: "
+  }},
+  pt: {{
+    q_fmt: "Par {{i}} / {{n}}",
+    listen_need: "Ouça os dois áudios por pelo menos {{s}}s para liberar o voto",
+    listen_ok: "Ambos ouvidos · Pode votar",
+    prompt: "No chat de voz do jogo, qual áudio soa mais natural e parecido com uma pessoa real?",
+    sub: "Volume normalizado (-22 dBFS). Avalie naturalidade, clareza e ausência de voz robótica.",
+    sample_a: "Voz A", sample_b: "Voz B",
+    wait_s: "Falta {{r}}s", heard: "Ouvido ✓",
+    vote_a: "Voz A é Melhor", vote_tie: "Empate / Parecido", vote_b: "Voz B é Melhor",
+    reason_q: "Principal defeito no pior áudio (opcional):",
+    tags: [["robotic","Voz robótica / metálica"],["muffled","Som abafado"],["omissions","Engolindo palavras / confuso"],["source_leak","Vazando voz original / quebra de tom"],["noise_glitch","Ruído de teclado / estalos"]],
+    prev: "← Anterior", next: "Próxima →", finish: "Finalizar",
+    done_t: "Obrigado por concluir o teste duplo-cego!",
+    done_d: "Baixe o arquivo JSON de resultado e envie para o organizador.",
+    dl_btn: "Baixar Resultado (.json)", cp_btn: "Copiar Código", post_btn: "Enviar Respostas",
+    copied: "Copiado!", post_ok: "Enviado com sucesso!", post_err: "Falha no envio — baixe o JSON manualmente: "
+  }},
+  zh: {{
+    q_fmt: "第 {{i}} / {{n}} 题",
+    listen_need: "请先试听 A 和 B 各满 {{s}} 秒即可解锁投票",
+    listen_ok: "已听满要求 · 请投票",
+    prompt: "如果在游戏开黑语音里听到这两段声音，哪一个更像真人、听起来更舒服？",
+    sub: "已自动等响度对齐（-22 dBFS）。请重点对比真人自然度、咬字清晰度与有无电音杂音。",
+    sample_a: "神秘声音 A", sample_b: "神秘声音 B",
+    wait_s: "还需 {{r}}s", heard: "已听够 ✓",
+    vote_a: "声音 A 更好", vote_tie: "差不多 / 平手", vote_b: "声音 B 更好",
+    reason_q: "较差那一段的主要问题（可多选，选填）：",
+    tags: [["robotic","机械电音感"],["muffled","声音发闷"],["omissions","吞字 / 听不清"],["source_leak","破功 / 漏出原本男声"],["noise_glitch","键盘杂音 / 爆音怪叫"]],
+    prev: "← 上一题", next: "下一题 →", finish: "完成并导出结果",
+    done_t: "感谢完成双盲盲听测试！",
+    done_d: "请下载结果 JSON 文件（或点击提交）发回给测试发起人即可。",
+    dl_btn: "下载投票结果 (.json)", cp_btn: "复制结果文本", post_btn: "在线提交结果",
+    copied: "已复制到剪贴板！", post_ok: "提交成功！", post_err: "在线提交失败，请改为下载 JSON 发送："
+  }}
+}};
+
+let lang = {json.dumps(default_lang)} in I18N ? {json.dumps(default_lang)} : "en";
+document.getElementById("lang_sel").value = lang;
+
+function shuffle(arr) {{
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {{
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }}
+  return a;
+}}
+
+// Randomize trial presentation order & L/R assignment uniquely per participant
+const PID = "p_" + Math.random().toString(36).slice(2, 10);
+const QUIZ = shuffle(RAW_TRIALS).map(t => {{
+  const swap = Math.random() < 0.5;
+  return {{
+    trial_id: t.trial_id,
+    left_src: swap ? t.b_audio : t.a_audio,
+    right_src: swap ? t.a_audio : t.b_audio,
+    swapped: swap,
+    heard_L: 0, heard_R: 0,
+    vote: null, tags: []
+  }};
+}});
+let idx = 0;
+
+function trackPlayback(aud, side) {{
+  let lastT = null;
+  aud.addEventListener("timeupdate", () => {{
+    if (!aud.paused && lastT !== null) {{
+      const dt = Math.max(0, Math.min(1.0, aud.currentTime - lastT));
+      QUIZ[idx][side === "L" ? "heard_L" : "heard_R"] += dt;
+      syncGate();
+    }}
+    lastT = aud.currentTime;
+  }});
+  aud.addEventListener("play", () => {{
+    lastT = aud.currentTime;
+    const other = document.getElementById(side === "L" ? "aud_R" : "aud_L");
+    if (!other.paused) other.pause();
+  }});
+  aud.addEventListener("pause", () => {{ lastT = null; }});
+}}
+trackPlayback(document.getElementById("aud_L"), "L");
+trackPlayback(document.getElementById("aud_R"), "R");
+
+function setLang(l) {{
+  lang = l in I18N ? l : "en";
+  render();
+}}
+
+function syncGate() {{
+  const q = QUIZ[idx];
+  const T = I18N[lang];
+  const rL = Math.max(0, Math.ceil(MIN_LISTEN_SEC - q.heard_L));
+  const rR = Math.max(0, Math.ceil(MIN_LISTEN_SEC - q.heard_R));
+  const okL = q.heard_L >= MIN_LISTEN_SEC;
+  const okR = q.heard_R >= MIN_LISTEN_SEC;
+
+  document.getElementById("box_L").className = "sample-box" + (okL ? " heard" : "");
+  document.getElementById("box_R").className = "sample-box" + (okR ? " heard" : "");
+  const sL = document.getElementById("st_L");
+  const sR = document.getElementById("st_R");
+  sL.textContent = okL ? T.heard : T.wait_s.replace("{{r}}", rL);
+  sR.textContent = okR ? T.heard : T.wait_s.replace("{{r}}", rR);
+  sL.className = "badge" + (okL ? " ok" : "");
+  sR.className = "badge" + (okR ? " ok" : "");
+
+  const unlocked = okL && okR;
+  document.getElementById("q_hint").textContent = unlocked ? T.listen_ok : T.listen_need.replace("{{s}}", MIN_LISTEN_SEC);
+  ["btn_vL", "btn_vT", "btn_vR"].forEach(id => document.getElementById(id).disabled = !unlocked);
+  document.getElementById("btn_next").disabled = !q.vote;
+}}
+
+function pickVote(v) {{
+  QUIZ[idx].vote = v;
+  renderButtons();
+}}
+
+function toggleTag(code) {{
+  const tags = QUIZ[idx].tags;
+  const pos = tags.indexOf(code);
+  if (pos >= 0) tags.splice(pos, 1); else tags.push(code);
+  renderTags();
+}}
+
+function renderButtons() {{
+  const q = QUIZ[idx];
+  document.getElementById("btn_vL").className = "vote-btn" + (q.vote === "L" ? " active" : "");
+  document.getElementById("btn_vT").className = "vote-btn" + (q.vote === "TIE" ? " active" : "");
+  document.getElementById("btn_vR").className = "vote-btn" + (q.vote === "R" ? " active" : "");
+  document.getElementById("btn_next").disabled = !q.vote;
+}}
+
+function renderTags() {{
+  const T = I18N[lang];
+  const cur = new Set(QUIZ[idx].tags);
+  const el = document.getElementById("tag_list");
+  el.innerHTML = "";
+  for (const [code, label] of T.tags) {{
+    const span = document.createElement("span");
+    span.className = "tag" + (cur.has(code) ? " active" : "");
+    span.textContent = label;
+    span.onclick = () => toggleTag(code);
+    el.appendChild(span);
+  }}
+}}
+
+function render() {{
+  const T = I18N[lang];
+  const q = QUIZ[idx];
+  document.getElementById("prog_fill").style.width = `${{Math.round(((idx + 1) / QUIZ.length) * 100)}}%`;
+  document.getElementById("q_counter").textContent = T.q_fmt.replace("{{i}}", idx + 1).replace("{{n}}", QUIZ.length);
+  document.getElementById("q_prompt").textContent = T.prompt;
+  document.getElementById("q_sub").textContent = T.sub;
+  document.getElementById("lbl_a").textContent = T.sample_a;
+  document.getElementById("lbl_b").textContent = T.sample_b;
+  document.getElementById("btn_vL").textContent = T.vote_a;
+  document.getElementById("btn_vT").textContent = T.vote_tie;
+  document.getElementById("btn_vR").textContent = T.vote_b;
+  document.getElementById("lbl_reason").textContent = T.reason_q;
+  document.getElementById("btn_prev").textContent = T.prev;
+  document.getElementById("btn_prev").disabled = idx === 0;
+  document.getElementById("btn_next").textContent = idx === QUIZ.length - 1 ? T.finish : T.next;
+
+  const audL = document.getElementById("aud_L");
+  const audR = document.getElementById("aud_R");
+  if (audL.getAttribute("src") !== q.left_src) {{ audL.setAttribute("src", q.left_src); audL.load(); }}
+  if (audR.getAttribute("src") !== q.right_src) {{ audR.setAttribute("src", q.right_src); audR.load(); }}
+  renderButtons();
+  renderTags();
+  syncGate();
+}}
+
+function buildPayload() {{
+  return {{
+    participant_id: PID,
+    ui_language: lang,
+    submitted_at: new Date().toISOString(),
+    answers: QUIZ.map(q => ({{
+      trial_id: q.trial_id,
+      swapped: q.swapped,
+      vote: q.vote,
+      reasons: q.tags,
+      heard_left_sec: Number(q.heard_L.toFixed(1)),
+      heard_right_sec: Number(q.heard_R.toFixed(1))
+    }}))
+  }};
+}}
+
+function go(step) {{
+  document.getElementById("aud_L").pause();
+  document.getElementById("aud_R").pause();
+  if (idx + step < 0) return;
+  if (idx + step >= QUIZ.length) {{
+    document.getElementById("view_quiz").classList.add("hidden");
+    document.getElementById("view_done").classList.remove("hidden");
+    const T = I18N[lang];
+    document.getElementById("done_title").textContent = T.done_t;
+    document.getElementById("done_desc").textContent = T.done_d;
+    document.getElementById("btn_dl").textContent = T.dl_btn;
+    document.getElementById("btn_cp").textContent = T.cp_btn;
+    if (SUBMIT_URL) {{
+      const sb = document.getElementById("btn_submit_hook");
+      sb.textContent = T.post_btn;
+      sb.classList.remove("hidden");
+    }}
+    document.getElementById("raw_json").value = JSON.stringify(buildPayload(), null, 2);
+    return;
+  }}
+  idx += step;
+  render();
+}}
+
+function downloadJson() {{
+  const blob = new Blob([JSON.stringify(buildPayload(), null, 2)], {{ type: "application/json" }});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `votes_${{PID}}.json`;
+  a.click();
+}}
+
+function copyJson() {{
+  navigator.clipboard.writeText(document.getElementById("raw_json").value);
+  document.getElementById("submit_msg").textContent = I18N[lang].copied;
+}}
+
+async function postWebhook() {{
+  if (!SUBMIT_URL) return;
+  const T = I18N[lang];
+  try {{
+    const res = await fetch(SUBMIT_URL, {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify(buildPayload())
+    }});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    document.getElementById("submit_msg").textContent = T.post_ok;
+  }} catch (e) {{
+    document.getElementById("submit_msg").textContent = T.post_err + e.message;
+  }}
+}}
+
+render();
+</script>
+</body>
+</html>
+"""
+
+
+def export_blind_web_bundle(
+    systems: List[Tuple[str, str | Path]],
+    out_dir: str | Path,
+    title: str = "Gaming Voice Quality Blind Test",
+    default_lang: str = "en",
+    source_dir: Optional[str | Path] = None,
+    max_pairs: int = 8,
+    min_listen_sec: float = 3.0,
+    submit_url: str = "",
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Generate a static zero-backend H5 double-blind test bundle (`site/`) + private `answer_key.json`."""
+    if len(systems) < 2:
+        raise ValueError("Provide at least 2 systems to generate A/B blind pairs.")
+
+    rng = random.Random(seed)
+    out_root = Path(out_dir).resolve()
+    site_dir = out_root / "site"
+    audio_dir = site_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+
+    sys_maps = [(name, _index_audio_files(Path(folder).resolve())) for name, folder in systems]
+    common_stems = sorted(set.intersection(*(set(m.keys()) for _, m in sys_maps)))
+    if not common_stems:
+        raise ValueError("No matching clip stems found across the provided system directories.")
+
+    if len(common_stems) > max_pairs:
+        idxs = np.linspace(0, len(common_stems) - 1, max_pairs, dtype=int)
+        chosen_stems = [common_stems[i] for i in idxs]
+    else:
+        chosen_stems = common_stems
+
+    public_trials: List[Dict[str, Any]] = []
+    answer_key_trials: List[Dict[str, Any]] = []
+    t_counter = 0
+
+    for i in range(len(sys_maps)):
+        for j in range(i + 1, len(sys_maps)):
+            sys_a, map_a = sys_maps[i]
+            sys_b, map_b = sys_maps[j]
+            for stem in chosen_stems:
+                t_counter += 1
+                tid = f"t{t_counter:03d}"
+                pa, pb = map_a[stem], map_b[stem]
+                wa = _normalize_to_target_rms(_load_24k_mono(pa, sr=24000), sr=24000, target_db=-22.0)
+                wb = _normalize_to_target_rms(_load_24k_mono(pb, sr=24000), sr=24000, target_db=-22.0)
+
+                tok_a = f"{tid}_{rng.randint(100000, 999999)}"
+                tok_b = f"{tid}_{rng.randint(100000, 999999)}"
+                fn_a = _write_web_audio(wa, 24000, audio_dir / tok_a)
+                fn_b = _write_web_audio(wb, 24000, audio_dir / tok_b)
+
+                public_trials.append({"trial_id": tid, "a_audio": f"audio/{fn_a}", "b_audio": f"audio/{fn_b}"})
+                answer_key_trials.append(
+                    {
+                        "trial_id": tid,
+                        "is_anchor": False,
+                        "expected": None,
+                        "stem": stem,
+                        "sys_a": sys_a,
+                        "sys_b": sys_b,
+                        "a_path": str(pa),
+                        "b_path": str(pb),
+                    }
+                )
+
+    # Inject 1 automatic spam-filter quality-control anchor trial (clean speech vs 2kHz muffled/buzzy anchor)
+    anchor_stem = chosen_stems[0]
+    anchor_src_path: Optional[Path] = None
+    if source_dir:
+        smap = _index_audio_files(Path(source_dir).resolve())
+        anchor_src_path = smap.get(anchor_stem) or (next(iter(smap.values()), None))
+    if anchor_src_path is None:
+        anchor_src_path = sys_maps[0][1][anchor_stem]
+
+    clean_anchor = _normalize_to_target_rms(_load_24k_mono(anchor_src_path, sr=24000), sr=24000, target_db=-22.0)
+    bad_anchor = _make_anchor_degraded(clean_anchor, sr=24000)
+    tid_anc = "t_anchor_01"
+    fn_anc_ok = _write_web_audio(clean_anchor, 24000, audio_dir / f"anc_{rng.randint(100000, 999999)}")
+    fn_anc_bad = _write_web_audio(bad_anchor, 24000, audio_dir / f"anc_{rng.randint(100000, 999999)}")
+
+    public_trials.append({"trial_id": tid_anc, "a_audio": f"audio/{fn_anc_ok}", "b_audio": f"audio/{fn_anc_bad}"})
+    answer_key_trials.append(
+        {
+            "trial_id": tid_anc,
+            "is_anchor": True,
+            "expected": "A",
+            "stem": anchor_stem,
+            "sys_a": "__anchor_clean__",
+            "sys_b": "__anchor_degraded__",
+            "a_path": str(anchor_src_path),
+            "b_path": "",
+        }
+    )
+
+    html = _render_html(
+        title=title,
+        trials_json=json.dumps(public_trials, ensure_ascii=False),
+        default_lang=default_lang,
+        min_listen_sec=min_listen_sec,
+        submit_url=submit_url,
+    )
+    html_path = site_dir / "index.html"
+    html_path.write_text(html, encoding="utf-8")
+
+    key_path = out_root / "answer_key.json"
+    with open(key_path, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "title": title,
+                "systems": [n for n, _ in systems],
+                "trials": answer_key_trials,
+            },
+            f,
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    return {
+        "site_dir": str(site_dir),
+        "index_html": str(html_path),
+        "answer_key_json": str(key_path),
+        "real_trials": len(answer_key_trials) - 1,
+        "anchor_trials": 1,
+    }
+
+
+def _decode_raw_vote(raw_vote: str, swapped: bool) -> str:
+    v = (raw_vote or "").strip().upper()
+    if v == "TIE":
+        return "TIE"
+    if v == "L":
+        return "B" if swapped else "A"
+    if v == "R":
+        return "A" if swapped else "B"
+    if v in ("A", "B"):
+        return v
+    return "TIE"
+
+
+def _load_response_payloads(responses_path: Path) -> List[Dict[str, Any]]:
+    files = [responses_path] if responses_path.is_file() else sorted(responses_path.rglob("*.json"))
+    payloads: List[Dict[str, Any]] = []
+    for fp in files:
+        if fp.name == "answer_key.json":
+            continue
+        try:
+            obj = json.loads(fp.read_text(encoding="utf-8-sig"))
+        except Exception:
+            continue
+        if isinstance(obj, list):
+            payloads.extend(x for x in obj if isinstance(x, dict) and "answers" in x)
+        elif isinstance(obj, dict) and "answers" in obj:
+            payloads.append(obj)
+    return payloads
+
+
+def analyze_blind_responses(
+    key_path: str | Path,
+    responses_path: str | Path,
+    out_dir: Optional[str | Path] = None,
+) -> Dict[str, Any]:
+    """Filter spam by anchor trial, run exact binomial tests, and export `calibrate.py`-ready CSV."""
+    key_obj = json.loads(Path(key_path).read_text(encoding="utf-8"))
+    trial_map = {t["trial_id"]: t for t in key_obj["trials"]}
+    payloads = _load_response_payloads(Path(responses_path))
+    if not payloads:
+        raise ValueError(f"No valid response JSON payloads found under {responses_path}")
+
+    anchor_ids = [tid for tid, t in trial_map.items() if t.get("is_anchor")]
+    valid_participants: List[Dict[str, Any]] = []
+    filtered_spam = 0
+    lang_counts: Counter[str] = Counter()
+
+    for p in payloads:
+        ans_by_id = {str(a.get("trial_id")): a for a in p.get("answers", [])}
+        anchor_ok = True
+        for aid in anchor_ids:
+            if aid not in ans_by_id:
+                anchor_ok = False
+                break
+            decoded = _decode_raw_vote(str(ans_by_id[aid].get("vote")), bool(ans_by_id[aid].get("swapped")))
+            if decoded != trial_map[aid]["expected"]:
+                anchor_ok = False
+                break
+        if not anchor_ok:
+            filtered_spam += 1
+            continue
+        valid_participants.append(p)
+        lang_counts[str(p.get("ui_language", "unknown"))] += 1
+
+    pair_stats: Dict[Tuple[str, str], Dict[str, Any]] = defaultdict(
+        lambda: {"a_wins": 0, "b_wins": 0, "ties": 0, "a_flaws": Counter(), "b_flaws": Counter()}
+    )
+    calib_votes: List[Tuple[str, str, str]] = []
+
+    for p in valid_participants:
+        for ans in p.get("answers", []):
+            tid = str(ans.get("trial_id"))
+            tmeta = trial_map.get(tid)
+            if not tmeta or tmeta.get("is_anchor"):
+                continue
+            winner = _decode_raw_vote(str(ans.get("vote")), bool(ans.get("swapped")))
+            sa, sb = tmeta["sys_a"], tmeta["sys_b"]
+            st = pair_stats[(sa, sb)]
+            reasons = [str(r) for r in (ans.get("reasons") or []) if r]
+            if winner == "A":
+                st["a_wins"] += 1
+                st["b_flaws"].update(reasons)
+            elif winner == "B":
+                st["b_wins"] += 1
+                st["a_flaws"].update(reasons)
+            else:
+                st["ties"] += 1
+
+            calib_votes.append((tmeta["a_path"], tmeta["b_path"], winner))
+
+    pair_summaries: List[Dict[str, Any]] = []
+    for (sa, sb), st in sorted(pair_stats.items()):
+        decisive = st["a_wins"] + st["b_wins"]
+        if decisive > 0:
+            bt = binomtest(st["a_wins"], decisive, p=0.5, alternative="two-sided")
+            p_val = round(float(bt.pvalue), 6)
+            win_rate_a = round(st["a_wins"] / decisive * 100.0, 2)
+        else:
+            p_val = 1.0
+            win_rate_a = 50.0
+        significant = bool(decisive >= 5 and p_val < 0.05)
+        pair_summaries.append(
+            {
+                "sys_a": sa,
+                "sys_b": sb,
+                "a_wins": st["a_wins"],
+                "b_wins": st["b_wins"],
+                "ties": st["ties"],
+                "decisive_votes": decisive,
+                "a_win_rate_pct": win_rate_a,
+                "p_value": p_val,
+                "significant_p05": significant,
+                "a_flaw_tags": dict(st["a_flaws"]),
+                "b_flaw_tags": dict(st["b_flaws"]),
+            }
+        )
+
+    out_root = Path(out_dir).resolve() if out_dir else Path(key_path).resolve().parent
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    calib_csv = out_root / "blind_votes_for_calibrate.csv"
+    with open(calib_csv, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["sample_a", "sample_b", "human_winner"])
+        w.writerows(calib_votes)
+
+    report_lines = [
+        f"# Double-Blind Human Listening Analysis — {key_obj.get('title', 'Voice Eval Lab')}",
+        "",
+        f"- Total Respondents: **{len(payloads)}** | Valid Passed Anchor: **{len(valid_participants)}** | Filtered Spam: **{filtered_spam}**",
+        f"- Respondent Languages: `{dict(lang_counts)}`",
+        f"- Total Real A/B Votes: **{len(calib_votes)}**",
+        "",
+        "## Pairwise Statistical Verdicts (Two-Sided Binomial Test)",
+        "",
+        "| System A | System B | A Wins | B Wins | Ties | A Win Rate (excl. Ties) | p-value | Significant (p < 0.05) |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for ps in pair_summaries:
+        sig_txt = "YES" if ps["significant_p05"] else "No"
+        report_lines.append(
+            f"| {ps['sys_a']} | {ps['sys_b']} | {ps['a_wins']} | {ps['b_wins']} | {ps['ties']} | {ps['a_win_rate_pct']:.1f}% | `{ps['p_value']:.4f}` | **{sig_txt}** |"
+        )
+        if ps["a_flaw_tags"] or ps["b_flaw_tags"]:
+            report_lines.append(f"  - Flaw Tags → **{ps['sys_a']}**: `{ps['a_flaw_tags']}` | **{ps['sys_b']}**: `{ps['b_flaw_tags']}`")
+
+    report_lines.extend(
+        [
+            "",
+            "## Next Step: Calibrate Voice Eval Lab Objective Weights",
+            "```bash",
+            f"python calibrate.py --eval-csv results/batch_report.csv --blind-csv {calib_csv} --out config_calibrated.yaml",
+            "```",
+        ]
+    )
+    md_path = out_root / "blind_report.md"
+    md_path.write_text("\n".join(report_lines) + "\n", encoding="utf-8")
+
+    result = {
+        "total_participants": len(payloads),
+        "valid_participants": len(valid_participants),
+        "filtered_spam": filtered_spam,
+        "language_breakdown": dict(lang_counts),
+        "total_real_votes": len(calib_votes),
+        "pair_summaries": pair_summaries,
+        "calibrate_csv": str(calib_csv),
+        "report_md": str(md_path),
+    }
+    json_path = out_root / "blind_analysis.json"
+    json_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    result["analysis_json"] = str(json_path)
+    return result

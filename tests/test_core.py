@@ -384,6 +384,153 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertGreaterEqual(perf["samples"], 1)
         self.assertGreater(perf["ram_peak_mb"], 0.0)
 
+    def test_t3_gaming_corpus_builder(self) -> None:
+        import pandas as pd
+        from vc_eval.corpus import (
+            apply_fast_callout,
+            apply_shout_burst,
+            build_gaming_corpus,
+            export_recording_script_md,
+            mix_at_active_snr,
+            synthesize_mechanical_keyboard_noise,
+        )
+
+        sr = 48000
+        dur = 2.0
+        n = int(sr * dur)
+        t = np.arange(n, dtype=np.float32) / sr
+        speech = (0.25 * np.sin(2 * np.pi * 220.0 * t) * (np.sin(2 * np.pi * 2.5 * t) > -0.2)).astype(np.float32)
+
+        kb = synthesize_mechanical_keyboard_noise(n, sr=sr, clicks_per_sec=8.0, seed=42)
+        self.assertEqual(len(kb), n)
+        self.assertGreater(float(np.max(np.abs(kb))), 0.1)
+
+        noisy = mix_at_active_snr(speech, kb, sr=sr, snr_db=12.0)
+        self.assertLessEqual(float(np.max(np.abs(noisy))), 0.95)
+
+        shout = apply_shout_burst(speech, sr=sr, boost_db=7.5)
+        self.assertLessEqual(float(np.max(np.abs(shout))), 0.96)
+        self.assertGreater(float(np.max(np.abs(shout))), float(np.max(np.abs(speech))))
+
+        fast = apply_fast_callout(speech, sr=sr, rate=1.18)
+        self.assertLess(len(fast), len(speech))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            sc_path = td / "script.md"
+            export_recording_script_md(sc_path, lang="zh")
+            self.assertIn("zh_01.wav", sc_path.read_text(encoding="utf-8"))
+
+            in_dir = td / "raw"
+            in_dir.mkdir()
+            sf.write(in_dir / "zh_01.wav", speech, sr, subtype="PCM_16")
+            sf.write(in_dir / "zh_02.wav", speech, sr, subtype="PCM_16")
+
+            out_dir = td / "corpus"
+            res = build_gaming_corpus(in_dir, out_dir, language="zh", sr=sr, mode="all")
+            self.assertEqual(res["input_files"], 2)
+            self.assertEqual(res["generated_clips"], 8)
+            for sub in ("S1_clean", "S2_keyboard", "S3_shout", "S4_fast"):
+                self.assertTrue((out_dir / sub).is_dir())
+            mdf = pd.read_csv(out_dir / "manifest.csv")
+            self.assertEqual(len(mdf), 8)
+            self.assertTrue((out_dir / "texts.csv").is_file())
+
+    def test_t4_blind_web_export_and_analyze(self) -> None:
+        import json
+        import pandas as pd
+        from vc_eval.blind_web import analyze_blind_responses, export_blind_web_bundle
+
+        sr = 24000
+        t = np.linspace(0, 1.5, int(1.5 * sr), endpoint=False, dtype=np.float32)
+        sig_a = (0.20 * np.sin(2 * np.pi * 240.0 * t)).astype(np.float32)
+        sig_b = (0.35 * np.sin(2 * np.pi * 280.0 * t)).astype(np.float32)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            dir_a = td / "sys_a"
+            dir_b = td / "sys_b"
+            dir_src = td / "src"
+            for d in (dir_a, dir_b, dir_src):
+                d.mkdir()
+            for stem in ("clip_01", "clip_02", "clip_03"):
+                sf.write(dir_a / f"{stem}.wav", sig_a, sr, subtype="PCM_16")
+                sf.write(dir_b / f"{stem}.wav", sig_b, sr, subtype="PCM_16")
+                sf.write(dir_src / f"{stem}.wav", sig_a, sr, subtype="PCM_16")
+
+            study_dir = td / "study"
+            exp = export_blind_web_bundle(
+                systems=[("ours_secret", dir_a), ("comp_secret", dir_b)],
+                out_dir=study_dir,
+                source_dir=dir_src,
+                default_lang="en",
+                max_pairs=3,
+            )
+            html_txt = Path(exp["index_html"]).read_text(encoding="utf-8")
+            self.assertNotIn("ours_secret", html_txt)
+            self.assertNotIn("comp_secret", html_txt)
+            self.assertIn("Português", html_txt)
+            self.assertIn("Русский", html_txt)
+
+            key_obj = json.loads(Path(exp["answer_key_json"]).read_text(encoding="utf-8"))
+            real_trials = [x for x in key_obj["trials"] if not x["is_anchor"]]
+            anchor = [x for x in key_obj["trials"] if x["is_anchor"]][0]
+
+            resp_dir = td / "responses"
+            resp_dir.mkdir()
+            # Create 18 valid voters (15 prefer ours_secret A, 3 prefer comp_secret B) + 2 spam voters failing anchor
+            for p_idx in range(20):
+                is_spam = p_idx >= 18
+                answers = []
+                for idx_t, tr_item in enumerate(real_trials):
+                    swapped = (p_idx + idx_t) % 2 == 1
+                    wanted = "B" if (p_idx < 3) else "A"
+                    raw_v = ("R" if wanted == "A" else "L") if swapped else ("L" if wanted == "A" else "R")
+                    answers.append(
+                        {
+                            "trial_id": tr_item["trial_id"],
+                            "swapped": swapped,
+                            "vote": raw_v,
+                            "reasons": ["robotic"] if wanted == "A" else ["muffled"],
+                        }
+                    )
+                # Anchor: expected is "A"; spam voter picks "B" ("R" when unswapped)
+                anc_vote = "R" if is_spam else "L"
+                answers.append({"trial_id": anchor["trial_id"], "swapped": False, "vote": anc_vote, "reasons": []})
+                (resp_dir / f"p_{p_idx:02d}.json").write_text(
+                    json.dumps({"participant_id": f"p_{p_idx}", "ui_language": "pt", "answers": answers}),
+                    encoding="utf-8",
+                )
+
+            ana = analyze_blind_responses(exp["answer_key_json"], resp_dir, out_dir=td / "analysis")
+            self.assertEqual(ana["total_participants"], 20)
+            self.assertEqual(ana["valid_participants"], 18)
+            self.assertEqual(ana["filtered_spam"], 2)
+            ps = ana["pair_summaries"][0]
+            self.assertEqual(ps["a_wins"], 45)
+            self.assertEqual(ps["b_wins"], 9)
+            self.assertTrue(ps["significant_p05"])
+            self.assertLess(ps["p_value"], 0.001)
+            self.assertTrue(Path(ana["report_md"]).is_file())
+
+            # Seamless handoff into calibrate.fit_weights_from_votes()
+            bdf = pd.read_csv(ana["calibrate_csv"])
+            votes = [(str(r["sample_a"]), str(r["sample_b"]), str(r["human_winner"])) for _, r in bdf.iterrows()]
+            eval_recs = []
+            for stem in ("clip_01", "clip_02", "clip_03"):
+                ra = compute_scores(_make_sample(str(dir_a / f"{stem}.wav"), 3.8, 0.0), self.cfg)
+                ra.path = str((dir_a / f"{stem}.wav").resolve())
+                rb = compute_scores(_make_sample(str(dir_b / f"{stem}.wav"), 2.4, 0.1), self.cfg)
+                rb.path = str((dir_b / f"{stem}.wav").resolve())
+                for rec_obj in (ra, rb):
+                    rec = {"name": rec_obj.name, "path": rec_obj.path, "total_score": rec_obj.total_score}
+                    rec.update({f"dim_{k}": v for k, v in rec_obj.dim_scores.items()})
+                    rec.update({f"eng_{k}": v for k, v in rec_obj.engine_scores.items()})
+                    eval_recs.append(rec)
+            fit_out = fit_weights_from_votes(eval_recs, votes, self.cfg)
+            self.assertEqual(fit_out["matched_pairs"], 54)
+            self.assertGreaterEqual(fit_out["after_acc"], 95.0)
+
 
 if __name__ == "__main__":
     unittest.main()
