@@ -121,10 +121,13 @@ def _decode_with_pyav(path: str, target_sr: int | None = None) -> Tuple[np.ndarr
     return np.clip(wav, -1.0, 1.0), orig_sr
 
 
+LOSSY_PLAYBACK_EXTS = {".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wma"}
+
+
 def ensure_playable_audio_path(path: str) -> str:
-    """Return a clean local audio path for QMediaPlayer; caches decoded PCM16 WAV for video containers."""
+    """Return a zero-drift audio path for QMediaPlayer; caches decoded PCM16 WAV for video & VBR/lossy audio."""
     p = Path(path).resolve()
-    if not is_video_file(p) or not p.is_file():
+    if not p.is_file() or (not is_video_file(p) and p.suffix.lower() not in LOSSY_PLAYBACK_EXTS):
         return str(p)
     st = p.stat()
     cache_dir = Path(tempfile.gettempdir()) / "vc_eval_audition_cache"

@@ -117,9 +117,10 @@ class CollapsibleSection(QFrame):
 
 
 class AudioPlayerBar(QFrame):
-    """Minimal 46px bottom audition bar with millisecond-precision sync and equal-loudness blind matching."""
+    """Minimal 46px bottom audition bar with millisecond-precision sync, A-B loop & equal-loudness blind matching."""
 
     position_updated = Signal(str, int, int)  # (resolved_path, pos_ms, dur_ms)
+    loop_range_changed = Signal(object)       # (start_sec, end_sec) or None
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -132,7 +133,9 @@ class AudioPlayerBar(QFrame):
 
         self._seeking = False
         self._current_path: Optional[str] = None
+        self._current_label: str = ""
         self._pending_seek_ms: int = 0
+        self._loop_range_ms: Optional[tuple[int, int]] = None
         self._loudness_db_cache: dict[str, float] = {}
         self._sync_timer = QTimer(self)
         self._sync_timer.setInterval(50)
@@ -162,6 +165,13 @@ class AudioPlayerBar(QFrame):
         self.slider.sliderMoved.connect(self._on_seek_moved)
         self.slider.sliderReleased.connect(self._on_seek_release)
 
+        self.lbl_loop = QLabel("")
+        self.lbl_loop.setVisible(False)
+        self.lbl_loop.setStyleSheet(
+            "background:#E8F0FE;color:#1967D2;border-radius:9px;padding:1px 7px;"
+            "font-size:11px;font-weight:600;"
+        )
+
         self.chk_norm = QCheckBox(tr("player.equal_loudness"))
         self.chk_norm.setChecked(True)
         self.chk_norm.setToolTip(tr("player.equal_loudness_tip"))
@@ -177,12 +187,14 @@ class AudioPlayerBar(QFrame):
         lay.addWidget(self.btn_stop)
         lay.addWidget(self.lbl_now, 2)
         lay.addWidget(self.slider, 3)
+        lay.addWidget(self.lbl_loop)
         lay.addWidget(self.chk_norm)
         lay.addWidget(self.lbl_time)
 
         self.player.positionChanged.connect(self._on_pos)
         self.player.durationChanged.connect(self._on_dur)
         self.player.playbackStateChanged.connect(self._on_state)
+        self.player.mediaStatusChanged.connect(self._on_media_status)
 
     def register_loudness(self, path: str, active_rms_db: float) -> None:
         try:
@@ -224,17 +236,61 @@ class AudioPlayerBar(QFrame):
         linear = float(np.clip(0.85 * (10.0 ** (gain_db / 20.0)), 0.25, 1.0))
         self.audio_out.setVolume(linear)
 
+    def current_position_sec(self) -> float:
+        ms = self._pending_seek_ms if self._pending_seek_ms > 0 else int(self.player.position())
+        return max(0.0, float(ms) / 1000.0)
+
+    def set_loop_range(self, start_sec: Optional[float], end_sec: Optional[float]) -> None:
+        if start_sec is None or end_sec is None or abs(float(end_sec) - float(start_sec)) < 0.15:
+            self._loop_range_ms = None
+            self.lbl_loop.setVisible(False)
+            self.lbl_loop.setText("")
+            self.loop_range_changed.emit(None)
+            return
+        lo = max(0, int(round(min(float(start_sec), float(end_sec)) * 1000.0)))
+        hi = max(lo + 150, int(round(max(float(start_sec), float(end_sec)) * 1000.0)))
+        self._loop_range_ms = (lo, hi)
+        self.lbl_loop.setText(f"🔁 {_fmt_ms(lo)}–{_fmt_ms(hi)}")
+        self.lbl_loop.setVisible(True)
+        self.loop_range_changed.emit((lo / 1000.0, hi / 1000.0))
+        if self.player.playbackState() == QMediaPlayer.PlayingState:
+            cur = int(self.player.position())
+            if cur < lo or cur >= hi:
+                self.player.setPosition(lo)
+
+    def switch_sample_in_place(self, path: str, label: str, fallback_sec: Optional[float] = None) -> None:
+        """Switch sample while keeping current millisecond position (or A-B loop bounds) intact."""
+        has_pos = bool(self._current_path and (int(self.player.position()) > 0 or self._pending_seek_ms > 0))
+        target_sec = self.current_position_sec() if has_pos else max(0.0, float(fallback_sec or 0.0))
+        if self._loop_range_ms is not None:
+            lo_s = self._loop_range_ms[0] / 1000.0
+            hi_s = max(lo_s, (self._loop_range_ms[1] - 80) / 1000.0)
+            if target_sec < lo_s or target_sec > hi_s:
+                target_sec = lo_s
+        self.play_file(path, label=label, start_sec=target_sec)
+
+    def replay_current_segment(self) -> None:
+        if not self._current_path:
+            return
+        if self._loop_range_ms is not None:
+            target = self._loop_range_ms[0]
+        else:
+            target = max(0, int(self.player.position()) - 2500)
+        self.player.setPosition(target)
+        self.player.play()
+
     def play_file(self, path: str, label: Optional[str] = None, start_sec: float = 0.0) -> None:
         p = Path(path)
         if not p.exists():
             return
         self._current_path = str(p.resolve())
+        self._current_label = label or p.name
         self._pending_seek_ms = max(0, int(start_sec * 1000))
         self._apply_volume_for_current()
         try:
             playable_path = ensure_playable_audio_path(self._current_path)
         except Exception as exc:
-            self.lbl_now.setText(f"{label or p.name}: 无法解码音轨 ({exc})")
+            self.lbl_now.setText(f"{self._current_label}: 无法解码音轨 ({exc})")
             self.lbl_now.setStyleSheet("color: #C5221F; font-weight: 600;")
             return
         self.player.stop()
@@ -243,7 +299,7 @@ class AudioPlayerBar(QFrame):
         if self._pending_seek_ms > 0:
             self.player.setPosition(self._pending_seek_ms)
         sec_hint = f" · {_fmt_ms(self._pending_seek_ms)}" if self._pending_seek_ms > 10 else ""
-        self.lbl_now.setText(tr("player.now", label=label or p.name, sec=sec_hint))
+        self.lbl_now.setText(tr("player.now", label=self._current_label, sec=sec_hint))
         self.lbl_now.setStyleSheet("color: #1A73E8; font-weight: 600;")
         self.position_updated.emit(self._current_path, self._pending_seek_ms, int(self.player.duration()))
 
@@ -260,11 +316,22 @@ class AudioPlayerBar(QFrame):
         if self._current_path:
             self.position_updated.emit(self._current_path, 0, int(self.player.duration()))
 
+    def _enforce_loop_wrap(self, pos: int) -> None:
+        if (
+            self._loop_range_ms is not None
+            and self.player.playbackState() == QMediaPlayer.PlayingState
+            and not self._seeking
+        ):
+            lo, hi = self._loop_range_ms
+            if pos >= hi:
+                self.player.setPosition(lo)
+
     def _poll_playhead(self) -> None:
         if not self._current_path:
             return
         pos = int(self.player.position())
         dur = int(self.player.duration())
+        self._enforce_loop_wrap(pos)
         if not self._seeking:
             self.slider.setValue(pos)
             self.lbl_time.setText(f"{_fmt_ms(pos)} / {_fmt_ms(dur)}")
@@ -284,6 +351,7 @@ class AudioPlayerBar(QFrame):
             self.position_updated.emit(self._current_path, val, int(self.player.duration()))
 
     def _on_pos(self, pos: int) -> None:
+        self._enforce_loop_wrap(int(pos))
         if not self._seeking:
             self.slider.setValue(pos)
         dur = int(self.player.duration())
@@ -301,6 +369,11 @@ class AudioPlayerBar(QFrame):
         self.lbl_time.setText(f"{_fmt_ms(pos)} / {_fmt_ms(dur)}")
         if self._current_path:
             self.position_updated.emit(self._current_path, pos, int(dur))
+
+    def _on_media_status(self, status) -> None:
+        if status == QMediaPlayer.EndOfMedia and self._loop_range_ms is not None and self._current_path:
+            self.player.setPosition(self._loop_range_ms[0])
+            self.player.play()
 
     def _on_state(self, state) -> None:
         playing = state == QMediaPlayer.PlayingState

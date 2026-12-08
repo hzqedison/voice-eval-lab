@@ -8,6 +8,16 @@
 
 ---
 
+## [v0.15.0] - 2026-12-08
+
+### Added & Improved
+- **DAW-Grade Listening Inspection, Anomaly Quick-Jump, A-B Loop & Seamless In-Place Switch (`vc_eval/audio_io.py`, `vc_eval/gui/widgets.py`, `vc_eval/gui/debug_charts.py`, `vc_eval/gui/tab_compare.py`, `gui_app.py`)**:
+  - Extended `ensure_playable_audio_path()` to transcode lossy/VBR containers (`.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wma`) to cached PCM16 WAV via PyAV so `QMediaPlayer` duration and millisecond seeking stay 100% locked to the timeline.
+  - Upgraded `_SamplePill` with index badges (`1..N`), **single-click main pill = seamless in-place sample switching** (preserving exact millisecond position & active loop), **eye icon / right-click = show/hide**, and **double-click = Solo**.
+  - Added playback auto-focus spotlighting on the active sample, scrollable clickable **Anomaly Quick-Jump Chips** (`◀ Prev Dip` / `Next Dip ▶` seeking `-0.4s` ahead of merged red-× dips), **A-B Region Loop** (drag-select on timeline or `Set A` / `Set B` / `Clear Loop`, plus live player badge & wrap enforcement), **`A/B Flip (Tab)`** & **`A/B Only`**, collapsible left sidebar (`◀ Focus`), scoped DAW shortcuts (`Space`, `1`–`9`, `Tab`, `[` / `]`, `R`, `Esc`), and removed duplicate version text from the top navigation bar.
+
+---
+
 ## [v0.14.0] - 2026-12-08
 
 ### Added & Improved

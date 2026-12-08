@@ -59,7 +59,7 @@ _SPLASH_PROC = _launch_fast_splash() if __name__ == "__main__" else None
 # CRITICAL on Windows: import torch BEFORE PySide6 to prevent Qt/CUDA DLL loader deadlock
 import torch  # noqa: E402, F401
 import yaml  # noqa: E402
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -69,11 +69,14 @@ from PySide6.QtWidgets import (  # noqa: E402
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QStackedWidget,
     QTextBrowser,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -148,6 +151,51 @@ class VCEvalMainWindow(QMainWindow):
         self.resize(1340, 820)
         self.setMinimumSize(1080, 660)
         self._build_all_ui(active_page=initial_page)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+
+    def closeEvent(self, event) -> None:
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        super().closeEvent(event)
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.KeyPress:
+            if (
+                hasattr(self, "stack")
+                and self.stack.currentIndex() == 0
+                and self.tab_compare.res_tabs.currentWidget() is self.tab_compare.timeline_widget
+            ):
+                fw = QApplication.focusWidget()
+                if fw is None or (fw.window() is self and not isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit))):
+                    k = event.key()
+                    mods = event.modifiers()
+                    if mods == Qt.NoModifier:
+                        tl = self.tab_compare.timeline_widget
+                        if k == Qt.Key_Space:
+                            self.player_bar.toggle_play()
+                            return True
+                        if Qt.Key_1 <= k <= Qt.Key_9:
+                            tl.switch_to_sample_index(k - Qt.Key_0)
+                            return True
+                        if k == Qt.Key_Tab:
+                            tl.toggle_ab_sample()
+                            return True
+                        if k == Qt.Key_BracketLeft:
+                            tl.jump_prev_anomaly()
+                            return True
+                        if k == Qt.Key_BracketRight:
+                            tl.jump_next_anomaly()
+                            return True
+                        if k == Qt.Key_R:
+                            self.player_bar.replay_current_segment()
+                            return True
+                        if k == Qt.Key_Escape:
+                            tl.clear_loop_range()
+                            return True
+        return super().eventFilter(obj, event)
 
     def _build_all_ui(self, active_page: int = 0) -> None:
         central = QWidget()
@@ -170,11 +218,8 @@ class VCEvalMainWindow(QMainWindow):
         dot.setStyleSheet("color: #1A73E8; font-size: 13px;")
         title = QLabel("Voice Eval Lab")
         title.setObjectName("AppTitle")
-        lbl_ver = QLabel(f"v{__version__}")
-        lbl_ver.setStyleSheet("color: #5F6368; font-size: 11px; font-weight: 600; padding-top: 2px;")
         brand_wrap.addWidget(dot)
         brand_wrap.addWidget(title)
-        brand_wrap.addWidget(lbl_ver)
         tl.addLayout(brand_wrap)
 
         self.nav_btns: list[QPushButton] = []
@@ -259,6 +304,10 @@ class VCEvalMainWindow(QMainWindow):
         # Cross-page wiring
         self.tab_compare.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_compare.seek_play_requested.connect(self.player_bar.play_file)
+        self.tab_compare.switch_sample_requested.connect(self.player_bar.switch_sample_in_place)
+        self.tab_compare.loop_range_changed.connect(
+            lambda rng: self.player_bar.set_loop_range(*(rng if rng else (None, None)))
+        )
         self.player_bar.position_updated.connect(self.tab_compare.timeline_widget.set_playhead_position)
         self.tab_blind.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_wizard.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))

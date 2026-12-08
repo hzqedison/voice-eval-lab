@@ -81,6 +81,8 @@ def _apply_header_tooltips(table: QTableWidget) -> None:
 class CompareTab(QWidget):
     play_requested = Signal(str, str)
     seek_play_requested = Signal(str, str, float)
+    switch_sample_requested = Signal(str, str)
+    loop_range_changed = Signal(object)
     results_updated = Signal(list)
     history_saved = Signal()
     weights_saved = Signal(dict)
@@ -93,6 +95,7 @@ class CompareTab(QWidget):
         self._last_ref_text: Optional[str] = None
         self._last_source_path: Optional[str] = None
         self._updating_sliders = False
+        self._sidebar_collapsed = False
 
         self._build_ui()
         self._set_mode(1)
@@ -105,12 +108,14 @@ class CompareTab(QWidget):
         splitter = QSplitter(Qt.Horizontal)
         splitter.setHandleWidth(1)
         root.addWidget(splitter)
+        self._splitter = splitter
 
         # ================= LEFT SIDEBAR (Scrollable Controls + Permanent Sticky Footer) =================
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
         sidebar.setMinimumWidth(340)
         sidebar.setMaximumWidth(410)
+        self._sidebar = sidebar
         side_root = QVBoxLayout(sidebar)
         side_root.setContentsMargins(0, 0, 0, 0)
         side_root.setSpacing(0)
@@ -416,6 +421,9 @@ class CompareTab(QWidget):
         # --- Sub-tab 3: R&D Timeline Curves ---
         self.timeline_widget = TimelineChartWidget()
         self.timeline_widget.seek_play_requested.connect(self.seek_play_requested.emit)
+        self.timeline_widget.switch_sample_requested.connect(self.switch_sample_requested.emit)
+        self.timeline_widget.loop_range_changed.connect(self.loop_range_changed.emit)
+        self.timeline_widget.toggle_sidebar_requested.connect(self.toggle_sidebar)
         self.res_tabs.addTab(self.timeline_widget, tr("cmp.sub_timeline"))
 
         # --- Sub-tab 4: R&D Mel-Spectrogram Comparison ---
@@ -911,6 +919,11 @@ class CompareTab(QWidget):
         if self.results and not self._spec_rendered and self.res_tabs.widget(idx) is self.spec_widget:
             self.spec_widget.render_selected()
             self._spec_rendered = True
+
+    def toggle_sidebar(self) -> None:
+        self._sidebar_collapsed = not self._sidebar_collapsed
+        self._sidebar.setVisible(not self._sidebar_collapsed)
+        self.timeline_widget.set_sidebar_collapsed_state(self._sidebar_collapsed)
 
     def _open_results_dir(self) -> None:
         open_in_file_manager(ROOT_DIR / "results")

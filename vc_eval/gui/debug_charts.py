@@ -31,67 +31,122 @@ def _fmt_tl_sec(sec: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}.{rem:03d}"
 
 
-class _SamplePill(QPushButton):
-    """Interactive colored sample pill: hover=focus, click=toggle visibility, double-click=solo."""
+class _PillMainBtn(QPushButton):
+    double_clicked = Signal()
+    right_clicked = Signal()
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self.double_clicked.emit()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.RightButton:
+            self.right_clicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class _SamplePill(QFrame):
+    """Interactive sample pill: click=in-place switch & highlight, eye/right-click=hide/show, double-click=solo."""
 
     hovered = Signal(str)
     unhovered = Signal(str)
+    switch_play_requested = Signal(str)
     toggled_visibility = Signal(str)
     solo_requested = Signal(str)
 
-    def __init__(self, sample_name: str, color: str, is_source: bool = False, parent=None) -> None:
+    def __init__(self, sample_name: str, color: str, index_num: int = 1, is_source: bool = False, parent=None) -> None:
         super().__init__(parent)
         self.sample_name = sample_name
         self.color = color
+        self.index_num = index_num
         self.is_source = is_source
         self._visible = True
         self._focused = False
+        self._playing = False
         self._suppress_next_click = False
 
         self._click_timer = QTimer(self)
         self._click_timer.setSingleShot(True)
         self._click_timer.setInterval(190)
-        self._click_timer.timeout.connect(lambda: self.toggled_visibility.emit(self.sample_name))
+        self._click_timer.timeout.connect(lambda: self.switch_play_requested.emit(self.sample_name))
 
-        prefix = "● "
-        self.setText(f"{prefix}{sample_name}")
-        self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(tr("tl.pill_tip"))
-        self.setFixedHeight(26)
-        self.clicked.connect(self._on_clicked)
-        self.set_state(visible=True, focused=False)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(2, 0, 2, 0)
+        lay.setSpacing(1)
 
-    def set_state(self, visible: bool, focused: bool) -> None:
+        self.btn_main = _PillMainBtn(f"{index_num} ● {sample_name}")
+        self.btn_main.setCursor(Qt.PointingHandCursor)
+        self.btn_main.setToolTip(tr("tl.pill_tip"))
+        self.btn_main.setFixedHeight(26)
+        self.btn_main.clicked.connect(self._on_main_clicked)
+        self.btn_main.double_clicked.connect(self._on_main_dblclick)
+        self.btn_main.right_clicked.connect(lambda: self.toggled_visibility.emit(self.sample_name))
+
+        self.btn_eye = QPushButton("👁")
+        self.btn_eye.setCursor(Qt.PointingHandCursor)
+        self.btn_eye.setFixedSize(24, 24)
+        self.btn_eye.setToolTip("显示/隐藏该曲线 (也可右键胶囊)")
+        self.btn_eye.clicked.connect(lambda: self.toggled_visibility.emit(self.sample_name))
+
+        lay.addWidget(self.btn_main)
+        lay.addWidget(self.btn_eye)
+        self.set_state(visible=True, focused=False, playing=False)
+
+    def set_state(self, visible: bool, focused: bool, playing: bool = False) -> None:
         self._visible = bool(visible)
         self._focused = bool(focused) and self._visible
+        self._playing = bool(playing) and self._visible
+        mark = "▶" if self._playing else "●"
+        self.btn_main.setText(f"{self.index_num} {mark} {self.sample_name}")
+        self.btn_eye.setText("👁" if self._visible else "⊘")
+
         if not self._visible:
-            self.setStyleSheet(
+            self.btn_main.setStyleSheet(
                 "QPushButton{background:#F1F3F4;color:#9AA0A6;border:1px dashed #DADCE0;"
-                "border-radius:13px;padding:2px 10px;font-size:11.5px;text-decoration:line-through;}"
+                "border-radius:13px;padding:2px 9px;font-size:11.5px;text-decoration:line-through;}"
             )
-        elif self._focused:
-            self.setStyleSheet(
+            self.btn_eye.setStyleSheet(
+                "QPushButton{background:#F1F3F4;color:#9AA0A6;border:1px solid #DADCE0;font-size:12px;"
+                "padding:0px;border-radius:12px;font-family:'Segoe UI Emoji','Apple Color Emoji',sans-serif;}"
+                "QPushButton:hover{background:#E8EAED;}"
+            )
+        elif self._focused or self._playing:
+            self.btn_main.setStyleSheet(
                 f"QPushButton{{background:#EEF4FF;color:#202124;border:2.2px solid {self.color};"
-                "border-radius:13px;padding:2px 10px;font-size:11.5px;font-weight:700;}}"
+                "border-radius:13px;padding:2px 9px;font-size:11.5px;font-weight:700;}}"
+            )
+            self.btn_eye.setStyleSheet(
+                "QPushButton{background:#E8F0FE;color:#1A73E8;border:1px solid #AECBFA;font-size:12px;"
+                "padding:0px;border-radius:12px;font-family:'Segoe UI Emoji','Apple Color Emoji',sans-serif;}"
+                "QPushButton:hover{background:#D2E3FC;}"
             )
         else:
-            self.setStyleSheet(
+            self.btn_main.setStyleSheet(
                 f"QPushButton{{background:#FFFFFF;color:#202124;border:1.2px solid {self.color};"
-                "border-radius:13px;padding:2px 10px;font-size:11.5px;font-weight:600;}}"
-                f"QPushButton:hover{{background:#F8F9FA;}}"
+                "border-radius:13px;padding:2px 9px;font-size:11.5px;font-weight:600;}}"
+                "QPushButton:hover{background:#F8F9FA;}"
+            )
+            self.btn_eye.setStyleSheet(
+                "QPushButton{background:#FFFFFF;color:#5F6368;border:1px solid #DADCE0;font-size:12px;"
+                "padding:0px;border-radius:12px;font-family:'Segoe UI Emoji','Apple Color Emoji',sans-serif;}"
+                "QPushButton:hover{background:#F1F3F4;}"
             )
 
-    def _on_clicked(self) -> None:
+    def _on_main_clicked(self) -> None:
         if self._suppress_next_click:
             self._suppress_next_click = False
             return
         self._click_timer.start()
 
-    def mouseDoubleClickEvent(self, event) -> None:
+    def _on_main_dblclick(self) -> None:
         self._click_timer.stop()
         self._suppress_next_click = True
         self.solo_requested.emit(self.sample_name)
-        event.accept()
 
     def enterEvent(self, event) -> None:
         super().enterEvent(event)
@@ -103,9 +158,12 @@ class _SamplePill(QPushButton):
 
 
 class TimelineChartWidget(QWidget):
-    """Interactive 3-track timeline (UTMOSv2, 0.5s MidHNR clarity, CAM++) with pills, crosshair & click-to-seek."""
+    """DAW-grade interactive 3-track timeline with anomaly quick-jump, A-B region loop & seamless in-place switch."""
 
     seek_play_requested = Signal(str, str, float)
+    switch_sample_requested = Signal(str, str)
+    loop_range_changed = Signal(object)
+    toggle_sidebar_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -113,25 +171,70 @@ class TimelineChartWidget(QWidget):
         self._axes: tuple = ()
         self._series_artists: Dict[str, Dict[str, Any]] = {}
         self._pills: Dict[str, _SamplePill] = {}
+        self._sample_order: List[str] = []
+        self._ab_pair: List[str] = []
+        self._ab_only_mode: bool = False
+        self._anomalies_by_sample: Dict[str, List[Dict[str, Any]]] = {}
         self._crosshairs: List[Any] = []
         self._play_markers: List[Any] = []
+        self._loop_spans: List[Any] = []
         self._pill_hovered_name: Optional[str] = None
         self._chart_hovered_name: Optional[str] = None
         self._last_hover_sec: Optional[float] = None
         self._playhead_sec: Optional[float] = None
         self._playhead_dur_sec: Optional[float] = None
         self._playhead_name: Optional[str] = None
+        self._loop_range: Optional[tuple[float, float]] = None
+        self._pending_loop_a: Optional[float] = None
+        self._drag_start_sec: Optional[float] = None
+        self._is_dragging_loop: bool = False
+        self._sidebar_collapsed: bool = False
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
-        lay.setSpacing(5)
+        lay.setSpacing(4)
 
+        # Row 1: Focus mode, active target, A/B compare & loop controls
         bar = QHBoxLayout()
-        bar.setSpacing(8)
-        bar.addWidget(QLabel(tr("tl.hint")))
+        bar.setSpacing(6)
+        self.btn_toggle_sidebar = QPushButton(tr("tl.collapse_side"))
+        self.btn_toggle_sidebar.setObjectName("MiniBtn")
+        self.btn_toggle_sidebar.clicked.connect(self.toggle_sidebar_requested.emit)
+        bar.addWidget(self.btn_toggle_sidebar)
+
         self.cmb_play_target = QComboBox()
-        self.cmb_play_target.setMinimumWidth(180)
+        self.cmb_play_target.setMinimumWidth(145)
+        self.cmb_play_target.setMaximumWidth(210)
+        self.cmb_play_target.activated.connect(lambda _idx: self.switch_to_sample_name(self.cmb_play_target.currentText()))
         bar.addWidget(self.cmb_play_target)
+
+        self.btn_ab_flip = QPushButton(tr("tl.ab_switch"))
+        self.btn_ab_flip.setObjectName("TonalBtn")
+        self.btn_ab_flip.clicked.connect(self.toggle_ab_sample)
+        bar.addWidget(self.btn_ab_flip)
+
+        self.btn_ab_only = QPushButton(tr("tl.ab_only"))
+        self.btn_ab_only.setObjectName("MiniBtn")
+        self.btn_ab_only.setCheckable(True)
+        self.btn_ab_only.toggled.connect(self.set_ab_only_mode)
+        bar.addWidget(self.btn_ab_only)
+
+        self.btn_set_a = QPushButton(tr("tl.set_a"))
+        self.btn_set_a.setObjectName("MiniBtn")
+        self.btn_set_a.clicked.connect(self.set_loop_point_a)
+        bar.addWidget(self.btn_set_a)
+
+        self.btn_set_b = QPushButton(tr("tl.set_b"))
+        self.btn_set_b.setObjectName("MiniBtn")
+        self.btn_set_b.clicked.connect(self.set_loop_point_b)
+        bar.addWidget(self.btn_set_b)
+
+        self.btn_clear_loop = QPushButton(tr("tl.clear_loop"))
+        self.btn_clear_loop.setObjectName("MiniBtn")
+        self.btn_clear_loop.setEnabled(False)
+        self.btn_clear_loop.clicked.connect(self.clear_loop_range)
+        bar.addWidget(self.btn_clear_loop)
+
         bar.addStretch(1)
         self.btn_show_all = QPushButton(tr("tl.show_all"))
         self.btn_show_all.setObjectName("MiniBtn")
@@ -139,22 +242,50 @@ class TimelineChartWidget(QWidget):
         bar.addWidget(self.btn_show_all)
         lay.addLayout(bar)
 
-        # Interactive colored sample pills bar (hover focus / click hide / dblclick solo)
+        # Row 2: Interactive colored sample pills bar
         self.pill_scroll = QScrollArea()
         self.pill_scroll.setWidgetResizable(True)
-        self.pill_scroll.setFixedHeight(34)
+        self.pill_scroll.setFixedHeight(32)
         self.pill_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.pill_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.pill_scroll.setStyleSheet("QScrollArea{border:none;background:transparent;}")
         self._pill_host = QWidget()
         self._pill_lay = QHBoxLayout(self._pill_host)
-        self._pill_lay.setContentsMargins(0, 2, 0, 2)
+        self._pill_lay.setContentsMargins(0, 1, 0, 1)
         self._pill_lay.setSpacing(6)
         self._pill_lay.addStretch(1)
         self.pill_scroll.setWidget(self._pill_host)
         lay.addWidget(self.pill_scroll)
 
-        # Compact live numeric hover readout bar
+        # Row 3: Anomaly quick-jump strip (Prev / Next + clickable red-X chips for active sample)
+        anom_row = QHBoxLayout()
+        anom_row.setSpacing(6)
+        self.btn_prev_anom = QPushButton(tr("tl.prev_anom"))
+        self.btn_prev_anom.setObjectName("MiniBtn")
+        self.btn_prev_anom.clicked.connect(self.jump_prev_anomaly)
+        self.btn_next_anom = QPushButton(tr("tl.next_anom"))
+        self.btn_next_anom.setObjectName("MiniBtn")
+        self.btn_next_anom.clicked.connect(self.jump_next_anomaly)
+        anom_row.addWidget(self.btn_prev_anom)
+        anom_row.addWidget(self.btn_next_anom)
+
+        self.anom_scroll = QScrollArea()
+        self.anom_scroll.setWidgetResizable(True)
+        self.anom_scroll.setFixedHeight(28)
+        self.anom_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.anom_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.anom_scroll.setStyleSheet("QScrollArea{border:none;background:transparent;}")
+        self._anom_host = QWidget()
+        self._anom_host.setStyleSheet("background:transparent;")
+        self._anom_lay = QHBoxLayout(self._anom_host)
+        self._anom_lay.setContentsMargins(0, 1, 0, 1)
+        self._anom_lay.setSpacing(5)
+        self._anom_lay.addStretch(1)
+        self.anom_scroll.setWidget(self._anom_host)
+        anom_row.addWidget(self.anom_scroll, 1)
+        lay.addLayout(anom_row)
+
+        # Row 4: Compact live numeric hover readout bar
         self.lbl_hover_info = QLabel(tr("tl.hover_idle"))
         self.lbl_hover_info.setFixedHeight(24)
         self.lbl_hover_info.setStyleSheet(
@@ -166,11 +297,22 @@ class TimelineChartWidget(QWidget):
         self.fig = plt.Figure(figsize=(7.2, 4.9), dpi=100, facecolor="#FFFFFF")
         self.canvas = FigureCanvas(self.fig)
         self.canvas.setMouseTracking(True)
-        self.canvas.mpl_connect("button_press_event", self._on_click)
+        self.canvas.mpl_connect("button_press_event", self._on_mouse_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_mouse_move)
+        self.canvas.mpl_connect("button_release_event", self._on_mouse_release)
         self.canvas.mpl_connect("figure_leave_event", self._on_mouse_leave)
         lay.addWidget(self.canvas, 1)
         self.show_empty()
+
+    def _clear_anomalies(self) -> None:
+        while self._anom_lay.count():
+            it = self._anom_lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        self._anom_lay.addStretch(1)
 
     def _clear_pills(self) -> None:
         self._pills.clear()
@@ -178,21 +320,35 @@ class TimelineChartWidget(QWidget):
             it = self._pill_lay.takeAt(0)
             w = it.widget()
             if w is not None:
+                w.hide()
+                w.setParent(None)
                 w.deleteLater()
         self._pill_lay.addStretch(1)
 
     def show_empty(self) -> None:
         self._axes = ()
         self._series_artists.clear()
+        self._sample_order.clear()
+        self._ab_pair.clear()
+        self._ab_only_mode = False
+        self.btn_ab_only.blockSignals(True)
+        self.btn_ab_only.setChecked(False)
+        self.btn_ab_only.blockSignals(False)
+        self._anomalies_by_sample.clear()
         self._crosshairs.clear()
         self._play_markers.clear()
+        self._loop_spans.clear()
         self._pill_hovered_name = None
         self._chart_hovered_name = None
         self._last_hover_sec = None
         self._playhead_sec = None
         self._playhead_dur_sec = None
         self._playhead_name = None
+        self._loop_range = None
+        self._pending_loop_a = None
+        self.btn_clear_loop.setEnabled(False)
         self._clear_pills()
+        self._clear_anomalies()
         self.lbl_hover_info.setText(tr("tl.hover_idle"))
         self.fig.clear()
         ax = self.fig.add_subplot(111)
@@ -200,17 +356,42 @@ class TimelineChartWidget(QWidget):
         ax.text(0.5, 0.5, tr("tl.empty"), ha="center", va="center", color="#94A3B8", fontsize=10.5)
         self.canvas.draw()
 
+    @staticmethod
+    def _merge_sample_anomalies(raw: List[Dict[str, Any]], gap_sec: float = 0.85) -> List[Dict[str, Any]]:
+        if not raw:
+            return []
+        ordered = sorted(raw, key=lambda x: (float(x["sec"]), -int(x.get("prio", 1))))
+        merged: List[Dict[str, Any]] = []
+        for it in ordered:
+            if not merged or (float(it["sec"]) - float(merged[-1]["sec"])) > gap_sec:
+                merged.append(dict(it))
+            elif int(it.get("prio", 1)) > int(merged[-1].get("prio", 1)):
+                merged[-1]["label"] = it["label"]
+                merged[-1]["prio"] = it["prio"]
+        return merged
+
     def plot_timelines(self, results: List[SampleEvalResult]) -> None:
         self._results = results
         self._series_artists.clear()
+        self._sample_order = [r.name for r in results]
+        self._ab_pair.clear()
+        self._ab_only_mode = False
+        self.btn_ab_only.blockSignals(True)
+        self.btn_ab_only.setChecked(False)
+        self.btn_ab_only.blockSignals(False)
+        self._anomalies_by_sample.clear()
         self._crosshairs.clear()
         self._play_markers.clear()
+        self._loop_spans.clear()
         self._pill_hovered_name = None
         self._chart_hovered_name = None
         self._last_hover_sec = None
         self._playhead_sec = None
         self._playhead_dur_sec = None
         self._playhead_name = None
+        self._loop_range = None
+        self._pending_loop_a = None
+        self.btn_clear_loop.setEnabled(False)
         self._clear_pills()
         self.lbl_hover_info.setText(tr("tl.hover_idle"))
 
@@ -221,6 +402,16 @@ class TimelineChartWidget(QWidget):
             if not r.is_source:
                 self.cmb_play_target.setCurrentIndex(idx)
                 break
+
+        # Seed A/B pair with source/primary VC + top competitor if available
+        if len(results) >= 2:
+            non_src = [r.name for r in results if not r.is_source]
+            if len(non_src) >= 2:
+                self._ab_pair = [non_src[0], non_src[1]]
+            else:
+                self._ab_pair = [results[0].name, results[1].name]
+        elif len(results) == 1:
+            self._ab_pair = [results[0].name]
 
         self.fig.clear()
         ax1 = self.fig.add_subplot(311)
@@ -233,20 +424,22 @@ class TimelineChartWidget(QWidget):
         has_ut = False
         has_cl = False
         has_spk = False
+        is_zh = get_ui_language() == "zh"
 
         # Remove trailing stretch from pill layout before inserting pills
         if self._pill_lay.count() > 0:
             self._pill_lay.takeAt(self._pill_lay.count() - 1)
 
-        for r in results:
+        for p_idx, r in enumerate(results, start=1):
             color = "#5F6368" if r.is_source else palette[vc_i % len(palette)]
             ls = "--" if r.is_source else "-"
             if not r.is_source:
                 vc_i += 1
 
-            pill = _SamplePill(r.name, color=color, is_source=r.is_source)
+            pill = _SamplePill(r.name, color=color, index_num=p_idx, is_source=r.is_source)
             pill.hovered.connect(self._on_pill_hover)
             pill.unhovered.connect(self._on_pill_unhover)
+            pill.switch_play_requested.connect(self.switch_to_sample_name)
             pill.toggled_visibility.connect(self._on_pill_toggle)
             pill.solo_requested.connect(self._on_pill_solo)
             self._pill_lay.addWidget(pill)
@@ -255,6 +448,7 @@ class TimelineChartWidget(QWidget):
             s_lines: List[Any] = []
             s_scats: List[Any] = []
             base_lws: List[float] = []
+            raw_anoms: List[Dict[str, Any]] = []
 
             ut = r.timelines.get("utmos") or []
             ut_pts = [((p["start"] + p["end"]) / 2.0, float(p["score"]), p) for p in ut]
@@ -270,6 +464,8 @@ class TimelineChartWidget(QWidget):
                 if bad_pts:
                     sc = ax1.scatter([p[0] for p in bad_pts], [p[1] for p in bad_pts], color="#D93025", marker="x", s=46, zorder=5)
                     s_scats.append(sc)
+                    for bx, _ in bad_pts:
+                        raw_anoms.append({"sec": float(bx), "label": "UTMOS低谷" if is_zh else "UTMOS dip", "prio": 2})
 
             cl = r.timelines.get("clarity") or []
             cl_pts = [((p["start"] + p["end"]) / 2.0, float(p["score"]), p) for p in cl]
@@ -280,14 +476,18 @@ class TimelineChartWidget(QWidget):
                 (ln,) = ax_cl.plot(xs, ys, linestyle=ls, linewidth=1.4, color=color)
                 s_lines.append(ln)
                 base_lws.append(1.4)
-                bad_pts = [
-                    (x, y)
+                bad_cl = [
+                    (x, y, raw_p)
                     for (_, _, raw_p), x, y in zip(cl_pts, xs, ys)
                     if y < 2.2 or float(raw_p.get("smear_pct") or 0.0) >= 25.0
                 ]
-                if bad_pts:
-                    sc = ax_cl.scatter([p[0] for p in bad_pts], [p[1] for p in bad_pts], color="#D93025", marker="x", s=42, zorder=5)
+                if bad_cl:
+                    sc = ax_cl.scatter([p[0] for p in bad_cl], [p[1] for p in bad_cl], color="#D93025", marker="x", s=42, zorder=5)
                     s_scats.append(sc)
+                    for bx, _, rp in bad_cl:
+                        sm = float(rp.get("smear_pct") or 0.0)
+                        lbl = ("湿糊/痰音" if is_zh else "Smear") if sm >= 25.0 else ("发糊低清晰" if is_zh else "Low clarity")
+                        raw_anoms.append({"sec": float(bx), "label": lbl, "prio": 3})
 
             sp = r.timelines.get("timbre") or []
             sp_pts = [((p["start"] + p["end"]) / 2.0, float(p["sim"]), p) for p in sp]
@@ -302,7 +502,10 @@ class TimelineChartWidget(QWidget):
                 if bad_pts:
                     sc = ax2.scatter([p[0] for p in bad_pts], [p[1] for p in bad_pts], color="#D93025", marker="x", s=46, zorder=5)
                     s_scats.append(sc)
+                    for bx, _ in bad_pts:
+                        raw_anoms.append({"sec": float(bx), "label": "音色漂移" if is_zh else "Timbre drift", "prio": 1})
 
+            self._anomalies_by_sample[r.name] = self._merge_sample_anomalies(raw_anoms)
             self._series_artists[r.name] = {
                 "path": r.path,
                 "lines": s_lines,
@@ -326,8 +529,10 @@ class TimelineChartWidget(QWidget):
             ax.grid(True, axis="y", color="#F1F3F4", linestyle="-", linewidth=0.9)
             ch = ax.axvline(0.0, color="#5F6368", linestyle="--", linewidth=0.95, alpha=0.75, visible=False, zorder=8)
             pm = ax.axvline(0.0, color="#1A73E8", linestyle="-", linewidth=1.35, alpha=0.85, visible=False, zorder=9)
+            sp_poly = ax.axvspan(0.0, 0.0, color="#1A73E8", alpha=0.14, visible=False, zorder=1)
             self._crosshairs.append(ch)
             self._play_markers.append(pm)
+            self._loop_spans.append(sp_poly)
 
         ax1.set_title(tr("tl.utmos_title"), fontsize=9.1, fontweight="bold", color="#202124", loc="left")
         ax1.set_ylabel(tr("tl.utmos_ylabel"), fontsize=8.5, color="#5F6368")
@@ -361,9 +566,42 @@ class TimelineChartWidget(QWidget):
 
         self.fig.tight_layout(pad=0.9)
         self._apply_visual_state()
+        self._refresh_anomaly_bar(self.cmb_play_target.currentText())
+
+    def _refresh_anomaly_bar(self, sample_name: Optional[str] = None) -> None:
+        self._clear_anomalies()
+        target = sample_name or self._playhead_name or self.cmb_play_target.currentText()
+        anoms = self._anomalies_by_sample.get(target or "", [])
+        if self._anom_lay.count() > 0:
+            self._anom_lay.takeAt(self._anom_lay.count() - 1)
+
+        if not anoms:
+            lbl = QLabel(tr("tl.no_anom"))
+            lbl.setStyleSheet("color:#80868B;font-size:11px;")
+            self._anom_lay.addWidget(lbl)
+            self._anom_lay.addStretch(1)
+            self.btn_prev_anom.setEnabled(False)
+            self.btn_next_anom.setEnabled(False)
+            return
+
+        self.btn_prev_anom.setEnabled(True)
+        self.btn_next_anom.setEnabled(True)
+        for it in anoms[:18]:
+            sec = float(it["sec"])
+            btn = QPushButton(f"⚠ {sec:04.1f}s {it['label']}")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedHeight(22)
+            btn.setStyleSheet(
+                "QPushButton{background:#FCE8E6;color:#C5221F;border:1px solid #F6AEA9;"
+                "border-radius:11px;padding:1px 8px;font-size:11px;font-weight:600;}"
+                "QPushButton:hover{background:#FAD2CF;}"
+            )
+            btn.clicked.connect(lambda _=False, s=sec, n=target: self.jump_to_anomaly(s, sample_name=n))
+            self._anom_lay.addWidget(btn)
+        self._anom_lay.addStretch(1)
 
     def _active_focus_name(self) -> Optional[str]:
-        cand = self._pill_hovered_name or self._chart_hovered_name
+        cand = self._pill_hovered_name or self._chart_hovered_name or self._playhead_name
         if cand and self._series_artists.get(cand, {}).get("visible"):
             return cand
         return None
@@ -373,6 +611,7 @@ class TimelineChartWidget(QWidget):
         for name, info in self._series_artists.items():
             vis = bool(info["visible"])
             is_foc = bool(focus == name and vis)
+            is_playing = bool(self._playhead_name == name and vis)
             dimmed = bool(focus is not None and focus != name)
             alpha = (1.0 if is_foc else (0.16 if dimmed else 0.90)) if vis else 0.0
             z_line = 10 if is_foc else (2 if dimmed else 4)
@@ -388,7 +627,7 @@ class TimelineChartWidget(QWidget):
                 sc.set_zorder(z_scat)
             pill = self._pills.get(name)
             if pill is not None:
-                pill.set_state(visible=vis, focused=is_foc)
+                pill.set_state(visible=vis, focused=is_foc, playing=is_playing)
 
         if self._last_hover_sec is not None:
             self._update_hover_readout(self._last_hover_sec, focus_name=focus)
@@ -397,7 +636,164 @@ class TimelineChartWidget(QWidget):
     def _select_play_target_by_name(self, name: str) -> None:
         idx = self.cmb_play_target.findText(name)
         if idx >= 0:
+            self.cmb_play_target.blockSignals(True)
             self.cmb_play_target.setCurrentIndex(idx)
+            self.cmb_play_target.blockSignals(False)
+
+    def _record_ab_history(self, name: str) -> None:
+        if not name or name not in self._series_artists:
+            return
+        rest = [x for x in self._ab_pair if x != name]
+        self._ab_pair = [name] + rest[:1]
+
+    def switch_to_sample_name(self, name: str) -> None:
+        info = self._series_artists.get(name)
+        if not info:
+            return
+        if not info["visible"] and not self._ab_only_mode:
+            info["visible"] = True
+        self._record_ab_history(name)
+        if self._ab_only_mode:
+            keep = set(self._ab_pair)
+            for n, d in self._series_artists.items():
+                d["visible"] = n in keep
+        self._playhead_name = name
+        self._select_play_target_by_name(name)
+        self._apply_visual_state()
+        self._refresh_anomaly_bar(name)
+        if info.get("path"):
+            self.switch_sample_requested.emit(str(info["path"]), name)
+
+    def switch_to_sample_index(self, one_based_idx: int) -> None:
+        if 1 <= one_based_idx <= len(self._sample_order):
+            self.switch_to_sample_name(self._sample_order[one_based_idx - 1])
+
+    def toggle_ab_sample(self) -> None:
+        if len(self._sample_order) < 2:
+            return
+        if len(self._ab_pair) < 2:
+            self._ab_pair = [self._sample_order[0], self._sample_order[1]]
+        cur = self._playhead_name or self.cmb_play_target.currentText()
+        target = self._ab_pair[1] if cur == self._ab_pair[0] else self._ab_pair[0]
+        self.switch_to_sample_name(target)
+
+    def set_ab_only_mode(self, enabled: bool) -> None:
+        self._ab_only_mode = bool(enabled)
+        if self._ab_only_mode:
+            if len(self._ab_pair) < 2 and len(self._sample_order) >= 2:
+                cur = self._playhead_name or self.cmb_play_target.currentText()
+                other = next((n for n in self._sample_order if n != cur), self._sample_order[1])
+                self._ab_pair = [cur or self._sample_order[0], other]
+            keep = set(self._ab_pair)
+            for n, d in self._series_artists.items():
+                d["visible"] = n in keep
+        else:
+            for d in self._series_artists.values():
+                d["visible"] = True
+        self._apply_visual_state()
+
+    def jump_to_anomaly(self, anom_sec: float, sample_name: Optional[str] = None) -> None:
+        target = sample_name or self._playhead_name or self.cmb_play_target.currentText()
+        info = self._series_artists.get(target or "")
+        if not info or not info.get("path"):
+            return
+        seek_s = max(0.0, float(anom_sec) - 0.4)
+        self._playhead_name = target
+        self._playhead_sec = seek_s
+        self._record_ab_history(target)
+        self._select_play_target_by_name(target)
+        for pm in self._play_markers:
+            pm.set_xdata([seek_s, seek_s])
+            pm.set_visible(True)
+        self._apply_visual_state()
+        self.seek_play_requested.emit(str(info["path"]), str(target), seek_s)
+
+    def jump_prev_anomaly(self) -> None:
+        target = self._playhead_name or self.cmb_play_target.currentText()
+        anoms = self._anomalies_by_sample.get(target or "", [])
+        if not anoms:
+            return
+        cur = float(self._playhead_sec or 0.0)
+        prevs = [a["sec"] for a in anoms if (a["sec"] - 0.4) < (cur - 0.35)]
+        pick = prevs[-1] if prevs else anoms[-1]["sec"]
+        self.jump_to_anomaly(pick, sample_name=target)
+
+    def jump_next_anomaly(self) -> None:
+        target = self._playhead_name or self.cmb_play_target.currentText()
+        anoms = self._anomalies_by_sample.get(target or "", [])
+        if not anoms:
+            return
+        cur = float(self._playhead_sec or 0.0)
+        nexts = [a["sec"] for a in anoms if (a["sec"] - 0.4) > (cur + 0.35)]
+        pick = nexts[0] if nexts else anoms[0]["sec"]
+        self.jump_to_anomaly(pick, sample_name=target)
+
+    def _update_loop_spans_visual(self, start_sec: Optional[float], end_sec: Optional[float]) -> None:
+        if not self._loop_spans:
+            return
+        if start_sec is None or end_sec is None or abs(end_sec - start_sec) < 0.15:
+            for sp in self._loop_spans:
+                sp.set_visible(False)
+            self.canvas.draw_idle()
+            return
+        lo = max(0.0, min(start_sec, end_sec))
+        hi = max(lo + 0.15, max(start_sec, end_sec))
+        for sp in self._loop_spans:
+            if hasattr(sp, "set_width"):
+                sp.set_x(lo)
+                sp.set_width(hi - lo)
+            else:
+                sp.set_xy([[lo, 0.0], [lo, 1.0], [hi, 1.0], [hi, 0.0], [lo, 0.0]])
+            sp.set_visible(True)
+        self.canvas.draw_idle()
+
+    def set_loop_range(self, start_sec: Optional[float], end_sec: Optional[float], emit_signal: bool = True) -> None:
+        if start_sec is None or end_sec is None or abs(float(end_sec) - float(start_sec)) < 0.15:
+            self._loop_range = None
+            self._pending_loop_a = None
+            self.btn_clear_loop.setEnabled(False)
+            self._update_loop_spans_visual(None, None)
+            if emit_signal:
+                self.loop_range_changed.emit(None)
+            return
+        lo = max(0.0, min(float(start_sec), float(end_sec)))
+        hi = max(lo + 0.15, max(float(start_sec), float(end_sec)))
+        self._loop_range = (lo, hi)
+        self._pending_loop_a = lo
+        self.btn_clear_loop.setEnabled(True)
+        self._update_loop_spans_visual(lo, hi)
+        if emit_signal:
+            self.loop_range_changed.emit((lo, hi))
+
+    def clear_loop_range(self) -> None:
+        self.set_loop_range(None, None, emit_signal=True)
+
+    def set_loop_point_a(self) -> None:
+        cur = max(0.0, float(self._playhead_sec or 0.0))
+        self._pending_loop_a = cur
+        if self._loop_range is not None and self._loop_range[1] > cur + 0.15:
+            self.set_loop_range(cur, self._loop_range[1], emit_signal=True)
+
+    def set_loop_point_b(self) -> None:
+        cur = max(0.0, float(self._playhead_sec or 0.0))
+        a = self._pending_loop_a if self._pending_loop_a is not None else max(0.0, cur - 2.5)
+        if abs(cur - a) >= 0.15:
+            self.set_loop_range(min(a, cur), max(a, cur), emit_signal=True)
+
+    def set_sidebar_collapsed_state(self, collapsed: bool) -> None:
+        self._sidebar_collapsed = bool(collapsed)
+        self.btn_toggle_sidebar.setText(tr("tl.expand_side") if collapsed else tr("tl.collapse_side"))
+
+    def show_all_samples(self) -> None:
+        self._ab_only_mode = False
+        self.btn_ab_only.blockSignals(True)
+        self.btn_ab_only.setChecked(False)
+        self.btn_ab_only.blockSignals(False)
+        for d in self._series_artists.values():
+            d["visible"] = True
+        self._pill_hovered_name = None
+        self._chart_hovered_name = None
+        self._apply_visual_state()
 
     def _on_pill_hover(self, name: str) -> None:
         self._pill_hovered_name = name
@@ -429,13 +825,6 @@ class TimelineChartWidget(QWidget):
         for n, d in self._series_artists.items():
             d["visible"] = (n == name)
         self._select_play_target_by_name(name)
-        self._apply_visual_state()
-
-    def show_all_samples(self) -> None:
-        for d in self._series_artists.values():
-            d["visible"] = True
-        self._pill_hovered_name = None
-        self._chart_hovered_name = None
         self._apply_visual_state()
 
     def _nearest_pt(self, pts: List[tuple], x_sec: float) -> Optional[tuple]:
@@ -516,9 +905,14 @@ class TimelineChartWidget(QWidget):
                 matched_name = name
                 break
         if matched_name:
+            changed_name = matched_name != self._playhead_name
             self._playhead_name = matched_name
+            self._record_ab_history(matched_name)
             if self.cmb_play_target.currentText() != matched_name:
                 self._select_play_target_by_name(matched_name)
+            if changed_name:
+                self._refresh_anomaly_bar(matched_name)
+                self._apply_visual_state()
 
         for pm in self._play_markers:
             pm.set_xdata([sec, sec])
@@ -536,6 +930,10 @@ class TimelineChartWidget(QWidget):
                 self._on_mouse_leave(event)
             return
         x = max(0.0, float(event.xdata))
+        if self._drag_start_sec is not None:
+            if abs(x - self._drag_start_sec) >= 0.18:
+                self._is_dragging_loop = True
+                self._update_loop_spans_visual(min(self._drag_start_sec, x), max(self._drag_start_sec, x))
         self._last_hover_sec = x
         for ch in self._crosshairs:
             ch.set_xdata([x, x])
@@ -593,8 +991,37 @@ class TimelineChartWidget(QWidget):
             )
         self._apply_visual_state()
 
+    def _on_mouse_press(self, event) -> None:
+        if getattr(event, "button", 1) != 1 or event.xdata is None or not self._results or event.inaxes not in self._axes:
+            self._drag_start_sec = None
+            self._is_dragging_loop = False
+            return
+        self._drag_start_sec = max(0.0, float(event.xdata))
+        self._is_dragging_loop = False
+
+    def _on_mouse_release(self, event) -> None:
+        start_s = self._drag_start_sec
+        was_drag = self._is_dragging_loop
+        self._drag_start_sec = None
+        self._is_dragging_loop = False
+        if start_s is not None and was_drag and event.xdata is not None:
+            end_s = max(0.0, float(event.xdata))
+            lo, hi = min(start_s, end_s), max(start_s, end_s)
+            self.set_loop_range(lo, hi, emit_signal=True)
+            idx = self.cmb_play_target.currentIndex()
+            if idx >= 0 and self.cmb_play_target.itemData(idx):
+                name = self.cmb_play_target.itemText(idx)
+                path = str(self.cmb_play_target.itemData(idx))
+                self._playhead_name = name
+                self._playhead_sec = lo
+                self._record_ab_history(name)
+                self._apply_visual_state()
+                self.seek_play_requested.emit(path, name, lo)
+            return
+        self._on_click(event)
+
     def _on_click(self, event) -> None:
-        if event.xdata is None or not self._results or event.inaxes not in self._axes:
+        if getattr(event, "button", 1) != 1 or event.xdata is None or not self._results or event.inaxes not in self._axes:
             return
         click_sec = max(0.0, float(event.xdata))
         self._playhead_sec = click_sec
@@ -602,11 +1029,17 @@ class TimelineChartWidget(QWidget):
             pm.set_xdata([click_sec, click_sec])
             pm.set_visible(True)
 
-        # Prefer focused sample when clicking a highlighted curve
-        foc = self._active_focus_name()
-        if foc:
+        # Prefer hovered curve or active sample; if clicking outside active loop, keep clean
+        foc = self._pill_hovered_name or self._chart_hovered_name
+        if foc and self._series_artists.get(foc, {}).get("visible"):
+            self._playhead_name = foc
+            self._record_ab_history(foc)
             self._select_play_target_by_name(foc)
-        self.canvas.draw_idle()
+            self._refresh_anomaly_bar(foc)
+        elif self.cmb_play_target.currentText():
+            self._playhead_name = self.cmb_play_target.currentText()
+            self._record_ab_history(self._playhead_name)
+        self._apply_visual_state()
 
         idx = self.cmb_play_target.currentIndex()
         if idx < 0:

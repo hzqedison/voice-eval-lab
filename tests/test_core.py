@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.14.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.14.0")
+        # 1. Version 0.15.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.15.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.14.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.14.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.15.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.15.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1182,6 +1182,128 @@ class TestVCEvalCore(unittest.TestCase):
             if hasattr(hf_consts, "HF_HUB_DISABLE_XET"):
                 setattr(hf_consts, "HF_HUB_DISABLE_XET", orig_consts_xet)
             ne._close_hf_hub_session()
+
+    def test_v0150_daw_timeline_ab_loop_anom_jump_and_vbr_cache(self) -> None:
+        """v0.15.0: VBR MP3 PCM cache, anomaly jump, A-B loop, in-place switch, sidebar collapse & clean topbar."""
+        import copy
+        import av
+        from PySide6.QtCore import QUrl
+        from PySide6.QtWidgets import QApplication, QLabel
+        from vc_eval.gui.debug_charts import TimelineChartWidget
+        from vc_eval.gui.widgets import AudioPlayerBar
+        from gui_app import VCEvalMainWindow
+
+        app = QApplication.instance() or QApplication([])
+
+        # 1. Lossy/VBR MP3 caches to canonical WAV; lossless WAV stays direct
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            wav_p = td / "plain.wav"
+            sf.write(str(wav_p), np.zeros(8000, dtype=np.float32), 16000, subtype="PCM_16")
+            self.assertEqual(Path(ensure_playable_audio_path(str(wav_p))).resolve(), wav_p.resolve())
+
+            mp3_p = td / "vbr_test.mp3"
+            with av.open(str(mp3_p), mode="w") as cont:
+                st = cont.add_stream("libmp3lame", rate=44100)
+                pcm = (np.sin(2 * np.pi * 220 * np.arange(44100 // 2) / 44100.0) * 0.2).astype(np.float32)
+                for off in range(0, len(pcm), 1152):
+                    seg = pcm[off : off + 1152]
+                    af = av.AudioFrame.from_ndarray(seg.reshape(1, -1), format="fltp", layout="mono")
+                    af.sample_rate = 44100
+                    af.pts = off
+                    for pkt in st.encode(af):
+                        cont.mux(pkt)
+                for pkt in st.encode():
+                    cont.mux(pkt)
+            cached_mp3 = Path(ensure_playable_audio_path(str(mp3_p)))
+            self.assertTrue(cached_mp3.is_file())
+            self.assertEqual(cached_mp3.suffix.lower(), ".wav")
+
+            # 2. TimelineChartWidget: anomalies, quick-jump, A/B switch, A-B Only & loop spans
+            chart = TimelineChartWidget()
+            ra = _make_sample("Source", 4.1, 0.0, is_source=True)
+            ra.path = str(wav_p)
+            rb = _make_sample("PlanA", 3.6, 0.0)
+            rb.path = str(td / "a.wav")
+            rb.timelines = {
+                "utmos": [{"start": 0.0, "end": 4.0, "score": 3.5}, {"start": 4.0, "end": 8.0, "score": 1.8}],
+                "clarity": [{"start": 5.0, "end": 5.5, "score": 1.5, "mid_hnr": -3.2, "smear_pct": 45.0}, {"start": 10.0, "end": 10.5, "score": 3.8, "mid_hnr": 1.2, "smear_pct": 0.0}],
+                "timbre": [{"start": 0.0, "end": 4.0, "sim": 0.90}, {"start": 12.0, "end": 16.0, "sim": 0.65}],
+            }
+            rc = _make_sample("PlanB", 3.7, 0.0)
+            rc.path = str(td / "b.wav")
+            rc.timelines = {
+                "utmos": [{"start": 0.0, "end": 4.0, "score": 3.9}, {"start": 4.0, "end": 8.0, "score": 3.7}],
+                "clarity": [{"start": 0.0, "end": 0.5, "score": 4.0, "mid_hnr": 2.0, "smear_pct": 0.0}],
+                "timbre": [{"start": 0.0, "end": 4.0, "sim": 0.94}],
+            }
+
+            chart.plot_timelines([ra, rb, rc])
+            app.processEvents()
+            self.assertGreaterEqual(len(chart._anomalies_by_sample["PlanA"]), 2)
+
+            seeks = []
+            switches = []
+            chart.seek_play_requested.connect(lambda p, n, s: seeks.append((p, n, s)))
+            chart.switch_sample_requested.connect(lambda p, n: switches.append((p, n)))
+
+            chart.switch_to_sample_index(2)  # PlanA
+            chart.jump_next_anomaly()
+            self.assertTrue(seeks)
+            self.assertEqual(seeks[-1][1], "PlanA")
+            self.assertAlmostEqual(seeks[-1][2], max(0.0, chart._anomalies_by_sample["PlanA"][0]["sec"] - 0.4), places=2)
+
+            chart.switch_to_sample_index(3)  # PlanB
+            chart.toggle_ab_sample()          # flips back to PlanA
+            self.assertEqual(switches[-1][1], "PlanA")
+            self.assertEqual(chart._playhead_name, "PlanA")
+
+            chart.set_ab_only_mode(True)
+            self.assertFalse(chart._series_artists["Source"]["visible"])
+            self.assertTrue(chart._series_artists["PlanA"]["visible"])
+            self.assertTrue(chart._series_artists["PlanB"]["visible"])
+            chart.show_all_samples()
+            self.assertTrue(chart._series_artists["Source"]["visible"])
+
+            chart.set_loop_range(4.0, 8.5)
+            self.assertEqual(len(chart._loop_spans), 3)
+            self.assertTrue(all(sp.get_visible() for sp in chart._loop_spans))
+            chart.clear_loop_range()
+            self.assertTrue(all(not sp.get_visible() for sp in chart._loop_spans))
+            chart.close()
+
+            # 3. AudioPlayerBar A-B loop & seamless in-place clamping
+            sf.write(str(td / "a.wav"), np.zeros(8000, dtype=np.float32), 16000, subtype="PCM_16")
+            sf.write(str(td / "b.wav"), np.zeros(8000, dtype=np.float32), 16000, subtype="PCM_16")
+            bar = AudioPlayerBar()
+            bar.set_loop_range(4.0, 8.5)
+            self.assertEqual(bar._loop_range_ms, (4000, 8500))
+            bar._current_path = str((td / "a.wav").resolve())
+            bar._pending_seek_ms = 6200
+            bar.switch_sample_in_place(str(td / "b.wav"), "PlanB")
+            self.assertGreaterEqual(bar._pending_seek_ms or int(bar.player.position()), 0)
+            bar.stop()
+            bar.player.setSource(QUrl())
+            bar.close()
+            app.processEvents()
+
+            # 4. VCEvalMainWindow sidebar toggle & non-duplicated topbar version label
+            cfg_copy = copy.deepcopy(self.cfg)
+            cfg_copy.setdefault("runtime", {})["ui_language"] = "zh"
+            win = VCEvalMainWindow(cfg_copy, initial_page=0)
+            self.assertIn("0.15.0", win.windowTitle())
+            top_widget = win.centralWidget().layout().itemAt(0).widget()
+            top_labels = [lbl.text() for lbl in top_widget.findChildren(QLabel)]
+            self.assertFalse(any("0.15.0" in t for t in top_labels))
+
+            self.assertFalse(win.tab_compare._sidebar_collapsed)
+            win.tab_compare.toggle_sidebar()
+            self.assertTrue(win.tab_compare._sidebar_collapsed)
+            self.assertTrue(win.tab_compare._sidebar.isHidden())
+            win.tab_compare.toggle_sidebar()
+            self.assertFalse(win.tab_compare._sidebar_collapsed)
+            self.assertFalse(win.tab_compare._sidebar.isHidden())
+            win.close()
 
 
 if __name__ == "__main__":
