@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSlider,
     QSplitter,
     QTableWidget,
@@ -114,8 +115,8 @@ class CompareTab(QWidget):
         # ================= LEFT SIDEBAR (Scrollable Controls + Permanent Sticky Footer) =================
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setMinimumWidth(340)
-        sidebar.setMaximumWidth(410)
+        sidebar.setMinimumWidth(388)
+        sidebar.setMaximumWidth(440)
         self._sidebar = sidebar
         side_root = QVBoxLayout(sidebar)
         side_root.setContentsMargins(0, 0, 0, 0)
@@ -162,6 +163,8 @@ class CompareTab(QWidget):
         lbl_lang = QLabel(tr("cmp.lang_label"))
         lbl_lang.setStyleSheet("font-weight: 600; color: #3C4043;")
         self.cmb_lang = QComboBox()
+        self.cmb_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_lang.setMinimumContentsLength(12)
         for code, label, tip in LANGUAGE_PROFILES:
             loc_label = tr(f"lang.{code}") if tr(f"lang.{code}") != f"lang.{code}" else label
             self.cmb_lang.addItem(loc_label, code)
@@ -235,6 +238,8 @@ class CompareTab(QWidget):
         lbl_eng_hint = QLabel(tr("cmp.eng_hint"))
         lbl_eng_hint.setObjectName("SubHint")
         lbl_eng_hint.setWordWrap(True)
+        lbl_eng_hint.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        lbl_eng_hint.setMinimumHeight(34)
         self.sec_engines.body_layout.addWidget(lbl_eng_hint)
 
         grid = QGridLayout()
@@ -387,15 +392,16 @@ class CompareTab(QWidget):
         self.tbl_rank.setHorizontalHeaderLabels(tr("cmp.rank_headers").split("|"))
         _apply_header_tooltips(self.tbl_rank)
         self.tbl_rank.verticalHeader().setVisible(False)
+        self.tbl_rank.verticalHeader().setDefaultSectionSize(34)
         self.tbl_rank.setAlternatingRowColors(True)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for col, w in [(0, 48), (2, 42), (3, 44), (4, 52), (5, 52), (6, 52), (7, 52), (8, 60), (9, 108)]:
+        for col, w in [(0, 58), (2, 52), (3, 52), (4, 64), (5, 64), (6, 62), (7, 66), (8, 64), (9, 114)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
             self.tbl_rank.setColumnWidth(col, w)
 
         self.radar = RadarChartWidget()
         self.radar.setMinimumWidth(260)
-        self.radar.setMaximumWidth(285)
+        self.radar.setMaximumWidth(300)
 
         ov_top.addWidget(self.tbl_rank, 5)
         ov_top.addWidget(self.radar, 2)
@@ -458,6 +464,7 @@ class CompareTab(QWidget):
             if hi:
                 hi.setToolTip(col.tooltip)
         self.tbl_eng.verticalHeader().setVisible(False)
+        self.tbl_eng.verticalHeader().setDefaultSectionSize(34)
         self.tbl_eng.setAlternatingRowColors(True)
         self.tbl_eng.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
         self.tbl_eng.setColumnWidth(0, 130)

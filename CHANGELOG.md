@@ -8,6 +8,17 @@
 
 ---
 
+## [v0.19.0] - 2026-12-08
+
+### Fixed & Polished
+- **Zero-Occlusion Horizontal Scroll Strips & Global UI Layout Refinements (`vc_eval/gui/styles.py`, `vc_eval/gui/debug_charts.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/widgets.py`)**:
+  - Added Material 3 slim 6px `QScrollBar:horizontal` styling in `APP_QSS` so horizontal scrollbars never fall back to thick ~17px native Windows chrome.
+  - Replaced static-height scroll areas in `TimelineChartWidget` with `_HorizontalStripScrollArea`, automatically reserving dedicated clearance below both the interactive sample pill bar and the anomaly quick-jump chip bar whenever horizontal overflow occurs — completely eliminating scrollbar occlusion of buttons/chips, plus smooth mouse-wheel horizontal scrolling and auto-scroll (`ensureWidgetVisible`) on `Prev Dip` / `Next Dip`.
+  - Widened `tbl_rank` fixed columns, `MultiAudioDropList` Play/Del columns, `AudioPlayerBar` transport buttons, `CollapsibleSection` padding, `RadarChartWidget` margins, and `lbl_eng_hint` minimum height to eliminate English/HiDPI label truncation across tabs.
+  - Added `test_v0190_ui_no_clipping_and_scroll_clearance` in `tests/test_core.py` to guard against future scrollbar or button clipping regressions.
+
+---
+
 ## [v0.18.0] - 2026-12-08
 
 ### Added & Enhanced

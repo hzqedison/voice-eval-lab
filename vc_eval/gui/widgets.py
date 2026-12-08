@@ -92,7 +92,7 @@ class CollapsibleSection(QFrame):
         self.body = QWidget()
         self.body.setObjectName("AccordionBody")
         self.body_layout = QVBoxLayout(self.body)
-        self.body_layout.setContentsMargins(10, 4, 10, 10)
+        self.body_layout.setContentsMargins(10, 6, 10, 12)
         self.body_layout.setSpacing(6)
         self.body.setVisible(expanded)
         lay.addWidget(self.body)
@@ -147,12 +147,12 @@ class AudioPlayerBar(QFrame):
 
         self.btn_toggle = QPushButton(tr("player.play"))
         self.btn_toggle.setObjectName("MiniBtn")
-        self.btn_toggle.setFixedWidth(56)
+        self.btn_toggle.setMinimumWidth(60)
         self.btn_toggle.clicked.connect(self.toggle_play)
 
         self.btn_stop = QPushButton(tr("player.stop"))
         self.btn_stop.setObjectName("MiniBtn")
-        self.btn_stop.setFixedWidth(52)
+        self.btn_stop.setMinimumWidth(54)
         self.btn_stop.clicked.connect(self.stop)
 
         self.lbl_now = QLabel(tr("player.idle"))
@@ -541,10 +541,10 @@ class MultiAudioDropList(QFrame):
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
-        self.table.setColumnWidth(1, 46)
-        self.table.setColumnWidth(2, 38)
+        self.table.setColumnWidth(1, 54)
+        self.table.setColumnWidth(2, 42)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setMinimumHeight(105)
         self.table.setAlternatingRowColors(True)
 
@@ -725,7 +725,7 @@ class RadarChartWidget(QWidget):
         ax.set_thetagrids(np.degrees(angles[:-1]), labels, fontsize=8.5, fontweight="bold", color="#3C4043")
         for lbl in ax.get_xticklabels():
             lbl.set_linespacing(1.38)
-        ax.tick_params(axis="x", pad=15)
+        ax.tick_params(axis="x", pad=12)
         ax.set_ylim(1.0, 5.0)
         ax.set_yticks([2.0, 3.0, 4.0, 5.0])
         ax.set_yticklabels(["2", "3", "4", "5"], fontsize=7.5, color="#80868B")
@@ -743,6 +743,6 @@ class RadarChartWidget(QWidget):
                 ax.fill(angles, vals, color=color, alpha=0.10)
                 vc_idx += 1
 
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.38), ncol=2, frameon=False, fontsize=8.5)
-        self.fig.subplots_adjust(top=0.84, bottom=0.31, left=0.25, right=0.75)
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.34), ncol=2, frameon=False, fontsize=8.5)
+        self.fig.subplots_adjust(top=0.82, bottom=0.28, left=0.26, right=0.74)
         self.canvas.draw()

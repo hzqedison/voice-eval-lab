@@ -31,6 +31,43 @@ def _fmt_tl_sec(sec: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}.{rem:03d}"
 
 
+class _HorizontalStripScrollArea(QScrollArea):
+    """Single-row horizontal strip that reserves dedicated clearance when its scrollbar appears."""
+
+    def __init__(self, content_height: int, scrollbar_extra: int = 12, parent=None) -> None:
+        super().__init__(parent)
+        self._content_height = int(content_height)
+        self._scrollbar_extra = int(scrollbar_extra)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setStyleSheet("QScrollArea{border:none;background:transparent;}")
+        self.horizontalScrollBar().rangeChanged.connect(self._sync_height)
+        self.setFixedHeight(self._content_height)
+
+    def _sync_height(self, _min_v: int = 0, max_v: Optional[int] = None) -> None:
+        if max_v is None:
+            max_v = self.horizontalScrollBar().maximum()
+        need_bar = int(max_v) > 0
+        target_h = self._content_height + (self._scrollbar_extra if need_bar else 0)
+        if self.height() != target_h:
+            self.setFixedHeight(target_h)
+
+    def refresh_clearance(self) -> None:
+        self._sync_height(0, self.horizontalScrollBar().maximum())
+
+    def wheelEvent(self, event) -> None:
+        hb = self.horizontalScrollBar()
+        if hb.maximum() > 0:
+            delta = event.angleDelta().x() or event.angleDelta().y()
+            if delta:
+                hb.setValue(hb.value() - int(delta * 0.6))
+                event.accept()
+                return
+        super().wheelEvent(event)
+
+
 class _PillMainBtn(QPushButton):
     double_clicked = Signal()
     right_clicked = Signal()
@@ -175,6 +212,7 @@ class TimelineChartWidget(QWidget):
         self._ab_pair: List[str] = []
         self._ab_only_mode: bool = False
         self._anomalies_by_sample: Dict[str, List[Dict[str, Any]]] = {}
+        self._anom_buttons: List[tuple[float, QPushButton]] = []
         self._crosshairs: List[Any] = []
         self._play_markers: List[Any] = []
         self._loop_spans: List[Any] = []
@@ -204,7 +242,7 @@ class TimelineChartWidget(QWidget):
 
         self.cmb_play_target = QComboBox()
         self.cmb_play_target.setMinimumWidth(145)
-        self.cmb_play_target.setMaximumWidth(210)
+        self.cmb_play_target.setMaximumWidth(230)
         self.cmb_play_target.activated.connect(lambda _idx: self.switch_to_sample_name(self.cmb_play_target.currentText()))
         bar.addWidget(self.cmb_play_target)
 
@@ -242,16 +280,12 @@ class TimelineChartWidget(QWidget):
         bar.addWidget(self.btn_show_all)
         lay.addLayout(bar)
 
-        # Row 2: Interactive colored sample pills bar
-        self.pill_scroll = QScrollArea()
-        self.pill_scroll.setWidgetResizable(True)
-        self.pill_scroll.setFixedHeight(32)
-        self.pill_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.pill_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.pill_scroll.setStyleSheet("QScrollArea{border:none;background:transparent;}")
+        # Row 2: Interactive colored sample pills bar (expands cleanly when horizontal scrollbar shows)
+        self.pill_scroll = _HorizontalStripScrollArea(content_height=34, scrollbar_extra=12)
         self._pill_host = QWidget()
+        self._pill_host.setStyleSheet("background:transparent;")
         self._pill_lay = QHBoxLayout(self._pill_host)
-        self._pill_lay.setContentsMargins(0, 1, 0, 1)
+        self._pill_lay.setContentsMargins(0, 2, 0, 2)
         self._pill_lay.setSpacing(6)
         self._pill_lay.addStretch(1)
         self.pill_scroll.setWidget(self._pill_host)
@@ -260,25 +294,21 @@ class TimelineChartWidget(QWidget):
         # Row 3: Anomaly quick-jump strip (Prev / Next + clickable red-X chips for active sample)
         anom_row = QHBoxLayout()
         anom_row.setSpacing(6)
+        anom_row.setAlignment(Qt.AlignVCenter)
         self.btn_prev_anom = QPushButton(tr("tl.prev_anom"))
         self.btn_prev_anom.setObjectName("MiniBtn")
         self.btn_prev_anom.clicked.connect(self.jump_prev_anomaly)
         self.btn_next_anom = QPushButton(tr("tl.next_anom"))
         self.btn_next_anom.setObjectName("MiniBtn")
         self.btn_next_anom.clicked.connect(self.jump_next_anomaly)
-        anom_row.addWidget(self.btn_prev_anom)
-        anom_row.addWidget(self.btn_next_anom)
+        anom_row.addWidget(self.btn_prev_anom, 0, Qt.AlignVCenter)
+        anom_row.addWidget(self.btn_next_anom, 0, Qt.AlignVCenter)
 
-        self.anom_scroll = QScrollArea()
-        self.anom_scroll.setWidgetResizable(True)
-        self.anom_scroll.setFixedHeight(28)
-        self.anom_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.anom_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.anom_scroll.setStyleSheet("QScrollArea{border:none;background:transparent;}")
+        self.anom_scroll = _HorizontalStripScrollArea(content_height=30, scrollbar_extra=12)
         self._anom_host = QWidget()
         self._anom_host.setStyleSheet("background:transparent;")
         self._anom_lay = QHBoxLayout(self._anom_host)
-        self._anom_lay.setContentsMargins(0, 1, 0, 1)
+        self._anom_lay.setContentsMargins(0, 2, 0, 2)
         self._anom_lay.setSpacing(5)
         self._anom_lay.addStretch(1)
         self.anom_scroll.setWidget(self._anom_host)
@@ -287,10 +317,10 @@ class TimelineChartWidget(QWidget):
 
         # Row 4: Compact live numeric hover readout bar
         self.lbl_hover_info = QLabel(tr("tl.hover_idle"))
-        self.lbl_hover_info.setFixedHeight(24)
+        self.lbl_hover_info.setMinimumHeight(26)
         self.lbl_hover_info.setStyleSheet(
             "background:#F8F9FA;color:#5F6368;border:1px solid #E8EAED;border-radius:6px;"
-            "padding:0px 10px;font-size:11.5px;"
+            "padding:3px 10px;font-size:11.5px;"
         )
         lay.addWidget(self.lbl_hover_info)
 
@@ -305,6 +335,7 @@ class TimelineChartWidget(QWidget):
         self.show_empty()
 
     def _clear_anomalies(self) -> None:
+        self._anom_buttons.clear()
         while self._anom_lay.count():
             it = self._anom_lay.takeAt(0)
             w = it.widget()
@@ -567,6 +598,8 @@ class TimelineChartWidget(QWidget):
         self.fig.tight_layout(pad=0.9)
         self._apply_visual_state()
         self._refresh_anomaly_bar(self.cmb_play_target.currentText())
+        QTimer.singleShot(0, self.pill_scroll.refresh_clearance)
+        QTimer.singleShot(0, self.anom_scroll.refresh_clearance)
 
     def _refresh_anomaly_bar(self, sample_name: Optional[str] = None) -> None:
         self._clear_anomalies()
@@ -598,7 +631,9 @@ class TimelineChartWidget(QWidget):
             )
             btn.clicked.connect(lambda _=False, s=sec, n=target: self.jump_to_anomaly(s, sample_name=n))
             self._anom_lay.addWidget(btn)
+            self._anom_buttons.append((sec, btn))
         self._anom_lay.addStretch(1)
+        QTimer.singleShot(0, self.anom_scroll.refresh_clearance)
 
     def _active_focus_name(self) -> Optional[str]:
         cand = self._pill_hovered_name or self._chart_hovered_name or self._playhead_name
@@ -706,6 +741,10 @@ class TimelineChartWidget(QWidget):
             pm.set_xdata([seek_s, seek_s])
             pm.set_visible(True)
         self._apply_visual_state()
+        for sec_val, btn in self._anom_buttons:
+            if abs(sec_val - float(anom_sec)) < 0.05:
+                self.anom_scroll.ensureWidgetVisible(btn, 28, 0)
+                break
         self.seek_play_requested.emit(str(info["path"]), str(target), seek_s)
 
     def jump_prev_anomaly(self) -> None:

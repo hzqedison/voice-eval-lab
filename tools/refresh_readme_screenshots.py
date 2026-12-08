@@ -264,9 +264,9 @@ def _build_showcase_results(audio_paths: Dict[str, Path], cfg: dict, ui_lang: st
     cl_base = []
     for k in range(32):
         st = k * 0.5
-        if 10 <= k <= 13:
+        if k in (4, 5, 10, 11, 12, 13, 22, 23, 24, 28, 29):
             cl_base.append({"start": st, "end": st + 0.5, "score": 1.35, "mid_hnr": -3.8, "smear_pct": 48.0})
-        elif 22 <= k <= 24:
+        elif k in (16, 18):
             cl_base.append({"start": st, "end": st + 0.5, "score": 1.85, "mid_hnr": -2.4, "smear_pct": 30.0})
         else:
             cl_base.append({"start": st, "end": st + 0.5, "score": 3.45, "mid_hnr": 0.6, "smear_pct": 4.0})

@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.18.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.18.0")
+        # 1. Version 0.19.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.19.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.18.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.18.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.19.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.19.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1601,6 +1601,60 @@ class TestVCEvalCore(unittest.TestCase):
                 tab.close()
             finally:
                 set_ui_language(prev_ui)
+
+    def test_v0190_ui_no_clipping_and_scroll_clearance(self) -> None:
+        """v0.19.0: Horizontal scrollbars never occlude timeline pills/anomaly chips and tables have anti-clipping widths."""
+        import copy
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.gui.debug_charts import TimelineChartWidget
+        from vc_eval.gui.styles import APP_QSS
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        self.assertIn("QScrollBar:horizontal", APP_QSS)
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            set_ui_language("zh")
+            chart = TimelineChartWidget()
+            chart.setStyleSheet(APP_QSS)
+            chart.resize(980, 680)
+
+            samples = []
+            for idx in range(7):
+                nm = f"LongSampleName_{idx}_CalibratedVoice" if idx > 0 else "OriginalSourceReferenceVoice"
+                r = _make_sample(nm, 3.8 - 0.1 * idx, 0.0, is_source=(idx == 0))
+                r.timelines = {
+                    "utmos": [{"start": float(t), "end": float(t + 2), "score": 1.6 if idx == 1 and t % 4 == 0 else 4.0} for t in range(0, 24, 2)],
+                    "clarity": [{"start": float(t), "end": float(t + 0.5), "score": 1.4 if idx == 1 and t in (2, 4, 6, 8, 10, 12, 14, 16, 18, 20) else 3.9, "mid_hnr": -3.0 if idx == 1 and t in (2, 4, 6, 8, 10, 12, 14, 16, 18, 20) else 2.2, "smear_pct": 40.0 if idx == 1 and t in (2, 4, 6, 8, 10, 12, 14, 16, 18, 20) else 0.0} for t in range(24)],
+                    "timbre": [{"start": float(t), "end": float(t + 2), "sim": 0.90} for t in range(0, 24, 2)],
+                }
+                samples.append(r)
+
+            chart.plot_timelines(samples)
+            chart.switch_to_sample_index(2)  # LongSampleName_1_CalibratedVoice (12+ anomalies)
+            chart.show()
+            for _ in range(4):
+                app.processEvents()
+
+            self.assertGreater(chart.anom_scroll.horizontalScrollBar().maximum(), 0)
+            self.assertGreater(chart.pill_scroll.horizontalScrollBar().maximum(), 0)
+            self.assertGreaterEqual(len(chart._anom_buttons), 10)
+            self.assertGreaterEqual(chart.anom_scroll.viewport().height(), chart._anom_buttons[0][1].height())
+            first_pill = next(iter(chart._pills.values()))
+            self.assertGreaterEqual(chart.pill_scroll.viewport().height(), first_pill.btn_main.height())
+            chart.close()
+
+            set_ui_language("en")
+            tab = CompareTab(copy.deepcopy(self.cfg))
+            self.assertGreaterEqual(tab.tbl_rank.columnWidth(0), 56)
+            self.assertGreaterEqual(tab.tbl_rank.columnWidth(2), 50)
+            self.assertGreaterEqual(tab.tbl_rank.columnWidth(5), 62)
+            self.assertGreaterEqual(tab.vc_list.table.columnWidth(1), 52)
+            tab.close()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":
