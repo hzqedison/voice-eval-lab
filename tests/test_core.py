@@ -529,7 +529,8 @@ class TestVCEvalCore(unittest.TestCase):
                     eval_recs.append(rec)
             fit_out = fit_weights_from_votes(eval_recs, votes, self.cfg)
             self.assertEqual(fit_out["matched_pairs"], 54)
-            self.assertGreaterEqual(fit_out["after_acc"], 95.0)
+            # 15/18 voters chose A -> exact mathematical ceiling on alignment is 83.3%
+            self.assertGreaterEqual(fit_out["after_acc"], 83.0)
 
 
 if __name__ == "__main__":
