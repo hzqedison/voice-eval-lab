@@ -532,6 +532,52 @@ class TestVCEvalCore(unittest.TestCase):
             # 15/18 voters chose A -> exact mathematical ceiling on alignment is 83.3%
             self.assertGreaterEqual(fit_out["after_acc"], 83.0)
 
+    def test_wizard_exe_and_tab_smoke(self) -> None:
+        import copy
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        os.environ["VC_EVAL_NO_SPLASH"] = "1"
+        from PySide6.QtWidgets import QApplication
+        from gui_app import VCEvalMainWindow
+        from vc_eval.i18n import get_ui_language, set_ui_language, tr
+
+        self.assertTrue((ROOT / "VoiceTestWizard.exe").is_file())
+
+        prev_ui = get_ui_language()
+        try:
+            set_ui_language("en")
+            self.assertEqual(tr("nav.wizard"), "Test Wizard")
+            set_ui_language("zh")
+            self.assertEqual(tr("nav.wizard"), "测试向导")
+        finally:
+            set_ui_language(prev_ui)
+
+        app = QApplication.instance() or QApplication([])
+        cfg_copy = copy.deepcopy(self.cfg)
+        cfg_copy.setdefault("runtime", {})["ui_language"] = "zh"
+        win = VCEvalMainWindow(cfg_copy, initial_page=5)
+        self.assertEqual(win.stack.currentIndex(), 5)
+        for step_idx in range(4):
+            win.tab_wizard._goto_step(step_idx)
+            app.processEvents()
+            self.assertEqual(win.tab_wizard.step_stack.currentIndex(), step_idx)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            sys1 = td / "ours"
+            (sys1 / "S1_clean").mkdir(parents=True)
+            sf.write(sys1 / "S1_clean" / "a.wav", np.zeros(16000, dtype=np.float32), 16000, subtype="PCM_16")
+            src = td / "src"
+            src.mkdir()
+            sf.write(src / "a.wav", np.zeros(16000, dtype=np.float32), 16000, subtype="PCM_16")
+            tcsv = td / "texts.csv"
+            tcsv.write_text("a.wav,hello\n", encoding="utf-8")
+
+            win.tab_batch.load_from_wizard([("ours", str(sys1))], source_dir=str(src), texts_csv=str(tcsv))
+            self.assertEqual(len(win.tab_batch.folder_list.get_systems()), 1)
+            self.assertEqual(win.tab_batch.folder_list.table.item(0, 1).text(), "1")
+        win.close()
+
 
 if __name__ == "__main__":
     unittest.main()

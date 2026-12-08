@@ -73,17 +73,17 @@ class FolderDropList(QFrame):
         lay.addLayout(hdr)
         lay.addWidget(self.table)
 
-    def add_folder(self, folder_path: str) -> None:
+    def add_folder(self, folder_path: str, display_name: Optional[str] = None) -> None:
         p = Path(folder_path).resolve()
         if not p.is_dir():
             return
         for r in range(self.table.rowCount()):
             if self.table.item(r, 2).text() == str(p):
                 return
-        count = sum(1 for f in p.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTS)
+        count = sum(1 for f in p.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO_EXTS)
         row = self.table.rowCount()
         self.table.insertRow(row)
-        self.table.setItem(row, 0, QTableWidgetItem(p.name))
+        self.table.setItem(row, 0, QTableWidgetItem((display_name or p.name).strip() or p.name))
         c_it = QTableWidgetItem(str(count))
         c_it.setTextAlignment(Qt.AlignCenter)
         c_it.setFlags(c_it.flags() & ~Qt.ItemIsEditable)
@@ -95,6 +95,9 @@ class FolderDropList(QFrame):
         btn_d.setObjectName("MiniBtn")
         btn_d.clicked.connect(lambda _=False, path_str=str(p): self._remove_path(path_str))
         self.table.setCellWidget(row, 3, btn_d)
+
+    def clear_all(self) -> None:
+        self.table.setRowCount(0)
 
     def _remove_path(self, path_str: str) -> None:
         for r in range(self.table.rowCount()):
@@ -264,26 +267,31 @@ class BatchTab(QWidget):
         src_map: Dict[str, str] = {}
         sd = self.inp_src_dir.text().strip()
         if sd and Path(sd).is_dir():
-            for f in Path(sd).iterdir():
+            sd_root = Path(sd).resolve()
+            for f in sorted(sd_root.rglob("*")):
                 if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
-                    src_map[f.stem] = str(f.resolve())
-                    src_map[f.name] = str(f.resolve())
+                    rel = str(f.relative_to(sd_root)).replace("\\", "/")
+                    src_map[rel] = str(f.resolve())
+                    src_map.setdefault(f.name, str(f.resolve()))
+                    src_map.setdefault(f.stem, str(f.resolve()))
 
         txt_map = self._load_text_map(self.inp_texts.text().strip()) if self.inp_texts.text().strip() else {}
         hw = self.inp_hw.text().strip() or None
 
         items: List[Dict[str, Optional[str]]] = []
         for sys_name, folder in systems:
-            for f in sorted(Path(folder).iterdir()):
+            f_root = Path(folder).resolve()
+            for f in sorted(f_root.rglob("*")):
                 if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
+                    rel = str(f.relative_to(f_root)).replace("\\", "/")
                     items.append(
                         {
                             "path": str(f.resolve()),
-                            "name": f"{sys_name}/{f.name}",
+                            "name": f"{sys_name}/{rel}",
                             "group": sys_name,
-                            "ref_text": txt_map.get(f.name) or txt_map.get(f.stem),
+                            "ref_text": txt_map.get(rel) or txt_map.get(f.name) or txt_map.get(f.stem),
                             "hotwords": hw,
-                            "source_path": src_map.get(f.name) or src_map.get(f.stem),
+                            "source_path": src_map.get(rel) or src_map.get(f.name) or src_map.get(f.stem),
                             "target_path": None,
                             "is_source": False,
                         }
@@ -372,6 +380,18 @@ class BatchTab(QWidget):
         self.lbl_status.setText(f"批量评测中止: {err.splitlines()[0]}")
         if "取消" not in err:
             QMessageBox.critical(self, "批量评测失败", err)
+
+    def load_from_wizard(self, systems: List[Tuple[str, str]], source_dir: str = "", texts_csv: str = "") -> None:
+        """Populate systems, reference source dir & texts CSV directly from the Step-by-Step Test Wizard."""
+        self.folder_list.clear_all()
+        for sys_name, folder in systems:
+            if Path(folder).is_dir():
+                self.folder_list.add_folder(folder, display_name=sys_name)
+        if source_dir and Path(source_dir).is_dir():
+            self.inp_src_dir.setText(str(Path(source_dir).resolve()))
+        if texts_csv and Path(texts_csv).is_file():
+            self.inp_texts.setText(str(Path(texts_csv).resolve()))
+        self.lbl_status.setText(f"已从【测试向导】导入 {len(systems)} 个产品目录，点击上方按钮即可开始 11 引擎评测。")
 
     def _open_dir(self) -> None:
         open_in_file_manager(ROOT_DIR / "results")

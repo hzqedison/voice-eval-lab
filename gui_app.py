@@ -83,6 +83,7 @@ from vc_eval.gui.tab_blind import BlindCalibrationTab  # noqa: E402
 from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
 from vc_eval.gui.tab_env import EnvModelsTab  # noqa: E402
 from vc_eval.gui.tab_history import HistoryTab  # noqa: E402
+from vc_eval.gui.tab_wizard import TestWizardTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
 from vc_eval.i18n import UI_LANGUAGES, get_ui_language, set_ui_language, tr  # noqa: E402
 from vc_eval.net_env import configure_hf_mirror, inspect_models_status  # noqa: E402
@@ -138,14 +139,14 @@ class ScoringGuideDialog(QDialog):
 
 
 class VCEvalMainWindow(QMainWindow):
-    def __init__(self, cfg: dict) -> None:
+    def __init__(self, cfg: dict, initial_page: int = 0) -> None:
         super().__init__()
         self.cfg = cfg
         set_ui_language(str(self.cfg.get("runtime", {}).get("ui_language", "auto")))
         self.setWindowTitle("Voice Eval Lab")
         self.resize(1340, 820)
         self.setMinimumSize(1080, 660)
-        self._build_all_ui(active_page=0)
+        self._build_all_ui(active_page=initial_page)
 
     def _build_all_ui(self, active_page: int = 0) -> None:
         central = QWidget()
@@ -179,6 +180,7 @@ class VCEvalMainWindow(QMainWindow):
             tr("nav.blind"),
             tr("nav.history"),
             tr("nav.models"),
+            tr("nav.wizard"),
         ]
         nav_row = QHBoxLayout()
         nav_row.setSpacing(2)
@@ -240,8 +242,9 @@ class VCEvalMainWindow(QMainWindow):
         )
         self.tab_history = HistoryTab()
         self.tab_env = EnvModelsTab(self.cfg)
+        self.tab_wizard = TestWizardTab(self.cfg)
 
-        for page in (self.tab_compare, self.tab_batch, self.tab_blind, self.tab_history, self.tab_env):
+        for page in (self.tab_compare, self.tab_batch, self.tab_blind, self.tab_history, self.tab_env, self.tab_wizard):
             self.stack.addWidget(page)
         main_lay.addWidget(self.stack, 1)
 
@@ -253,6 +256,8 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_compare.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_compare.seek_play_requested.connect(self.player_bar.play_file)
         self.tab_blind.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
+        self.tab_wizard.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
+        self.tab_wizard.send_to_batch_requested.connect(self._on_wizard_send_to_batch)
         self.tab_compare.results_updated.connect(self.tab_blind.cache_eval_results)
         self.tab_compare.results_updated.connect(self._cache_player_loudness)
         self.tab_compare.history_saved.connect(self.tab_history.refresh)
@@ -262,6 +267,15 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_env.models_changed.connect(self._refresh_model_pill)
 
         self._switch_page(active_page)
+
+    def _on_wizard_send_to_batch(self, lang: str, systems: list, source_dir: str, texts_csv: str, auto_start: bool) -> None:
+        idx = self.tab_compare.cmb_lang.findData(lang)
+        if idx >= 0:
+            self.tab_compare.cmb_lang.setCurrentIndex(idx)
+        self.tab_batch.load_from_wizard(systems, source_dir=source_dir, texts_csv=texts_csv)
+        self._switch_page(1)
+        if auto_start:
+            self.tab_batch.start_batch()
 
     def _on_ui_lang_changed(self) -> None:
         new_lang = str(self.cmb_ui_lang.currentData() or "en")
@@ -339,14 +353,17 @@ class VCEvalMainWindow(QMainWindow):
             self.tab_compare.vc_list.add_paths(valid)
 
 
-def _try_activate_existing_instance(incoming_paths: list[str]) -> bool:
+def _try_activate_existing_instance(incoming_paths: list[str], open_wizard: bool = False) -> bool:
     if os.environ.get("VC_EVAL_ALLOW_MULTI") == "1" or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         return False
     sock = QLocalSocket()
     sock.connectToServer(SINGLE_INSTANCE_KEY)
     if sock.waitForConnected(250):
-        payload = "ACTIVATE\n" + "\n".join(incoming_paths)
-        sock.write(payload.encode("utf-8"))
+        lines = ["ACTIVATE"]
+        if open_wizard:
+            lines.append("--wizard")
+        lines.extend(incoming_paths)
+        sock.write("\n".join(lines).encode("utf-8"))
         sock.waitForBytesWritten(250)
         sock.disconnectFromServer()
         return True
@@ -378,8 +395,9 @@ def main() -> None:
     if ico_path.exists():
         app.setWindowIcon(QIcon(str(ico_path)))
 
+    open_wizard = "--wizard" in sys.argv[1:]
     incoming_paths = [a for a in sys.argv[1:] if a and not a.startswith("-")]
-    if _try_activate_existing_instance(incoming_paths):
+    if _try_activate_existing_instance(incoming_paths, open_wizard=open_wizard):
         _close_splash()
         sys.exit(0)
 
@@ -392,7 +410,7 @@ def main() -> None:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = yaml.safe_load(f)
         configure_hf_mirror(str(cfg.get("runtime", {}).get("hf_mirror", "auto")))
-        win = VCEvalMainWindow(cfg)
+        win = VCEvalMainWindow(cfg, initial_page=5 if open_wizard else 0)
         if ico_path.exists():
             win.setWindowIcon(QIcon(str(ico_path)))
         if incoming_paths:
@@ -405,6 +423,9 @@ def main() -> None:
                 raw = bytes(conn.readAll()).decode("utf-8", errors="ignore")
                 conn.close()
                 lines = [ln.strip() for ln in raw.splitlines() if ln.strip() and ln.strip() != "ACTIVATE"]
+                if "--wizard" in lines:
+                    win._switch_page(5)
+                    lines = [ln for ln in lines if ln != "--wizard"]
                 if lines:
                     win.load_external_paths(lines)
                 win.bring_to_front()

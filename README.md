@@ -171,7 +171,7 @@ cd voice-eval-lab
 ```
 
 ### Windows 10 / 11 (NVIDIA CUDA / CPU)
-1. Double-click **[`VoiceEvalLab.exe`](VoiceEvalLab.exe)** in the project root (zero console window flash; pin to taskbar or drag-and-drop multiple audio files onto the `.exe` icon).
+1. Double-click **[`VoiceEvalLab.exe`](VoiceEvalLab.exe)** for the evaluation workbench, or double-click **[`VoiceTestWizard.exe`](VoiceTestWizard.exe)** for the beginner-friendly 4-step guided testing wizard (**Mic Recording / FLEURS Fetch → Virtual-Cable Loopback → 11-Engine Eval → Overseas Blind Web**, zero CLI commands required).
 2. On first launch without `.venv`, confirm the prompt to run [`setup.ps1`](setup.ps1) automatically (sets up Python 3.12, auto-detects fastest PyPI/HuggingFace mirror, installs CUDA/CPU PyTorch & dependencies, then launches the app).
 
 ### macOS (Apple Silicon M1–M4 MPS / Intel)

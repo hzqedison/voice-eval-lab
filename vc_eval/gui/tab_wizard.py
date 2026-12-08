@@ -1,0 +1,1210 @@
+"""Beginner-friendly 4-step guided testing wizard: Dry Corpus -> Loopback Capture -> 11-Engine Eval -> Overseas Blind Test."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import traceback
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import soundfile as sf
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..blind_web import analyze_blind_responses, export_blind_web_bundle
+from ..capture import (
+    ProcessPerfMonitor,
+    _negotiate_channels,
+    classify_latency_grade,
+    list_audio_devices,
+    resolve_device_index,
+    run_loopback_clip,
+)
+from ..corpus import AUDIO_EXTS, GAMING_SCRIPTS, build_gaming_corpus, fetch_fleurs_corpus
+from ..engine import ROOT_DIR
+from ..net_env import open_in_file_manager
+
+
+class FetchFleursWorker(QThread):
+    finished_ok = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, lang: str, out_dir: Path, count: int = 12, mirror_mode: str = "auto", parent=None) -> None:
+        super().__init__(parent)
+        self.lang = lang
+        self.out_dir = out_dir
+        self.count = count
+        self.mirror_mode = mirror_mode
+
+    def run(self) -> None:
+        try:
+            res = fetch_fleurs_corpus(
+                language=self.lang,
+                out_dir=self.out_dir,
+                count=self.count,
+                mirror_mode=self.mirror_mode,
+            )
+            self.finished_ok.emit(res)
+        except Exception:
+            self.failed.emit(traceback.format_exc()[-800:])
+
+
+class BuildCorpusWorker(QThread):
+    finished_ok = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, in_dir: Path, out_dir: Path, lang: str, mode: str, snr_db: float, parent=None) -> None:
+        super().__init__(parent)
+        self.in_dir = in_dir
+        self.out_dir = out_dir
+        self.lang = lang
+        self.mode = mode
+        self.snr_db = snr_db
+
+    def run(self) -> None:
+        try:
+            res = build_gaming_corpus(
+                input_dir=self.in_dir,
+                out_dir=self.out_dir,
+                language=self.lang,
+                sr=48000,
+                snr_db=self.snr_db,
+                mode=self.mode,
+            )
+            self.finished_ok.emit(res)
+        except Exception:
+            self.failed.emit(traceback.format_exc()[-800:])
+
+
+class LoopbackCaptureWorker(QThread):
+    progress = Signal(int, str)
+    finished_ok = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        corpus_dir: Path,
+        play_dev: int,
+        rec_dev: int,
+        out_dir: Path,
+        sys_name: str,
+        process_kw: Optional[str],
+        gap_sec: float = 0.8,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.corpus_dir = corpus_dir
+        self.play_dev = play_dev
+        self.rec_dev = rec_dev
+        self.out_dir = out_dir
+        self.sys_name = sys_name
+        self.process_kw = process_kw
+        self.gap_sec = gap_sec
+        self._cancel = False
+
+    def request_cancel(self) -> None:
+        self._cancel = True
+
+    def run(self) -> None:
+        try:
+            import csv
+
+            files = sorted(
+                p for p in self.corpus_dir.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXTS
+            )
+            if not files:
+                raise FileNotFoundError(f"未在目录中找到干音文件：{self.corpus_dir}")
+
+            self.out_dir.mkdir(parents=True, exist_ok=True)
+            rows: List[Dict[str, Any]] = []
+            mon = ProcessPerfMonitor(process_keyword=self.process_kw) if self.process_kw else None
+            if mon is not None:
+                mon.start()
+
+            try:
+                for idx, fp in enumerate(files, 1):
+                    if self._cancel:
+                        raise RuntimeError("用户已手动停止采集")
+                    rel = fp.relative_to(self.corpus_dir)
+                    dest = (self.out_dir / rel).with_suffix(".wav")
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+
+                    pct = int(((idx - 1) / len(files)) * 95) + 2
+                    self.progress.emit(pct, f"[{idx}/{len(files)}] 正在播录：{rel} ...")
+
+                    trimmed, meta = run_loopback_clip(
+                        src_path=fp,
+                        play_dev=self.play_dev,
+                        rec_dev=self.rec_dev,
+                        sr=48000,
+                        lead_pad_sec=0.5,
+                        tail_pad_sec=1.5,
+                    )
+                    sf.write(str(dest), trimmed, 48000, subtype="PCM_16")
+                    meta["system"] = self.sys_name
+                    meta["relative_file"] = str(rel).replace("\\", "/")
+                    meta["output_wav"] = str(dest)
+                    rows.append(meta)
+
+                    warn = f" [注意] {meta['warning']}" if meta.get("warning") else ""
+                    self.progress.emit(
+                        int((idx / len(files)) * 95) + 2,
+                        f"✓ [{idx}/{len(files)}] {rel} | 延迟 {meta['latency_ms']:.1f}ms [{meta['latency_grade']}] | 相关度 {meta['envelope_corr']:.3f} | 响度 {meta['active_rms_db']:.1f} dBFS{warn}",
+                    )
+                    if idx < len(files) and self.gap_sec > 0:
+                        time.sleep(self.gap_sec)
+            finally:
+                perf_summary = mon.stop() if mon is not None else None
+
+            csv_path = self.out_dir / "perf_latency.csv"
+            fields = [
+                "system",
+                "relative_file",
+                "latency_ms",
+                "latency_grade",
+                "latency_tier",
+                "envelope_corr",
+                "active_rms_db",
+                "peak_amp",
+                "clipped",
+                "source_duration_sec",
+                "captured_duration_sec",
+                "sample_rate",
+                "warning",
+                "output_wav",
+            ]
+            with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.DictWriter(f, fieldnames=fields)
+                w.writeheader()
+                for r in rows:
+                    w.writerow({k: r.get(k) for k in fields})
+
+            valid_lat = [r["latency_ms"] for r in rows if r["envelope_corr"] >= 0.35]
+            avg_lat = round(float(np.mean(valid_lat)), 2) if valid_lat else 0.0
+            p95_lat = round(float(np.percentile(valid_lat, 95)), 2) if valid_lat else 0.0
+            grade, tier = classify_latency_grade(avg_lat)
+
+            summary = {
+                "system": self.sys_name,
+                "out_dir": str(self.out_dir),
+                "clips": len(rows),
+                "valid_clips": len(valid_lat),
+                "avg_latency_ms": avg_lat,
+                "p95_latency_ms": p95_lat,
+                "latency_grade": grade,
+                "latency_tier": tier,
+                "process_perf": perf_summary,
+                "perf_csv": str(csv_path),
+            }
+            (self.out_dir / "capture_summary.json").write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            self.progress.emit(100, f"采集完成：{self.sys_name}（均值延迟 {avg_lat:.1f} ms · {grade} 级）")
+            self.finished_ok.emit(summary)
+        except Exception:
+            self.failed.emit(traceback.format_exc()[-800:])
+
+
+class BlindWebExportWorker(QThread):
+    finished_ok = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        systems: List[Tuple[str, str]],
+        out_dir: Path,
+        title: str,
+        default_lang: str,
+        source_dir: Optional[str],
+        max_pairs: int,
+        min_listen_sec: float,
+        submit_url: str,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.systems = systems
+        self.out_dir = out_dir
+        self.title = title
+        self.default_lang = default_lang
+        self.source_dir = source_dir
+        self.max_pairs = max_pairs
+        self.min_listen_sec = min_listen_sec
+        self.submit_url = submit_url
+
+    def run(self) -> None:
+        try:
+            res = export_blind_web_bundle(
+                systems=self.systems,
+                out_dir=self.out_dir,
+                title=self.title,
+                default_lang=self.default_lang,
+                source_dir=self.source_dir or None,
+                max_pairs=self.max_pairs,
+                min_listen_sec=self.min_listen_sec,
+                submit_url=self.submit_url,
+            )
+            self.finished_ok.emit(res)
+        except Exception:
+            self.failed.emit(traceback.format_exc()[-800:])
+
+
+class TestWizardTab(QWidget):
+    """Beginner-friendly 4-step wizard covering the complete competitor benchmark & blind-test loop."""
+
+    play_requested = Signal(str, str)
+    send_to_batch_requested = Signal(str, list, str, str, bool)
+
+    def __init__(self, cfg: dict, parent=None) -> None:
+        super().__init__(parent)
+        self.cfg = cfg
+        self._cur_step = 0
+        self._rec_stream = None
+        self._rec_frames: List[np.ndarray] = []
+        self._rec_lock = threading.Lock()
+        self._rec_start_ts = 0.0
+        self._rec_timer = QTimer(self)
+        self._rec_timer.timeout.connect(self._tick_rec_timer)
+
+        self._fetch_worker: Optional[FetchFleursWorker] = None
+        self._build_worker: Optional[BuildCorpusWorker] = None
+        self._cap_worker: Optional[LoopbackCaptureWorker] = None
+        self._blind_worker: Optional[BlindWebExportWorker] = None
+
+        self._captured_systems: List[Dict[str, Any]] = []
+        self._last_site_dir: Optional[Path] = None
+
+        self._build_ui()
+        self._refresh_step1_table()
+        self._refresh_audio_devices()
+        self._goto_step(0)
+
+    def _build_ui(self) -> None:
+        root_lay = QVBoxLayout(self)
+        root_lay.setContentsMargins(20, 14, 20, 12)
+        root_lay.setSpacing(12)
+
+        # Top 4-Step Stepper Navigation
+        stepper = QFrame()
+        stepper.setObjectName("Card")
+        sl = QHBoxLayout(stepper)
+        sl.setContentsMargins(12, 8, 12, 8)
+        sl.setSpacing(8)
+        self.step_btns: List[QPushButton] = []
+        step_titles = [
+            "① 准备测试干音",
+            "② 虚拟声卡录竞品",
+            "③ 一键客观打分",
+            "④ 海外双盲与校准",
+        ]
+        for idx, title in enumerate(step_titles):
+            btn = QPushButton(title)
+            btn.setCheckable(True)
+            btn.setFixedHeight(34)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, i=idx: self._goto_step(i))
+            self.step_btns.append(btn)
+            sl.addWidget(btn, 1)
+        root_lay.addWidget(stepper)
+
+        # Main Step Pages
+        self.step_stack = QStackedWidget()
+        self.step_stack.addWidget(self._wrap_scroll(self._build_step1()))
+        self.step_stack.addWidget(self._wrap_scroll(self._build_step2()))
+        self.step_stack.addWidget(self._wrap_scroll(self._build_step3()))
+        self.step_stack.addWidget(self._wrap_scroll(self._build_step4()))
+        root_lay.addWidget(self.step_stack, 1)
+
+        # Sticky Bottom Prev/Next Navigation
+        nav = QHBoxLayout()
+        self.btn_prev_step = QPushButton("← 上一步")
+        self.btn_prev_step.setFixedHeight(34)
+        self.btn_prev_step.clicked.connect(lambda: self._goto_step(self._cur_step - 1))
+        self.lbl_step_hint = QLabel("")
+        self.lbl_step_hint.setObjectName("SubHint")
+        self.btn_next_step = QPushButton("下一步 →")
+        self.btn_next_step.setObjectName("TonalBtn")
+        self.btn_next_step.setFixedHeight(34)
+        self.btn_next_step.clicked.connect(lambda: self._goto_step(self._cur_step + 1))
+        nav.addWidget(self.btn_prev_step)
+        nav.addStretch(1)
+        nav.addWidget(self.lbl_step_hint)
+        nav.addStretch(1)
+        nav.addWidget(self.btn_next_step)
+        root_lay.addLayout(nav)
+
+    def _wrap_scroll(self, inner: QWidget) -> QScrollArea:
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QFrame.NoFrame)
+        sa.setWidget(inner)
+        return sa
+
+    def _goto_step(self, idx: int) -> None:
+        self._cur_step = max(0, min(3, idx))
+        self.step_stack.setCurrentIndex(self._cur_step)
+        for i, btn in enumerate(self.step_btns):
+            active = i == self._cur_step
+            btn.setChecked(active)
+            if active:
+                btn.setStyleSheet(
+                    "QPushButton { background: #E8F0FE; color: #1A73E8; border: 1.5px solid #1A73E8; border-radius: 8px; font-weight: 700; }"
+                )
+            else:
+                btn.setStyleSheet(
+                    "QPushButton { background: #F8F9FA; color: #5F6368; border: 1px solid #E0E3E7; border-radius: 8px; font-weight: 500; }"
+                    "QPushButton:hover { background: #F1F3F4; color: #202124; }"
+                )
+        self.btn_prev_step.setEnabled(self._cur_step > 0)
+        self.btn_next_step.setEnabled(self._cur_step < 3)
+        hints = [
+            "提示：先选中文并点击右侧【开始录音】照着念几句，或直接拉取海外原生干声。",
+            "提示：每次只开 1 个变声器，把变声软件的输入麦设为 CABLE Output，然后点开始采集。",
+            "提示：一键把采集好的产品目录送入【批量对标】做 11 引擎评测。",
+            "提示：导出纯静态 blind web 发到海外玩家群，收回 JSON 即可一键算 p-value 与权重校准。",
+        ]
+        self.lbl_step_hint.setText(hints[self._cur_step])
+        if self._cur_step == 2:
+            self._sync_step3_view()
+
+    # ==================== STEP 1: DRY CORPUS ====================
+    def _build_step1(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(12)
+
+        # Top language & raw dir row
+        top_card = QFrame()
+        top_card.setObjectName("SubtleCard")
+        tl = QHBoxLayout(top_card)
+        tl.setContentsMargins(14, 10, 14, 10)
+        tl.setSpacing(10)
+        tl.addWidget(QLabel("<b>1. 选择测试语种：</b>"))
+        self.cmb_wiz_lang = QComboBox()
+        self.cmb_wiz_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_wiz_lang.setMinimumContentsLength(18)
+        for code, lbl in [
+            ("zh", "中文 (zh · 优先自录母语)"),
+            ("en", "英语 (en · 欧美市场)"),
+            ("ru", "俄语 (ru · 俄罗斯市场)"),
+            ("pt", "巴西葡语 (pt · 巴西市场)"),
+            ("es", "西班牙语 (es · 拉美/西语)"),
+        ]:
+            self.cmb_wiz_lang.addItem(lbl, code)
+        self.cmb_wiz_lang.currentIndexChanged.connect(self._on_wiz_lang_changed)
+        tl.addWidget(self.cmb_wiz_lang)
+
+        self.btn_fetch_fleurs = QPushButton("一键下载 12 条海外原生母语干声 (Google FLEURS)")
+        self.btn_fetch_fleurs.setObjectName("TonalBtn")
+        self.btn_fetch_fleurs.clicked.connect(self._start_fetch_fleurs)
+        tl.addStretch(1)
+        tl.addWidget(self.btn_fetch_fleurs)
+        lay.addWidget(top_card)
+
+        # Middle split: Left prompt table + Right interactive microphone recorder
+        mid = QHBoxLayout()
+        mid.setSpacing(12)
+
+        left_card = QFrame()
+        left_card.setObjectName("Card")
+        ll = QVBoxLayout(left_card)
+        ll.setContentsMargins(12, 10, 12, 10)
+        ll.addWidget(QLabel("<b>现成游戏台词清单</b>（点击任意一行即可照念录制）"))
+        self.tbl_prompts = QTableWidget(0, 3)
+        self.tbl_prompts.setHorizontalHeaderLabels(["文件 ID", "游戏工况", "状态"])
+        self.tbl_prompts.verticalHeader().setVisible(False)
+        self.tbl_prompts.verticalHeader().setDefaultSectionSize(30)
+        self.tbl_prompts.setSelectionBehavior(QTableWidget.SelectRows)
+        self.tbl_prompts.setSelectionMode(QTableWidget.SingleSelection)
+        self.tbl_prompts.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.tbl_prompts.setColumnWidth(0, 80)
+        self.tbl_prompts.setColumnWidth(2, 72)
+        self.tbl_prompts.currentCellChanged.connect(lambda r, *_: self._on_prompt_selected(r))
+        ll.addWidget(self.tbl_prompts, 1)
+        mid.addWidget(left_card, 4)
+
+        right_card = QFrame()
+        right_card.setObjectName("Card")
+        rl = QVBoxLayout(right_card)
+        rl.setContentsMargins(16, 14, 16, 14)
+        rl.setSpacing(10)
+
+        self.lbl_prompt_meta = QLabel("请点击左侧台词")
+        self.lbl_prompt_meta.setStyleSheet("color:#1A73E8;font-weight:700;")
+        self.lbl_prompt_text = QLabel("")
+        self.lbl_prompt_text.setWordWrap(True)
+        self.lbl_prompt_text.setStyleSheet(
+            "font-size:15px;font-weight:600;color:#202124;background:#F8F9FA;padding:12px;border-radius:10px;border:1px solid #E8EAED;"
+        )
+
+        mic_row = QHBoxLayout()
+        mic_row.addWidget(QLabel("录音麦克风："))
+        self.cmb_rec_mic = QComboBox()
+        self.cmb_rec_mic.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_rec_mic.setMinimumContentsLength(18)
+        btn_ref_mic = QPushButton("刷新")
+        btn_ref_mic.setObjectName("MiniBtn")
+        btn_ref_mic.clicked.connect(self._refresh_audio_devices)
+        mic_row.addWidget(self.cmb_rec_mic, 1)
+        mic_row.addWidget(btn_ref_mic)
+
+        rec_btns = QHBoxLayout()
+        self.btn_rec_toggle = QPushButton("● 开始录音")
+        self.btn_rec_toggle.setObjectName("PrimaryBtn")
+        self.btn_rec_toggle.setFixedHeight(38)
+        self.btn_rec_toggle.clicked.connect(self._toggle_mic_record)
+
+        self.btn_play_dry = QPushButton("试听已录")
+        self.btn_play_dry.setObjectName("TonalBtn")
+        self.btn_play_dry.setFixedHeight(38)
+        self.btn_play_dry.clicked.connect(self._play_selected_dry)
+
+        btn_open_raw = QPushButton("打开录音文件夹")
+        btn_open_raw.setFixedHeight(38)
+        btn_open_raw.clicked.connect(lambda: open_in_file_manager(self._raw_dir()))
+
+        rec_btns.addWidget(self.btn_rec_toggle, 2)
+        rec_btns.addWidget(self.btn_play_dry, 1)
+        rec_btns.addWidget(btn_open_raw)
+
+        self.lbl_rec_state = QLabel("未录音 · 请选好常用游戏耳麦并照念上方台词（峰值建议别爆红）")
+        self.lbl_rec_state.setObjectName("SubHint")
+        self.lbl_rec_state.setWordWrap(True)
+
+        rl.addWidget(self.lbl_prompt_meta)
+        rl.addWidget(self.lbl_prompt_text)
+        rl.addLayout(mic_row)
+        rl.addLayout(rec_btns)
+        rl.addWidget(self.lbl_rec_state)
+        rl.addStretch(1)
+        mid.addWidget(right_card, 5)
+        lay.addLayout(mid, 1)
+
+        # Bottom Step 1 Card: One-click synthesize 4-condition benchmark corpus
+        syn_card = QFrame()
+        syn_card.setObjectName("Card")
+        syl = QVBoxLayout(syn_card)
+        syl.setContentsMargins(14, 12, 14, 12)
+        syl.setSpacing(8)
+        syl.addWidget(QLabel("<b>2. 生成标准 4 类游戏实战母带</b>（安静 S1 + 机械键盘 S2 + 团战大喊 S3 + 极速报点 S4）"))
+
+        r_syn = QHBoxLayout()
+        r_syn.addWidget(QLabel("合成模式："))
+        self.cmb_syn_mode = QComboBox()
+        self.cmb_syn_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_syn_mode.setMinimumContentsLength(18)
+        self.cmb_syn_mode.addItem("仅录了 2~4 条干净麦 -> 每条扩成全套 4 工况 (all)", "all")
+        self.cmb_syn_mode.addItem("已有 12 条多语干声 -> 轮流分配 4 种工况 (split)", "split")
+        r_syn.addWidget(self.cmb_syn_mode, 1)
+        r_syn.addWidget(QLabel("键盘噪声 SNR (dB)："))
+        self.spn_snr = QDoubleSpinBox()
+        self.spn_snr.setRange(4.0, 25.0)
+        self.spn_snr.setValue(12.0)
+        self.spn_snr.setSingleStep(1.0)
+        r_syn.addWidget(self.spn_snr)
+
+        self.btn_build_corpus = QPushButton("一键生成 4 工况母带")
+        self.btn_build_corpus.setObjectName("PrimaryBtn")
+        self.btn_build_corpus.setFixedHeight(36)
+        self.btn_build_corpus.clicked.connect(self._start_build_corpus)
+        r_syn.addWidget(self.btn_build_corpus)
+        syl.addLayout(r_syn)
+
+        self.lbl_step1_res = QLabel("输出将保存在 sample_audio/corpus/<语种>/，生成后可直接点右下角【下一步】。")
+        self.lbl_step1_res.setObjectName("SubHint")
+        syl.addWidget(self.lbl_step1_res)
+        lay.addWidget(syn_card)
+        return w
+
+    def _wiz_lang(self) -> str:
+        return str(self.cmb_wiz_lang.currentData() or "zh")
+
+    def _raw_dir(self) -> Path:
+        p = ROOT_DIR / "sample_audio" / f"raw_{self._wiz_lang()}"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def _corpus_dir(self) -> Path:
+        return ROOT_DIR / "sample_audio" / "corpus" / self._wiz_lang()
+
+    def _on_wiz_lang_changed(self) -> None:
+        lang = self._wiz_lang()
+        self._refresh_step1_table()
+        # Default to 'split' for overseas FLEURS 12-clip sets, 'all' if few custom clips
+        self.cmb_syn_mode.setCurrentIndex(1 if lang != "zh" else 0)
+        self.inp_cap_corpus.setText(str(self._corpus_dir()))
+        # Sync Step 4 default web language
+        idx_w = self.cmb_web_lang.findData("en" if lang not in ("en", "ru", "pt", "zh") else lang)
+        if idx_w >= 0:
+            self.cmb_web_lang.setCurrentIndex(idx_w)
+
+    def _refresh_step1_table(self) -> None:
+        lang = self._wiz_lang()
+        prompts = GAMING_SCRIPTS.get(lang, GAMING_SCRIPTS["en"])
+        raw_d = self._raw_dir()
+        self.tbl_prompts.setRowCount(len(prompts))
+        for i, pr in enumerate(prompts):
+            fp = raw_d / f"{pr['id']}.wav"
+            done = fp.is_file() and fp.stat().st_size > 1000
+            for c, val in enumerate([pr["id"], f"{pr['cond']} ({pr['gender']})", "✓ 已录" if done else "待录"]):
+                it = QTableWidgetItem(val)
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                it.setTextAlignment(Qt.AlignCenter if c != 1 else Qt.AlignLeft | Qt.AlignVCenter)
+                if c == 2:
+                    it.setForeground(QColor("#137333" if done else "#B06000"))
+                self.tbl_prompts.setItem(i, c, it)
+        if prompts:
+            self.tbl_prompts.selectRow(0)
+            self._on_prompt_selected(0)
+
+    def _on_prompt_selected(self, row: int) -> None:
+        lang = self._wiz_lang()
+        prompts = GAMING_SCRIPTS.get(lang, GAMING_SCRIPTS["en"])
+        if 0 <= row < len(prompts):
+            pr = prompts[row]
+            self.lbl_prompt_meta.setText(f"当前台词：{pr['id']}.wav · 工况 {pr['cond']} · 建议声线 {pr['gender']}")
+            self.lbl_prompt_text.setText(pr["text"])
+
+    def _toggle_mic_record(self) -> None:
+        if self._rec_stream is not None:
+            self._stop_mic_record()
+            return
+
+        dev_data = self.cmb_rec_mic.currentData()
+        if dev_data is None:
+            QMessageBox.warning(self, "未找到麦克风", "请先连接物理麦克风并点击【刷新】。")
+            return
+        dev_idx = int(dev_data)
+        try:
+            import sounddevice as sd
+
+            _, dev_info = resolve_device_index(dev_idx, "input")
+            in_ch = _negotiate_channels(dev_idx, int(dev_info["channels"]), 48000, is_output=False)
+            self._rec_frames = []
+
+            def _cb(indata, frames, time_info, status) -> None:
+                mono = indata[:, 0].copy() if in_ch == 1 else np.mean(indata[:, : min(2, in_ch)], axis=1)
+                with self._rec_lock:
+                    self._rec_frames.append(mono.astype(np.float32))
+
+            self._rec_stream = sd.InputStream(device=dev_idx, samplerate=48000, channels=in_ch, dtype="float32", callback=_cb)
+            self._rec_stream.start()
+            self._rec_start_ts = time.monotonic()
+            self._rec_timer.start(200)
+            self.btn_rec_toggle.setText("■ 停止并保存")
+            self.lbl_rec_state.setText("正在录音 0.0s ... 请照着上方台词清晰念完后点停止！")
+            self.lbl_rec_state.setStyleSheet("color:#D93025;font-weight:700;")
+        except Exception as exc:
+            self._rec_stream = None
+            QMessageBox.critical(self, "打开麦克风失败", str(exc))
+
+    def _tick_rec_timer(self) -> None:
+        el = max(0.0, time.monotonic() - self._rec_start_ts)
+        self.lbl_rec_state.setText(f"● 正在录音 {el:.1f}s ... 念完点击【■ 停止并保存】")
+
+    def _stop_mic_record(self) -> None:
+        self._rec_timer.stop()
+        try:
+            self._rec_stream.stop()
+            self._rec_stream.close()
+        except Exception:
+            pass
+        self._rec_stream = None
+        self.btn_rec_toggle.setText("● 开始录音")
+        self.lbl_rec_state.setStyleSheet("")
+
+        with self._rec_lock:
+            wav = np.concatenate(self._rec_frames) if self._rec_frames else np.zeros(0, dtype=np.float32)
+        if len(wav) < 4800:
+            self.lbl_rec_state.setText("录音过短，未保存。")
+            return
+
+        row = max(0, self.tbl_prompts.currentRow())
+        lang = self._wiz_lang()
+        prompts = GAMING_SCRIPTS.get(lang, GAMING_SCRIPTS["en"])
+        pid = prompts[row]["id"] if row < len(prompts) else f"{lang}_{int(time.time())}"
+        fp = self._raw_dir() / f"{pid}.wav"
+        sf.write(str(fp), wav, 48000, subtype="PCM_16")
+        self.lbl_rec_state.setText(f"✓ 已保存 {fp.name} ({len(wav)/48000:.1f}s)！可点【试听已录】检查声音。")
+        self._refresh_step1_table()
+        if row + 1 < len(prompts):
+            self.tbl_prompts.selectRow(row + 1)
+
+    def _play_selected_dry(self) -> None:
+        row = max(0, self.tbl_prompts.currentRow())
+        lang = self._wiz_lang()
+        prompts = GAMING_SCRIPTS.get(lang, GAMING_SCRIPTS["en"])
+        if 0 <= row < len(prompts):
+            fp = self._raw_dir() / f"{prompts[row]['id']}.wav"
+            if fp.is_file():
+                self.play_requested.emit(str(fp), fp.name)
+            else:
+                QMessageBox.information(self, "尚未录制", f"请先录制 {fp.name}。")
+
+    def _start_fetch_fleurs(self) -> None:
+        lang = self._wiz_lang()
+        out_raw = self._raw_dir()
+        self.btn_fetch_fleurs.setEnabled(False)
+        self.lbl_step1_res.setText(f"正在从 Google FLEURS 拉取 12 条原生 {lang} 男/女干声（存入 models_cache/）...")
+        self._fetch_worker = FetchFleursWorker(lang, out_raw, count=12, mirror_mode=str(self.cfg.get("runtime", {}).get("hf_mirror", "auto")), parent=self)
+        self._fetch_worker.finished_ok.connect(self._on_fetch_done)
+        self._fetch_worker.failed.connect(self._on_fetch_err)
+        self._fetch_worker.start()
+
+    def _on_fetch_done(self, res: dict) -> None:
+        self.btn_fetch_fleurs.setEnabled(True)
+        self.lbl_step1_res.setText(f"✓ 已拉取 {res['fetched_clips']} 条原生干声至 {res['out_dir']}，请点右侧【一键生成 4 工况母带】！")
+        QMessageBox.information(self, "拉取完成", f"已下载 {res['fetched_clips']} 条原生干声！\n下一步请点击【一键生成 4 工况母带】。")
+
+    def _on_fetch_err(self, err: str) -> None:
+        self.btn_fetch_fleurs.setEnabled(True)
+        self.lbl_step1_res.setText("拉取海外干声失败，请检查网络或第 5 页镜像配置。")
+        QMessageBox.critical(self, "拉取失败", err)
+
+    def _start_build_corpus(self) -> None:
+        raw_d = self._raw_dir()
+        out_c = self._corpus_dir()
+        lang = self._wiz_lang()
+        mode = str(self.cmb_syn_mode.currentData() or "all")
+        snr = float(self.spn_snr.value())
+        self.btn_build_corpus.setEnabled(False)
+        self.lbl_step1_res.setText("正在生成 48 kHz 四工况游戏测试母带...")
+        self._build_worker = BuildCorpusWorker(raw_d, out_c, lang, mode, snr, parent=self)
+        self._build_worker.finished_ok.connect(self._on_build_done)
+        self._build_worker.failed.connect(self._on_build_err)
+        self._build_worker.start()
+
+    def _on_build_done(self, res: dict) -> None:
+        self.btn_build_corpus.setEnabled(True)
+        self.inp_cap_corpus.setText(res["out_dir"])
+        self.lbl_step1_res.setText(
+            f"✓ 已从 {res['input_files']} 条干音生成 {res['generated_clips']} 条 4 工况母带 -> {res['out_dir']}"
+        )
+        QMessageBox.information(self, "母带已就绪", f"共生成 {res['generated_clips']} 条 48kHz 母带！\n可点击右下角【下一步 →】去自动录竞品。")
+
+    def _on_build_err(self, err: str) -> None:
+        self.btn_build_corpus.setEnabled(True)
+        self.lbl_step1_res.setText("生成失败，请确认 raw 目录已有至少 1 条录音。")
+        QMessageBox.critical(self, "生成失败", err)
+
+    # ==================== STEP 2: VIRTUAL CABLE LOOPBACK CAPTURE ====================
+    def _build_step2(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(12)
+
+        guide = QFrame()
+        guide.setObjectName("SubtleCard")
+        gl = QVBoxLayout(guide)
+        gl.setContentsMargins(14, 10, 14, 10)
+        gl.addWidget(QLabel(
+            "<b>防呆操作 3 步（确保 100% 公平、不抢显卡）：</b><br>"
+            "1) 此刻在电脑上<b>只打开 1 个</b>待测变声器（把其他竞品先关掉）；<br>"
+            "2) 在该变声器的设置里，把<b>输入麦克风设为 CABLE Output (VB-Audio Virtual Cable)</b> 并选好主推音色；<br>"
+            "3) 下方选好设备与产品代号，点<b>【开始全自动采集】</b>——换测下一款产品时重复此操作即可！"
+        ))
+        lay.addWidget(guide)
+
+        form = QFrame()
+        form.setObjectName("Card")
+        fl = QVBoxLayout(form)
+        fl.setContentsMargins(14, 12, 14, 12)
+        fl.setSpacing(8)
+
+        r1a = QHBoxLayout()
+        r1a.addWidget(QLabel("播放端（选 CABLE Input）："))
+        self.cmb_play_dev = QComboBox()
+        self.cmb_play_dev.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_play_dev.setMinimumContentsLength(20)
+        r1a.addWidget(self.cmb_play_dev, 1)
+        btn_ref_dev = QPushButton("刷新设备")
+        btn_ref_dev.setObjectName("MiniBtn")
+        btn_ref_dev.clicked.connect(self._refresh_audio_devices)
+        r1a.addWidget(btn_ref_dev)
+
+        r1b = QHBoxLayout()
+        r1b.addWidget(QLabel("录音端（选变声器虚拟麦）："))
+        self.cmb_rec_dev = QComboBox()
+        self.cmb_rec_dev.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_rec_dev.setMinimumContentsLength(20)
+        r1b.addWidget(self.cmb_rec_dev, 1)
+
+        r2 = QHBoxLayout()
+        r2.addWidget(QLabel("冻结母带目录："))
+        self.inp_cap_corpus = QLineEdit(str(self._corpus_dir()))
+        btn_pick_c = QPushButton("浏览")
+        btn_pick_c.setObjectName("MiniBtn")
+        btn_pick_c.clicked.connect(self._pick_cap_corpus)
+        r2.addWidget(self.inp_cap_corpus, 1)
+        r2.addWidget(btn_pick_c)
+
+        r3 = QHBoxLayout()
+        r3.addWidget(QLabel("当前产品代号："))
+        self.inp_sys_name = QLineEdit("ours")
+        self.inp_sys_name.setPlaceholderText("如 ours / voicemod / voicewave")
+        self.inp_sys_name.setFixedWidth(180)
+        r3.addWidget(self.inp_sys_name)
+        r3.addWidget(QLabel("进程监控关键字（可选，测 CPU/GPU）："))
+        self.inp_proc_kw = QLineEdit("")
+        self.inp_proc_kw.setPlaceholderText("如 Voicemod")
+        r3.addWidget(self.inp_proc_kw, 1)
+
+        r4 = QHBoxLayout()
+        self.btn_cap_run = QPushButton("开始全自动采集")
+        self.btn_cap_run.setObjectName("PrimaryBtn")
+        self.btn_cap_run.setFixedHeight(38)
+        self.btn_cap_run.clicked.connect(self._start_loopback_capture)
+
+        self.btn_cap_stop = QPushButton("停止采集")
+        self.btn_cap_stop.setObjectName("DangerBtn")
+        self.btn_cap_stop.setFixedHeight(38)
+        self.btn_cap_stop.setEnabled(False)
+        self.btn_cap_stop.clicked.connect(lambda: self._cap_worker and self._cap_worker.request_cancel())
+
+        r4.addWidget(self.btn_cap_run, 3)
+        r4.addWidget(self.btn_cap_stop, 1)
+
+        self.cap_prog = QProgressBar()
+        self.cap_log = QTextBrowser()
+        self.cap_log.setMaximumHeight(105)
+        self.cap_log.setStyleSheet("background:#F8F9FA;border:1px solid #E8EAED;border-radius:8px;font-size:12px;")
+
+        fl.addLayout(r1a)
+        fl.addLayout(r1b)
+        fl.addLayout(r2)
+        fl.addLayout(r3)
+        fl.addLayout(r4)
+        fl.addWidget(self.cap_prog)
+        fl.addWidget(self.cap_log)
+        lay.addWidget(form)
+
+        # Captured systems list
+        cap_box = QFrame()
+        cap_box.setObjectName("Card")
+        cl = QVBoxLayout(cap_box)
+        cl.setContentsMargins(14, 10, 14, 12)
+        hdr = QHBoxLayout()
+        hdr.addWidget(QLabel("<b>已采集待对比产品清单</b>（支持再补测其他竞品，或直接点【+ 添加已有目录】）"))
+        hdr.addStretch(1)
+        btn_add_existing = QPushButton("+ 添加已有产品目录")
+        btn_add_existing.setObjectName("TonalBtn")
+        btn_add_existing.clicked.connect(self._add_existing_captured_dir)
+        hdr.addWidget(btn_add_existing)
+        cl.addLayout(hdr)
+
+        self.tbl_captured = QTableWidget(0, 5)
+        self.tbl_captured.setHorizontalHeaderLabels(["产品代号", "音频数", "平均延迟", "目录路径", "操作"])
+        self.tbl_captured.verticalHeader().setVisible(False)
+        self.tbl_captured.verticalHeader().setDefaultSectionSize(32)
+        self.tbl_captured.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.tbl_captured.setColumnWidth(0, 120)
+        self.tbl_captured.setColumnWidth(1, 68)
+        self.tbl_captured.setColumnWidth(2, 130)
+        self.tbl_captured.setColumnWidth(4, 56)
+        self.tbl_captured.setMinimumHeight(110)
+        cl.addWidget(self.tbl_captured)
+        lay.addWidget(cap_box, 1)
+        return w
+
+    def _refresh_audio_devices(self) -> None:
+        try:
+            devs = list_audio_devices()
+        except Exception:
+            return
+
+        # Step 1 physical mic picker
+        self.cmb_rec_mic.clear()
+        non_virt = [d for d in devs["inputs"] if not d["is_virtual"]]
+        for d in (non_virt + [d for d in devs["inputs"] if d["is_virtual"]]):
+            nm = d["name"].replace("\r", "").replace("\n", " ")
+            tag = " [虚拟]" if d["is_virtual"] else ""
+            self.cmb_rec_mic.addItem(f"[{d['index']}] {nm} ({d['hostapi']}){tag}", d["index"])
+
+        # Step 2 playback (prefer CABLE Input on WASAPI)
+        self.cmb_play_dev.clear()
+        outs = sorted(devs["outputs"], key=lambda d: (0 if "cable input" in d["name"].lower() else (1 if d["is_virtual"] else 2), 0 if "wasapi" in d["hostapi"].lower() else 1, d["index"]))
+        for d in outs:
+            nm = d["name"].replace("\r", "").replace("\n", " ")
+            tag = " [虚拟]" if d["is_virtual"] else ""
+            self.cmb_play_dev.addItem(f"[{d['index']}] {nm} ({d['hostapi']}){tag}", d["index"])
+
+        # Step 2 capture (prefer virtual voice changer mics)
+        self.cmb_rec_dev.clear()
+        ins = sorted(devs["inputs"], key=lambda d: (0 if d["is_virtual"] and "cable" not in d["name"].lower() else (1 if d["is_virtual"] else 2), 0 if "wasapi" in d["hostapi"].lower() else 1, d["index"]))
+        for d in ins:
+            nm = d["name"].replace("\r", "").replace("\n", " ")
+            tag = " [虚拟]" if d["is_virtual"] else ""
+            self.cmb_rec_dev.addItem(f"[{d['index']}] {nm} ({d['hostapi']}){tag}", d["index"])
+
+    def _pick_cap_corpus(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "选择干音母带目录", str(ROOT_DIR / "sample_audio"))
+        if d:
+            self.inp_cap_corpus.setText(d)
+
+    def _start_loopback_capture(self) -> None:
+        cdir = Path(self.inp_cap_corpus.text().strip())
+        if not cdir.is_dir():
+            QMessageBox.warning(self, "干音目录无效", f"请先在【① 准备测试干音】生成母带，或手动选择有效目录：\n{cdir}")
+            return
+        sys_name = self.inp_sys_name.text().strip() or "system"
+        play_d = self.cmb_play_dev.currentData()
+        rec_d = self.cmb_rec_dev.currentData()
+        if play_d is None or rec_d is None:
+            QMessageBox.warning(self, "设备未选择", "请选择播放设备与录音虚拟麦。")
+            return
+
+        out_dir = ROOT_DIR / "captured" / self._wiz_lang() / sys_name
+        proc_kw = self.inp_proc_kw.text().strip() or None
+        self.btn_cap_run.setEnabled(False)
+        self.btn_cap_stop.setEnabled(True)
+        self.cap_log.clear()
+        self.cap_prog.setValue(1)
+
+        self._cap_worker = LoopbackCaptureWorker(cdir, int(play_d), int(rec_d), out_dir, sys_name, proc_kw, parent=self)
+        self._cap_worker.progress.connect(lambda p, m: (self.cap_prog.setValue(p), self.cap_log.append(m)))
+        self._cap_worker.finished_ok.connect(self._on_cap_done)
+        self._cap_worker.failed.connect(self._on_cap_err)
+        self._cap_worker.start()
+
+    def _on_cap_done(self, summary: dict) -> None:
+        self.btn_cap_run.setEnabled(True)
+        self.btn_cap_stop.setEnabled(False)
+        lat_txt = f"{summary['avg_latency_ms']:.1f}ms ({summary['latency_grade']})"
+        self._register_captured_system(summary["system"], summary["out_dir"], summary["clips"], lat_txt)
+        QMessageBox.information(
+            self,
+            "采集完成",
+            f"产品【{summary['system']}】采集完成！\n有效片段：{summary['valid_clips']}/{summary['clips']} 条\n平均实时延迟：{lat_txt}\n\n现在可以切换下一款变声器改名再录，或直接点【下一步 →】开始打分。",
+        )
+
+    def _on_cap_err(self, err: str) -> None:
+        self.btn_cap_run.setEnabled(True)
+        self.btn_cap_stop.setEnabled(False)
+        self.cap_log.append(f"<span style='color:#D93025;'>采集失败：{err}</span>")
+        if "停止采集" not in err:
+            QMessageBox.critical(self, "采集异常", err)
+
+    def _add_existing_captured_dir(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "选择已录好的产品目录", str(ROOT_DIR))
+        if not d:
+            return
+        p = Path(d).resolve()
+        cnt = sum(1 for f in p.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO_EXTS)
+        lat_txt = "-"
+        sum_f = p / "capture_summary.json"
+        if sum_f.is_file():
+            try:
+                js = json.loads(sum_f.read_text(encoding="utf-8"))
+                lat_txt = f"{js.get('avg_latency_ms', 0):.1f}ms ({js.get('latency_grade', '-')})"
+            except Exception:
+                pass
+        self._register_captured_system(p.name, str(p), cnt, lat_txt)
+
+    def _register_captured_system(self, name: str, folder: str, count: int, lat_txt: str) -> None:
+        self._captured_systems = [s for s in self._captured_systems if s["path"] != folder]
+        self._captured_systems.append({"name": name, "path": folder, "count": count, "lat": lat_txt})
+        self._refresh_captured_tables()
+
+    def _refresh_captured_tables(self) -> None:
+        self.tbl_captured.setRowCount(len(self._captured_systems))
+        for i, s in enumerate(self._captured_systems):
+            for c, val in enumerate([s["name"], str(s["count"]), s["lat"], s["path"]]):
+                it = QTableWidgetItem(val)
+                if c != 0:
+                    it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                if c in (1, 2):
+                    it.setTextAlignment(Qt.AlignCenter)
+                self.tbl_captured.setItem(i, c, it)
+            btn = QPushButton("删")
+            btn.setObjectName("MiniBtn")
+            btn.clicked.connect(lambda _=False, p=s["path"]: self._remove_captured_system(p))
+            self.tbl_captured.setCellWidget(i, 4, btn)
+        self._sync_step3_view()
+
+    def _remove_captured_system(self, path_str: str) -> None:
+        self._captured_systems = [s for s in self._captured_systems if s["path"] != path_str]
+        self._refresh_captured_tables()
+
+    # ==================== STEP 3: ONE-CLICK 11-ENGINE EVAL ====================
+    def _build_step3(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(14)
+
+        card = QFrame()
+        card.setObjectName("Card")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(20, 18, 20, 18)
+        cl.setSpacing(12)
+
+        t = QLabel("一键送入 11 大开源评测引擎出对比榜单与 AI 排障报告")
+        t.setObjectName("KpiTitle")
+        cl.addWidget(t)
+
+        self.lbl_step3_summary = QLabel("")
+        self.lbl_step3_summary.setTextFormat(Qt.RichText)
+        self.lbl_step3_summary.setStyleSheet("color:#3C4043;")
+        self.lbl_step3_summary.setWordWrap(True)
+        cl.addWidget(self.lbl_step3_summary)
+
+        self.chk_auto_start_batch = QCheckBox("跳转到【批量对标】页后立即自动开始 11 引擎评测（推荐）")
+        self.chk_auto_start_batch.setChecked(True)
+        cl.addWidget(self.chk_auto_start_batch)
+
+        row = QHBoxLayout()
+        self.btn_go_batch = QPushButton("一键导入【批量对标】开始评测")
+        self.btn_go_batch.setObjectName("PrimaryBtn")
+        self.btn_go_batch.setFixedHeight(42)
+        self.btn_go_batch.clicked.connect(self._emit_send_to_batch)
+
+        btn_open_cap = QPushButton("打开采集目录（查看 perf_latency.csv 延迟报告）")
+        btn_open_cap.setFixedHeight(42)
+        btn_open_cap.clicked.connect(lambda: open_in_file_manager(ROOT_DIR / "captured"))
+        row.addWidget(self.btn_go_batch, 2)
+        row.addWidget(btn_open_cap, 1)
+        cl.addLayout(row)
+
+        lay.addWidget(card)
+        lay.addStretch(1)
+        return w
+
+    def _sync_step3_view(self) -> None:
+        lang = self._wiz_lang()
+        cdir = Path(self.inp_cap_corpus.text().strip())
+        texts_csv = cdir / "texts.csv"
+        sys_lines = "<br>".join(f"&nbsp;&nbsp;• {s['name']}（{s['count']} 条，平均延迟 {s['lat']}）→ {s['path']}" for s in self._captured_systems)
+        if not sys_lines:
+            sys_lines = "&nbsp;&nbsp;（尚未在步骤 ② 添加任何产品，请返回步骤 ② 采集或手动添加产品目录）"
+        self.lbl_step3_summary.setText(
+            "<div style='line-height:160%;'>"
+            f"• <b>自动路由语种：</b>{lang}（英文/俄语/葡语将自动停用中文 ASR 并启用 Whisper WER）<br>"
+            f"• <b>原声参考目录：</b>{cdir if cdir.is_dir() else '未指定'}<br>"
+            f"• <b>标准文案表：</b>{texts_csv if texts_csv.is_file() else '无（仅跑无参考清晰度与声学指标）'}<br>"
+            f"• <b>待对比产品 ({len(self._captured_systems)})：</b><br>{sys_lines}"
+            "</div>"
+        )
+
+    def _emit_send_to_batch(self) -> None:
+        if not self._captured_systems:
+            QMessageBox.warning(self, "无待测产品", "请先在步骤 ② 至少采集或添加 1 个产品目录。")
+            return
+        lang = self._wiz_lang()
+        systems = [(s["name"], s["path"]) for s in self._captured_systems]
+        cdir = self.inp_cap_corpus.text().strip()
+        texts_f = Path(cdir) / "texts.csv"
+        self.send_to_batch_requested.emit(
+            lang,
+            systems,
+            cdir if Path(cdir).is_dir() else "",
+            str(texts_f) if texts_f.is_file() else "",
+            self.chk_auto_start_batch.isChecked(),
+        )
+
+    # ==================== STEP 4: OVERSEAS BLIND WEB & ANALYZE ====================
+    def _build_step4(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(12)
+
+        # Card A: Export static blind test website
+        exp_card = QFrame()
+        exp_card.setObjectName("Card")
+        el = QVBoxLayout(exp_card)
+        el.setContentsMargins(16, 12, 16, 12)
+        el.setSpacing(8)
+        el.addWidget(QLabel("<b>1. 一键生成零后端海外多语种双盲网页</b>（自动 -22 dBFS 等响度 · EN / RU / PT-BR / ZH · 防刷锚点题）"))
+
+        r1 = QHBoxLayout()
+        r1.addWidget(QLabel("网页标题："))
+        self.inp_web_title = QLineEdit("Gaming Voice Quality Blind Test")
+        r1.addWidget(self.inp_web_title, 2)
+        r1.addWidget(QLabel("默认界面语言："))
+        self.cmb_web_lang = QComboBox()
+        for c, lbl in [("en", "English"), ("ru", "Русский"), ("pt", "Português (BR)"), ("zh", "简体中文")]:
+            self.cmb_web_lang.addItem(lbl, c)
+        r1.addWidget(self.cmb_web_lang)
+
+        r2 = QHBoxLayout()
+        r2.addWidget(QLabel("每组抽题数："))
+        self.spn_pairs = QSpinBox()
+        self.spn_pairs.setRange(1, 30)
+        self.spn_pairs.setValue(8)
+        r2.addWidget(self.spn_pairs)
+        r2.addWidget(QLabel("听满秒数解锁："))
+        self.spn_min_listen = QDoubleSpinBox()
+        self.spn_min_listen.setRange(0.0, 15.0)
+        self.spn_min_listen.setValue(3.0)
+        r2.addWidget(self.spn_min_listen)
+        r2.addWidget(QLabel("可选提交 Webhook："))
+        self.inp_submit_url = QLineEdit()
+        self.inp_submit_url.setPlaceholderText("留空则玩家下载 .json 传回即可")
+        r2.addWidget(self.inp_submit_url, 1)
+
+        r3 = QHBoxLayout()
+        self.btn_exp_web = QPushButton("一键生成双盲网页 (site/ + answer_key.json)")
+        self.btn_exp_web.setObjectName("PrimaryBtn")
+        self.btn_exp_web.setFixedHeight(36)
+        self.btn_exp_web.clicked.connect(self._start_export_blind_web)
+        self.btn_open_site = QPushButton("打开 site/ 目录（上传 Cloudflare / GitHub Pages）")
+        self.btn_open_site.setFixedHeight(36)
+        self.btn_open_site.setEnabled(False)
+        self.btn_open_site.clicked.connect(lambda: self._last_site_dir and open_in_file_manager(self._last_site_dir))
+        r3.addWidget(self.btn_exp_web, 2)
+        r3.addWidget(self.btn_open_site, 1)
+
+        self.lbl_web_out = QLabel("安全提示：只需上传 site/ 文件夹；answer_key.json 请留在本机，绝不上传！")
+        self.lbl_web_out.setObjectName("SubHint")
+
+        el.addLayout(r1)
+        el.addLayout(r2)
+        el.addLayout(r3)
+        el.addWidget(self.lbl_web_out)
+        lay.addWidget(exp_card)
+
+        # Card B: Analyze votes & compute p-value
+        ana_card = QFrame()
+        ana_card.setObjectName("Card")
+        al = QVBoxLayout(ana_card)
+        al.setContentsMargins(16, 12, 16, 12)
+        al.setSpacing(8)
+        al.addWidget(QLabel("<b>2. 回收海外玩家投票 · 自动踢刷子 + 算统计学显著性 (p-value) + 生成校准 CSV</b>"))
+
+        a1 = QHBoxLayout()
+        self.inp_key_path = QLineEdit(str(ROOT_DIR / "blind_study" / "answer_key.json"))
+        btn_pk = QPushButton("选择 answer_key.json")
+        btn_pk.setObjectName("MiniBtn")
+        btn_pk.clicked.connect(lambda: self._pick_file_into(self.inp_key_path, "JSON (*.json)"))
+        a1.addWidget(QLabel("钥匙文件："))
+        a1.addWidget(self.inp_key_path, 1)
+        a1.addWidget(btn_pk)
+
+        a2 = QHBoxLayout()
+        self.inp_votes_dir = QLineEdit(str(ROOT_DIR / "blind_study" / "votes"))
+        btn_pv = QPushButton("选择投票目录")
+        btn_pv.setObjectName("MiniBtn")
+        btn_pv.clicked.connect(lambda: self._pick_dir_into(self.inp_votes_dir))
+        btn_run_ana = QPushButton("一键分析投票并计算 p-value")
+        btn_run_ana.setObjectName("TonalBtn")
+        btn_run_ana.setFixedHeight(34)
+        btn_run_ana.clicked.connect(self._run_analyze_votes)
+        a2.addWidget(QLabel("投票目录："))
+        a2.addWidget(self.inp_votes_dir, 1)
+        a2.addWidget(btn_pv)
+        a2.addWidget(btn_run_ana)
+
+        self.txt_ana_out = QTextBrowser()
+        self.txt_ana_out.setMinimumHeight(130)
+        self.txt_ana_out.setStyleSheet("background:#F8F9FA;border:1px solid #E8EAED;border-radius:8px;padding:6px;")
+        self.txt_ana_out.setHtml("<span style='color:#5F6368;'>回收玩家投票 .json 后点击【一键分析投票】，此处显示真实胜率、p-value 与差评主因，并自动导出 blind_votes_for_calibrate.csv。</span>")
+
+        al.addLayout(a1)
+        al.addLayout(a2)
+        al.addWidget(self.txt_ana_out, 1)
+        lay.addWidget(ana_card, 1)
+        return w
+
+    def _pick_file_into(self, edit: QLineEdit, flt: str) -> None:
+        fp, _ = QFileDialog.getOpenFileName(self, "选择文件", str(ROOT_DIR), flt)
+        if fp:
+            edit.setText(fp)
+
+    def _pick_dir_into(self, edit: QLineEdit) -> None:
+        dp = QFileDialog.getExistingDirectory(self, "选择目录", str(ROOT_DIR))
+        if dp:
+            edit.setText(dp)
+
+    def _start_export_blind_web(self) -> None:
+        if len(self._captured_systems) < 2:
+            QMessageBox.warning(self, "至少需要 2 个产品", "请先在步骤 ② 采集或添加至少 2 个产品目录（例如自家 vs 某竞品）。")
+            return
+        out_dir = ROOT_DIR / f"blind_study_{self._wiz_lang()}"
+        systems = [(s["name"], s["path"]) for s in self._captured_systems]
+        src_dir = self.inp_cap_corpus.text().strip()
+        self.btn_exp_web.setEnabled(False)
+        self.lbl_web_out.setText("正在响度归一化音频并生成匿名盲听网页...")
+
+        self._blind_worker = BlindWebExportWorker(
+            systems=systems,
+            out_dir=out_dir,
+            title=self.inp_web_title.text().strip() or "Gaming Voice Blind Test",
+            default_lang=str(self.cmb_web_lang.currentData() or "en"),
+            source_dir=src_dir if Path(src_dir).is_dir() else None,
+            max_pairs=int(self.spn_pairs.value()),
+            min_listen_sec=float(self.spn_min_listen.value()),
+            submit_url=self.inp_submit_url.text().strip(),
+            parent=self,
+        )
+        self._blind_worker.finished_ok.connect(self._on_web_exp_done)
+        self._blind_worker.failed.connect(self._on_web_exp_err)
+        self._blind_worker.start()
+
+    def _on_web_exp_done(self, res: dict) -> None:
+        self.btn_exp_web.setEnabled(True)
+        self._last_site_dir = Path(res["site_dir"])
+        self.btn_open_site.setEnabled(True)
+        self.inp_key_path.setText(res["answer_key_json"])
+        self.inp_votes_dir.setText(str(Path(res["answer_key_json"]).parent / "votes"))
+        self.lbl_web_out.setText(
+            f"✓ 已生成 {res['real_trials']} 组盲听题 + 1 道防刷题！请把 {res['site_dir']} 传上 Cloudflare Pages（切勿上传 answer_key.json）"
+        )
+        self.lbl_web_out.setStyleSheet("color:#137333;font-weight:600;")
+
+    def _on_web_exp_err(self, err: str) -> None:
+        self.btn_exp_web.setEnabled(True)
+        self.lbl_web_out.setText("生成双盲网页失败。")
+        QMessageBox.critical(self, "生成失败", err)
+
+    def _run_analyze_votes(self) -> None:
+        kp = Path(self.inp_key_path.text().strip())
+        vp = Path(self.inp_votes_dir.text().strip())
+        if not kp.is_file():
+            QMessageBox.warning(self, "未找到钥匙文件", f"未找到 {kp}")
+            return
+        if not vp.exists():
+            QMessageBox.warning(self, "未找到投票目录", f"请先把收回来的玩家 .json 文件放入：{vp}")
+            return
+        try:
+            res = analyze_blind_responses(kp, vp)
+            rows_html = []
+            for ps in res["pair_summaries"]:
+                sig = "<b style='color:#137333;'>✓ 统计显著 (p &lt; 0.05)</b>" if ps["significant_p05"] else "<span style='color:#B06000;'>暂未显著（需增加样本）</span>"
+                rows_html.append(
+                    f"<li><b>{ps['sys_a']} vs {ps['sys_b']}</b>：{ps['a_wins']} 胜 / {ps['b_wins']} 负 / {ps['ties']} 平 ｜ "
+                    f"{ps['sys_a']} 净胜率 <b>{ps['a_win_rate_pct']:.1f}%</b> · <code>p={ps['p_value']:.4f}</code> · {sig}<br>"
+                    f"<span style='color:#5F6368;font-size:12px;'>差评标签：{ps['sys_a']}={ps['a_flaw_tags']} ｜ {ps['sys_b']}={ps['b_flaw_tags']}</span></li>"
+                )
+            self.txt_ana_out.setHtml(
+                f"<p><b>有效问卷：{res['valid_participants']} / {res['total_participants']}</b>（自动剔除未过锚点刷子 {res['filtered_spam']} 人） · 语种分布：<code>{res['language_breakdown']}</code></p>"
+                f"<ul>{''.join(rows_html)}</ul>"
+                f"<p>已导出报告 <code>{res['report_md']}</code> 与校准表 <code>{res['calibrate_csv']}</code></p>"
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "分析失败", str(exc))

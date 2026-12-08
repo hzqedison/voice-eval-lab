@@ -139,7 +139,10 @@ git clone https://github.com/hzqedison/voice-eval-lab.git
 cd voice-eval-lab
 ```
 
-- **Windows（CUDA / CPU）**：直接双击根目录 **[`VoiceEvalLab.exe`](VoiceEvalLab.exe)**（无黑框闪烁，支持拖拽音频到图标启动）；首次无 `.venv` 自动引导 [`setup.ps1`](setup.ps1) 安装。
+- **Windows（CUDA / CPU）**：
+  - 双击根目录 **[`VoiceEvalLab.exe`](VoiceEvalLab.exe)** 进入多引擎对比工作台（无黑框闪烁，支持拖拽音频到图标启动）；
+  - 新手/小白请直接双击 **[`VoiceTestWizard.exe`](VoiceTestWizard.exe)**，进入图形化 **「4 步傻瓜式测试向导」**（内置念台词麦克风录音 / 一键拉海外干声 → 自动虚拟声卡录竞品 → 一键 11 引擎跑分 → 一键导出多语双盲网页），全程免敲命令！
+  - 首次无 `.venv` 时均会自动弹窗引导 [`setup.ps1`](setup.ps1) 完成环境安装。
 - **macOS（Apple Silicon M1–M4 MPS / Intel）**：双击 **[`VoiceEvalLab.app`](VoiceEvalLab.app)** 或执行 `bash setup_mac.sh && open VoiceEvalLab.app`；首次未签名提示右键 → **打开**（或 `xattr -cr VoiceEvalLab.app`）。
 
 ---

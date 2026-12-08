@@ -11,6 +11,11 @@ namespace VoiceEvalLab
         [STAThread]
         private static int Main(string[] args)
         {
+#if WIZARD_ENTRY
+            string appTitle = "Voice Test Wizard";
+#else
+            string appTitle = "Voice Eval Lab";
+#endif
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string venvPythonw = Path.Combine(baseDir, ".venv", "Scripts", "pythonw.exe");
             string guiScript = Path.Combine(baseDir, "gui_app.py");
@@ -19,8 +24,8 @@ namespace VoiceEvalLab
             if (!File.Exists(guiScript))
             {
                 MessageBox.Show(
-                    "未找到主程序 gui_app.py，请确认 VoiceEvalLab.exe 位于项目根目录。",
-                    "Voice Eval Lab",
+                    "未找到主程序 gui_app.py，请确认可执行文件位于项目根目录。",
+                    appTitle,
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error
                 );
@@ -42,7 +47,7 @@ namespace VoiceEvalLab
 
                 DialogResult ans = MessageBox.Show(
                     "首次运行检测到尚未初始化运行环境 (.venv)。\n\n是否立即自动配置 Python 依赖与本地引擎？（仅首次需要，完成后将自动打开软件）",
-                    "Voice Eval Lab · 首次初始化",
+                    appTitle + " · 首次初始化",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Information
                 );
@@ -93,6 +98,9 @@ namespace VoiceEvalLab
 
             var argBuilder = new StringBuilder();
             argBuilder.Append('"').Append(guiScript).Append('"');
+#if WIZARD_ENTRY
+            argBuilder.Append(" --wizard");
+#endif
             if (args != null)
             {
                 foreach (string a in args)
