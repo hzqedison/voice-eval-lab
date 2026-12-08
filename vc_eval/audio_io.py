@@ -420,3 +420,103 @@ def _find_speech_bounds(mask: np.ndarray, min_frames: int = 12) -> Tuple[int, in
     if first_valid is None or last_valid is None:
         return None
     return first_valid, last_valid
+
+
+def extract_waveform_envelope(path: str, num_bins: int = 600) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Return compact downsampled (times_sec, min_env, max_env, duration_sec) for fast aligned scrubbing."""
+    try:
+        p = Path(path)
+        if not path or not p.is_file():
+            return np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), 0.0
+        _, wav_16k, _, _ = load_audio_multi(str(p))
+        n = len(wav_16k)
+        if n <= 0:
+            return np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), 0.0
+        dur = float(n) / 16000.0
+        bins = max(40, min(int(num_bins), n))
+        step = n // bins
+        usable = bins * step
+        chunks = wav_16k[:usable].reshape(bins, step)
+        env_min = np.min(chunks, axis=1).astype(np.float32)
+        env_max = np.max(chunks, axis=1).astype(np.float32)
+        peak = float(max(np.max(np.abs(env_min)), np.max(np.abs(env_max)), 1e-4))
+        env_min = np.clip(env_min / peak, -1.0, 1.0)
+        env_max = np.clip(env_max / peak, -1.0, 1.0)
+        times = ((np.arange(bins, dtype=np.float32) + 0.5) * (dur / float(bins))).astype(np.float32)
+        return times, env_min, env_max, dur
+    except Exception:
+        return np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), 0.0
+
+
+def _rms_envelope_10ms(path: str) -> np.ndarray | None:
+    """Compute non-negative 10ms speech RMS energy above noise floor for silence-immune onset correlation."""
+    try:
+        p = Path(path)
+        if not path or not p.is_file():
+            return None
+        _, wav_16k, _, _ = load_audio_multi(str(p))
+        frame_len, hop = 400, 160
+        if len(wav_16k) < frame_len + hop * 20:
+            return None
+        n_frames = 1 + (len(wav_16k) - frame_len) // hop
+        idx = np.arange(frame_len)[None, :] + (np.arange(n_frames) * hop)[:, None]
+        rms = np.sqrt(np.mean(wav_16k[idx] ** 2, axis=1) + 1e-10).astype(np.float64)
+        floor = float(np.percentile(rms, 10))
+        pos = np.maximum(0.0, rms - floor)
+        if float(np.max(pos)) < 1e-5:
+            return None
+        return pos
+    except Exception:
+        return None
+
+
+def compute_speech_onset_offsets(results: Sequence[Any], max_lag_sec: float = 4.5) -> Dict[str, float]:
+    """Estimate per-sample lead-in lag (seconds) relative to the source/first sample via 10ms energy cross-correlation."""
+    offsets: Dict[str, float] = {}
+    if not results:
+        return offsets
+    ref = next((r for r in results if getattr(r, "is_source", False)), results[0])
+    ref_head = float(((getattr(ref, "dsp", None) or {}).get("head_lead_sec")) or 0.0)
+    ref_env = _rms_envelope_10ms(str(getattr(ref, "path", "") or ""))
+    ref_norm = float(np.linalg.norm(ref_env)) if ref_env is not None else 0.0
+    max_k = max(10, int(round(float(max_lag_sec) * 100.0)))
+
+    for r in results:
+        name = str(getattr(r, "name", "") or "")
+        if r is ref:
+            offsets[name] = 0.0
+            continue
+        cand_head = float(((getattr(r, "dsp", None) or {}).get("head_lead_sec")) or 0.0)
+        fallback = round(cand_head - ref_head, 3)
+        cand_env = _rms_envelope_10ms(str(getattr(r, "path", "") or "")) if ref_env is not None else None
+        if ref_env is None or cand_env is None or ref_norm <= 1e-8:
+            offsets[name] = fallback
+            continue
+
+        cand_norm = float(np.linalg.norm(cand_env))
+        global_denom = ref_norm * cand_norm
+        if global_denom <= 1e-8:
+            offsets[name] = fallback
+            continue
+
+        best_lag = 0
+        best_corr = -1.0
+        n_ref = len(ref_env)
+        n_cand = len(cand_env)
+        for lag in range(-max_k, max_k + 1):
+            if lag >= 0:
+                ov = min(n_ref, n_cand - lag)
+                if ov < 80:
+                    continue
+                corr = float(np.dot(ref_env[:ov], cand_env[lag : lag + ov]) / global_denom)
+            else:
+                ov = min(n_cand, n_ref + lag)
+                if ov < 80:
+                    continue
+                corr = float(np.dot(ref_env[-lag : -lag + ov], cand_env[:ov]) / global_denom)
+            if corr > best_corr:
+                best_corr = corr
+                best_lag = lag
+
+        offsets[name] = round(best_lag * 0.01, 3) if best_corr >= 0.25 else fallback
+    return offsets

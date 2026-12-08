@@ -8,6 +8,17 @@
 
 ---
 
+## [v0.23.0] - 2026-12-08
+
+### 1:1 Coaxial Waveform Scrub Bar & Speech-Onset Alignment
+- **4th Coaxial Waveform Progress Track (`vc_eval/gui/debug_charts.py`, `vc_eval/audio_io.py`, `vc_eval/i18n.py`)**:
+  - Added `extract_waveform_envelope()` and a 4th matplotlib track sharing exact `sharex` X-axis alignment with UTMOSv2, 0.5s Clarity, and CAM++ Timbre curves, rendering a 1:1 vertical blue playhead, shaded clip boundaries (`Clip End`), clickable seek, and direct drag scrubbing.
+- **Automatic Speech-Onset Alignment (`Sync Onset`) for Precision A/B Comparison**:
+  - Added `compute_speech_onset_offsets()` using 10ms normalized RMS energy cross-correlation (`[-4.5s, +4.5s]`, with `head_lead_sec` fallback) so tracks with mismatched pre-roll silence line up visually and acoustically — pressing `Tab` for A/B flip automatically seeks to the exact corresponding word timestamp across samples.
+  - Hid the duplicate sidebar-collapse button inside `TimelineChartWidget` now handled cleanly by the global top-bar control.
+
+---
+
 ## [v0.22.0] - 2026-12-08
 
 ### Overview UX Redesign (Plan A) & Accent/Micro-Noise Scoring Calibration

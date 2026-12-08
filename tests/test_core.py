@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.22.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.22.0")
+        # 1. Version 0.23.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.23.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.22.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.22.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.23.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.23.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1030,7 +1030,7 @@ class TestVCEvalCore(unittest.TestCase):
         }
         chart.plot_timelines([rec])
         app.processEvents()
-        self.assertEqual(len(chart._play_markers), 3)
+        self.assertEqual(len(chart._play_markers), 4)
         self.assertEqual(chart._axes[0].get_xlim(), (0.0, dur_sec))
 
         chart.set_playhead_position(sample_path, 6245, 21350)
@@ -1268,7 +1268,7 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertTrue(chart._series_artists["Source"]["visible"])
 
             chart.set_loop_range(4.0, 8.5)
-            self.assertEqual(len(chart._loop_spans), 3)
+            self.assertEqual(len(chart._loop_spans), 4)
             self.assertTrue(all(sp.get_visible() for sp in chart._loop_spans))
             chart.clear_loop_range()
             self.assertTrue(all(not sp.get_visible() for sp in chart._loop_spans))
@@ -1603,6 +1603,83 @@ class TestVCEvalCore(unittest.TestCase):
                 tab.close()
             finally:
                 set_ui_language(prev_ui)
+
+    def test_v0230_waveform_scrub_sync_and_onset_alignment(self) -> None:
+        """v0.23.0: 4th sharex waveform scrub bar achieves 1:1 playhead sync + energy cross-correlation onset alignment."""
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.audio_io import compute_speech_onset_offsets
+        from vc_eval.gui.debug_charts import TimelineChartWidget
+        from vc_eval.scoring import SampleEvalResult
+
+        sr = 16000
+        # Distinctive 3-pulse speech-like AM burst train starting at 0.50s (src) vs 1.75s (delayed by +1.25s)
+        t_sig = np.linspace(0.0, 5.0, sr * 5, endpoint=False, dtype=np.float32)
+        env = (
+            (np.exp(-((t_sig - 0.8) ** 2) / 0.04)
+             + 0.7 * np.exp(-((t_sig - 2.1) ** 2) / 0.06)
+             + 1.1 * np.exp(-((t_sig - 3.6) ** 2) / 0.05))
+            * (0.5 + 0.5 * np.sin(2 * np.pi * 4.0 * t_sig))
+        ).astype(np.float32)
+        src_body = (0.45 * np.sin(2 * np.pi * 240.0 * t_sig) * env).astype(np.float32)
+        wav_src = np.concatenate([np.zeros(int(0.50 * sr), dtype=np.float32), src_body])
+        wav_del = np.concatenate([np.zeros(int(1.75 * sr), dtype=np.float32), src_body])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_src = Path(tmp) / "src.wav"
+            p_del = Path(tmp) / "delayed.wav"
+            sf.write(str(p_src), wav_src, sr, subtype="PCM_16")
+            sf.write(str(p_del), wav_del, sr, subtype="PCM_16")
+
+            r_src = SampleEvalResult(name="SourceRef", path=str(p_src), is_source=True)
+            r_src.dsp = {"duration_sec": round(len(wav_src) / sr, 2), "head_lead_sec": 0.50}
+            r_src.timelines = {"utmos": [{"start": 1.0, "end": 5.0, "score": 3.5}], "clarity": [], "timbre": []}
+
+            r_del = SampleEvalResult(name="DelayedVC", path=str(p_del), is_source=False)
+            r_del.dsp = {"duration_sec": round(len(wav_del) / sr, 2), "head_lead_sec": 1.75}
+            r_del.timelines = {"utmos": [{"start": 2.25, "end": 6.25, "score": 3.2}], "clarity": [], "timbre": []}
+
+            offs = compute_speech_onset_offsets([r_src, r_del])
+            self.assertAlmostEqual(offs["SourceRef"], 0.0, delta=0.01)
+            self.assertAlmostEqual(offs["DelayedVC"], 1.25, delta=0.05)
+
+            app = QApplication.instance() or QApplication([])
+            chart = TimelineChartWidget()
+            chart.plot_timelines([r_src, r_del])
+            chart.show()
+            app.processEvents()
+
+            self.assertFalse(chart.btn_toggle_sidebar.isVisible())
+            self.assertEqual(len(chart._axes), 4)
+            self.assertEqual(chart._axes[3].get_xlim(), chart._axes[0].get_xlim())
+
+            # 1:1 coaxial playhead sync across all 4 axes & waveform knob
+            chart.set_playhead_position(str(p_src), 3000, int(len(wav_src) / sr * 1000))
+            self.assertEqual(len(chart._play_markers), 4)
+            for pm in chart._play_markers:
+                self.assertAlmostEqual(float(pm.get_xdata()[0]), 3.0, delta=0.001)
+            self.assertIsNotNone(chart._wave_knob)
+            self.assertAlmostEqual(float(chart._wave_knob.get_xdata()[0]), 3.0, delta=0.001)
+
+            # Enable onset alignment: DelayedVC curve shifts left by ~1.25s & Tab switch adjusts seek time cleanly
+            seeks = []
+            chart.seek_play_requested.connect(lambda p, n, s: seeks.append((p, n, s)))
+            chart.btn_align_onset.setChecked(True)
+            app.processEvents()
+            del_ut_x = float(chart._series_artists["DelayedVC"]["ut_pts"][0][0])
+            src_ut_x = float(chart._series_artists["SourceRef"]["ut_pts"][0][0])
+            self.assertAlmostEqual(del_ut_x, src_ut_x, delta=0.06)
+
+            chart.switch_to_sample_name("DelayedVC")
+            self.assertTrue(seeks)
+            self.assertEqual(seeks[-1][1], "DelayedVC")
+            self.assertAlmostEqual(float(seeks[-1][2]), 3.0 + float(offs["DelayedVC"]), delta=0.06)
+
+            # Reverse mapping from raw file playback position back to aligned timeline X
+            chart.set_playhead_position(str(p_del), int(round(seeks[-1][2] * 1000)), int(len(wav_del) / sr * 1000))
+            self.assertAlmostEqual(float(chart._playhead_sec), 3.0, delta=0.06)
+            chart.close()
 
     def test_v0190_ui_no_clipping_and_scroll_clearance(self) -> None:
         """v0.19.0: Horizontal scrollbars never occlude timeline pills/anomaly chips and tables have anti-clipping widths."""
@@ -1986,6 +2063,83 @@ class TestVCEvalCore(unittest.TestCase):
                 tab.close()
             finally:
                 set_ui_language(prev_ui)
+
+    def test_v0230_waveform_scrub_sync_and_onset_alignment(self) -> None:
+        """v0.23.0: 4th sharex waveform scrub bar achieves 1:1 playhead sync + energy cross-correlation onset alignment."""
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.audio_io import compute_speech_onset_offsets
+        from vc_eval.gui.debug_charts import TimelineChartWidget
+        from vc_eval.scoring import SampleEvalResult
+
+        sr = 16000
+        # Distinctive 3-pulse speech-like AM burst train starting at 0.50s (src) vs 1.75s (delayed by +1.25s)
+        t_sig = np.linspace(0.0, 5.0, sr * 5, endpoint=False, dtype=np.float32)
+        env = (
+            (np.exp(-((t_sig - 0.8) ** 2) / 0.04)
+             + 0.7 * np.exp(-((t_sig - 2.1) ** 2) / 0.06)
+             + 1.1 * np.exp(-((t_sig - 3.6) ** 2) / 0.05))
+            * (0.5 + 0.5 * np.sin(2 * np.pi * 4.0 * t_sig))
+        ).astype(np.float32)
+        src_body = (0.45 * np.sin(2 * np.pi * 240.0 * t_sig) * env).astype(np.float32)
+        wav_src = np.concatenate([np.zeros(int(0.50 * sr), dtype=np.float32), src_body])
+        wav_del = np.concatenate([np.zeros(int(1.75 * sr), dtype=np.float32), src_body])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_src = Path(tmp) / "src.wav"
+            p_del = Path(tmp) / "delayed.wav"
+            sf.write(str(p_src), wav_src, sr, subtype="PCM_16")
+            sf.write(str(p_del), wav_del, sr, subtype="PCM_16")
+
+            r_src = SampleEvalResult(name="SourceRef", path=str(p_src), is_source=True)
+            r_src.dsp = {"duration_sec": round(len(wav_src) / sr, 2), "head_lead_sec": 0.50}
+            r_src.timelines = {"utmos": [{"start": 1.0, "end": 5.0, "score": 3.5}], "clarity": [], "timbre": []}
+
+            r_del = SampleEvalResult(name="DelayedVC", path=str(p_del), is_source=False)
+            r_del.dsp = {"duration_sec": round(len(wav_del) / sr, 2), "head_lead_sec": 1.75}
+            r_del.timelines = {"utmos": [{"start": 2.25, "end": 6.25, "score": 3.2}], "clarity": [], "timbre": []}
+
+            offs = compute_speech_onset_offsets([r_src, r_del])
+            self.assertAlmostEqual(offs["SourceRef"], 0.0, delta=0.01)
+            self.assertAlmostEqual(offs["DelayedVC"], 1.25, delta=0.05)
+
+            app = QApplication.instance() or QApplication([])
+            chart = TimelineChartWidget()
+            chart.plot_timelines([r_src, r_del])
+            chart.show()
+            app.processEvents()
+
+            self.assertFalse(chart.btn_toggle_sidebar.isVisible())
+            self.assertEqual(len(chart._axes), 4)
+            self.assertEqual(chart._axes[3].get_xlim(), chart._axes[0].get_xlim())
+
+            # 1:1 coaxial playhead sync across all 4 axes & waveform knob
+            chart.set_playhead_position(str(p_src), 3000, int(len(wav_src) / sr * 1000))
+            self.assertEqual(len(chart._play_markers), 4)
+            for pm in chart._play_markers:
+                self.assertAlmostEqual(float(pm.get_xdata()[0]), 3.0, delta=0.001)
+            self.assertIsNotNone(chart._wave_knob)
+            self.assertAlmostEqual(float(chart._wave_knob.get_xdata()[0]), 3.0, delta=0.001)
+
+            # Enable onset alignment: DelayedVC curve shifts left by ~1.25s & Tab switch adjusts seek time cleanly
+            seeks = []
+            chart.seek_play_requested.connect(lambda p, n, s: seeks.append((p, n, s)))
+            chart.btn_align_onset.setChecked(True)
+            app.processEvents()
+            del_ut_x = float(chart._series_artists["DelayedVC"]["ut_pts"][0][0])
+            src_ut_x = float(chart._series_artists["SourceRef"]["ut_pts"][0][0])
+            self.assertAlmostEqual(del_ut_x, src_ut_x, delta=0.06)
+
+            chart.switch_to_sample_name("DelayedVC")
+            self.assertTrue(seeks)
+            self.assertEqual(seeks[-1][1], "DelayedVC")
+            self.assertAlmostEqual(float(seeks[-1][2]), 3.0 + float(offs["DelayedVC"]), delta=0.06)
+
+            # Reverse mapping from raw file playback position back to aligned timeline X
+            chart.set_playhead_position(str(p_del), int(round(seeks[-1][2] * 1000)), int(len(wav_del) / sr * 1000))
+            self.assertAlmostEqual(float(chart._playhead_sec), 3.0, delta=0.06)
+            chart.close()
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import librosa
 import librosa.display
@@ -16,7 +16,7 @@ matplotlib.use("QtAgg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
-from ..audio_io import load_audio_multi
+from ..audio_io import compute_speech_onset_offsets, extract_waveform_envelope, load_audio_multi
 from ..i18n import get_ui_language, tr
 from ..scoring import SampleEvalResult
 
@@ -195,7 +195,7 @@ class _SamplePill(QFrame):
 
 
 class TimelineChartWidget(QWidget):
-    """DAW-grade interactive 3-track timeline with anomaly quick-jump, A-B region loop & seamless in-place switch."""
+    """DAW-grade interactive 4-track timeline (3 quality tracks + 1:1 synced waveform scrub bar & onset alignment)."""
 
     seek_play_requested = Signal(str, str, float)
     switch_sample_requested = Signal(str, str)
@@ -211,6 +211,14 @@ class TimelineChartWidget(QWidget):
         self._sample_order: List[str] = []
         self._ab_pair: List[str] = []
         self._ab_only_mode: bool = False
+        self._align_onset_enabled: bool = False
+        self._sample_offsets: Dict[str, float] = {}
+        self._waveform_cache: Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, float]] = {}
+        self._wave_ax = None
+        self._wave_artists: List[Any] = []
+        self._wave_prog_span = None
+        self._wave_knob = None
+        self._wave_clip_start_disp: float = 0.0
         self._anomalies_by_sample: Dict[str, List[Dict[str, Any]]] = {}
         self._anom_buttons: List[tuple[float, QPushButton]] = []
         self._crosshairs: List[Any] = []
@@ -220,24 +228,27 @@ class TimelineChartWidget(QWidget):
         self._chart_hovered_name: Optional[str] = None
         self._last_hover_sec: Optional[float] = None
         self._playhead_sec: Optional[float] = None
+        self._playhead_raw_sec: Optional[float] = None
         self._playhead_dur_sec: Optional[float] = None
         self._playhead_name: Optional[str] = None
         self._loop_range: Optional[tuple[float, float]] = None
         self._pending_loop_a: Optional[float] = None
         self._drag_start_sec: Optional[float] = None
         self._is_dragging_loop: bool = False
+        self._is_scrubbing_wave: bool = False
         self._sidebar_collapsed: bool = False
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
         lay.setSpacing(4)
 
-        # Row 1: Focus mode, active target, A/B compare & loop controls
+        # Row 1: Active target, A/B compare, loop controls & speech-onset sync
         bar = QHBoxLayout()
         bar.setSpacing(6)
         self.btn_toggle_sidebar = QPushButton(tr("tl.collapse_side"))
         self.btn_toggle_sidebar.setObjectName("MiniBtn")
         self.btn_toggle_sidebar.clicked.connect(self.toggle_sidebar_requested.emit)
+        self.btn_toggle_sidebar.setVisible(False)
         bar.addWidget(self.btn_toggle_sidebar)
 
         self.cmb_play_target = QComboBox()
@@ -256,6 +267,13 @@ class TimelineChartWidget(QWidget):
         self.btn_ab_only.setCheckable(True)
         self.btn_ab_only.toggled.connect(self.set_ab_only_mode)
         bar.addWidget(self.btn_ab_only)
+
+        self.btn_align_onset = QPushButton(tr("tl.align_onset"))
+        self.btn_align_onset.setObjectName("MiniBtn")
+        self.btn_align_onset.setCheckable(True)
+        self.btn_align_onset.setToolTip(tr("tl.align_onset_tip"))
+        self.btn_align_onset.toggled.connect(self.set_align_onset_mode)
+        bar.addWidget(self.btn_align_onset)
 
         self.btn_set_a = QPushButton(tr("tl.set_a"))
         self.btn_set_a.setObjectName("MiniBtn")
@@ -324,7 +342,7 @@ class TimelineChartWidget(QWidget):
         )
         lay.addWidget(self.lbl_hover_info)
 
-        self.fig = plt.Figure(figsize=(7.2, 4.9), dpi=100, facecolor="#FFFFFF")
+        self.fig = plt.Figure(figsize=(7.2, 5.4), dpi=100, facecolor="#FFFFFF")
         self.canvas = FigureCanvas(self.fig)
         self.canvas.setMouseTracking(True)
         self.canvas.mpl_connect("button_press_event", self._on_mouse_press)
@@ -366,6 +384,12 @@ class TimelineChartWidget(QWidget):
         self.btn_ab_only.setChecked(False)
         self.btn_ab_only.blockSignals(False)
         self._anomalies_by_sample.clear()
+        self._sample_offsets.clear()
+        self._waveform_cache.clear()
+        self._wave_ax = None
+        self._wave_artists.clear()
+        self._wave_prog_span = None
+        self._wave_knob = None
         self._crosshairs.clear()
         self._play_markers.clear()
         self._loop_spans.clear()
@@ -373,10 +397,12 @@ class TimelineChartWidget(QWidget):
         self._chart_hovered_name = None
         self._last_hover_sec = None
         self._playhead_sec = None
+        self._playhead_raw_sec = None
         self._playhead_dur_sec = None
         self._playhead_name = None
         self._loop_range = None
         self._pending_loop_a = None
+        self._is_scrubbing_wave = False
         self.btn_clear_loop.setEnabled(False)
         self._clear_pills()
         self._clear_anomalies()
@@ -401,30 +427,80 @@ class TimelineChartWidget(QWidget):
                 merged[-1]["prio"] = it["prio"]
         return merged
 
+    def _offset_for(self, sample_name: Optional[str]) -> float:
+        if not self._align_onset_enabled or not sample_name:
+            return 0.0
+        return float(self._sample_offsets.get(sample_name, 0.0))
+
+    def _raw_to_display(self, sample_name: Optional[str], raw_sec: float) -> float:
+        return float(raw_sec) - self._offset_for(sample_name)
+
+    def _display_to_raw(self, sample_name: Optional[str], disp_sec: float) -> float:
+        return max(0.0, float(disp_sec) + self._offset_for(sample_name))
+
+    def set_align_onset_mode(self, enabled: bool) -> None:
+        active = self._playhead_name or self.cmb_play_target.currentText()
+        old_off = self._offset_for(active)
+        saved_loop_raw = (
+            (max(0.0, self._loop_range[0] + old_off), max(0.0, self._loop_range[1] + old_off))
+            if self._loop_range is not None
+            else None
+        )
+        self._align_onset_enabled = bool(enabled)
+        if not self._results:
+            return
+        saved_raw = self._playhead_raw_sec
+        saved_vis = {n: bool(d["visible"]) for n, d in self._series_artists.items()}
+        self._draw_axes_content()
+        for n, vis in saved_vis.items():
+            if n in self._series_artists:
+                self._series_artists[n]["visible"] = vis
+        self._refresh_waveform_track(active)
+        if saved_loop_raw is not None:
+            new_off = self._offset_for(active)
+            lo_d = saved_loop_raw[0] - new_off
+            hi_d = saved_loop_raw[1] - new_off
+            self._loop_range = (lo_d, hi_d)
+            self._pending_loop_a = lo_d
+            self.btn_clear_loop.setEnabled(True)
+            self._update_loop_spans_visual(lo_d, hi_d)
+        if saved_raw is not None:
+            disp_s = self._raw_to_display(active, saved_raw)
+            self._playhead_sec = disp_s
+            self._sync_playhead_visuals(disp_s)
+            self._update_hover_readout(disp_s, focus_name=active)
+        self._apply_visual_state()
+        self._refresh_anomaly_bar(active)
+
     def plot_timelines(self, results: List[SampleEvalResult]) -> None:
         self._results = results
-        self._series_artists.clear()
         self._sample_order = [r.name for r in results]
         self._ab_pair.clear()
         self._ab_only_mode = False
         self.btn_ab_only.blockSignals(True)
         self.btn_ab_only.setChecked(False)
         self.btn_ab_only.blockSignals(False)
-        self._anomalies_by_sample.clear()
-        self._crosshairs.clear()
-        self._play_markers.clear()
-        self._loop_spans.clear()
+        self._waveform_cache.clear()
+        self._sample_offsets = compute_speech_onset_offsets(results)
         self._pill_hovered_name = None
         self._chart_hovered_name = None
         self._last_hover_sec = None
         self._playhead_sec = None
+        self._playhead_raw_sec = None
         self._playhead_dur_sec = None
         self._playhead_name = None
         self._loop_range = None
         self._pending_loop_a = None
+        self._is_scrubbing_wave = False
         self.btn_clear_loop.setEnabled(False)
         self._clear_pills()
         self.lbl_hover_info.setText(tr("tl.hover_idle"))
+
+        if self._sample_offsets:
+            lag_lines = [f"{k}: {v:+.2f}s" for k, v in self._sample_offsets.items()]
+            self.btn_align_onset.setToolTip(tr("tl.align_onset_tip") + "\n" + " · ".join(lag_lines))
+        else:
+            self.btn_align_onset.setToolTip(tr("tl.align_onset_tip"))
 
         self.cmb_play_target.clear()
         for r in results:
@@ -444,29 +520,14 @@ class TimelineChartWidget(QWidget):
         elif len(results) == 1:
             self._ab_pair = [results[0].name]
 
-        self.fig.clear()
-        ax1 = self.fig.add_subplot(311)
-        ax_cl = self.fig.add_subplot(312, sharex=ax1)
-        ax2 = self.fig.add_subplot(313, sharex=ax1)
-        self._axes = (ax1, ax_cl, ax2)
-
         palette = ["#1A73E8", "#1E8E3E", "#F9AB00", "#9334E6", "#D93025", "#00897B"]
         vc_i = 0
-        has_ut = False
-        has_cl = False
-        has_spk = False
-        is_zh = get_ui_language() == "zh"
-
-        # Remove trailing stretch from pill layout before inserting pills
         if self._pill_lay.count() > 0:
             self._pill_lay.takeAt(self._pill_lay.count() - 1)
-
         for p_idx, r in enumerate(results, start=1):
             color = "#5F6368" if r.is_source else palette[vc_i % len(palette)]
-            ls = "--" if r.is_source else "-"
             if not r.is_source:
                 vc_i += 1
-
             pill = _SamplePill(r.name, color=color, index_num=p_idx, is_source=r.is_source)
             pill.hovered.connect(self._on_pill_hover)
             pill.unhovered.connect(self._on_pill_unhover)
@@ -475,6 +536,53 @@ class TimelineChartWidget(QWidget):
             pill.solo_requested.connect(self._on_pill_solo)
             self._pill_lay.addWidget(pill)
             self._pills[r.name] = pill
+        self._pill_lay.addStretch(1)
+
+        self._draw_axes_content()
+        active_name = self.cmb_play_target.currentText()
+        self._refresh_waveform_track(active_name)
+        self._apply_visual_state()
+        self._refresh_anomaly_bar(active_name)
+        QTimer.singleShot(0, self.pill_scroll.refresh_clearance)
+        QTimer.singleShot(0, self.anom_scroll.refresh_clearance)
+
+    def _draw_axes_content(self) -> None:
+        self._series_artists.clear()
+        self._anomalies_by_sample.clear()
+        self._crosshairs.clear()
+        self._play_markers.clear()
+        self._loop_spans.clear()
+        self._wave_artists.clear()
+        self._wave_prog_span = None
+        self._wave_knob = None
+
+        self.fig.clear()
+        gs = self.fig.add_gridspec(4, 1, height_ratios=[1.0, 1.0, 0.88, 0.58], hspace=0.42)
+        ax1 = self.fig.add_subplot(gs[0])
+        ax_cl = self.fig.add_subplot(gs[1], sharex=ax1)
+        ax2 = self.fig.add_subplot(gs[2], sharex=ax1)
+        ax_wav = self.fig.add_subplot(gs[3], sharex=ax1)
+        self._axes = (ax1, ax_cl, ax2, ax_wav)
+        self._wave_ax = ax_wav
+
+        palette = ["#1A73E8", "#1E8E3E", "#F9AB00", "#9334E6", "#D93025", "#00897B"]
+        vc_i = 0
+        has_ut = False
+        has_cl = False
+        has_spk = False
+        is_zh = get_ui_language() == "zh"
+        min_disp_x = 0.0
+        max_disp_x = 1.0
+
+        for r in self._results:
+            color = "#5F6368" if r.is_source else palette[vc_i % len(palette)]
+            ls = "--" if r.is_source else "-"
+            if not r.is_source:
+                vc_i += 1
+            off = self._offset_for(r.name)
+            dur_r = float((r.dsp or {}).get("duration_sec") or 0.0)
+            if dur_r > 0:
+                max_disp_x = max(max_disp_x, dur_r - off)
 
             s_lines: List[Any] = []
             s_scats: List[Any] = []
@@ -482,11 +590,13 @@ class TimelineChartWidget(QWidget):
             raw_anoms: List[Dict[str, Any]] = []
 
             ut = r.timelines.get("utmos") or []
-            ut_pts = [((p["start"] + p["end"]) / 2.0, float(p["score"]), p) for p in ut]
+            ut_pts = [((p["start"] + p["end"]) / 2.0 - off, float(p["score"]), p) for p in ut]
             if ut_pts:
                 has_ut = True
                 xs = [pt[0] for pt in ut_pts]
                 ys = [pt[1] for pt in ut_pts]
+                min_disp_x = min(min_disp_x, float(xs[0]))
+                max_disp_x = max(max_disp_x, float(ut[-1].get("end", 0.0)) - off)
                 (ln,) = ax1.plot(xs, ys, linestyle=ls, marker="o", markersize=3.5, linewidth=1.7, color=color)
                 s_lines.append(ln)
                 base_lws.append(1.7)
@@ -499,11 +609,13 @@ class TimelineChartWidget(QWidget):
                         raw_anoms.append({"sec": float(bx), "label": "UTMOS低谷" if is_zh else "UTMOS dip", "prio": 2})
 
             cl = r.timelines.get("clarity") or []
-            cl_pts = [((p["start"] + p["end"]) / 2.0, float(p["score"]), p) for p in cl]
+            cl_pts = [((p["start"] + p["end"]) / 2.0 - off, float(p["score"]), p) for p in cl]
             if cl_pts:
                 has_cl = True
                 xs = [pt[0] for pt in cl_pts]
                 ys = [pt[1] for pt in cl_pts]
+                min_disp_x = min(min_disp_x, float(xs[0]))
+                max_disp_x = max(max_disp_x, float(cl[-1].get("end", 0.0)) - off)
                 (ln,) = ax_cl.plot(xs, ys, linestyle=ls, linewidth=1.4, color=color)
                 s_lines.append(ln)
                 base_lws.append(1.4)
@@ -521,11 +633,13 @@ class TimelineChartWidget(QWidget):
                         raw_anoms.append({"sec": float(bx), "label": lbl, "prio": 3})
 
             sp = r.timelines.get("timbre") or []
-            sp_pts = [((p["start"] + p["end"]) / 2.0, float(p["sim"]), p) for p in sp]
+            sp_pts = [((p["start"] + p["end"]) / 2.0 - off, float(p["sim"]), p) for p in sp]
             if sp_pts:
                 has_spk = True
                 xs = [pt[0] for pt in sp_pts]
                 ys = [pt[1] for pt in sp_pts]
+                min_disp_x = min(min_disp_x, float(xs[0]))
+                max_disp_x = max(max_disp_x, float(sp[-1].get("end", 0.0)) - off)
                 (ln,) = ax2.plot(xs, ys, linestyle=ls, marker="s", markersize=3.0, linewidth=1.7, color=color)
                 s_lines.append(ln)
                 base_lws.append(1.7)
@@ -549,57 +663,152 @@ class TimelineChartWidget(QWidget):
                 "sp_pts": sp_pts,
             }
 
-        self._pill_lay.addStretch(1)
-
-        for ax in (ax1, ax_cl, ax2):
+        for idx_ax, ax in enumerate((ax1, ax_cl, ax2, ax_wav)):
             ax.spines["top"].set_visible(False)
             ax.spines["right"].set_visible(False)
             ax.spines["left"].set_color("#DADCE0")
             ax.spines["bottom"].set_color("#DADCE0")
-            ax.tick_params(colors="#5F6368", labelsize=8)
-            ax.grid(True, axis="y", color="#F1F3F4", linestyle="-", linewidth=0.9)
+            ax.tick_params(colors="#5F6368", labelsize=8, labelbottom=(idx_ax == 3))
+            ax.grid(True, axis="x", color="#F4F5F7", linestyle="-", linewidth=0.7)
+            if idx_ax < 3:
+                ax.grid(True, axis="y", color="#F1F3F4", linestyle="-", linewidth=0.9)
             ch = ax.axvline(0.0, color="#5F6368", linestyle="--", linewidth=0.95, alpha=0.75, visible=False, zorder=8)
-            pm = ax.axvline(0.0, color="#1A73E8", linestyle="-", linewidth=1.35, alpha=0.85, visible=False, zorder=9)
+            pm = ax.axvline(0.0, color="#1A73E8", linestyle="-", linewidth=1.45, alpha=0.88, visible=False, zorder=9)
             sp_poly = ax.axvspan(0.0, 0.0, color="#1A73E8", alpha=0.14, visible=False, zorder=1)
             self._crosshairs.append(ch)
             self._play_markers.append(pm)
             self._loop_spans.append(sp_poly)
 
-        ax1.set_title(tr("tl.utmos_title"), fontsize=9.1, fontweight="bold", color="#202124", loc="left")
-        ax1.set_ylabel(tr("tl.utmos_ylabel"), fontsize=8.5, color="#5F6368")
+        ax1.set_title(tr("tl.utmos_title"), fontsize=9.0, fontweight="bold", color="#202124", loc="left")
+        ax1.set_ylabel(tr("tl.utmos_ylabel"), fontsize=8.4, color="#5F6368")
         ax1.set_ylim(1.0, 5.0)
         if not has_ut:
             ax1.text(0.5, 0.5, tr("tl.utmos_disabled"), ha="center", va="center", transform=ax1.transAxes, color="#80868B")
 
-        max_pt_end = 0.0
-        for r in results:
-            max_pt_end = max(max_pt_end, float((r.dsp or {}).get("duration_sec") or 0.0))
-            for tl_key in ("utmos", "clarity", "timbre"):
-                pts = r.timelines.get(tl_key) or []
-                if pts:
-                    max_pt_end = max(max_pt_end, float(pts[-1].get("end", 0.0)))
-        ax1.set_xlim(0.0, max(1.0, max_pt_end))
+        x_lo = 0.0 if not self._align_onset_enabled else min(0.0, min_disp_x)
+        ax1.set_xlim(x_lo, max(1.0, max_disp_x))
 
-        ax_cl.set_title(tr("tl.clarity_title"), fontsize=9.1, fontweight="bold", color="#202124", loc="left")
-        ax_cl.set_ylabel(tr("tl.clarity_ylabel"), fontsize=8.5, color="#5F6368")
+        ax_cl.set_title(tr("tl.clarity_title"), fontsize=9.0, fontweight="bold", color="#202124", loc="left")
+        ax_cl.set_ylabel(tr("tl.clarity_ylabel"), fontsize=8.4, color="#5F6368")
         ax_cl.set_ylim(0.9, 5.1)
         ax_cl.axhline(2.2, color="#D93025", linestyle=":", linewidth=1.0, alpha=0.65)
         if not has_cl:
             ax_cl.text(0.5, 0.5, tr("tl.clarity_disabled"), ha="center", va="center", transform=ax_cl.transAxes, color="#80868B")
 
-        ax2.set_title(tr("tl.timbre_title"), fontsize=9.1, fontweight="bold", color="#202124", loc="left")
-        ax2.set_xlabel(tr("tl.xlabel"), fontsize=8.5, color="#5F6368")
-        ax2.set_ylabel(tr("tl.timbre_ylabel"), fontsize=8.5, color="#5F6368")
+        ax2.set_title(tr("tl.timbre_title"), fontsize=9.0, fontweight="bold", color="#202124", loc="left")
+        ax2.set_ylabel(tr("tl.timbre_ylabel"), fontsize=8.4, color="#5F6368")
         ax2.set_ylim(0.45, 1.02)
         ax2.axhline(0.72, color="#D93025", linestyle=":", linewidth=1.0, alpha=0.65)
         if not has_spk:
             ax2.text(0.5, 0.5, tr("tl.timbre_disabled"), ha="center", va="center", transform=ax2.transAxes, color="#80868B")
 
-        self.fig.tight_layout(pad=0.9)
-        self._apply_visual_state()
-        self._refresh_anomaly_bar(self.cmb_play_target.currentText())
-        QTimer.singleShot(0, self.pill_scroll.refresh_clearance)
-        QTimer.singleShot(0, self.anom_scroll.refresh_clearance)
+        ax_wav.set_title(tr("tl.wave_title"), fontsize=9.0, fontweight="bold", color="#1A73E8", loc="left")
+        ax_wav.set_ylabel(tr("tl.wave_ylabel"), fontsize=8.4, color="#5F6368")
+        ax_wav.set_xlabel(tr("tl.xlabel"), fontsize=8.4, color="#5F6368")
+        ax_wav.set_yticks([])
+        ax_wav.set_ylim(-1.08, 1.08)
+        ax_wav.axhline(0.0, color="#DADCE0", linewidth=0.8, zorder=1)
+        ax_wav.set_facecolor("#FAFBFC")
+
+        self.fig.subplots_adjust(left=0.07, right=0.985, top=0.955, bottom=0.085)
+
+    def _get_waveform_envelope(self, path: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+        res = str(Path(path).resolve()) if path else ""
+        if res and res in self._waveform_cache:
+            return self._waveform_cache[res]
+        env = extract_waveform_envelope(path, num_bins=640)
+        if res:
+            self._waveform_cache[res] = env
+        return env
+
+    def _refresh_waveform_track(self, sample_name: Optional[str]) -> None:
+        if self._wave_ax is None:
+            return
+        for art in self._wave_artists:
+            try:
+                art.remove()
+            except Exception:
+                pass
+        self._wave_artists.clear()
+        self._wave_prog_span = None
+        self._wave_knob = None
+
+        target = sample_name or self._playhead_name or self.cmb_play_target.currentText()
+        info = self._series_artists.get(target or "")
+        if not info:
+            self.canvas.draw_idle()
+            return
+
+        ax = self._wave_ax
+        off = self._offset_for(target)
+        color = info["color"]
+        ts, env_min, env_max, dur = self._get_waveform_envelope(str(info.get("path") or ""))
+        if dur <= 0.0:
+            r_obj = next((r for r in self._results if r.name == target), None)
+            dur = float(((r_obj.dsp or {}).get("duration_sec")) if r_obj else 0.0)
+        clip_start = -off
+        clip_end = (dur - off) if dur > 0 else float(ax.get_xlim()[1])
+        self._wave_clip_start_disp = clip_start
+
+        if len(ts) > 0:
+            ts_disp = ts - off
+            poly = ax.fill_between(ts_disp, env_min, env_max, color=color, alpha=0.34, linewidth=0.4, zorder=3)
+            self._wave_artists.append(poly)
+
+        x_lo, x_hi = ax.get_xlim()
+        if dur > 0 and clip_end < x_hi - 0.05:
+            shade = ax.axvspan(clip_end, x_hi, color="#ECEFF1", alpha=0.72, zorder=1)
+            end_ln = ax.axvline(clip_end, color="#80868B", linestyle="--", linewidth=1.0, alpha=0.85, zorder=4)
+            end_txt = ax.text(
+                clip_end,
+                0.86,
+                f" {tr('tl.clip_end')}",
+                color="#5F6368",
+                fontsize=7.5,
+                va="top",
+                ha="left",
+                zorder=6,
+            )
+            self._wave_artists.extend([shade, end_ln, end_txt])
+
+        prog_span = ax.axvspan(clip_start, clip_start, color="#1A73E8", alpha=0.14, visible=False, zorder=2)
+        (knob,) = ax.plot(
+            [clip_start],
+            [0.0],
+            marker="o",
+            markersize=7.5,
+            color="#1A73E8",
+            markeredgecolor="#FFFFFF",
+            markeredgewidth=1.4,
+            visible=False,
+            zorder=10,
+        )
+        self._wave_prog_span = prog_span
+        self._wave_knob = knob
+        self._wave_artists.extend([prog_span, knob])
+        if self._playhead_sec is not None:
+            self._sync_playhead_visuals(self._playhead_sec)
+        else:
+            self.canvas.draw_idle()
+
+    def _sync_playhead_visuals(self, disp_sec: float) -> None:
+        for pm in self._play_markers:
+            pm.set_xdata([disp_sec, disp_sec])
+            pm.set_visible(True)
+        if self._wave_prog_span is not None:
+            x0 = self._wave_clip_start_disp
+            if disp_sec > x0:
+                if hasattr(self._wave_prog_span, "set_x"):
+                    self._wave_prog_span.set_x(x0)
+                    self._wave_prog_span.set_width(disp_sec - x0)
+                else:
+                    self._wave_prog_span.set_xy([[x0, -1.08], [x0, 1.08], [disp_sec, 1.08], [disp_sec, -1.08], [x0, -1.08]])
+                self._wave_prog_span.set_visible(True)
+            else:
+                self._wave_prog_span.set_visible(False)
+        if self._wave_knob is not None:
+            self._wave_knob.set_data([disp_sec], [0.0])
+            self._wave_knob.set_visible(True)
 
     def _refresh_anomaly_bar(self, sample_name: Optional[str] = None) -> None:
         self._clear_anomalies()
@@ -694,10 +903,20 @@ class TimelineChartWidget(QWidget):
                 d["visible"] = n in keep
         self._playhead_name = name
         self._select_play_target_by_name(name)
+        self._refresh_waveform_track(name)
         self._apply_visual_state()
         self._refresh_anomaly_bar(name)
         if info.get("path"):
-            self.switch_sample_requested.emit(str(info["path"]), name)
+            if self._align_onset_enabled and self._playhead_sec is not None:
+                target_raw = self._display_to_raw(name, self._playhead_sec)
+                self._playhead_raw_sec = target_raw
+                if self._loop_range is not None:
+                    lo_r = self._display_to_raw(name, self._loop_range[0])
+                    hi_r = max(lo_r + 0.15, self._display_to_raw(name, self._loop_range[1]))
+                    self.loop_range_changed.emit((lo_r, hi_r))
+                self.seek_play_requested.emit(str(info["path"]), name, target_raw)
+            else:
+                self.switch_sample_requested.emit(str(info["path"]), name)
 
     def switch_to_sample_index(self, one_based_idx: int) -> None:
         if 1 <= one_based_idx <= len(self._sample_order):
@@ -732,20 +951,21 @@ class TimelineChartWidget(QWidget):
         info = self._series_artists.get(target or "")
         if not info or not info.get("path"):
             return
-        seek_s = max(0.0, float(anom_sec) - 0.4)
+        seek_disp = max(0.0, float(anom_sec) - 0.4)
+        seek_raw = self._display_to_raw(target, seek_disp)
         self._playhead_name = target
-        self._playhead_sec = seek_s
+        self._playhead_sec = seek_disp
+        self._playhead_raw_sec = seek_raw
         self._record_ab_history(target)
         self._select_play_target_by_name(target)
-        for pm in self._play_markers:
-            pm.set_xdata([seek_s, seek_s])
-            pm.set_visible(True)
+        self._refresh_waveform_track(target)
+        self._sync_playhead_visuals(seek_disp)
         self._apply_visual_state()
         for sec_val, btn in self._anom_buttons:
             if abs(sec_val - float(anom_sec)) < 0.05:
                 self.anom_scroll.ensureWidgetVisible(btn, 28, 0)
                 break
-        self.seek_play_requested.emit(str(info["path"]), str(target), seek_s)
+        self.seek_play_requested.emit(str(info["path"]), str(target), seek_raw)
 
     def jump_prev_anomaly(self) -> None:
         target = self._playhead_name or self.cmb_play_target.currentText()
@@ -795,14 +1015,17 @@ class TimelineChartWidget(QWidget):
             if emit_signal:
                 self.loop_range_changed.emit(None)
             return
-        lo = max(0.0, min(float(start_sec), float(end_sec)))
+        lo = min(float(start_sec), float(end_sec))
         hi = max(lo + 0.15, max(float(start_sec), float(end_sec)))
         self._loop_range = (lo, hi)
         self._pending_loop_a = lo
         self.btn_clear_loop.setEnabled(True)
         self._update_loop_spans_visual(lo, hi)
         if emit_signal:
-            self.loop_range_changed.emit((lo, hi))
+            active = self._playhead_name or self.cmb_play_target.currentText()
+            lo_raw = self._display_to_raw(active, lo)
+            hi_raw = max(lo_raw + 0.15, self._display_to_raw(active, hi))
+            self.loop_range_changed.emit((lo_raw, hi_raw))
 
     def clear_loop_range(self) -> None:
         self.set_loop_range(None, None, emit_signal=True)
@@ -909,9 +1132,17 @@ class TimelineChartWidget(QWidget):
         detail = " · ".join(parts) if parts else ("暂无数据点" if is_zh else "No sample point")
         if self._playhead_sec is not None and abs(x_sec - self._playhead_sec) < 1e-4:
             dur_str = f" / {_fmt_tl_sec(self._playhead_dur_sec)}" if (self._playhead_dur_sec and self._playhead_dur_sec > 0) else ""
-            prefix = f"▶ {_fmt_tl_sec(x_sec)}{dur_str}"
+            raw_s = self._playhead_raw_sec if self._playhead_raw_sec is not None else self._display_to_raw(target, x_sec)
+            if self._align_onset_enabled:
+                prefix = f"▶ {tr('tl.aligned_prefix')} {_fmt_tl_sec(x_sec)} ({tr('tl.file_prefix')} {_fmt_tl_sec(raw_s)}{dur_str})"
+            else:
+                prefix = f"▶ {_fmt_tl_sec(raw_s)}{dur_str}"
         else:
-            prefix = _fmt_tl_sec(x_sec)
+            raw_h = self._display_to_raw(target, x_sec)
+            if self._align_onset_enabled:
+                prefix = f"{tr('tl.aligned_prefix')} {_fmt_tl_sec(x_sec)} ({tr('tl.file_prefix')} {_fmt_tl_sec(raw_h)})"
+            else:
+                prefix = _fmt_tl_sec(x_sec)
         self.lbl_hover_info.setText(f"{prefix}  |  {target}:  {detail}")
         self.lbl_hover_info.setStyleSheet(
             f"background:#EEF4FF;color:#202124;border:1px solid {info['color']};"
@@ -920,12 +1151,12 @@ class TimelineChartWidget(QWidget):
         )
 
     def set_playhead_position(self, path: str, pos_ms: int, dur_ms: int) -> None:
-        """Synchronize the 3-track blue playhead line and readout directly from AudioPlayerBar at ms granularity."""
+        """Synchronize the 4-track blue playhead line, 1:1 waveform knob, and readout at ms granularity."""
         if not self._axes or not self._series_artists:
             return
-        sec = max(0.0, float(pos_ms) / 1000.0)
+        raw_sec = max(0.0, float(pos_ms) / 1000.0)
         dur_sec = max(0.0, float(dur_ms) / 1000.0) if dur_ms > 0 else None
-        self._playhead_sec = sec
+        self._playhead_raw_sec = raw_sec
         self._playhead_dur_sec = dur_sec
 
         res_p = ""
@@ -950,15 +1181,17 @@ class TimelineChartWidget(QWidget):
             if self.cmb_play_target.currentText() != matched_name:
                 self._select_play_target_by_name(matched_name)
             if changed_name:
+                self._refresh_waveform_track(matched_name)
                 self._refresh_anomaly_bar(matched_name)
                 self._apply_visual_state()
 
-        for pm in self._play_markers:
-            pm.set_xdata([sec, sec])
-            pm.set_visible(True)
+        active_name = matched_name or self._playhead_name or self.cmb_play_target.currentText()
+        disp_sec = self._raw_to_display(active_name, raw_sec)
+        self._playhead_sec = disp_sec
+        self._sync_playhead_visuals(disp_sec)
 
         if self._last_hover_sec is None:
-            self._update_hover_readout(sec, focus_name=self._active_focus_name() or self._playhead_name)
+            self._update_hover_readout(disp_sec, focus_name=self._active_focus_name() or self._playhead_name)
 
         if self.isVisible():
             self.canvas.draw_idle()
@@ -968,7 +1201,13 @@ class TimelineChartWidget(QWidget):
             if self._crosshairs and any(ch.get_visible() for ch in self._crosshairs):
                 self._on_mouse_leave(event)
             return
-        x = max(0.0, float(event.xdata))
+        x = float(event.xdata)
+        if self._is_scrubbing_wave:
+            self._playhead_sec = x
+            self._sync_playhead_visuals(x)
+            self._update_hover_readout(x, focus_name=self._playhead_name or self.cmb_play_target.currentText())
+            self.canvas.draw_idle()
+            return
         if self._drag_start_sec is not None:
             if abs(x - self._drag_start_sec) >= 0.18:
                 self._is_dragging_loop = True
@@ -978,17 +1217,17 @@ class TimelineChartWidget(QWidget):
             ch.set_xdata([x, x])
             ch.set_visible(True)
 
-        # Find nearest visible curve on the hovered subplot for subtle chart hover highlight
+        # Find nearest visible curve on the top 3 curve subplots (track 3 is waveform scrub bar)
         ax = event.inaxes
         ax_idx = self._axes.index(ax)
-        pt_key = ("ut_pts", "cl_pts", "sp_pts")[ax_idx]
-        xmin, xmax = ax.get_xlim()
-        ymin, ymax = ax.get_ylim()
-        xr = max(1e-6, abs(xmax - xmin))
-        yr = max(1e-6, abs(ymax - ymin))
         best_name = None
-        best_dist = 0.14
-        if event.ydata is not None:
+        if ax_idx < 3 and event.ydata is not None:
+            pt_key = ("ut_pts", "cl_pts", "sp_pts")[ax_idx]
+            xmin, xmax = ax.get_xlim()
+            ymin, ymax = ax.get_ylim()
+            xr = max(1e-6, abs(xmax - xmin))
+            yr = max(1e-6, abs(ymax - ymin))
+            best_dist = 0.14
             yd = float(event.ydata)
             for name, info in self._series_artists.items():
                 if not info["visible"]:
@@ -1000,7 +1239,6 @@ class TimelineChartWidget(QWidget):
                 ys = np.array([p[1] for p in pts], dtype=np.float64)
                 y_interp = float(np.interp(x, xs, ys))
                 dist = abs(y_interp - yd) / yr
-                # Only trigger when x is close to the curve x span
                 if x < xs[0] - 0.03 * xr or x > xs[-1] + 0.03 * xr:
                     continue
                 if dist < best_dist:
@@ -1034,50 +1272,71 @@ class TimelineChartWidget(QWidget):
         if getattr(event, "button", 1) != 1 or event.xdata is None or not self._results or event.inaxes not in self._axes:
             self._drag_start_sec = None
             self._is_dragging_loop = False
+            self._is_scrubbing_wave = False
             return
-        self._drag_start_sec = max(0.0, float(event.xdata))
+        if self._wave_ax is not None and event.inaxes is self._wave_ax:
+            self._is_scrubbing_wave = True
+            self._drag_start_sec = None
+            self._is_dragging_loop = False
+            x = float(event.xdata)
+            self._playhead_sec = x
+            self._sync_playhead_visuals(x)
+            self.canvas.draw_idle()
+            return
+        self._is_scrubbing_wave = False
+        self._drag_start_sec = float(event.xdata)
         self._is_dragging_loop = False
 
     def _on_mouse_release(self, event) -> None:
+        if self._is_scrubbing_wave:
+            self._is_scrubbing_wave = False
+            self._on_click(event)
+            return
         start_s = self._drag_start_sec
         was_drag = self._is_dragging_loop
         self._drag_start_sec = None
         self._is_dragging_loop = False
         if start_s is not None and was_drag and event.xdata is not None:
-            end_s = max(0.0, float(event.xdata))
+            end_s = float(event.xdata)
             lo, hi = min(start_s, end_s), max(start_s, end_s)
             self.set_loop_range(lo, hi, emit_signal=True)
             idx = self.cmb_play_target.currentIndex()
             if idx >= 0 and self.cmb_play_target.itemData(idx):
                 name = self.cmb_play_target.itemText(idx)
                 path = str(self.cmb_play_target.itemData(idx))
+                lo_raw = self._display_to_raw(name, lo)
                 self._playhead_name = name
                 self._playhead_sec = lo
+                self._playhead_raw_sec = lo_raw
                 self._record_ab_history(name)
+                self._sync_playhead_visuals(lo)
                 self._apply_visual_state()
-                self.seek_play_requested.emit(path, name, lo)
+                self.seek_play_requested.emit(path, name, lo_raw)
             return
         self._on_click(event)
 
     def _on_click(self, event) -> None:
         if getattr(event, "button", 1) != 1 or event.xdata is None or not self._results or event.inaxes not in self._axes:
             return
-        click_sec = max(0.0, float(event.xdata))
-        self._playhead_sec = click_sec
-        for pm in self._play_markers:
-            pm.set_xdata([click_sec, click_sec])
-            pm.set_visible(True)
+        click_disp = float(event.xdata)
+        self._playhead_sec = click_disp
 
-        # Prefer hovered curve or active sample; if clicking outside active loop, keep clean
-        foc = self._pill_hovered_name or self._chart_hovered_name
+        # Prefer hovered curve or active sample; clicking waveform keeps current sample intact
+        foc = (self._pill_hovered_name or self._chart_hovered_name) if event.inaxes is not self._wave_ax else None
         if foc and self._series_artists.get(foc, {}).get("visible"):
             self._playhead_name = foc
             self._record_ab_history(foc)
             self._select_play_target_by_name(foc)
+            self._refresh_waveform_track(foc)
             self._refresh_anomaly_bar(foc)
         elif self.cmb_play_target.currentText():
             self._playhead_name = self.cmb_play_target.currentText()
             self._record_ab_history(self._playhead_name)
+
+        target_name = self._playhead_name or self.cmb_play_target.currentText()
+        click_raw = self._display_to_raw(target_name, click_disp)
+        self._playhead_raw_sec = click_raw
+        self._sync_playhead_visuals(click_disp)
         self._apply_visual_state()
 
         idx = self.cmb_play_target.currentIndex()
@@ -1086,7 +1345,7 @@ class TimelineChartWidget(QWidget):
         path = self.cmb_play_target.itemData(idx)
         name = self.cmb_play_target.itemText(idx)
         if path:
-            self.seek_play_requested.emit(str(path), str(name), click_sec)
+            self.seek_play_requested.emit(str(path), str(name), click_raw)
 
 
 class SpectrogramCompareWidget(QWidget):
