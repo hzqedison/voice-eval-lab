@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -89,7 +90,7 @@ class CollapsibleSection(QFrame):
 
 
 class AudioPlayerBar(QFrame):
-    """Minimal 44px bottom audition bar with click-to-seek support."""
+    """Minimal 46px bottom audition bar with click-to-seek and equal-loudness blind-audition matching."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -97,12 +98,13 @@ class AudioPlayerBar(QFrame):
         self.setFixedHeight(46)
         self.player = QMediaPlayer(self)
         self.audio_out = QAudioOutput(self)
-        self.audio_out.setVolume(0.95)
+        self.audio_out.setVolume(0.90)
         self.player.setAudioOutput(self.audio_out)
 
         self._seeking = False
         self._current_path: Optional[str] = None
         self._pending_seek_ms: int = 0
+        self._loudness_db_cache: dict[str, float] = {}
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 6, 14, 6)
@@ -120,12 +122,17 @@ class AudioPlayerBar(QFrame):
 
         self.lbl_now = QLabel("未选择试听音频")
         self.lbl_now.setObjectName("SubHint")
-        self.lbl_now.setMinimumWidth(200)
+        self.lbl_now.setMinimumWidth(190)
 
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, 0)
         self.slider.sliderPressed.connect(lambda: setattr(self, "_seeking", True))
         self.slider.sliderReleased.connect(self._on_seek_release)
+
+        self.chk_norm = QCheckBox("等响度试听")
+        self.chk_norm.setChecked(True)
+        self.chk_norm.setToolTip("自动按有效语音响度对齐播放音量（对齐至 -22 dBFS），防止盲听被大音量误导")
+        self.chk_norm.stateChanged.connect(self._apply_volume_for_current)
 
         self.lbl_time = QLabel("00:00 / 00:00")
         self.lbl_time.setObjectName("SubHint")
@@ -136,11 +143,52 @@ class AudioPlayerBar(QFrame):
         lay.addWidget(self.btn_stop)
         lay.addWidget(self.lbl_now, 2)
         lay.addWidget(self.slider, 3)
+        lay.addWidget(self.chk_norm)
         lay.addWidget(self.lbl_time)
 
         self.player.positionChanged.connect(self._on_pos)
         self.player.durationChanged.connect(self._on_dur)
         self.player.playbackStateChanged.connect(self._on_state)
+
+    def register_loudness(self, path: str, active_rms_db: float) -> None:
+        try:
+            self._loudness_db_cache[str(Path(path).resolve())] = float(active_rms_db)
+        except Exception:
+            pass
+
+    def _estimate_active_rms_db(self, resolved_path: str) -> Optional[float]:
+        if resolved_path in self._loudness_db_cache:
+            return self._loudness_db_cache[resolved_path]
+        try:
+            from ..audio_io import load_audio_multi
+
+            _, wav16, _, _ = load_audio_multi(resolved_path)
+            frame_len = 400
+            n_f = len(wav16) // frame_len
+            if n_f > 0:
+                f_rms = np.sqrt(np.mean(wav16[: n_f * frame_len].reshape(n_f, frame_len) ** 2, axis=1) + 1e-10)
+                act = f_rms[f_rms > 0.01]
+                rms = float(np.sqrt(np.mean((act if len(act) else f_rms) ** 2) + 1e-10))
+            else:
+                rms = float(np.sqrt(np.mean(wav16 ** 2) + 1e-10))
+            db = float(20.0 * np.log10(rms + 1e-10))
+            self._loudness_db_cache[resolved_path] = db
+            return db
+        except Exception:
+            return None
+
+    def _apply_volume_for_current(self) -> None:
+        if not self.chk_norm.isChecked() or not self._current_path:
+            self.audio_out.setVolume(0.90)
+            return
+        db = self._estimate_active_rms_db(self._current_path)
+        if db is None:
+            self.audio_out.setVolume(0.90)
+            return
+        # Align playback target cleanly to -22 dBFS (gain clamped to [0.25, 1.0])
+        gain_db = -22.0 - db
+        linear = float(np.clip(0.85 * (10.0 ** (gain_db / 20.0)), 0.25, 1.0))
+        self.audio_out.setVolume(linear)
 
     def play_file(self, path: str, label: Optional[str] = None, start_sec: float = 0.0) -> None:
         p = Path(path)
@@ -148,6 +196,7 @@ class AudioPlayerBar(QFrame):
             return
         self._current_path = str(p.resolve())
         self._pending_seek_ms = max(0, int(start_sec * 1000))
+        self._apply_volume_for_current()
         self.player.stop()
         self.player.setSource(QUrl.fromLocalFile(self._current_path))
         self.player.play()
@@ -485,7 +534,9 @@ class RadarChartWidget(QWidget):
         ax.set_theta_offset(np.pi / 2)
         ax.set_theta_direction(-1)
         ax.set_thetagrids(np.degrees(angles[:-1]), labels, fontsize=8.5, fontweight="bold", color="#3C4043")
-        ax.tick_params(axis="x", pad=12)
+        for lbl in ax.get_xticklabels():
+            lbl.set_linespacing(1.38)
+        ax.tick_params(axis="x", pad=15)
         ax.set_ylim(1.0, 5.0)
         ax.set_yticks([2.0, 3.0, 4.0, 5.0])
         ax.set_yticklabels(["2", "3", "4", "5"], fontsize=7.5, color="#80868B")
@@ -503,6 +554,6 @@ class RadarChartWidget(QWidget):
                 ax.fill(angles, vals, color=color, alpha=0.10)
                 vc_idx += 1
 
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.34), ncol=2, frameon=False, fontsize=8.5)
-        self.fig.subplots_adjust(top=0.86, bottom=0.30, left=0.22, right=0.78)
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.38), ncol=2, frameon=False, fontsize=8.5)
+        self.fig.subplots_adjust(top=0.84, bottom=0.31, left=0.22, right=0.78)
         self.canvas.draw()

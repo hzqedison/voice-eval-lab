@@ -14,6 +14,10 @@ class AudioboxAestheticsMetric:
 
         self.device = device
         self.predictor = AesPredictor(checkpoint_pth=None, precision="fp32", data_col="path")
+        # Respect explicit CPU override (AesPredictor auto-selects CUDA/MPS otherwise)
+        if str(device) == "cpu" and getattr(self.predictor, "device", None) != torch.device("cpu"):
+            self.predictor.device = torch.device("cpu")
+            self.predictor.model = self.predictor.model.to("cpu")
 
     def evaluate(self, waveform_16k: np.ndarray) -> Dict[str, float]:
         wav = np.asarray(waveform_16k, dtype=np.float32).reshape(1, -1)

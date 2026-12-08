@@ -178,7 +178,7 @@ class SerialMultiEngineEvaluator:
                 r.dsp = compute_dsp_stats(
                     a, edge_window_sec=float(self.cfg.get("boundary_check", {}).get("edge_window_sec", 1.5))
                 )
-                r.dsp.update(compute_spectral_profile(a.waveform_16k))
+                r.dsp.update(compute_spectral_profile(a.waveform_16k, a.waveform_orig, a.orig_sr))
                 results.append(r)
 
             for it in eval_items:

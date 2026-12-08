@@ -77,7 +77,7 @@ def main() -> None:
         print("=" * 60)
         print("未检测到待测音频文件！")
         print(f"请将要对比的音频（如 方案A.mp3、竞品B.mp3）放入：\n  {INBOX}")
-        print("或直接选中 2 个及以上音频文件，拖到【双击对比音频.bat】图标上即可。")
+        print("或直接选中 2 个及以上音频文件，拖到根目录 VoiceEvalLab.exe（macOS 用 VoiceEvalLab.app）即可。")
         print("=" * 60)
         return
 
@@ -122,10 +122,9 @@ def main() -> None:
         print(f"  Markdown 报告: {md_file}")
         print(f"  Excel 表格   : {xlsx_file}")
         print("=" * 60)
-        try:
-            os.startfile(str(RESULTS))
-        except Exception:
-            pass
+        from vc_eval.net_env import open_in_file_manager
+
+        open_in_file_manager(RESULTS)
     else:
         print(f"\n评测运行出错，退出码: {ret.returncode}")
 

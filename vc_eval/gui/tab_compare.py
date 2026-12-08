@@ -312,6 +312,8 @@ class CompareTab(QWidget):
         # Clean Google Underline Sub-Tabs
         self.res_tabs = QTabWidget()
         self.res_tabs.setObjectName("SubTabs")
+        self._spec_rendered = False
+        self.res_tabs.currentChanged.connect(self._on_res_tab_changed)
         right_lay.addWidget(self.res_tabs, 1)
 
         # --- Sub-tab 1: Overview Ranking + Radar ---
@@ -635,7 +637,8 @@ class CompareTab(QWidget):
 
         summary = generate_plain_summary(self.results, run_cfg)
         self.lbl_headline.setText(summary["headline"])
-        self.lbl_bullets.setText("  ·  ".join(summary.get("bullets", [])[:2]) or "评测完成。")
+        bullets_clean = [b.rstrip("。") for b in summary.get("bullets", [])[:2] if b]
+        self.lbl_bullets.setText(("  ·  ".join(bullets_clean) + "。") if bullets_clean else "评测完成。")
 
         src_rows = [r for r in self.results if r.is_source]
         vc_ranked = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
@@ -686,6 +689,10 @@ class CompareTab(QWidget):
         self.radar.plot_results(display_rows)
         self.timeline_widget.plot_timelines(display_rows)
         self.spec_widget.set_results(display_rows)
+        self._spec_rendered = False
+        if self.res_tabs.currentWidget() is self.spec_widget:
+            self.spec_widget.render_selected()
+            self._spec_rendered = True
 
         self.tbl_ab.setRowCount(0)
         if len(vc_ranked) >= 2:
@@ -736,8 +743,10 @@ class CompareTab(QWidget):
                 if dsp.get("band_low_60_300_pct") is not None
                 else ""
             )
+            bw_txt = f" · 有效带宽 <b>{int(dsp['effective_bw98_hz'])} Hz</b>" if dsp.get("effective_bw98_hz") else ""
+            f0d_txt = f" · 语调动态 <b>{dsp['f0_dynamic_std_st']:.2f} st</b>" if dsp.get("f0_dynamic_std_st") else ""
             html_parts.append(
-                f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>时长 {dsp.get('duration_sec')}s · 底噪 {dsp.get('noise_floor_db')} dBFS{src_sim_txt}{f0_txt}{emo_txt}{band_txt}</p>"
+                f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>时长 {dsp.get('duration_sec')}s · 有效响度 {dsp.get('active_rms_db', dsp.get('rms_db'))} dBFS · 底噪 {dsp.get('noise_floor_db')} dBFS{bw_txt}{f0d_txt}{src_sim_txt}{f0_txt}{emo_txt}{band_txt}</p>"
             )
             if r.asr_text:
                 html_parts.append(f"<p><b>ASR 转写：</b><code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{r.asr_text}</code></p>")
@@ -749,16 +758,16 @@ class CompareTab(QWidget):
                 html_parts.append(f"<p><b>吞字/错音：</b>{diff_html}</p>")
 
             anoms = detect_timeline_anomalies(r)
+            if r.diagnostics:
+                d_li = "".join(f"<li style='color:#C5221F;'>{d}</li>" for d in r.diagnostics)
+                html_parts.append(f"<p><b>声学与听感告警：</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
             if anoms:
                 li = "".join(
                     f"<li style='color:#B06000;'><code>{a['time_range']}</code> <b>{a['type']}</b> ({a['value']}) — {a['hint']}</li>"
                     for a in anoms
                 )
                 html_parts.append(f"<p><b>秒级异常切片（可在【秒级排障曲线】点低谷跳听）：</b></p><ul style='margin-top:2px;'>{li}</ul>")
-            elif r.diagnostics:
-                li = "".join(f"<li style='color:#B06000;'>{d}</li>" for d in r.diagnostics)
-                html_parts.append(f"<p><b>自动告警：</b></p><ul style='margin-top:2px;'>{li}</ul>")
-            else:
+            if not r.diagnostics and not anoms:
                 html_parts.append("<p style='color:#137333;'>未检出客观告警与显著秒级低谷。</p>")
             html_parts.append("<hr style='border:none;border-top:1px solid #E8EAED;'>")
         self.txt_diag.setHtml("".join(html_parts))
@@ -801,6 +810,11 @@ class CompareTab(QWidget):
             f"报告与 AI 日志已保存至 results/：\n\n"
             f"Markdown: {out['md']}\nExcel: {out['xlsx']}\nAI 排障日志: {out['ai_debug_md']}",
         )
+
+    def _on_res_tab_changed(self, idx: int) -> None:
+        if self.results and not self._spec_rendered and self.res_tabs.widget(idx) is self.spec_widget:
+            self.spec_widget.render_selected()
+            self._spec_rendered = True
 
     def _open_results_dir(self) -> None:
         open_in_file_manager(ROOT_DIR / "results")

@@ -49,9 +49,9 @@ class UTMOSv2Plugin(BaseEnginePlugin):
 
         m = UTMOSv2Metric(device=ctx.effective_device(self.spec), seed=ctx.seed)
         try:
-            for a, r in zip(ctx.audios, ctx.results):
-                ctx.check_cancel()
-                out = m.evaluate(a.wav16k_path, a.waveform_16k)
+            ctx.check_cancel()
+            batch_outs = m.evaluate_batch([a.waveform_16k for a in ctx.audios])
+            for r, out in zip(ctx.results, batch_outs):
                 tl = out.pop("_timeline", [])
                 r.raw_metrics.update(out)
                 r.timelines["utmos"] = list(tl)
@@ -59,5 +59,11 @@ class UTMOSv2Plugin(BaseEnginePlugin):
             del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
-        v = result.raw_metrics.get("utmosv2_mos")
-        return {"utmos": round(_clip(float(v)), 4) if v is not None else None}
+        m = result.raw_metrics
+        v_mean = m.get("utmosv2_mos")
+        if v_mean is None:
+            return {"utmos": None}
+        v_p20 = m.get("utmosv2_p20")
+        # Psychoacoustic tail blend: brief metallic glitches hurt human perception more than naive mean
+        eff = (0.78 * float(v_mean) + 0.22 * float(v_p20)) if v_p20 is not None else float(v_mean)
+        return {"utmos": round(_clip(eff), 4)}

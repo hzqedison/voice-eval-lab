@@ -209,6 +209,52 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertTrue((ROOT / "VoiceEvalLab.app" / "Contents" / "MacOS" / "VoiceEvalLab").is_file())
         self.assertTrue((ROOT / "VoiceEvalLab.app" / "Contents" / "Resources" / "VoiceEvalLab.icns").is_file())
 
+    def test_perceptual_tail_active_ratio_and_safe_alias(self) -> None:
+        from vc_eval.audio_io import chunk_active_ratio
+
+        sr = 16000
+        # 90% silence + 10% tone -> should have active_ratio < 0.20 (filtered out as lead-in silence)
+        mostly_silent = np.zeros(4 * sr, dtype=np.float32)
+        t = np.linspace(0, 0.4, int(0.4 * sr), endpoint=False)
+        mostly_silent[-len(t) :] = 0.25 * np.sin(2 * np.pi * 440.0 * t)
+        self.assertLess(chunk_active_ratio(mostly_silent, sr=sr), 0.20)
+
+        # Full speech tone -> active_ratio >= 0.90
+        full_tone = 0.2 * np.sin(2 * np.pi * 440.0 * np.linspace(0, 2.0, 2 * sr, endpoint=False)).astype(np.float32)
+        self.assertGreaterEqual(chunk_active_ratio(full_tone, sr=sr), 0.90)
+
+        # Safe alias sanitization on Windows-illegal characters
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "src.wav"
+            sf.write(p, full_tone, sr, subtype="PCM_16")
+            audio = prepare_audio(str(p), tmp, alias='方案A: 测试*1 / "v2"|ok')
+            self.assertTrue(Path(audio.wav16k_path).is_file())
+            dsp = compute_dsp_stats(audio)
+            self.assertIsInstance(dsp["active_rms_db"], float)
+            spec = compute_spectral_profile(audio.waveform_16k, audio.waveform_orig, audio.orig_sr)
+            self.assertIn("effective_bw98_hz", spec)
+            self.assertIn("f0_dynamic_std_st", spec)
+
+        # Psychoacoustic p20 tail penalizes a clip with a severe glitch window
+        clean = _make_sample("clean", 3.5, 0.0)
+        clean.raw_metrics["utmosv2_p20"] = 3.4
+        glitchy = _make_sample("glitchy", 3.5, 0.0)
+        glitchy.raw_metrics["utmosv2_p20"] = 1.6
+        compute_scores(clean, self.cfg)
+        compute_scores(glitchy, self.cfg)
+        self.assertGreater(clean.engine_scores["utmos"], glitchy.engine_scores["utmos"])
+
+        # Anti-monotone emotion guard penalizes dead-flat robot delivery (f0_std = 0.4 st)
+        alive = _make_sample("alive", 3.5, 0.0)
+        alive.raw_metrics["emotion_consistency"] = 0.92
+        alive.dsp["f0_dynamic_std_st"] = 3.8
+        robot = _make_sample("robot", 3.5, 0.0)
+        robot.raw_metrics["emotion_consistency"] = 0.92
+        robot.dsp["f0_dynamic_std_st"] = 0.4
+        compute_scores(alive, self.cfg)
+        compute_scores(robot, self.cfg)
+        self.assertGreater(alive.engine_scores["emotion"], robot.engine_scores["emotion"])
+
 
 if __name__ == "__main__":
     unittest.main()

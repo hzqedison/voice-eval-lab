@@ -74,9 +74,15 @@ class FunASRMetric:
     def __init__(self, device: str = "cpu") -> None:
         from funasr import AutoModel
 
+        from .net_env import resolve_local_modelscope_dir
+
         self.device = device
+        local_dir = resolve_local_modelscope_dir(
+            "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+            "model.pt",
+        )
         self.model = AutoModel(
-            model="paraformer-zh",
+            model=local_dir or "paraformer-zh",
             device=device,
             disable_update=True,
             disable_pbar=True,

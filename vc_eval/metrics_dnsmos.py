@@ -24,7 +24,7 @@ class DNSMOSMetric:
         if not os.path.exists(onnx_path):
             raise FileNotFoundError(f"DNSMOS ONNX 权重不存在: {onnx_path}")
         sess_opts = ort.SessionOptions()
-        sess_opts.intra_op_num_threads = 2
+        sess_opts.intra_op_num_threads = min(8, os.cpu_count() or 4)
         sess_opts.inter_op_num_threads = 1
         # Use deterministic CPUExecutionProvider for bit-exact ONNX inference across runs
         self.sess = ort.InferenceSession(

@@ -41,7 +41,7 @@ class AudioboxPlugin(BaseEnginePlugin):
         ),
         presets=("all", "standard"),
         supports_cuda=True,
-        supports_mps=False,
+        supports_mps=True,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:

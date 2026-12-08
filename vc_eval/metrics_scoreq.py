@@ -1,17 +1,19 @@
 """Engine #9: SCOREQ (NeurIPS contrastive regression speech quality assessment) via local ONNX Runtime.
 
-Zero extra pip dependencies: uses `huggingface_hub` to cache `scoreq_synthetic_nr.onnx` strictly
-inside `<project_root>/models_cache/huggingface/hub/` and runs deterministically on ONNX Runtime
-CPU (works identically on Windows and macOS Apple Silicon / Intel with 0.0000 cross-run drift).
+Zero extra pip dependencies: caches `scoreq_synthetic_nr.onnx` strictly inside
+`<project_root>/models_cache/huggingface/hub/`, skips leading/trailing silence windows
+(`chunk_active_ratio >= 0.25`), and exports psychoacoustic bottom-20% tail (`scoreq_p20`).
 """
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List
 
 import numpy as np
 import onnxruntime as ort
 
+from .audio_io import chunk_active_ratio
 from .net_env import configure_local_model_cache
 
 SCOREQ_REPO_ID = "vkuzgn/SCOREQ"
@@ -26,7 +28,7 @@ class SCOREQMetric:
 
         model_path = hf_hub_download(repo_id=SCOREQ_REPO_ID, filename=SCOREQ_FILENAME)
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 4
+        opts.intra_op_num_threads = min(8, os.cpu_count() or 4)
         opts.inter_op_num_threads = 1
         self.session = ort.InferenceSession(
             model_path,
@@ -56,6 +58,7 @@ class SCOREQMetric:
             val = self._score_chunk(wav)
             return {
                 "scoreq_mos": round(val, 4),
+                "scoreq_p20": round(val, 4),
                 "scoreq_min": round(val, 4),
                 "_timeline": [{"start": 0.0, "end": round(len(wav) / sr, 2), "score": round(val, 4)}],
             }
@@ -68,7 +71,7 @@ class SCOREQMetric:
 
         for s in starts:
             chunk = wav[s : s + win]
-            if float(np.sqrt(np.mean(chunk ** 2) + 1e-12)) < 0.003:
+            if chunk_active_ratio(chunk, sr=sr) < 0.25:
                 continue
             val = self._score_chunk(chunk)
             scores.append(val)
@@ -79,12 +82,16 @@ class SCOREQMetric:
             })
 
         if not scores:
-            val = self._score_chunk(wav[:win])
+            best_s = max(starts, key=lambda s: float(np.mean(wav[s : s + win] ** 2)))
+            val = self._score_chunk(wav[best_s : best_s + win])
             scores = [val]
-            timeline = [{"start": 0.0, "end": round(min(len(wav), win) / sr, 2), "score": round(val, 4)}]
+            timeline = [{"start": round(best_s / sr, 2), "end": round((best_s + win) / sr, 2), "score": round(val, 4)}]
 
+        arr = np.sort(np.asarray(scores, dtype=np.float64))
+        tail_k = max(1, int(np.ceil(len(arr) * 0.20)))
         return {
-            "scoreq_mos": round(float(np.mean(scores)), 4),
-            "scoreq_min": round(float(np.min(scores)), 4),
+            "scoreq_mos": round(float(np.mean(arr)), 4),
+            "scoreq_p20": round(float(np.mean(arr[:tail_k])), 4),
+            "scoreq_min": round(float(arr[0]), 4),
             "_timeline": timeline,
         }

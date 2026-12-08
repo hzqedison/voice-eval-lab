@@ -9,6 +9,9 @@ from typing import Dict, List, Optional
 import numpy as np
 import soundfile as sf
 
+from .audio_io import chunk_active_ratio
+from .net_env import resolve_local_modelscope_dir
+
 
 def _l2_normalize(vec: np.ndarray) -> np.ndarray:
     v = np.asarray(vec, dtype=np.float64).reshape(-1)
@@ -27,8 +30,9 @@ class SpeakerCAMPP:
         from funasr import AutoModel
 
         self.device = device
+        local_dir = resolve_local_modelscope_dir("iic/speech_campplus_sv_zh-cn_16k-common", "campplus_cn_common.bin")
         self.model = AutoModel(
-            model="cam++",
+            model=local_dir or "cam++",
             device=device,
             disable_update=True,
             disable_pbar=True,
@@ -87,8 +91,7 @@ class SpeakerCAMPP:
                 starts = [starts[i] for i in idxs]
             for idx, st in enumerate(starts):
                 chunk = waveform_16k[st : st + win]
-                rms = float(np.sqrt(np.mean(chunk ** 2) + 1e-10))
-                if rms < 0.008:
+                if chunk_active_ratio(chunk, sr=sr) < 0.30:
                     continue
                 seg_path = os.path.join(tmpdir, f"seg_{idx}.wav")
                 sf.write(seg_path, chunk, sr, subtype="PCM_16")

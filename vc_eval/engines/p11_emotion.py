@@ -81,13 +81,25 @@ class Emotion2VecPlugin(BaseEnginePlugin):
 
         s_src = _scale_to_5(float(src_sim), 0.20, 0.92) if (src_sim is not None and not result.is_source) else None
         s_cons = _scale_to_5(float(cons), 0.45, 0.96) if cons is not None else None
+
+        # Mode-2 anti-monotone guard: a dead-flat robotic voice (f0_std < 1.0 semitone)
+        # should not receive a maxed-out emotion score solely for being consistently flat
+        f0_std = result.dsp.get("f0_dynamic_std_st")
+        if s_cons is not None and f0_std is not None and 0.0 < float(f0_std) < 1.0:
+            vitality = max(0.55, float(f0_std) / 1.0)
+            s_cons = float(np.clip(1.0 + (s_cons - 1.0) * vitality, 1.0, 5.0))
+
         if result.is_source:
             return {"emotion": round(s_cons, 4) if s_cons is not None else None}
         return {"emotion": _weighted_avg([(0.65, s_src), (0.35, s_cons)])}
 
     def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
         m = result.raw_metrics
+        out: List[str] = []
         src_sim = m.get("emotion_src_sim")
         if src_sim is not None and not result.is_source and float(src_sim) < 0.45:
-            return [f"情绪表达偏平/偏离原声 (emotion2vec 相似度={float(src_sim):.3f})"]
-        return []
+            out.append(f"情绪表达偏平/偏离原声 (emotion2vec 相似度={float(src_sim):.3f})")
+        f0_std = result.dsp.get("f0_dynamic_std_st")
+        if f0_std is not None and 0.0 < float(f0_std) < 1.0:
+            out.append(f"语调过于平直/疑似机械棒读 (基频动态仅 {float(f0_std):.2f} 半音)")
+        return out

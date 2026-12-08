@@ -18,20 +18,31 @@ DIM_COLS = [
     ("naturalness", "dim_naturalness", "自然度与听感"),
     ("acoustic", "dim_acoustic", "声学重建与抗噪"),
     ("intelligibility", "dim_intelligibility", "清晰度与不吞字"),
-    ("stability", "dim_stability", "稳定/去原声/韵律"),
+    ("stability", "dim_stability", "稳定·去原声·情感"),
 ]
 
-ENGINE_COLS = [
-    ("utmos", "eng_utmos", "UTMOSv2"),
-    ("nisqa_tts", "eng_nisqa_tts", "NISQA-TTS"),
-    ("audiobox", "eng_audiobox", "Meta Audiobox"),
-    ("nisqa", "eng_nisqa", "NISQA v2"),
-    ("dnsmos", "eng_dnsmos", "微软 DNSMOS"),
-    ("squim", "eng_squim", "TorchAudio SQUIM"),
-    ("asr", "eng_asr", "FunASR CER"),
-    ("campp", "eng_campp", "FunASR CAM++"),
-    ("prosody", "eng_prosody", "F0/能量韵律"),
-]
+
+def _get_engine_cols() -> List[Tuple[str, str, str]]:
+    """Dynamically build engine columns from all registered plugins under `vc_eval/engines/`."""
+    try:
+        from vc_eval.engines import get_score_columns
+
+        return [(c.key, f"eng_{c.key}", c.header) for c in get_score_columns()]
+    except Exception:
+        return [
+            ("utmos", "eng_utmos", "UTMOSv2"),
+            ("nisqa_tts", "eng_nisqa_tts", "NISQA-TTS"),
+            ("audiobox", "eng_audiobox", "Meta Audiobox"),
+            ("scoreq", "eng_scoreq", "SCOREQ"),
+            ("nisqa", "eng_nisqa", "NISQA v2"),
+            ("dnsmos", "eng_dnsmos", "DNSMOS"),
+            ("squim", "eng_squim", "SQUIM"),
+            ("asr", "eng_asr", "中文ASR"),
+            ("whisper", "eng_whisper", "多语ASR"),
+            ("campp", "eng_campp", "CAM++"),
+            ("prosody", "eng_prosody", "F0韵律"),
+            ("emotion", "eng_emotion", "情感保真"),
+        ]
 
 
 def _alignment(scores_diff: np.ndarray, y: np.ndarray, margin: float = 0.03) -> float:
@@ -55,9 +66,10 @@ def fit_weights_from_votes(
             lookup[str(Path(str(rec["path"])).resolve())] = rec
             lookup[Path(str(rec["path"])).name] = rec
 
+    engine_cols = _get_engine_cols()
     X_diffs: List[List[float]] = []
     ys: List[int] = []
-    eng_diffs: Dict[str, List[float]] = {k: [] for k, _, _ in ENGINE_COLS}
+    eng_diffs: Dict[str, List[float]] = {k: [] for k, _, _ in engine_cols}
 
     for sa, sb, winner in votes:
         ra = lookup.get(sa) or lookup.get(Path(sa).name)
@@ -72,7 +84,7 @@ def fit_weights_from_votes(
             - float(rb.get(col) if rb.get(col) is not None and not pd.isna(rb.get(col)) else 3.0)
             for _, col, _ in DIM_COLS
         ])
-        for k, col, _ in ENGINE_COLS:
+        for k, col, _ in engine_cols:
             va, vb = ra.get(col), rb.get(col)
             if va is not None and vb is not None and not pd.isna(va) and not pd.isna(vb):
                 eng_diffs[k].append(float(va) - float(vb))
@@ -91,7 +103,7 @@ def fit_weights_from_votes(
         dim_accs[label] = round(_alignment(X[:, idx], y, margin=0.02) * 100.0, 1)
 
     eng_accs = {}
-    for k, _, label in ENGINE_COLS:
+    for k, _, label in engine_cols:
         arr = np.array(eng_diffs[k], dtype=np.float64)
         mask = ~np.isnan(arr) & (y != 0)
         if np.any(mask):

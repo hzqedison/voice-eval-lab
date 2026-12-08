@@ -17,7 +17,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import soundfile as sf
 
-from .net_env import configure_local_model_cache
+from .audio_io import chunk_active_ratio
+from .net_env import configure_local_model_cache, resolve_local_modelscope_dir
 
 EMOTION_MODEL_ID = "iic/emotion2vec_plus_base"
 
@@ -37,12 +38,14 @@ class Emotion2VecMetric:
 
         # FunASR AutoModel accepts "cuda:0" / "cpu" (MPS falls back to cpu safely on macOS)
         dev = device if str(device).startswith("cuda") else "cpu"
+        local_dir = resolve_local_modelscope_dir(EMOTION_MODEL_ID, "model.pt")
         self.model = AutoModel(
-            model=EMOTION_MODEL_ID,
+            model=local_dir or EMOTION_MODEL_ID,
             hub="ms",
             device=dev,
             disable_update=True,
             disable_pbar=True,
+            disable_log=True,
         )
 
     def extract(self, wav16k_path: str) -> Dict[str, Any]:
@@ -90,10 +93,14 @@ class Emotion2VecMetric:
             return out
 
         sims: List[float] = []
+        starts = list(range(0, max(1, len(waveform_16k) - win + 1), hop))
+        if len(starts) > 12:
+            idxs = np.linspace(0, len(starts) - 1, 12, dtype=int)
+            starts = [starts[i] for i in idxs]
         with tempfile.TemporaryDirectory(prefix="vc_emo_seg_") as td:
-            for idx, s in enumerate(range(0, max(1, len(waveform_16k) - win + 1), hop)):
+            for idx, s in enumerate(starts):
                 seg = waveform_16k[s : s + win]
-                if float(np.sqrt(np.mean(seg ** 2) + 1e-12)) < 0.008:
+                if chunk_active_ratio(seg, sr=sr) < 0.30:
                     continue
                 seg_p = os.path.join(td, f"seg_{idx}.wav")
                 sf.write(seg_p, seg, sr, subtype="PCM_16")

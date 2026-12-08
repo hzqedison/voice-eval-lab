@@ -71,6 +71,28 @@ def get_nisqa_weight_path(filename: str = "nisqa.tar") -> Path:
     return legacy if legacy.exists() else primary
 
 
+def resolve_local_modelscope_dir(repo_id: str, weight_file: str) -> str | None:
+    """Return local cached ModelScope snapshot dir inside `models_cache/` for 0-network instant load."""
+    configure_local_model_cache()
+    ms_models = MODELS_CACHE_DIR / "modelscope" / "models"
+    if not ms_models.exists():
+        return None
+    slug = repo_id.replace("/", "--")
+    candidates = [
+        ms_models / slug / "snapshots" / "master",
+        ms_models / repo_id,
+    ]
+    for base in candidates:
+        if base.is_dir() and (base / weight_file).is_file():
+            return str(base)
+    slug_dir = ms_models / slug / "snapshots"
+    if slug_dir.is_dir():
+        for snap in sorted(slug_dir.iterdir()):
+            if snap.is_dir() and (snap / weight_file).is_file():
+                return str(snap)
+    return None
+
+
 def _probe_url(url: str, timeout: float = 3.0) -> bool:
     try:
         req = urllib.request.Request(url, method="HEAD")

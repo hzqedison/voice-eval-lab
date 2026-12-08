@@ -7,6 +7,8 @@ from typing import Dict, List
 import numpy as np
 import torch
 
+from .audio_io import chunk_active_ratio
+
 
 class SQUIMMetric:
     def __init__(self, device: str = "cpu") -> None:
@@ -36,10 +38,11 @@ class SQUIMMetric:
                 starts = [starts[i] for i in idxs]
             for st in starts:
                 c = wav[st : st + win]
-                if float(np.sqrt(np.mean(c ** 2) + 1e-10)) >= 0.008:
+                if chunk_active_ratio(c, sr=sr) >= 0.25:
                     chunks.append(c)
             if not chunks:
-                chunks.append(wav[:win])
+                best_st = max(starts, key=lambda s: float(np.mean(wav[s : s + win] ** 2)))
+                chunks.append(wav[best_st : best_st + win])
 
         stois, pesqs, sisdrs = [], [], []
         with torch.no_grad():

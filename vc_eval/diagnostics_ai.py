@@ -22,13 +22,21 @@ def _fmt_sec(sec: float) -> str:
     return f"{int(s // 60):02d}:{s % 60:04.1f}"
 
 
-def compute_spectral_profile(wav_16k: np.ndarray) -> Dict[str, float]:
-    """Extract deterministic frequency-band energy ratios to diagnose muffled/tinny/noisy vocoders."""
+def compute_spectral_profile(
+    wav_16k: np.ndarray,
+    wav_orig: Optional[np.ndarray] = None,
+    orig_sr: int = 16000,
+) -> Dict[str, float]:
+    """Extract deterministic frequency-band energy, full-band effective bandwidth, and pitch vitality."""
     y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
     sr = 16000
     if len(y) < 512:
         return {}
-    S = np.abs(librosa.stft(y, n_fft=1024, hop_length=256)) ** 2
+    # Trim leading/trailing silence so spectral balance reflects active voice only
+    y_trim, _ = librosa.effects.trim(y, top_db=35.0)
+    y_active = y_trim if len(y_trim) >= 512 else y
+
+    S = np.abs(librosa.stft(y_active, n_fft=1024, hop_length=256)) ** 2
     freqs = librosa.fft_frequencies(sr=sr, n_fft=1024)
     total = float(np.sum(S) + 1e-12)
 
@@ -39,13 +47,47 @@ def compute_spectral_profile(wav_16k: np.ndarray) -> Dict[str, float]:
     flatness = float(np.mean(librosa.feature.spectral_flatness(S=np.sqrt(S))))
     rolloff85 = float(np.mean(librosa.feature.spectral_rolloff(S=np.sqrt(S), sr=sr, roll_percent=0.85)))
 
+    # Full-band effective bandwidth (exposes upsampled muffled narrowband audio inside 48kHz files)
+    bw98_hz = 0.0
+    air_pct = 0.0
+    if wav_orig is not None and orig_sr >= 16000 and len(wav_orig) >= 2048:
+        yo = np.asarray(wav_orig, dtype=np.float32).reshape(-1)
+        yo_trim, _ = librosa.effects.trim(yo, top_db=35.0)
+        yo_act = yo_trim if len(yo_trim) >= 2048 else yo
+        n_fft_fb = 2048 if orig_sr >= 24000 else 1024
+        S_fb = np.abs(librosa.stft(yo_act, n_fft=n_fft_fb, hop_length=n_fft_fb // 4)) ** 2
+        f_fb = librosa.fft_frequencies(sr=orig_sr, n_fft=n_fft_fb)
+        pf = np.mean(S_fb, axis=1)
+        cum = np.cumsum(pf) / (float(np.sum(pf)) + 1e-12)
+        idx98 = int(min(len(f_fb) - 1, np.searchsorted(cum, 0.98)))
+        bw98_hz = float(f_fb[idx98])
+        if orig_sr >= 24000:
+            air_pct = float(np.sum(pf[(f_fb >= 7500) & (f_fb <= 16000)]) / (float(np.sum(pf)) + 1e-12) * 100.0)
+    else:
+        pf = np.mean(S, axis=1)
+        cum = np.cumsum(pf) / (float(np.sum(pf)) + 1e-12)
+        bw98_hz = float(freqs[int(min(len(freqs) - 1, np.searchsorted(cum, 0.98)))])
+
+    # Pitch expressiveness vitality (standard deviation in semitones on voiced speech frames)
+    f0_std_st = 0.0
+    if len(y_active) >= 2048:
+        f0 = librosa.yin(y_active, fmin=60.0, fmax=500.0, sr=sr, frame_length=1024, hop_length=320)
+        rms = librosa.feature.rms(y=y_active, frame_length=1024, hop_length=320)[0]
+        n = min(len(f0), len(rms))
+        voiced = (rms[:n] > max(float(np.percentile(rms[:n], 25)), 0.01)) & (f0[:n] > 65.0) & (f0[:n] < 480.0)
+        if int(np.sum(voiced)) >= 8:
+            f0_std_st = float(np.std(12.0 * np.log2(f0[:n][voiced] / 100.0)))
+
     return {
         "band_low_60_300_pct": round(low_r * 100.0, 2),
         "band_mid_300_3k_pct": round(mid_r * 100.0, 2),
         "band_high_3k_7k5_pct": round(high_r * 100.0, 2),
+        "band_air_7k5_16k_pct": round(air_pct, 2),
+        "effective_bw98_hz": round(bw98_hz, 0),
         "spectral_centroid_hz": round(centroid, 1),
         "spectral_rolloff85_hz": round(rolloff85, 1),
         "spectral_flatness": round(flatness, 5),
+        "f0_dynamic_std_st": round(f0_std_st, 2),
     }
 
 
@@ -66,6 +108,22 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
                     "value": round(pt["score"], 3),
                     "delta_vs_mean": round(drop, 3),
                     "hint": "该时间段可能存在电音、咬字失真、抽气杂音或声码器伪影",
+                })
+
+    sq_tl = result.timelines.get("scoreq") or []
+    if len(sq_tl) >= 2:
+        mean_sq = float(np.mean([p["score"] for p in sq_tl]))
+        for pt in sq_tl:
+            drop = pt["score"] - mean_sq
+            if pt["score"] < 2.4 or drop <= -0.45:
+                anomalies.append({
+                    "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
+                    "start_sec": pt["start"],
+                    "end_sec": pt["end"],
+                    "type": "泛化音质低谷 (SCOREQ)",
+                    "value": round(pt["score"], 3),
+                    "delta_vs_mean": round(drop, 3),
+                    "hint": "对比学习音质模型检出显著失真段落，建议跳秒复听核查声码器/伪影",
                 })
 
     spk_tl = result.timelines.get("timbre") or []
@@ -219,10 +277,10 @@ def build_ai_debug_markdown(
         lines.append(f"- **底层原始指标**：`{json.dumps(s['raw_objective_metrics'], ensure_ascii=False)}`")
         dsp = s["dsp_and_spectral"]
         lines.append(
-            f"- **频段能量与声学**：时长 `{dsp.get('duration_sec')}s` | RMS `{dsp.get('rms_db')} dBFS` | "
-            f"底噪 `{dsp.get('noise_floor_db')} dBFS` | 低频(60-300Hz) `{dsp.get('band_low_60_300_pct')}%` | "
-            f"中频(300-3kHz) `{dsp.get('band_mid_300_3k_pct')}%` | 高频(3k-7.5kHz) `{dsp.get('band_high_3k_7k5_pct')}%` | "
-            f"频谱质心 `{dsp.get('spectral_centroid_hz')} Hz`"
+            f"- **频段能量与声学**：时长 `{dsp.get('duration_sec')}s` | 有效人声响度 `{dsp.get('active_rms_db', dsp.get('rms_db'))} dBFS` | "
+            f"底噪 `{dsp.get('noise_floor_db')} dBFS` | 有效带宽(98%) `{dsp.get('effective_bw98_hz', 'N/A')} Hz` | "
+            f"低/中/高频 `{dsp.get('band_low_60_300_pct')}% / {dsp.get('band_mid_300_3k_pct')}% / {dsp.get('band_high_3k_7k5_pct')}%` | "
+            f"空气感(7.5-16k) `{dsp.get('band_air_7k5_16k_pct', 0)}%` | 语调动态 `{dsp.get('f0_dynamic_std_st', 'N/A')} 半音`"
         )
         if s["asr_transcription"]:
             lines.append(f"- **ASR 转写**：`{s['asr_transcription']}`")

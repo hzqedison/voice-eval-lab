@@ -116,6 +116,9 @@ def compute_scores(
         diags.extend(result.dsp["edge_flags"])
     if result.dsp.get("clip_pct", 0.0) > 0.1:
         diags.append(f"存在削波爆音风险 (Clipping {result.dsp['clip_pct']:.2f}%)")
+    bw98 = result.dsp.get("effective_bw98_hz")
+    if bw98 is not None and 0 < float(bw98) < 4200.0:
+        diags.append(f"高频带宽偏窄/易发闷 (98% 能量截止 {float(bw98):.0f} Hz)")
 
     for plugin in plugins:
         col_vals = plugin.normalize_scores(result, cfg)
@@ -234,6 +237,13 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
         if dim_diffs and dim_diffs[-1][0] < -0.05:
             d, lbl, va, vb = dim_diffs[-1]
             bullets.append(f"相对短板：【{lbl}】略低于 {second.name} {d:.3f} 分（{va:.2f} vs {vb:.2f}）。")
+
+        rms_a = best.dsp.get("active_rms_db")
+        rms_b = second.dsp.get("active_rms_db")
+        if rms_a is not None and rms_b is not None and abs(float(rms_a) - float(rms_b)) >= 5.0:
+            bullets.append(
+                f"响度差异提醒：{best.name}({rms_a:.1f} dBFS) 与 {second.name}({rms_b:.1f} dBFS) 响度差超过 5 dB，建议开启底部【等响度试听】做盲听复核。"
+            )
     else:
         headline = f"单样本评测：{best.name} 综合得分 {best.total_score:.3f} / 5.0"
 

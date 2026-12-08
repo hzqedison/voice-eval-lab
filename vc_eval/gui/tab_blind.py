@@ -37,11 +37,12 @@ class BlindCalibrationTab(QWidget):
     play_requested = Signal(str, str)
     weights_calibrated = Signal(dict)
 
-    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, parent=None) -> None:
+    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None) -> None:
         super().__init__(parent)
         self.cfg = cfg
         self.get_compare_items_fn = get_compare_items_fn
         self.get_engines_fn = get_engines_fn
+        self.get_language_fn = get_language_fn or (lambda: "zh")
 
         # Each trial: {left_path, left_name, right_path, right_name, vote: None|'A'|'B'|'TIE'}
         self.trials: List[dict] = []
@@ -158,7 +159,7 @@ class BlindCalibrationTab(QWidget):
         # Reveal & Calibrate Action Row
         act = QHBoxLayout()
         act.setSpacing(10)
-        self.btn_reveal = QPushButton("揭晓结果并校准 8 引擎权重")
+        self.btn_reveal = QPushButton("揭晓结果并校准多引擎权重")
         self.btn_reveal.setObjectName("SuccessBtn")
         self.btn_reveal.setFixedHeight(36)
         self.btn_reveal.setEnabled(False)
@@ -192,10 +193,11 @@ class BlindCalibrationTab(QWidget):
 
         self.txt_cal = QTextBrowser()
         self.txt_cal.setHtml(
-            "<p style='color:#5F6368;line-height:1.7;'>完成盲听投票后点击 <b>揭晓结果并校准 8 引擎权重</b>，此处展示：<br>"
+            "<p style='color:#5F6368;line-height:1.7;'>完成盲听投票后点击 <b>揭晓结果并校准多引擎权重</b>，此处展示：<br>"
             "1. 真实产品的人工盲听胜率<br>"
-            "2. <b>8 个开源引擎各自与人工双盲的一致率排行</b><br>"
-            "3. 自动拟合的最优 4 组权重建议</p>"
+            "2. <b>全部已启用开源引擎各自与人工双盲的一致率排行</b><br>"
+            "3. 自动拟合的最优 4 组权重建议<br>"
+            "<span style='font-size:11.5px;color:#1A73E8;'>提示：建议开启底部【等响度试听】避免音量差异干扰盲听判断。</span></p>"
         )
 
         bot.addWidget(self.tbl_trials, 1)
@@ -335,11 +337,15 @@ class BlindCalibrationTab(QWidget):
         self.progress.setValue(5)
         self.txt_cal.setHtml("<p style='color:#1A73E8;'>正在补跑缺失音频的客观 8 引擎指标，完成后立即计算与人工双盲的一致率...</p>")
 
+        lang = self.get_language_fn()
+        run_cfg = copy.deepcopy(self.cfg)
+        run_cfg.setdefault("runtime", {})["language"] = lang
         self.worker = EvalWorker(
-            copy.deepcopy(self.cfg),
+            run_cfg,
             items,
             selected_engines=self.get_engines_fn(),
             include_source_baseline=False,
+            language=lang,
             parent=self,
         )
         self.worker.progress.connect(lambda p, m: self.progress.setValue(p))

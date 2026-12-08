@@ -1,5 +1,6 @@
-# PyTorch GPU (CUDA 12.4) 安装命令:
-# pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cu124
+# PyTorch 安装命令:
+# Windows NVIDIA GPU (CUDA 12.4): pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cu124
+# macOS (Apple Silicon MPS / Intel) & CPU: pip install torch torchaudio torchvision
 numpy
 scipy
 librosa
@@ -15,6 +16,9 @@ tabulate
 onnxruntime
 jiwer
 requests
+Pillow
+huggingface_hub
+transformers
 funasr
 modelscope
 PySide6

@@ -55,5 +55,10 @@ class SCOREQPlugin(BaseEnginePlugin):
             del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
-        v = result.raw_metrics.get("scoreq_mos")
-        return {"scoreq": round(float(np.clip(float(v), 1.0, 5.0)), 4) if v is not None else None}
+        m = result.raw_metrics
+        v_mean = m.get("scoreq_mos")
+        if v_mean is None:
+            return {"scoreq": None}
+        v_p20 = m.get("scoreq_p20")
+        eff = (0.78 * float(v_mean) + 0.22 * float(v_p20)) if v_p20 is not None else float(v_mean)
+        return {"scoreq": round(float(np.clip(eff, 1.0, 5.0)), 4)}

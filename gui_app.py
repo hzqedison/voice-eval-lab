@@ -213,6 +213,7 @@ class VCEvalMainWindow(QMainWindow):
             self.cfg,
             get_compare_items_fn=self.tab_compare.get_loaded_vc_items,
             get_engines_fn=self.tab_compare.get_selected_engines,
+            get_language_fn=self.tab_compare.get_language,
         )
         self.tab_history = HistoryTab()
         self.tab_env = EnvModelsTab(self.cfg)
@@ -230,8 +231,10 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_compare.seek_play_requested.connect(self.player_bar.play_file)
         self.tab_blind.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
         self.tab_compare.results_updated.connect(self.tab_blind.cache_eval_results)
+        self.tab_compare.results_updated.connect(self._cache_player_loudness)
         self.tab_compare.history_saved.connect(self.tab_history.refresh)
         self.tab_batch.results_updated.connect(self.tab_blind.cache_eval_results)
+        self.tab_batch.results_updated.connect(self._cache_player_loudness)
         self.tab_blind.weights_calibrated.connect(self.tab_compare.apply_external_weights)
         self.tab_env.models_changed.connect(self._refresh_model_pill)
 
@@ -253,6 +256,12 @@ class VCEvalMainWindow(QMainWindow):
                     "border-bottom: 2.5px solid transparent; border-radius: 0px; padding: 0 14px; font-weight: 500; }"
                     "QPushButton:hover { color: #202124; background: #F1F3F4; }"
                 )
+
+    def _cache_player_loudness(self, results: list) -> None:
+        for r in results:
+            rms_db = (r.dsp or {}).get("active_rms_db")
+            if rms_db is not None and r.path:
+                self.player_bar.register_loudness(r.path, float(rms_db))
 
     def _refresh_model_pill(self) -> None:
         items = inspect_models_status()
