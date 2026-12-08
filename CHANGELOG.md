@@ -8,6 +8,18 @@
 
 ---
 
+## [v0.28.0] - 2026-12-08
+
+### Full 4-Language Localization (`en` / `zh` / `ja` / `ko`) & Anti-Clipping Responsive Layout Overhaul
+- **Zero-Leak 4-Language Parity (`vc_eval/i18n.py`, `vc_eval/gui/guides.py`, all 6 GUI tabs & `scoring.py`)**:
+  - Backfilled all 129 missing Japanese & Korean translation keys and localized every previously hardcoded Chinese string across **Batch Benchmark**, **Double-Blind Calibration**, **Evaluation History**, **Test Wizard (Steps 1–4)**, **Model Cache**, **Compare / Diagnostics / A-B Matrix**, and **Metrics Guide Dialog** (`565` matching keys across `en`/`zh`/`ja`/`ko`).
+  - Added localized engine descriptions/headers for all 15 engines + 16 score columns (`tr_engine_meta`, `tr_score_col`), localized 6-workspace hover guides (`_JA_GUIDES`, `_KO_GUIDES`), and localized canonical acoustic/AI diagnostic alerts at display time (`localize_diagnostics()`).
+- **Zero-Clipping Responsive Cross-Language Layout (`widgets.py`, `tab_compare.py`, `tab_batch.py`, `tab_blind.py`, `tab_history.py`, `tab_env.py`, `tab_wizard.py`)**:
+  - Split crowded sidebar controls (`MultiAudioDropList` 2-row header, compact drop card buttons), expanded `tbl_rank` / `tbl_dirs` / `tbl_history` / `tbl_prompts` fixed column widths so English, Japanese, Korean, and Chinese headers fit cleanly without truncation.
+  - Replaced cramped single-row Weight Tuning preset buttons with a balanced 2×2 grid, stacked the Insights header cleanly, enabled word-wrapping on long banners, and dynamically prioritized language-appropriate Matplotlib font stacks (`Malgun Gothic` for Korean, `Yu Gothic`/`Meiryo` for Japanese).
+
+---
+
 ## [v0.27.0] - 2026-12-08
 
 ### Modern Material 3 `QComboBox` Styling Across Windows & macOS

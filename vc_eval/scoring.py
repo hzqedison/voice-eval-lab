@@ -325,30 +325,37 @@ def recompute_all(
 
 
 def compare_pair(a: SampleEvalResult, b: SampleEvalResult, cfg: dict) -> List[Dict[str, Any]]:
+    from .i18n import tr
+
     pw = cfg.get("pairwise", {})
     dim_margin = float(pw.get("dimension_tie_margin", 0.05))
     tot_margin = float(pw.get("total_tie_margin", 0.04))
 
     rows: List[Dict[str, Any]] = []
-    for k, label, _ in GROUP_META:
+    for k, _, _ in GROUP_META:
+        label = tr(f"grp.{k}")
         va = a.dim_scores.get(k)
         vb = b.dim_scores.get(k)
         if va is None or vb is None:
-            rows.append({"dim": label, "a": va, "b": vb, "diff": None, "winner": "无数据"})
+            rows.append({"dim": label, "a": va, "b": vb, "diff": None, "winner": tr("ab.no_data"), "is_win": False})
             continue
         diff = round(va - vb, 4)
         if abs(diff) <= dim_margin:
-            win = "平手"
+            win = tr("ab.tie")
+            is_win = False
         else:
-            win = f"{a.name} 胜" if diff > 0 else f"{b.name} 胜"
-        rows.append({"dim": label, "a": va, "b": vb, "diff": diff, "winner": win})
+            win = tr("ab.win", name=a.name if diff > 0 else b.name)
+            is_win = True
+        rows.append({"dim": label, "a": va, "b": vb, "diff": diff, "winner": win, "is_win": is_win})
 
     dtot = round(a.total_score - b.total_score, 4)
     if abs(dtot) <= tot_margin:
-        wtot = "综合平手"
+        wtot = tr("ab.tot_tie")
+        tot_win = False
     else:
-        wtot = f"{a.name} 胜出" if dtot > 0 else f"{b.name} 胜出"
-    rows.append({"dim": "综合加权总分", "a": a.total_score, "b": b.total_score, "diff": dtot, "winner": wtot})
+        wtot = tr("ab.tot_win", name=a.name if dtot > 0 else b.name)
+        tot_win = True
+    rows.append({"dim": tr("ab.total_dim"), "a": a.total_score, "b": b.total_score, "diff": dtot, "winner": wtot, "is_win": tot_win})
     return rows
 
 
@@ -414,12 +421,13 @@ def build_actionable_recommendations(
     ):
         parts = []
         if emo_lbl:
-            parts.append(f"情感={emo_lbl}")
+            emo_show = emo_lbl.split("/", 1)[1] if (not is_zh and "/" in emo_lbl) else emo_lbl
+            parts.append(f"情感={emo_show}" if is_zh else f"Emotion={emo_show}")
         if emo_sim is not None:
-            parts.append(f"原声情感相似度 {float(emo_sim):.3f}")
+            parts.append(f"原声情感相似度 {float(emo_sim):.3f}" if is_zh else f"Source Emotion Sim {float(emo_sim):.3f}")
         if f0_corr is not None:
-            parts.append(f"F0 韵律相关 {float(f0_corr):.3f}")
-        ev = "，".join(parts)
+            parts.append(f"F0 韵律相关 {float(f0_corr):.3f}" if is_zh else f"F0 Prosody Corr {float(f0_corr):.3f}")
+        ev = ("，" if is_zh else ", ").join(parts)
         if is_zh:
             title_f0 = (
                 "修复 F0 语调跑偏与口音/情绪失真"
@@ -717,7 +725,11 @@ def build_actionable_recommendations(
             "severity": "strength",
             "tag": "表现均衡" if is_zh else "BALANCED",
             "title": "各项客观与声学指标健康均衡" if is_zh else "Balanced Acoustic & Perceptual Health",
-            "evidence": f"总分 {target.total_score:.3f} · MidHNR {float(mid_hnr or 0):+.1f} dB",
+            "evidence": (
+                f"总分 {target.total_score:.3f} · MidHNR {float(mid_hnr or 0):+.1f} dB"
+                if is_zh
+                else f"Total {target.total_score:.3f} · MidHNR {float(mid_hnr or 0):+.1f} dB"
+            ),
             "action": "可结合盲测听感微调权重或做细节打磨。" if is_zh else "Fine-tune with double-blind human weights as needed.",
         })
     return recs

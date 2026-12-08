@@ -48,7 +48,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
                 [
                     ("4 组加权比例", "固定 30% / 30% / 20% / 20%", "<b>实时更新</b>为拟合权重（单项限定 5%–55%）"),
                     ("综合总分与排名", "按通用默认比重汇总", "<b>瞬间无重跑重算</b>总分、S/A/B/C 与排名"),
-                    ("13 引擎 / 4 维度单科分", "客观测量值", "<span style='color:#137333;'><b>完全不变</b></span>，绝不篡改客观测量分"),
+                    ("15 引擎 / 4 维度单科分", "客观测量值", "<span style='color:#137333;'><b>完全不变</b></span>，绝不篡改客观测量分"),
                     ("默认 config.yaml", "基准默认值", "<span style='color:#137333;'><b>不覆盖</b></span>，仅存 config_calibrated.yaml；权重调优页可一键恢复"),
                 ],
             )
@@ -141,7 +141,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
     },
     "models": {
         "title": "模型缓存 & 离线迁移 · 使用说明与效果对照",
-        "subtitle": "查看 13 个引擎本地缓存、切换国内镜像加速与团队一键打包分发",
+        "subtitle": "查看 15 个引擎本地缓存、切换国内镜像加速与团队一键打包分发",
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>集中管理本机所有开源模型权重，默认锁版本保证 <code>0.0000</code> 确定性复现与断网本地秒跑。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 常用操作：</b></p>"
@@ -179,7 +179,7 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
                 [
                     ("4-Group Weight Mix", "Fixed 30% / 30% / 20% / 20%", "<b>Live-updated</b> fitted percentages (5%–55% bounds)"),
                     ("Composite Score & Rank", "Scored with default weights", "<b>Instant zero-rerun recompute</b> of totals & S/A/B/C ranks"),
-                    ("13 Engines & 4 Group Scores", "Raw model measurements", "<span style='color:#137333;'><b>Unchanged</b></span> — objective sub-scores stay untouched"),
+                    ("15 Engines & 4 Group Scores", "Raw model measurements", "<span style='color:#137333;'><b>Unchanged</b></span> — objective sub-scores stay untouched"),
                     ("Default config.yaml", "Factory baseline", "<span style='color:#137333;'><b>Not overwritten</b></span> (saved to config_calibrated.yaml; 1-click Reset)"),
                 ],
             )
@@ -259,7 +259,7 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
         "title": "Model Cache & Offline Pack · Quick Guide",
         "subtitle": "Manage local model weights, mirror speed selection & zero-download team sync",
         "html": (
-            "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Keep all 13 models locally cached & version-pinned for offline zero-drift reproducibility.</p>"
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Keep all 15 models locally cached & version-pinned for offline zero-drift reproducibility.</p>"
             + _table(
                 ("State", "Startup & Eval Behavior", "Network Needed"),
                 [
@@ -272,8 +272,156 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
 }
 
 
+_JA_GUIDES: Dict[str, Dict[str, str]] = {
+    "blind": {
+        "title": "ブラインド校正 · 使い方と前後比較",
+        "subtitle": "ファイル名を隠して聴感投票し、人の耳に最も合う 4 軸重みを推定",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 目的：</b>ファイル名を伏せた A/B 比較により、あなたの聴感と各オープンソースモデルの一致率と最適重みを算出します。</p>"
+            + _table(
+                ("項目", "適用前（初期値）", "【校正重みを適用】後"),
+                [
+                    ("4 軸の重み比率", "固定 30% / 30% / 20% / 20%", "聴感にフィットした比率（5%–55%）へ更新"),
+                    ("総合点・順位", "既定比率で集計", "<b>再推論なし</b>で即座にスコア・順位を再計算"),
+                    ("15 エンジン素点・config.yaml", "測定値 / 基準値", "<span style='color:#137333;'><b>変更なし</b></span>（config_calibrated.yaml へ別保存）"),
+                ],
+            )
+        ),
+    },
+    "timeline": {
+        "title": "時系列グラフ & 1:1 波形同期 · 使い方",
+        "subtitle": "4 トラック同軸シーク + Tab キーで同位置を瞬時に比較",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 目的：</b>UTMOSv2・0.5秒明瞭度・CAM++ 音色安定性と <b>1:1 波形バー</b> を単一時間軸にロックします。</p>"
+            + _table(
+                ("機能", "発話起点揃え OFF", "発話起点揃え ON"),
+                [
+                    ("時間軸の原点", "ファイルの先頭 0.00s", "音声エネルギー相互相関で<b>発話開始を自動同期</b>"),
+                    ("評価スコア", "決定論的スコア", "<span style='color:#137333;'><b>不変</b></span>（表示・試聴の位置合わせのみ）"),
+                ],
+            )
+        ),
+    },
+    "weights": {
+        "title": "重み調整 & ブラインド連携 · 使い方",
+        "subtitle": "再計算 0 秒のスライダー調整・用途別プリセット・ブラインド自動推定",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 会話 30/30/20/20 vs 歌唱 35/25/10/30：</b>用途に最適化された出発点です。下のブラインドカードから 1 クリックで実聴校正もできます。</p>"
+            + _table(
+                ("操作", "反映範囲", "config.yaml 更新"),
+                [
+                    ("プリセット / スライダー", "現セッションの総合点と順位を即再計算", "しない"),
+                    ("ブラインド校正を適用", "フィット済みの重みを同期", "しない（config_calibrated.yaml 保存）"),
+                    ("デフォルトとして保存", "次回起動時も維持", "<b>する</b>"),
+                ],
+            )
+        ),
+    },
+    "batch": {
+        "title": "一括ベンチマーク · 使い方",
+        "subtitle": "複数製品フォルダを一括評価し Excel + AI 診断ログを出力",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 使い方：</b>各製品・バージョンのフォルダを複数ドロップするだけで平均ランキング表と詳細レポートを一括生成します（同名ステムで原音ペア対応）。</p>"
+            + _table(
+                ("比較", "比較評価タブ", "一括ベンチタブ"),
+                [
+                    ("対象規模", "2〜6 ファイルの精密診断・時系列解析", "<b>10〜100+ 文の大規模回帰テスト</b>"),
+                    ("出力", "レーダー + 時系列 + メル比較", "製品平均リーダーボード + Excel/MD一式"),
+                ],
+            )
+        ),
+    },
+    "history": {
+        "title": "履歴アーカイブ & バージョン差分 · 使い方",
+        "subtitle": "全実行結果を自動保存 · Ctrl で 2 件選択して回帰差分を即比較",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 使い方：</b>1 行クリックで詳細 JSON 閲覧、Ctrl で 2 行選んで【選択した 2 版を比較】を押すと全指標の Δ テーブルを生成します。</p>"
+        ),
+    },
+    "models": {
+        "title": "モデルキャッシュ & オフライン配布 · 使い方",
+        "subtitle": "15 エンジンのローカルキャッシュ・国内ミラー切替・オフライン配布パック",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 目的：</b>モデル重みをバージョン固定でローカル管理し、オフラインでも 0.0000 決定論的再現を保証します。<b>エクスポート</b>した zip を他 PC で<b>インポート</b>すれば即座に全モデル準備完了になります。</p>"
+        ),
+    },
+}
+
+_KO_GUIDES: Dict[str, Dict[str, str]] = {
+    "blind": {
+        "title": "블라인드 보정 · 사용법 및 전후 비교",
+        "subtitle": "파일명을 숨긴 청취 투표로 내 귀에 가장 잘 맞는 4축 가중치를 자동 피팅",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 목적:</b> 파일명을 숨긴 A/B 블라인드 비교로 각 오픈소스 엔진의 인간 청감 일치율과 최적 4축 비율을 산출합니다.</p>"
+            + _table(
+                ("항목", "적용 전 (기본값)", "[보정 가중치 적용] 후"),
+                [
+                    ("4축 가중치 비율", "고정 30% / 30% / 20% / 20%", "피팅된 비율(5%–55%)로 즉시 업데이트"),
+                    ("종합 점수 및 순위", "기본 가중치 합산", "<b>재실행 없이 0초</b>로 총점·순위 재계산"),
+                    ("15개 엔진 원점수·config.yaml", "객관 측정값 / 기본 설정", "<span style='color:#137333;'><b>변경 없음</b></span> (config_calibrated.yaml 에 별도 저장)"),
+                ],
+            )
+        ),
+    },
+    "timeline": {
+        "title": "시간축 곡선 & 1:1 파형 동기화 · 사용법",
+        "subtitle": "4개 트랙 동축 밀리초 탐색 + Tab 키 제자리 전환 비교",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 목적:</b> UTMOSv2·0.5초 명료도·CAM++ 음색 안정성·<b>1:1 파형 막대</b>를 단일 시간축에 고정합니다.</p>"
+            + _table(
+                ("항목", "발화 시작 정렬 OFF", "발화 시작 정렬 ON"),
+                [
+                    ("X축 시간 기준", "파일 절대 시작점(0.00s)", "음성 에너지 상호상관으로 <b>발화 시작 자동 정렬</b>"),
+                    ("평가 점수", "결정론적 점수", "<span style='color:#137333;'><b>불변</b></span> (시각·청취 정렬 전용)"),
+                ],
+            )
+        ),
+    },
+    "weights": {
+        "title": "가중치 조정 & 블라인드 연동 · 사용법",
+        "subtitle": "재추론 없는 실시간 순위 재계산 · 시나리오 프리셋 · 블라인드 보정 연결",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 대화 30/30/20/20 vs 가창 35/25/10/30:</b> 도메인별 권장 출발 비율입니다. 아래 블라인드 카드로 원클릭 청취 보정이 가능합니다.</p>"
+            + _table(
+                ("동작", "적용 범위", "config.yaml 저장"),
+                [
+                    ("프리셋 / 슬라이더", "현재 세션 총점·순위 즉시 반영", "안 함"),
+                    ("블라인드 보정 적용", "피팅 가중치 동기화", "안 함 (config_calibrated.yaml 저장)"),
+                    ("기본 가중치로 저장", "다음 실행에도 유지", "<b>함</b>"),
+                ],
+            )
+        ),
+    },
+    "batch": {
+        "title": "배치 벤치마크 · 사용법",
+        "subtitle": "다중 제품 폴더 일괄 회귀 테스트 및 Excel/AI 리포트 생성",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 사용법:</b> 제품/버전별 폴더를 여러 개 드롭하면 평균 순위표와 전체 리포트를 생성합니다 (동일 파일명 매칭 시 원본 분리/F0 지원).</p>"
+        ),
+    },
+    "history": {
+        "title": "기록 아카이브 & 버전 비교 · 사용법",
+        "subtitle": "모든 평가 자동 저장 · Ctrl 로 2개 선택해 점수 Δ 즉시 비교",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 사용법:</b> 행 1개 클릭 시 JSON 상세 확인, Ctrl 로 2개 선택 후 [선택한 2개 버전 비교]를 누르면 전 항목 차이표를 생성합니다.</p>"
+        ),
+    },
+    "models": {
+        "title": "모델 캐시 & 오프라인 팩 · 사용법",
+        "subtitle": "15개 엔진 로컬 캐시 관리 · 미러 전환 · 팀 오프라인 배포",
+        "html": (
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>① 목적:</b> 모든 모델 가중치를 버전 고정으로 관리해 오프라인에서도 0.0000 결정론적 재현성을 유지합니다.</p>"
+        ),
+    },
+}
+
+
 def get_feature_guide(key: str) -> Dict[str, str]:
     """Return localized rich guide metadata (`title`, `subtitle`, `html`) for a workspace feature."""
-    is_zh = get_ui_language() == "zh"
-    bank = _ZH_GUIDES if is_zh else _EN_GUIDES
+    lang = get_ui_language()
+    bank = (
+        _ZH_GUIDES
+        if lang == "zh"
+        else (_JA_GUIDES if lang == "ja" else (_KO_GUIDES if lang == "ko" else _EN_GUIDES))
+    )
     return dict(bank.get(key) or bank["blind"])

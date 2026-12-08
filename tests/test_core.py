@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.27.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.27.0")
+        # 1. Version 0.28.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.28.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.27.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.27.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.28.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.28.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -2650,6 +2650,141 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertEqual(win.player_bar.cmb_device.objectName(), "PlayerDeviceCombo")
         self.assertGreaterEqual(win.player_bar.cmb_device.width(), 172)
         win.close()
+
+    def test_v0280_full_multilingual_i18n_and_zero_clipping(self) -> None:
+        """v0.28.0: 100% 4-language parity (en/zh/ja/ko), localized diagnostics/guides, and zero UI clipping."""
+        import copy
+        import re
+
+        from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QPushButton, QTableWidget, QWidget
+
+        import gui_app as gui_mod
+        from vc_eval.engines import get_all_plugins, get_score_columns
+        from vc_eval.gui.guides import get_feature_guide
+        from vc_eval.gui.styles import apply_app_theme
+        from vc_eval.i18n import (
+            TRANSLATIONS,
+            get_ui_language,
+            localize_diagnostic,
+            set_ui_language,
+            tr_engine_meta,
+            tr_score_col,
+        )
+
+        base_keys = set(TRANSLATIONS["en"])
+        for lang in ("zh", "ja", "ko"):
+            self.assertEqual(set(TRANSLATIONS[lang]), base_keys, f"i18n key parity mismatch in {lang}")
+
+        cjk_re = re.compile(r"[\u4e00-\u9fff]")
+        prev_ui = get_ui_language()
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app)
+
+        try:
+            for lang in ("en", "ja", "ko", "zh"):
+                set_ui_language(lang)
+                for feat in ("blind", "timeline", "weights", "batch", "history", "models"):
+                    g = get_feature_guide(feat)
+                    self.assertTrue(g.get("title") and g.get("html"))
+                for p in get_all_plugins():
+                    nm, bg, src = tr_engine_meta(p.spec.key, p.spec.name, p.spec.language_badge, p.spec.source_label)
+                    self.assertTrue(nm and bg and src)
+                    if lang == "en":
+                        self.assertFalse(cjk_re.search(nm + bg + src), f"CJK in EN engine meta {p.spec.key}")
+                for col in get_score_columns():
+                    hdr, tip = tr_score_col(col.key, col.header, col.tooltip)
+                    self.assertTrue(hdr and tip)
+                    if lang == "en":
+                        self.assertFalse(cjk_re.search(hdr + tip), f"CJK in EN score col {col.key}")
+
+            set_ui_language("en")
+            for zh_diag in (
+                "高频有效带宽偏窄 (3680 Hz < 4.2 kHz)",
+                "高频带宽偏窄/易发闷 (98% 能量截止 3680 Hz)",
+                "存在削波爆音风险 (Clipping 1.25%)",
+                "人声中高频谐波发糊/带痰感 (0.7–3.5kHz 谐噪比 -0.8 dB，最差20% -6.2 dB，请到【秒级排障曲线】点红叉跳听)",
+                "句首前 0.35s 存在底噪/唇齿杂音峰值 (-41.0 dBFS)",
+                "句尾后 0.42s 存在按键/环境杂音峰值 (-39.5 dBFS)",
+                "检测到较明显的 AI 合成/声码器伪影痕迹 (真人拟真度=34.0%)",
+                "歌声存在明显跑调偏移 (RMSE 1.85 半音 · ±50音分命中 52.0%)",
+                "峰值逼近 0 dBFS 硬限幅临界，易产生毛刺与削波听感",
+            ):
+                en_diag = localize_diagnostic(zh_diag)
+                self.assertNotEqual(en_diag, zh_diag)
+                self.assertFalse(cjk_re.search(en_diag), f"Untranslated CJK in diag: {en_diag}")
+
+            for lang in ("en", "ja", "ko", "zh"):
+                set_ui_language(lang)
+                cfg = copy.deepcopy(self.cfg)
+                cfg.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg, initial_page=0)
+                win.resize(1340, 820)
+                win.show()
+                app.processEvents()
+
+                dev_combos = {
+                    win.player_bar.cmb_device,
+                    win.tab_wizard.cmb_rec_mic,
+                    win.tab_wizard.cmb_play_dev,
+                    win.tab_wizard.cmb_rec_dev,
+                    win.tab_wizard.cmb_web_lang,
+                    win.cmb_ui_lang,
+                }
+                ls = win.tab_compare._left_scroll
+                self.assertLessEqual(
+                    ls.widget().sizeHint().width(),
+                    ls.viewport().width() + 4,
+                    f"Sidebar overflow in lang={lang}",
+                )
+
+                for p in range(6):
+                    win._switch_page(p)
+                    app.processEvents()
+                    page = win.stack.currentWidget()
+                    containers = []
+                    if p == 0:
+                        for st in range(win.tab_compare.res_tabs.count()):
+                            win.tab_compare.res_tabs.setCurrentIndex(st)
+                            app.processEvents()
+                            containers.append(page)
+                    elif p == 5:
+                        for st in range(win.tab_wizard.step_stack.count()):
+                            win.tab_wizard._goto_step(st)
+                            app.processEvents()
+                            containers.append(page)
+                    else:
+                        containers.append(page)
+
+                    for root_w in containers:
+                        for w in root_w.findChildren(QWidget):
+                            if not w.isVisible():
+                                continue
+                            if lang == "en" and isinstance(w, (QPushButton, QLabel, QCheckBox)):
+                                txt = (w.text() or "").strip()
+                                if txt:
+                                    self.assertFalse(cjk_re.search(txt), f"CJK leak in EN ({p}): {txt}")
+                            if isinstance(w, QPushButton):
+                                txt = (w.text() or "").strip()
+                                if txt and "\n" not in txt:
+                                    need = w.fontMetrics().horizontalAdvance(txt.replace("&&", "&")) + 8
+                                    self.assertLessEqual(need, w.width() + 2, f"Clipped button in {lang}: {txt}")
+                            elif lang == "en" and isinstance(w, QComboBox) and w not in dev_combos:
+                                self.assertFalse(cjk_re.search(w.currentText() or ""))
+                            elif isinstance(w, QTableWidget):
+                                for c in range(w.columnCount()):
+                                    hi = w.horizontalHeaderItem(c)
+                                    if hi and hi.text():
+                                        if lang == "en":
+                                            self.assertFalse(cjk_re.search(hi.text()), f"CJK table hdr: {hi.text()}")
+                                        need = w.fontMetrics().horizontalAdvance(hi.text()) + 8
+                                        cw = w.columnWidth(c)
+                                        if cw > 0:
+                                            self.assertLessEqual(need, cw + 2, f"Clipped col in {lang}: {hi.text()}")
+
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

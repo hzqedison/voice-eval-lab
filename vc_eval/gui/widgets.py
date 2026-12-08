@@ -39,16 +39,26 @@ from ..audio_player import PortAudioPlayer, compute_equal_loudness_gain, list_au
 from ..i18n import tr
 from .guides import get_feature_guide
 
-plt.rcParams["font.sans-serif"] = ["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "SimHei", "DejaVu Sans"]
+plt.rcParams["font.sans-serif"] = [
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Yu Gothic", "Meiryo", "Malgun Gothic", "SimHei", "DejaVu Sans",
+]
 plt.rcParams["axes.unicode_minus"] = False
 
 AUDIO_FILTER = (
-    "音视频文件 (*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.opus *.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v);;"
-    "音频文件 (*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.opus);;"
-    "视频文件 (*.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v);;"
-    "所有文件 (*.*)"
+    "Media Files (*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.opus *.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v);;"
+    "Audio Files (*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.opus);;"
+    "Video Files (*.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v);;"
+    "All Files (*.*)"
 )
-VIDEO_FILTER = "视频文件 (*.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v *.3gp *.wmv);;所有文件 (*.*)"
+VIDEO_FILTER = "Video Files (*.mp4 *.mov *.mkv *.webm *.avi *.flv *.ts *.m4v *.3gp *.wmv);;All Files (*.*)"
+
+
+def get_audio_filter() -> str:
+    return tr("drop.filter_media")
+
+
+def get_video_filter() -> str:
+    return tr("drop.filter_video")
 
 # Official Google Data Visualization palette
 GOOGLE_PALETTE = ["#1A73E8", "#1E8E3E", "#F9AB00", "#D93025", "#9334E6", "#00897B"]
@@ -502,7 +512,7 @@ class AudioPlayerBar(QFrame):
             playable_path = ensure_playable_audio_path(self._current_path)
         except Exception as exc:
             self._active_engine = "none"
-            err_msg = f"{self._current_label}: 无法解码音轨 ({exc})"
+            err_msg = tr("player.decode_err", label=self._current_label, err=exc)
             self.lbl_now.setText(err_msg)
             self.lbl_now.setStyleSheet("color: #C5221F; font-weight: 600;")
             self.playback_error.emit(err_msg)
@@ -702,14 +712,14 @@ class SingleAudioDropCard(QFrame):
         title_key: str = "drop.source_title",
         hint_key: str = "drop.source_hint",
         card_object_name: str = "SourceCard",
-        browse_title: str = "选择原声音频",
-        play_prefix: str = "原声",
+        browse_title: Optional[str] = None,
+        play_prefix: Optional[str] = None,
         loaded_color: str = "#B06000",
     ) -> None:
         super().__init__(parent)
         self._hint_key = hint_key
-        self._browse_title = browse_title
-        self._play_prefix = play_prefix
+        self._browse_title = browse_title or tr("drop.browse_src")
+        self._play_prefix = play_prefix or tr("drop.play_src_prefix")
         self._loaded_color = loaded_color
         self.setObjectName(card_object_name)
         self.setAcceptDrops(True)
@@ -720,7 +730,7 @@ class SingleAudioDropCard(QFrame):
         lay.setSpacing(4)
 
         top = QHBoxLayout()
-        top.setSpacing(6)
+        top.setSpacing(5)
         title = QLabel(tr(title_key))
         title.setStyleSheet("font-weight: 600; color: #202124;")
         self.btn_pick = QPushButton(tr("drop.choose"))
@@ -728,14 +738,14 @@ class SingleAudioDropCard(QFrame):
         self.btn_pick.clicked.connect(self._browse)
         self.btn_play = QPushButton(tr("drop.listen"))
         self.btn_play.setObjectName("MiniBtn")
-        self.btn_play.setMinimumWidth(38)
         self.btn_play.setEnabled(False)
         self.btn_play.clicked.connect(self._emit_play)
         self.btn_clear = QPushButton(tr("drop.clear"))
         self.btn_clear.setObjectName("MiniBtn")
-        self.btn_clear.setMinimumWidth(38)
         self.btn_clear.setEnabled(False)
         self.btn_clear.clicked.connect(self.clear)
+        for _sb in (self.btn_pick, self.btn_play, self.btn_clear):
+            _sb.setStyleSheet("padding: 3px 6px; font-size: 11.5px;")
 
         top.addWidget(title, 1)
         top.addWidget(self.btn_pick)
@@ -779,7 +789,7 @@ class SingleAudioDropCard(QFrame):
         self.changed.emit()
 
     def _browse(self) -> None:
-        fp, _ = QFileDialog.getOpenFileName(self, self._browse_title, "", AUDIO_FILTER)
+        fp, _ = QFileDialog.getOpenFileName(self, self._browse_title, "", get_audio_filter())
         if fp:
             self.set_file(fp)
 
@@ -825,39 +835,43 @@ class MultiAudioDropList(QFrame):
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(6)
 
-        hdr = QHBoxLayout()
-        hdr.setSpacing(4)
+        hdr1 = QHBoxLayout()
+        hdr1.setSpacing(5)
         self.lbl_title = QLabel(tr("drop.target_title", n=0))
         self.lbl_title.setStyleSheet("font-weight: 600; color: #202124;")
-        self.btn_extract_vid = QPushButton(tr("drop.extract_video"))
-        self.btn_extract_vid.setObjectName("MiniBtn")
-        self.btn_extract_vid.setToolTip("从钉钉/录屏 .mp4/.mov 视频批量提取 48kHz .wav 音轨")
-        self.btn_extract_vid.clicked.connect(self._extract_videos_dialog)
         self.btn_add = QPushButton(tr("drop.add"))
         self.btn_add.setObjectName("MiniBtn")
         self.btn_add.clicked.connect(self._browse)
+        self.btn_clear = QPushButton(tr("drop.clear"))
+        self.btn_clear.setObjectName("MiniBtn")
+        self.btn_clear.clicked.connect(self.clear)
+        hdr1.addWidget(self.lbl_title, 1)
+        hdr1.addWidget(self.btn_add)
+        hdr1.addWidget(self.btn_clear)
+
+        hdr2 = QHBoxLayout()
+        hdr2.setSpacing(5)
+        self.btn_extract_vid = QPushButton(tr("drop.extract_video"))
+        self.btn_extract_vid.setObjectName("MiniBtn")
+        self.btn_extract_vid.setToolTip(tr("drop.extract_tip"))
+        self.btn_extract_vid.clicked.connect(self._extract_videos_dialog)
         self.btn_sort_rank = QPushButton(tr("drop.sort_rank"))
         self.btn_sort_rank.setObjectName("MiniBtn")
         self.btn_sort_rank.setToolTip(tr("drop.sort_rank_tip"))
         self.btn_sort_rank.setEnabled(False)
         self.btn_sort_rank.clicked.connect(self.sort_by_rank)
-        self.btn_clear = QPushButton(tr("drop.clear"))
-        self.btn_clear.setObjectName("MiniBtn")
-        self.btn_clear.clicked.connect(self.clear)
         for _hb in (self.btn_extract_vid, self.btn_add, self.btn_sort_rank, self.btn_clear):
-            _hb.setStyleSheet("padding: 3px 7px;")
-        hdr.addWidget(self.lbl_title, 1)
-        hdr.addWidget(self.btn_extract_vid)
-        hdr.addWidget(self.btn_add)
-        hdr.addWidget(self.btn_sort_rank)
-        hdr.addWidget(self.btn_clear)
+            _hb.setStyleSheet("padding: 3px 8px;")
+        hdr2.addWidget(self.btn_extract_vid)
+        hdr2.addWidget(self.btn_sort_rank)
+        hdr2.addStretch(1)
 
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("drop.col_name"), tr("drop.col_play"), tr("drop.col_del")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
-        self.table.setColumnWidth(1, 54)
+        self.table.setColumnWidth(1, 52)
         self.table.setColumnWidth(2, 42)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(34)
@@ -873,7 +887,8 @@ class MultiAudioDropList(QFrame):
         self.lbl_empty.setWordWrap(True)
         self.lbl_empty.setAlignment(Qt.AlignCenter)
 
-        lay.addLayout(hdr)
+        lay.addLayout(hdr1)
+        lay.addLayout(hdr2)
         lay.addWidget(self.table, 1)
         lay.addWidget(self.lbl_empty)
 
@@ -1024,31 +1039,31 @@ class MultiAudioDropList(QFrame):
         self.changed.emit()
 
     def _browse(self) -> None:
-        fps, _ = QFileDialog.getOpenFileNames(self, "添加待测音视频", "", AUDIO_FILTER)
+        fps, _ = QFileDialog.getOpenFileNames(self, tr("drop.browse_multi"), "", get_audio_filter())
         if fps:
             self.add_paths(fps)
 
     def _extract_videos_dialog(self) -> None:
-        fps, _ = QFileDialog.getOpenFileNames(self, "选择待提取 .wav 的视频文件 (MP4 / MOV / MKV ...)", "", VIDEO_FILTER)
+        fps, _ = QFileDialog.getOpenFileNames(self, tr("drop.browse_video"), "", get_video_filter())
         if not fps:
             return
-        out_dir = QFileDialog.getExistingDirectory(self, "选择导出 48kHz WAV 的目录", str(Path(fps[0]).parent))
+        out_dir = QFileDialog.getExistingDirectory(self, tr("drop.pick_wav_dir"), str(Path(fps[0]).parent))
         if not out_dir:
             return
         summary = extract_audio_tracks_to_wav(fps, out_dir, target_sr=48000)
         ext = summary["extracted"]
         fail = summary["failed"]
         notes = summary["multi_track_notes"]
-        lines = [f"成功提取 {len(ext)} 条 48kHz WAV 音轨 -> {summary['out_dir']}"]
+        lines = [tr("drop.vid_extracted", n=len(ext), out_dir=summary["out_dir"])]
         if notes:
-            lines.append("多音轨提示（默认取第 1 轨）：" + "；".join(notes[:3]))
+            lines.append(tr("drop.vid_multitrack", notes="; ".join(notes[:3])))
         if fail:
-            lines.append(f"跳过 {len(fail)} 个失败/无音轨文件（如 {Path(fail[0]['path']).name}）")
+            lines.append(tr("drop.vid_skipped", n=len(fail), name=Path(fail[0]["path"]).name))
         if not ext:
-            QMessageBox.warning(self, "未能提取音轨", "\n".join(lines))
+            QMessageBox.warning(self, tr("drop.vid_none_title"), "\n".join(lines))
             return
-        lines.append("\n是否立即将提取出的 WAV 加入当前【待测样本】列表？")
-        ans = QMessageBox.question(self, "视频音轨提取完成", "\n".join(lines), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        lines.append(tr("drop.vid_ask_add"))
+        ans = QMessageBox.question(self, tr("drop.vid_done_title"), "\n".join(lines), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if ans == QMessageBox.Yes:
             self.add_paths([x["wav"] for x in ext])
 

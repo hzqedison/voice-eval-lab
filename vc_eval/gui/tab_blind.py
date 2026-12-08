@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from calibrate import fit_weights_from_votes
 from ..engine import ROOT_DIR
+from ..i18n import tr
 from ..scoring import SampleEvalResult
 from .widgets import AUDIO_EXTS, HoverGuideButton
 from .workers import EvalWorker
@@ -137,12 +138,12 @@ class BlindCalibrationTab(QWidget):
         tl.setContentsMargins(14, 10, 14, 10)
         tl.setSpacing(10)
 
-        lbl = QLabel("导入盲听题单")
+        lbl = QLabel(tr("blind.import_lbl"))
         lbl.setObjectName("SectionTitle")
-        btn_from_cmp = QPushButton("从对比评测页导入")
+        btn_from_cmp = QPushButton(tr("blind.btn_from_cmp"))
         btn_from_cmp.setObjectName("TonalBtn")
         btn_from_cmp.clicked.connect(self._load_from_compare)
-        btn_from_dirs = QPushButton("选择两个产品目录同名配对")
+        btn_from_dirs = QPushButton(tr("blind.btn_from_dirs"))
         btn_from_dirs.clicked.connect(self._load_from_two_dirs)
         self.btn_guide = HoverGuideButton("blind")
         tl.addWidget(lbl)
@@ -160,12 +161,12 @@ class BlindCalibrationTab(QWidget):
         al.setSpacing(12)
 
         nav = QHBoxLayout()
-        self.lbl_q = QLabel("尚未生成盲听题单 — 请先点击上方按钮导入对比音频")
+        self.lbl_q = QLabel(tr("blind.empty_q"))
         self.lbl_q.setObjectName("KpiTitle")
-        self.btn_prev = QPushButton("← 上一题")
+        self.btn_prev = QPushButton(tr("blind.btn_prev"))
         self.btn_prev.setEnabled(False)
         self.btn_prev.clicked.connect(lambda: self._goto(self.cur_idx - 1))
-        self.btn_next = QPushButton("下一题 →")
+        self.btn_next = QPushButton(tr("blind.btn_next"))
         self.btn_next.setEnabled(False)
         self.btn_next.clicked.connect(lambda: self._goto(self.cur_idx + 1))
         nav.addWidget(self.lbl_q, 1)
@@ -175,13 +176,13 @@ class BlindCalibrationTab(QWidget):
 
         play_row = QHBoxLayout()
         play_row.setSpacing(12)
-        self.btn_play_a = QPushButton("▶ 试听 · 神秘声音 A")
+        self.btn_play_a = QPushButton(tr("blind.btn_play_a"))
         self.btn_play_a.setObjectName("TonalBtn")
         self.btn_play_a.setFixedHeight(42)
         self.btn_play_a.setEnabled(False)
         self.btn_play_a.clicked.connect(lambda: self.play_or_toggle_side("left"))
 
-        self.btn_play_b = QPushButton("▶ 试听 · 神秘声音 B")
+        self.btn_play_b = QPushButton(tr("blind.btn_play_b"))
         self.btn_play_b.setObjectName("TonalBtn")
         self.btn_play_b.setFixedHeight(42)
         self.btn_play_b.setEnabled(False)
@@ -193,18 +194,18 @@ class BlindCalibrationTab(QWidget):
 
         vote_row = QHBoxLayout()
         vote_row.setSpacing(12)
-        self.btn_vote_a = QPushButton("声音 A 更自然")
+        self.btn_vote_a = QPushButton(tr("blind.vote_a"))
         self.btn_vote_a.setObjectName("PrimaryBtn")
         self.btn_vote_a.setFixedHeight(40)
         self.btn_vote_a.setEnabled(False)
         self.btn_vote_a.clicked.connect(lambda: self._vote("A"))
 
-        self.btn_vote_tie = QPushButton("平手 / 难分高下")
+        self.btn_vote_tie = QPushButton(tr("blind.vote_tie"))
         self.btn_vote_tie.setFixedHeight(40)
         self.btn_vote_tie.setEnabled(False)
         self.btn_vote_tie.clicked.connect(lambda: self._vote("TIE"))
 
-        self.btn_vote_b = QPushButton("声音 B 更自然")
+        self.btn_vote_b = QPushButton(tr("blind.vote_b"))
         self.btn_vote_b.setObjectName("PrimaryBtn")
         self.btn_vote_b.setFixedHeight(40)
         self.btn_vote_b.setEnabled(False)
@@ -219,13 +220,13 @@ class BlindCalibrationTab(QWidget):
         # Reveal & Calibrate Action Row
         act = QHBoxLayout()
         act.setSpacing(10)
-        self.btn_reveal = QPushButton("揭晓结果并校准多引擎权重")
+        self.btn_reveal = QPushButton(tr("blind.btn_reveal"))
         self.btn_reveal.setObjectName("SuccessBtn")
         self.btn_reveal.setFixedHeight(36)
         self.btn_reveal.setEnabled(False)
         self.btn_reveal.clicked.connect(self._start_reveal_and_calibrate)
 
-        self.btn_apply = QPushButton("应用校准权重")
+        self.btn_apply = QPushButton(tr("blind.btn_apply"))
         self.btn_apply.setObjectName("TonalBtn")
         self.btn_apply.setFixedHeight(36)
         self.btn_apply.setEnabled(False)
@@ -243,7 +244,7 @@ class BlindCalibrationTab(QWidget):
         bot = QHBoxLayout()
         bot.setSpacing(12)
         self.tbl_trials = QTableWidget(0, 4)
-        self.tbl_trials.setHorizontalHeaderLabels(["题号", "声音 A", "声音 B", "盲听投票"])
+        self.tbl_trials.setHorizontalHeaderLabels(tr("blind.tbl_hdrs").split("|"))
         self.tbl_trials.verticalHeader().setVisible(False)
         self.tbl_trials.verticalHeader().setDefaultSectionSize(34)
         self.tbl_trials.setAlternatingRowColors(True)
@@ -251,20 +252,11 @@ class BlindCalibrationTab(QWidget):
         self.tbl_trials.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_trials.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_trials.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
-        self.tbl_trials.setColumnWidth(0, 56)
+        self.tbl_trials.setColumnWidth(0, 62)
         self.tbl_trials.cellClicked.connect(lambda row, _col: self._goto(row))
 
         self.txt_cal = QTextBrowser()
-        self.txt_cal.setHtml(
-            "<p style='color:#202124;margin-top:0;'><b>双盲校准 · 效果说明</b>（可悬浮右上角 <b>? 使用说明与效果</b> 查看完整对照）</p>"
-            "<p style='color:#5F6368;line-height:1.65;margin-bottom:6px;'>完成盲听投票后点击 <b>揭晓结果并校准多引擎权重</b>，此处展示：<br>"
-            "1. 真实产品的人工盲听胜率<br>"
-            "2. <b>全部已启用开源引擎各自与人工双盲的一致率排行</b><br>"
-            "3. 自动拟合的最优 4 组权重建议<br>"
-            "4. <b>应用前 vs 应用后</b> 样本总分与排名变化实时预览</p>"
-            "<p style='color:#137333;font-size:12px;margin:0;'>✓ 仅调整 4 组加权比例，不改动 13 引擎或 4 维度单科分，也不会覆盖默认 config.yaml。</p>"
-            "<p style='font-size:11.5px;color:#1A73E8;margin-top:4px;'>提示：建议开启底部【等响度试听】避免音量差异干扰盲听判断。</p>"
-        )
+        self.txt_cal.setHtml(tr("blind.idle_html"))
 
         bot.addWidget(self.tbl_trials, 1)
         bot.addWidget(self.txt_cal, 1)
@@ -273,7 +265,7 @@ class BlindCalibrationTab(QWidget):
     def _load_from_compare(self) -> None:
         items = self.get_compare_items_fn()
         if len(items) < 2:
-            QMessageBox.warning(self, "样本不足", "请先在【对比评测】页左侧拖入至少 2 个待测样本。")
+            QMessageBox.warning(self, tr("blind.msg_need2_title"), tr("blind.msg_need2_body"))
             return
         pairs = list(itertools.combinations(items, 2))
         self._init_trials(pairs)
@@ -288,10 +280,10 @@ class BlindCalibrationTab(QWidget):
         return True
 
     def _load_from_two_dirs(self) -> None:
-        d1 = QFileDialog.getExistingDirectory(self, "选择第 1 个产品音频目录（例如：方案A）")
+        d1 = QFileDialog.getExistingDirectory(self, tr("blind.dlg_dir1"))
         if not d1:
             return
-        d2 = QFileDialog.getExistingDirectory(self, "选择第 2 个产品音频目录（例如：竞品B）")
+        d2 = QFileDialog.getExistingDirectory(self, tr("blind.dlg_dir2"))
         if not d2:
             return
         p1, p2 = Path(d1), Path(d2)
@@ -299,7 +291,7 @@ class BlindCalibrationTab(QWidget):
         m2 = {f.stem: f for f in p2.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTS}
         common = sorted(set(m1.keys()) & set(m2.keys()))
         if not common:
-            QMessageBox.warning(self, "无匹配文件", "两个目录中未找到同名音频文件，请确保同一条语料在两目录下文件名一致。")
+            QMessageBox.warning(self, tr("blind.msg_nomatch_title"), tr("blind.msg_nomatch_body"))
             return
         pairs = [((str(m1[k].resolve()), f"{p1.name}/{m1[k].name}"), (str(m2[k].resolve()), f"{p2.name}/{m2[k].name}")) for k in common]
         self._init_trials(pairs)
@@ -333,8 +325,8 @@ class BlindCalibrationTab(QWidget):
         self.cur_idx = max(0, min(len(self.trials) - 1, idx))
         t = self.trials[self.cur_idx]
         voted_cnt = sum(1 for x in self.trials if x["vote"] is not None)
-        cur_v = f"（本题已选：{t['vote']}）" if t["vote"] else "（待听辨投票）"
-        self.lbl_q.setText(f"盲听第 {self.cur_idx + 1} / {len(self.trials)} 题 {cur_v}  |  已完成 {voted_cnt}/{len(self.trials)}")
+        cur_v = tr("blind.q_chosen", v=t["vote"]) if t["vote"] else tr("blind.q_pending")
+        self.lbl_q.setText(tr("blind.q_status", cur=self.cur_idx + 1, total=len(self.trials), state=cur_v, done=voted_cnt))
         self.btn_prev.setEnabled(self.cur_idx > 0)
         self.btn_next.setEnabled(self.cur_idx < len(self.trials) - 1)
         for btn in (self.btn_play_a, self.btn_play_b, self.btn_vote_a, self.btn_vote_tie, self.btn_vote_b):
@@ -371,8 +363,8 @@ class BlindCalibrationTab(QWidget):
                 right_active = t["right_path"] == self._active_playing_path
 
         for btn, active, idle_txt, act_txt in (
-            (self.btn_play_a, left_active, "▶ 试听 · 神秘声音 A", "⏸ 正在试听 · 神秘声音 A"),
-            (self.btn_play_b, right_active, "▶ 试听 · 神秘声音 B", "⏸ 正在试听 · 神秘声音 B"),
+            (self.btn_play_a, left_active, tr("blind.btn_play_a"), tr("blind.btn_play_a_on")),
+            (self.btn_play_b, right_active, tr("blind.btn_play_b"), tr("blind.btn_play_b_on")),
         ):
             target_obj = "BlindPlayActiveBtn" if active else "TonalBtn"
             if btn.objectName() != target_obj:
@@ -399,9 +391,9 @@ class BlindCalibrationTab(QWidget):
             return
         t = self.trials[self.cur_idx]
         if side == "left":
-            self.play_requested.emit(t["left_path"], f"第 {self.cur_idx + 1} 题 · 神秘声音 A")
+            self.play_requested.emit(t["left_path"], tr("blind.play_a_now", n=self.cur_idx + 1))
         else:
-            self.play_requested.emit(t["right_path"], f"第 {self.cur_idx + 1} 题 · 神秘声音 B")
+            self.play_requested.emit(t["right_path"], tr("blind.play_b_now", n=self.cur_idx + 1))
 
     def _vote(self, choice: str) -> None:
         if not self.trials:
@@ -416,11 +408,11 @@ class BlindCalibrationTab(QWidget):
     def _refresh_trials_table(self, revealed: bool) -> None:
         self.tbl_trials.setRowCount(len(self.trials))
         for i, t in enumerate(self.trials):
-            la = t["left_name"] if revealed else "已隐藏 (声音 A)"
-            lb = t["right_name"] if revealed else "已隐藏 (声音 B)"
-            v = t["vote"] or "未投票"
+            la = t["left_name"] if revealed else tr("blind.hidden_a")
+            lb = t["right_name"] if revealed else tr("blind.hidden_b")
+            v = t["vote"] or tr("blind.unvoted")
             if revealed and t["vote"] in ("A", "B"):
-                v = f"胜出: {t['left_name'] if t['vote'] == 'A' else t['right_name']}"
+                v = tr("blind.win_row", name=t["left_name"] if t["vote"] == "A" else t["right_name"])
             for c, txt in enumerate([f"#{i+1}", la, lb, v]):
                 it = QTableWidgetItem(txt)
                 it.setFlags(it.flags() & ~Qt.ItemIsEditable)
@@ -463,7 +455,7 @@ class BlindCalibrationTab(QWidget):
         self.btn_reveal.setEnabled(False)
         self.progress.setVisible(True)
         self.progress.setValue(5)
-        self.txt_cal.setHtml("<p style='color:#1A73E8;'>正在补跑缺失音频的客观多引擎指标，完成后立即计算与人工双盲的一致率...</p>")
+        self.txt_cal.setHtml(f"<p style='color:#1A73E8;'>{tr('blind.running_missing')}</p>")
 
         lang = self.get_language_fn()
         ctype = self.get_content_type_fn()
@@ -492,7 +484,7 @@ class BlindCalibrationTab(QWidget):
     def _on_missing_eval_err(self, err: str) -> None:
         self.progress.setVisible(False)
         self.btn_reveal.setEnabled(True)
-        QMessageBox.critical(self, "客观补跑失败", err)
+        QMessageBox.critical(self, tr("blind.err_title"), err)
 
     def _finish_calibration(self) -> None:
         voted = [t for t in self.trials if t["vote"] is not None]
@@ -513,16 +505,16 @@ class BlindCalibrationTab(QWidget):
         self.last_fit = fit
         self.btn_apply.setEnabled(True)
 
-        win_lines = "".join(f"<li><b>{k}</b>：获胜 {v} 票</li>" for k, v in sorted(win_counts.items(), key=lambda x: -x[1]))
+        win_lines = "".join(tr("blind.res_win_item", k=k, v=v) for k, v in sorted(win_counts.items(), key=lambda x: -x[1]))
         if ties:
-            win_lines += f"<li>平手：{ties} 票</li>"
+            win_lines += tr("blind.res_tie_item", v=ties)
 
         eng_lines = "".join(
-            f"<li><b>{k}</b>：与人工一致率 <b style='color:#1A73E8;'>{v:.1f}%</b></li>"
+            tr("blind.res_eng_item", k=k, v=v)
             for k, v in sorted(fit["eng_accs"].items(), key=lambda x: -x[1])
         )
         w_lines = "".join(
-            f"<li>{k}：{fit['old_weights'][k]*100:.1f}% → <b style='color:#137333;'>{fit['new_weights'][k]*100:.1f}%</b></li>"
+            f"<li>{tr(f'grp.{k}')}：{fit['old_weights'][k]*100:.1f}% → <b style='color:#137333;'>{fit['new_weights'][k]*100:.1f}%</b></li>"
             for k in fit["new_weights"]
         )
         preview_rows = build_blind_before_after_rows(self.eval_cache, voted, fit["old_weights"], fit["new_weights"])
@@ -545,22 +537,22 @@ class BlindCalibrationTab(QWidget):
                     f"<td style='padding:4px 6px;border:1px solid #E8EAED;text-align:center;color:{d_col};font-weight:600;'>{d_val:+.3f}</td></tr>"
                 )
             preview_html = (
-                "<h3 style='color:#202124;margin-bottom:4px;'>4. 应用前 vs 应用后 · 总分与排名变化预览</h3>"
-                "<p style='color:#5F6368;font-size:11.5px;margin-top:0;'>注：以下预览仅变化 4 组加权汇总比例（13 引擎及 4 维度单科分保持不变），确认满意再点上方【应用校准权重】。</p>"
+                f"<h3 style='color:#202124;margin-bottom:4px;'>{tr('blind.res_h4')}</h3>"
+                f"<p style='color:#5F6368;font-size:11.5px;margin-top:0;'>{tr('blind.res_h4_note')}</p>"
                 "<table style='width:100%;border-collapse:collapse;font-size:12px;border:1px solid #DADCE0;'>"
-                "<tr style='background:#F1F3F4;'><th style='padding:5px 6px;border:1px solid #DADCE0;text-align:left;'>样本</th>"
-                "<th style='padding:5px 6px;border:1px solid #DADCE0;'>校准前 (排名)</th>"
-                "<th style='padding:5px 6px;border:1px solid #DADCE0;'>校准后预览 (排名)</th>"
-                "<th style='padding:5px 6px;border:1px solid #DADCE0;'>分差 Δ</th></tr>"
+                f"<tr style='background:#F1F3F4;'><th style='padding:5px 6px;border:1px solid #DADCE0;text-align:left;'>{tr('blind.prev_col_sample')}</th>"
+                f"<th style='padding:5px 6px;border:1px solid #DADCE0;'>{tr('blind.prev_col_before')}</th>"
+                f"<th style='padding:5px 6px;border:1px solid #DADCE0;'>{tr('blind.prev_col_after')}</th>"
+                f"<th style='padding:5px 6px;border:1px solid #DADCE0;'>{tr('blind.prev_col_delta')}</th></tr>"
                 + "".join(p_trs)
                 + "</table>"
             )
 
         html = (
-            f"<h3 style='color:#202124;'>1. 人工双盲揭晓结果（共 {len(voted)} 题）</h3><ul>{win_lines}</ul>"
-            f"<h3 style='color:#202124;'>2. 各开源引擎与人工双盲的一致率排行</h3><ul>{eng_lines}</ul>"
-            f"<h3 style='color:#202124;'>3. 权重自动拟合建议</h3>"
-            f"<p>综合一致率：<b>{fit['before_acc']:.1f}%</b> → <b style='color:#137333;'>{fit['after_acc']:.1f}%</b></p>"
+            f"<h3 style='color:#202124;'>{tr('blind.res_h1', n=len(voted))}</h3><ul>{win_lines}</ul>"
+            f"<h3 style='color:#202124;'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
+            f"<h3 style='color:#202124;'>{tr('blind.res_h3')}</h3>"
+            f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}</p>"
             f"<ul>{w_lines}</ul>{preview_html}"
         )
         self.txt_cal.setHtml(html)
@@ -577,6 +569,6 @@ class BlindCalibrationTab(QWidget):
         self.weights_calibrated.emit(new_w)
         QMessageBox.information(
             self,
-            "校准权重已应用",
-            f"已同步新权重到【对比评测 → 权重调优】滑块（未覆盖默认 config.yaml），并另存至：\n{out_path}",
+            tr("blind.applied_title"),
+            tr("blind.applied_body", path=out_path),
         )

@@ -93,7 +93,7 @@ from vc_eval.gui.tab_env import EnvModelsTab  # noqa: E402
 from vc_eval.gui.tab_history import HistoryTab  # noqa: E402
 from vc_eval.gui.tab_wizard import TestWizardTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
-from vc_eval.i18n import UI_LANGUAGES, get_ui_language, set_ui_language, tr  # noqa: E402
+from vc_eval.i18n import UI_LANGUAGES, get_ui_language, set_ui_language, tr, tr_metric_guide_items  # noqa: E402
 from vc_eval.net_env import configure_hf_mirror, inspect_models_status  # noqa: E402
 from vc_eval.scoring import GRADE_BANDS, METRIC_TOOLTIPS  # noqa: E402
 
@@ -121,7 +121,7 @@ class ScoringGuideDialog(QDialog):
             f"<td><b>≥ {th:.2f}</b></td><td>{tr('grade.' + g)}</td></tr>"
             for g, th, desc, fg, bg in GRADE_BANDS
         )
-        tip_rows = "".join(f"<li><b>{k}</b>: {v}</li>" for k, v in METRIC_TOOLTIPS.items())
+        tip_rows = "".join(f"<li><b>{k}</b>: {v}</li>" for k, v in tr_metric_guide_items())
 
         html = f"""
         <h3 style="color:#202124;margin-top:0;">{tr('guide.grades_hdr')}</h3>
@@ -662,7 +662,7 @@ def main() -> None:
                 lf.write(err + "\n")
         except Exception:
             pass
-        QMessageBox.critical(None, "Voice Eval Lab 启动失败", f"启动遇到错误（日志已保存至 {_LOG_PATH}）：\n\n{err[-1000:]}")
+        QMessageBox.critical(None, tr("err.launch_title"), tr("err.launch_body", log=_LOG_PATH, err=err[-1000:]))
         sys.exit(1)
 
 

@@ -22,7 +22,9 @@ from ..i18n import get_ui_language, tr
 from ..scoring import SampleEvalResult
 from .widgets import HoverGuideButton
 
-plt.rcParams["font.sans-serif"] = ["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "SimHei", "DejaVu Sans"]
+plt.rcParams["font.sans-serif"] = [
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Yu Gothic", "Meiryo", "Malgun Gothic", "SimHei", "DejaVu Sans",
+]
 plt.rcParams["axes.unicode_minus"] = False
 
 
@@ -128,8 +130,9 @@ class _SamplePill(QFrame):
 
         self.btn_eye = QPushButton("👁")
         self.btn_eye.setCursor(Qt.PointingHandCursor)
-        self.btn_eye.setFixedSize(24, 24)
-        self.btn_eye.setToolTip("显示/隐藏该曲线 (也可右键胶囊)")
+        self.btn_eye.setFixedSize(28, 26)
+        self.btn_eye.setStyleSheet("padding: 0px;")
+        self.btn_eye.setToolTip(tr("tl.eye_tip"))
         self.btn_eye.clicked.connect(lambda: self.toggled_visibility.emit(self.sample_name))
 
         lay.addWidget(self.btn_main)
@@ -661,15 +664,11 @@ class TimelineChartWidget(QWidget):
                 if bad_pts:
                     sc = ax1.scatter([p[0] for p in bad_pts], [p[1] for p in bad_pts], color="#D93025", marker="x", s=46, zorder=5)
                     s_scats.append(sc)
-                    tag_nm = ("SingMOS 低谷" if is_zh else "SingMOS dip") if ut_is_sing else ("UTMOS低谷" if is_zh else "UTMOS dip")
+                    tag_nm = tr("tl.anom_singmos_dip") if ut_is_sing else tr("tl.anom_utmos_dip")
                     for bx, by in bad_pts:
                         raw_anoms.append({"sec": float(bx), "label": tag_nm, "prio": 2})
                         diff_m = float(by) - mean_y
-                        detail_txt = (
-                            f"窗口自然度 <b>{by:.2f}</b>（较均值 {diff_m:+.2f}）· 疑似电音/咬字断层或换声不自然"
-                            if is_zh
-                            else f"Window MOS <b>{by:.2f}</b> ({diff_m:+.2f} vs mean) · Vocoder glitch or timbre break"
-                        )
+                        detail_txt = tr("tl.callout_utmos", y=by, diff=diff_m)
                         axis_anoms[0].append({
                             "ax_idx": 0,
                             "x": float(bx),
@@ -703,13 +702,9 @@ class TimelineChartWidget(QWidget):
                     for bx, by, rp in bad_cl:
                         sm = float(rp.get("smear_pct") or 0.0)
                         mh = float(rp.get("mid_hnr") or 0.0)
-                        lbl = ("湿糊/痰音" if is_zh else "Smear") if sm >= 25.0 else ("发糊低清晰" if is_zh else "Low clarity")
+                        lbl = tr("tl.anom_smear") if sm >= 25.0 else tr("tl.anom_low_clarity")
                         raw_anoms.append({"sec": float(bx), "label": lbl, "prio": 3})
-                        detail_txt = (
-                            f"清脆度 <b>{by:.2f}</b> · MidHNR <b>{mh:+.1f} dB</b> · 湿糊气声 <b>{sm:.0f}%</b>"
-                            if is_zh
-                            else f"Clarity <b>{by:.2f}</b> · MidHNR <b>{mh:+.1f} dB</b> · Smear <b>{sm:.0f}%</b>"
-                        )
+                        detail_txt = tr("tl.callout_clarity", y=by, mh=mh, sm=sm)
                         axis_anoms[1].append({
                             "ax_idx": 1,
                             "x": float(bx),
@@ -736,14 +731,10 @@ class TimelineChartWidget(QWidget):
                 if bad_pts:
                     sc = ax2.scatter([p[0] for p in bad_pts], [p[1] for p in bad_pts], color="#D93025", marker="x", s=46, zorder=5)
                     s_scats.append(sc)
-                    lbl_t = "音色漂移" if is_zh else "Timbre drift"
+                    lbl_t = tr("tl.anom_timbre_drift")
                     for bx, by in bad_pts:
                         raw_anoms.append({"sec": float(bx), "label": lbl_t, "prio": 1})
-                        detail_txt = (
-                            f"CAM++ 音色余弦相似度降至 <b>{by:.3f}</b>（&lt; 0.72 警戒线），出现音色走偏/露原声风险"
-                            if is_zh
-                            else f"CAM++ timbre similarity dropped to <b>{by:.3f}</b> (&lt; 0.72 threshold)"
-                        )
+                        detail_txt = tr("tl.callout_timbre", y=by)
                         axis_anoms[2].append({
                             "ax_idx": 2,
                             "x": float(bx),
@@ -763,7 +754,7 @@ class TimelineChartWidget(QWidget):
                 brk_v = float(p_item.get("break_pct") or 0.0)
                 rmse_v = p_item.get("rmse_st")
                 if brk_v >= 5.0 or (rmse_v is not None and float(rmse_v) >= 1.5) or sc_val < 2.6:
-                    lbl_s = ("歌声破音/跳频" if is_zh else "Vocal crack") if brk_v >= 5.0 else ("歌声跑调" if is_zh else "Off-key")
+                    lbl_s = tr("tl.anom_vocal_crack") if brk_v >= 5.0 else tr("tl.anom_off_key")
                     raw_anoms.append({"sec": float(bx), "label": lbl_s, "prio": 3})
                     y_mapped = float(np.clip(0.48 + 0.50 * (sc_val - 1.0) / 4.0, 0.48, 0.98))
                     bad_sing_pts.append((bx, y_mapped, lbl_s, brk_v, rmse_v, sc_val))
@@ -771,12 +762,8 @@ class TimelineChartWidget(QWidget):
                 sc_s = ax2.scatter([p[0] for p in bad_sing_pts], [p[1] for p in bad_sing_pts], color="#D93025", marker="x", s=44, zorder=5)
                 s_scats.append(sc_s)
                 for bx, by_m, lbl_s, brk_v, rmse_v, sc_val in bad_sing_pts:
-                    rmse_str = f" · 跑调 {float(rmse_v):.2f} 半音" if (rmse_v is not None and is_zh) else (f" · RMSE {float(rmse_v):.2f} st" if rmse_v is not None else "")
-                    detail_txt = (
-                        f"唱功窗口 <b>{sc_val:.2f}</b> · 跳频破音 <b>{brk_v:.0f}%</b>{rmse_str}"
-                        if is_zh
-                        else f"Pitch score <b>{sc_val:.2f}</b> · Crack <b>{brk_v:.0f}%</b>{rmse_str}"
-                    )
+                    rmse_str = tr("tl.callout_sing_rmse", rmse=float(rmse_v)) if rmse_v is not None else ""
+                    detail_txt = tr("tl.callout_sing", sc=sc_val, brk=brk_v, rmse=rmse_str)
                     axis_anoms[2].append({
                         "ax_idx": 2,
                         "x": float(bx),
@@ -1259,7 +1246,6 @@ class TimelineChartWidget(QWidget):
             return
 
         info = self._series_artists[target]
-        is_zh = get_ui_language() == "zh"
         parts: List[str] = []
 
         cl_p = self._nearest_pt(info["cl_pts"], x_sec)
@@ -1271,9 +1257,9 @@ class TimelineChartWidget(QWidget):
             if mh is not None:
                 ex.append(f"MidHNR {float(mh):+.1f} dB")
             if sm >= 15.0:
-                ex.append(f"{'湿糊' if is_zh else 'Smear'} {sm:.0f}%")
+                ex.append(tr("tl.readout_smear", sm=sm))
             tail = f" ({' · '.join(ex)})" if ex else ""
-            parts.append(f"{'清脆度' if is_zh else 'Clarity'} {cl_p[1]:.2f}{tail}")
+            parts.append(f"{tr('tl.readout_clarity', v=cl_p[1])}{tail}")
 
         ut_p = self._nearest_pt(info["ut_pts"], x_sec)
         if ut_p is not None and abs(ut_p[0] - x_sec) <= 3.0:
@@ -1281,9 +1267,9 @@ class TimelineChartWidget(QWidget):
 
         sp_p = self._nearest_pt(info["sp_pts"], x_sec)
         if sp_p is not None and abs(sp_p[0] - x_sec) <= 3.0:
-            parts.append(f"{'音色' if is_zh else 'Timbre'} {sp_p[1]:.3f}")
+            parts.append(tr("tl.readout_timbre", v=sp_p[1]))
 
-        detail = " · ".join(parts) if parts else ("暂无数据点" if is_zh else "No sample point")
+        detail = " · ".join(parts) if parts else tr("tl.no_point")
         if self._playhead_sec is not None and abs(x_sec - self._playhead_sec) < 1e-4:
             dur_str = f" / {_fmt_tl_sec(self._playhead_dur_sec)}" if (self._playhead_dur_sec and self._playhead_dur_sec > 0) else ""
             raw_s = self._playhead_raw_sec if self._playhead_raw_sec is not None else self._display_to_raw(target, x_sec)
@@ -1726,7 +1712,7 @@ class SpectrogramCompareWidget(QWidget):
                     ax.set_xlabel(tr("mel.xlabel"), fontsize=8.5)
             except Exception as exc:
                 ax.axis("off")
-                ax.text(0.5, 0.5, f"频谱渲染失败: {exc}", ha="center", va="center", color="#DC2626")
+                ax.text(0.5, 0.5, tr("mel.render_err", err=exc), ha="center", va="center", color="#DC2626")
 
         self.fig.tight_layout(pad=1.1)
         self.canvas.draw()

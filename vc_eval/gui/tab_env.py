@@ -248,22 +248,18 @@ class ModelSyncWorker(QThread):
             diag_path = recorder.finish_and_save(total_elapsed, total_delta_mb)
             diag_rel = f"results/{diag_path.name}"
 
-            self.progress.emit(100, f"模型同步结束（耗时 {total_elapsed:.1f}s，已写入 +{total_delta_mb:.1f} MB）。")
+            self.progress.emit(100, tr("env.sync_done_prog", sec=total_elapsed, mb=total_delta_mb))
             summary = "\n".join(ok_msgs)
             if errors:
                 self.done.emit(
-                    f"已完成部分同步（耗时 {total_elapsed:.1f}s）：\n{summary}\n\n"
-                    "以下引擎遇阻（建议点【复制下载诊断日志】发给开发定位，或改用【导入离线模型包】）：\n"
-                    + "\n".join(errors)
-                    + f"\n\n诊断日志已落盘：{diag_rel}"
+                    tr("env.sync_partial", sec=total_elapsed, ok=summary, err="\n".join(errors), diag=diag_rel)
                 )
             else:
                 self.done.emit(
-                    f"同步完成（耗时 {total_elapsed:.1f}s，新增 +{total_delta_mb:.1f} MB）！所有权重已存入 models_cache/：\n\n{summary}\n\n"
-                    f"下载明细已写入诊断日志：{diag_rel}"
+                    tr("env.sync_full_ok", sec=total_elapsed, mb=total_delta_mb, ok=summary, diag=diag_rel)
                 )
         except Exception:
-            self.done.emit(f"同步异常：\n{traceback.format_exc()[-600:]}")
+            self.done.emit(tr("env.sync_err", err=traceback.format_exc()[-600:]))
 
 
 class PackTransferWorker(QThread):
@@ -284,9 +280,13 @@ class PackTransferWorker(QThread):
                 )
                 self.done.emit(
                     True,
-                    f"离线模型包已导出：\n{res['zip_path']}\n\n"
-                    f"共打包 {res['file_count']} 个文件（{res['total_mb']:.1f} MB · 耗时 {res['elapsed_sec']:.1f}s）。\n"
-                    "直接把该 zip 发给同事，让同事在【模型缓存 → 导入离线模型包】选择即可零下载就绪。",
+                    tr(
+                        "env.pack_export_done",
+                        zip_path=res["zip_path"],
+                        files=res["file_count"],
+                        mb=res["total_mb"],
+                        sec=res["elapsed_sec"],
+                    ),
                 )
             else:
                 res = import_models_cache_pack(
@@ -295,9 +295,14 @@ class PackTransferWorker(QThread):
                 )
                 self.done.emit(
                     True,
-                    f"离线模型包导入完成！\n\n"
-                    f"已解包 {res['file_count']} 个文件（{res['total_mb']:.1f} MB · 耗时 {res['elapsed_sec']:.1f}s），"
-                    f"当前就绪引擎：{res['ready_count']}/{res['total_engines']}。",
+                    tr(
+                        "env.pack_import_done",
+                        files=res["file_count"],
+                        mb=res["total_mb"],
+                        sec=res["elapsed_sec"],
+                        ready=res["ready_count"],
+                        total=res["total_engines"],
+                    ),
                 )
         except Exception as exc:
             self.done.emit(False, f"离线模型包操作失败：\n{exc}")
@@ -434,7 +439,7 @@ class EnvModelsTab(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
-        for c, w in [(0, 152), (1, 148), (2, 232), (3, 76), (4, 118), (5, 148), (6, 86)]:
+        for c, w in [(0, 156), (1, 148), (2, 232), (3, 76), (4, 118), (5, 148), (6, 102)]:
             self.table.setColumnWidth(c, w)
         lay.addWidget(self.table, 1)
 
@@ -512,7 +517,7 @@ class EnvModelsTab(QWidget):
         with open(ROOT_DIR / "config.yaml", "w", encoding="utf-8") as f:
             yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
         self.refresh()
-        QMessageBox.information(self, "镜像配置已保存", f"当前 HuggingFace 下载源：{ep}")
+        QMessageBox.information(self, tr("env.msg_mirror_saved_title"), tr("env.msg_mirror_saved_body", ep=ep))
 
     def _start_check_updates(self) -> None:
         self.btn_check.setEnabled(False)
@@ -533,7 +538,7 @@ class EnvModelsTab(QWidget):
         self.progress.setVisible(False)
 
         repo = data.get("repo", {})
-        self.lbl_repo.setText(f"仓库代码与新引擎：{repo.get('message', '-')}")
+        self.lbl_repo.setText(tr("env.repo_status", msg=repo.get("message", "-")))
         if repo.get("can_pull"):
             self.lbl_repo.setStyleSheet("color: #B06000; font-weight: 600; background: transparent;")
             self.btn_pull_repo.setVisible(True)
@@ -548,24 +553,24 @@ class EnvModelsTab(QWidget):
         self.btn_check.setEnabled(True)
         self.btn_sync.setEnabled(True)
         self.progress.setVisible(False)
-        QMessageBox.warning(self, "检查更新遇阻", f"无法完成远端版本检查（离线时不影响本地评测）：\n\n{err}")
+        QMessageBox.warning(self, tr("env.msg_check_err_title"), tr("env.msg_check_err_body", err=err))
 
     def _pull_repo(self) -> None:
         if (
             QMessageBox.question(
                 self,
-                "拉取仓库最新更新",
-                "即将从 GitHub origin/main 拉取最新代码与新增引擎配置（模型权重仍保留在本地 models_cache/）。确认继续？",
+                tr("env.msg_pull_title"),
+                tr("env.msg_pull_body"),
             )
             != QMessageBox.Yes
         ):
             return
         res = pull_repo_update()
         if res["ok"]:
-            QMessageBox.information(self, "代码更新完成", res["message"])
+            QMessageBox.information(self, tr("env.msg_pull_ok"), res["message"])
             self._start_check_updates()
         else:
-            QMessageBox.warning(self, "代码更新未完成", res["message"])
+            QMessageBox.warning(self, tr("env.msg_pull_fail"), res["message"])
 
     def _start_sync(self) -> None:
         items = inspect_models_status()
@@ -583,17 +588,16 @@ class EnvModelsTab(QWidget):
         if not targets:
             QMessageBox.information(
                 self,
-                "模型状态提示",
-                f"当前选定范围的引擎均已本地就绪，且未检测到待更新项。\n如需确认上游是否有新版本，请先点击【检查全部更新】。",
+                tr("env.msg_up_to_date_title"),
+                tr("env.msg_up_to_date_body"),
             )
             return
 
         if updatable and (
             QMessageBox.question(
                 self,
-                "确认更新评测模型权重",
-                f"即将同步 {len(targets)} 个引擎权重到 models_cache/（含 {len(updatable)} 个版本升级）。\n"
-                "提示：升级评测模型后，新旧历史分数会有轻微口径变化（系统会自动在日志中记录版本指纹）。是否继续？",
+                tr("env.msg_sync_upd_title"),
+                tr("env.msg_sync_upd_body", n=len(targets), upd=len(updatable)),
             )
             != QMessageBox.Yes
         ):
@@ -619,15 +623,15 @@ class EnvModelsTab(QWidget):
         self.progress.setVisible(False)
         self._last_check = None
         self.refresh()
-        QMessageBox.information(self, "模型同步结果", msg)
+        QMessageBox.information(self, tr("env.msg_sync_done_title"), msg)
 
     def _export_pack(self) -> None:
         default_path = str(ROOT_DIR / "voice_eval_models_cache.zip")
         dst_path, _ = QFileDialog.getSaveFileName(
             self,
-            "导出离线模型包 (models_cache.zip)",
+            tr("env.dlg_export_pack"),
             default_path,
-            "Zip Archives (*.zip)",
+            tr("env.pack_filter"),
         )
         if not dst_path:
             return
@@ -642,9 +646,9 @@ class EnvModelsTab(QWidget):
     def _import_pack(self) -> None:
         src_path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择团队共享的离线模型包 (.zip)",
+            tr("env.dlg_import_pack"),
             str(ROOT_DIR),
-            "Zip Archives (*.zip)",
+            tr("env.pack_filter"),
         )
         if not src_path:
             return
@@ -661,27 +665,27 @@ class EnvModelsTab(QWidget):
         self.progress.setVisible(False)
         self.refresh()
         if ok:
-            QMessageBox.information(self, "离线模型包处理完成", msg)
+            QMessageBox.information(self, tr("env.msg_pack_ok"), msg)
         else:
-            QMessageBox.warning(self, "离线模型包错误", msg)
+            QMessageBox.warning(self, tr("env.msg_pack_err"), msg)
 
     def _copy_diag_log(self) -> None:
         self.btn_copy_diag.setEnabled(False)
-        self.lbl_prog.setText("正在采集网络与下载诊断日志（探测官方源 / 国内镜像 / ModelScope 实际速率）...")
+        self.lbl_prog.setText(tr("env.diag_probing"))
         QApplication.processEvents()
         try:
             report = read_or_generate_diag_report(run_probe=True)
             cb = QApplication.clipboard()
             if cb is not None:
                 cb.setText(report)
-            self.lbl_prog.setText("已将脱敏下载诊断日志复制到剪贴板（results/model_sync_diag.log）。")
-            preview = report if len(report) <= 1400 else (report[:1400] + "\n...（完整内容已复制到剪贴板）")
+            self.lbl_prog.setText(tr("env.diag_copied_prog"))
+            preview = report if len(report) <= 1400 else (report[:1400] + tr("env.diag_trunc"))
             QMessageBox.information(
                 self,
-                "已复制下载诊断日志",
-                f"已复制完整脱敏诊断信息到剪贴板，可直接发给开发排查（日志文件：results/model_sync_diag.log）：\n\n{preview}",
+                tr("env.diag_copied_title"),
+                tr("env.diag_copied_body", preview=preview),
             )
         except Exception as exc:
-            QMessageBox.warning(self, "采集诊断日志失败", f"生成下载诊断日志时出错：\n{exc}")
+            QMessageBox.warning(self, tr("env.diag_fail_title"), tr("env.diag_fail_body", err=exc))
         finally:
             self.btn_copy_diag.setEnabled(True)

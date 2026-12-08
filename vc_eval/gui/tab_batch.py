@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..engine import ROOT_DIR
+from ..i18n import tr
 from ..net_env import open_in_file_manager
 from ..report import export_artifacts
 from ..scoring import SampleEvalResult
@@ -48,12 +49,12 @@ class FolderDropList(QFrame):
         lay.setSpacing(8)
 
         hdr = QHBoxLayout()
-        lbl = QLabel("产品音频目录（拖入多个文件夹，如 方案A/、竞品B/）")
+        lbl = QLabel(tr("batch.drop_hdr"))
         lbl.setObjectName("SectionTitle")
-        btn_add = QPushButton("+ 添加目录")
+        btn_add = QPushButton(tr("batch.btn_add_dir"))
         btn_add.setObjectName("TonalBtn")
         btn_add.clicked.connect(self._browse)
-        btn_clr = QPushButton("清空")
+        btn_clr = QPushButton(tr("batch.btn_clr"))
         btn_clr.setObjectName("MiniBtn")
         btn_clr.clicked.connect(lambda: self.table.setRowCount(0))
         self.btn_guide = HoverGuideButton("batch")
@@ -63,13 +64,13 @@ class FolderDropList(QFrame):
         hdr.addWidget(self.btn_guide)
 
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["产品名（双击可改）", "音频数", "目录路径", "操作"])
+        self.table.setHorizontalHeaderLabels(tr("batch.tbl_dirs_hdrs").split("|"))
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.table.setColumnWidth(0, 150)
-        self.table.setColumnWidth(1, 72)
-        self.table.setColumnWidth(3, 56)
+        self.table.setColumnWidth(0, 210)
+        self.table.setColumnWidth(1, 80)
+        self.table.setColumnWidth(3, 64)
         self.table.setMinimumHeight(140)
 
         lay.addLayout(hdr)
@@ -93,7 +94,7 @@ class FolderDropList(QFrame):
         p_it = QTableWidgetItem(str(p))
         p_it.setFlags(p_it.flags() & ~Qt.ItemIsEditable)
         self.table.setItem(row, 2, p_it)
-        btn_d = QPushButton("删")
+        btn_d = QPushButton("×")
         btn_d.setObjectName("MiniBtn")
         btn_d.clicked.connect(lambda _=False, path_str=str(p): self._remove_path(path_str))
         self.table.setCellWidget(row, 3, btn_d)
@@ -117,7 +118,7 @@ class FolderDropList(QFrame):
         return out
 
     def _browse(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "选择产品音频目录")
+        d = QFileDialog.getExistingDirectory(self, tr("batch.dlg_pick_sys_dir"))
         if d:
             self.add_folder(d)
 
@@ -171,25 +172,29 @@ class BatchTab(QWidget):
         ol.setSpacing(8)
 
         r1 = QHBoxLayout()
+        lbl_src = QLabel(tr("batch.lbl_src_dir"))
+        lbl_src.setMinimumWidth(88)
         self.inp_src_dir = QLineEdit()
-        self.inp_src_dir.setPlaceholderText("可选：原声目录（按同名文件自动配对，计算去原声与 F0 韵律）")
-        btn_s = QPushButton("选择目录")
+        self.inp_src_dir.setPlaceholderText(tr("batch.ph_src_dir"))
+        btn_s = QPushButton(tr("batch.btn_pick_dir"))
         btn_s.setObjectName("MiniBtn")
         btn_s.clicked.connect(self._pick_src_dir)
-        r1.addWidget(QLabel("原声目录"))
+        r1.addWidget(lbl_src)
         r1.addWidget(self.inp_src_dir, 1)
         r1.addWidget(btn_s)
 
         r2 = QHBoxLayout()
+        lbl_txt = QLabel(tr("batch.lbl_texts"))
+        lbl_txt.setMinimumWidth(88)
         self.inp_texts = QLineEdit()
-        self.inp_texts.setPlaceholderText("可选：文案表 TSV/CSV（两列：文件名, 标准文本）")
-        btn_t = QPushButton("选择文件")
+        self.inp_texts.setPlaceholderText(tr("batch.ph_texts"))
+        btn_t = QPushButton(tr("batch.btn_pick_file"))
         btn_t.setObjectName("MiniBtn")
         btn_t.clicked.connect(self._pick_texts)
         self.inp_hw = QLineEdit()
-        self.inp_hw.setPlaceholderText("热词（空格分隔）")
+        self.inp_hw.setPlaceholderText(tr("batch.ph_hw"))
         self.inp_hw.setFixedWidth(180)
-        r2.addWidget(QLabel("文案表　"))
+        r2.addWidget(lbl_txt)
         r2.addWidget(self.inp_texts, 1)
         r2.addWidget(btn_t)
         r2.addWidget(self.inp_hw)
@@ -200,16 +205,16 @@ class BatchTab(QWidget):
 
         act = QHBoxLayout()
         act.setSpacing(10)
-        self.btn_run = QPushButton("开始批量竞品对标评测")
+        self.btn_run = QPushButton(tr("batch.btn_run"))
         self.btn_run.setObjectName("PrimaryBtn")
         self.btn_run.setFixedHeight(38)
         self.btn_run.clicked.connect(self.start_batch)
-        self.btn_cancel = QPushButton("停止")
+        self.btn_cancel = QPushButton(tr("batch.btn_stop"))
         self.btn_cancel.setObjectName("DangerBtn")
         self.btn_cancel.setFixedHeight(36)
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self.cancel_batch)
-        self.btn_open = QPushButton("打开报告目录")
+        self.btn_open = QPushButton(tr("batch.btn_open"))
         self.btn_open.setFixedHeight(36)
         self.btn_open.clicked.connect(self._open_dir)
         act.addWidget(self.btn_run)
@@ -219,17 +224,15 @@ class BatchTab(QWidget):
         lay.addLayout(act)
 
         self.progress = QProgressBar()
-        self.lbl_status = QLabel("使用对比评测页的已选引擎与权重；拖入 2 个及以上产品目录即可批量对标。")
+        self.lbl_status = QLabel(tr("batch.status_idle"))
         self.lbl_status.setObjectName("SubHint")
         lay.addWidget(self.progress)
         lay.addWidget(self.lbl_status)
 
-        lbl_sum = QLabel("产品均值对比榜")
+        lbl_sum = QLabel(tr("batch.sec_sum"))
         lbl_sum.setObjectName("SectionTitle")
         self.tbl_sum = QTableWidget(0, 7)
-        self.tbl_sum.setHorizontalHeaderLabels(
-            ["排名", "产品名", "样本数", "自然度均值", "声学抗噪均值", "清晰度均值", "综合总分均值"]
-        )
+        self.tbl_sum.setHorizontalHeaderLabels(tr("batch.sum_hdrs").split("|"))
         self.tbl_sum.verticalHeader().setVisible(False)
         self.tbl_sum.verticalHeader().setDefaultSectionSize(34)
         self.tbl_sum.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -239,12 +242,12 @@ class BatchTab(QWidget):
         lay.addWidget(self.tbl_sum, 1)
 
     def _pick_src_dir(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "选择原声目录")
+        d = QFileDialog.getExistingDirectory(self, tr("batch.dlg_src_dir"))
         if d:
             self.inp_src_dir.setText(d)
 
     def _pick_texts(self) -> None:
-        f, _ = QFileDialog.getOpenFileName(self, "选择文案表", "", "表格文件 (*.tsv *.csv *.txt);;所有文件 (*.*)")
+        f, _ = QFileDialog.getOpenFileName(self, tr("batch.dlg_texts"), "", tr("batch.texts_filter"))
         if f:
             self.inp_texts.setText(f)
 
@@ -265,7 +268,7 @@ class BatchTab(QWidget):
     def start_batch(self) -> None:
         systems = self.folder_list.get_systems()
         if not systems:
-            QMessageBox.warning(self, "提示", "请先拖入至少 1 个产品音频目录！")
+            QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("batch.msg_need_dir"))
             return
 
         src_map: Dict[str, str] = {}
@@ -302,7 +305,7 @@ class BatchTab(QWidget):
                     )
 
         if not items:
-            QMessageBox.warning(self, "提示", "所选目录中未找到音频文件！")
+            QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("batch.msg_no_audio"))
             return
 
         lang = self.get_language_fn()
@@ -314,7 +317,7 @@ class BatchTab(QWidget):
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.progress.setValue(2)
-        self.lbl_status.setText(f"共加载 {len(items)} 条音频（语种: {lang}），开始批量串行评测...")
+        self.lbl_status.setText(tr("batch.status_running", n=len(items), lang=lang))
 
         self.worker = EvalWorker(
             run_cfg,
@@ -363,7 +366,7 @@ class BatchTab(QWidget):
         self.tbl_sum.setRowCount(len(grp))
         for i, row in grp.iterrows():
             vals = [
-                f"第 {i+1} 名",
+                tr("batch.rank_fmt", n=i + 1),
                 str(row["group"]),
                 str(int(row["count"])),
                 f"{row['nat']:.3f}" if pd.notna(row["nat"]) else "-",
@@ -377,15 +380,15 @@ class BatchTab(QWidget):
                 it.setTextAlignment(Qt.AlignCenter)
                 self.tbl_sum.setItem(i, c, it)
 
-        self.lbl_status.setText(f"批量评测完成！已自动导出明细 Excel 与汇总 CSV 至 results 目录。")
+        self.lbl_status.setText(tr("batch.status_done"))
         self.results_updated.emit(results)
 
     def _on_err(self, err: str) -> None:
         self.btn_run.setEnabled(True)
         self.btn_cancel.setEnabled(False)
-        self.lbl_status.setText(f"批量评测中止: {err.splitlines()[0]}")
-        if "取消" not in err:
-            QMessageBox.critical(self, "批量评测失败", err)
+        self.lbl_status.setText(tr("batch.status_aborted", msg=err.splitlines()[0]))
+        if "取消" not in err and "cancel" not in err.lower():
+            QMessageBox.critical(self, tr("batch.msg_err_title"), err)
 
     def load_from_wizard(self, systems: List[Tuple[str, str]], source_dir: str = "", texts_csv: str = "") -> None:
         """Populate systems, reference source dir & texts CSV directly from the Step-by-Step Test Wizard."""
@@ -397,7 +400,7 @@ class BatchTab(QWidget):
             self.inp_src_dir.setText(str(Path(source_dir).resolve()))
         if texts_csv and Path(texts_csv).is_file():
             self.inp_texts.setText(str(Path(texts_csv).resolve()))
-        self.lbl_status.setText(f"已从【测试向导】导入 {len(systems)} 个产品目录，点击上方按钮即可开始 11 引擎评测。")
+        self.lbl_status.setText(tr("batch.status_from_wiz", n=len(systems)))
 
     def _open_dir(self) -> None:
         open_in_file_manager(ROOT_DIR / "results")
