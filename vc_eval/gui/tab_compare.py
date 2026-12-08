@@ -46,6 +46,7 @@ from ..engines import (
     get_score_columns,
 )
 from ..history import save_run_to_history
+from ..i18n import get_ui_language, tr, tr_engine_meta
 from ..net_env import open_in_file_manager
 from ..report import export_artifacts
 from ..scoring import (
@@ -132,11 +133,11 @@ class CompareTab(QWidget):
         seg_lay.setContentsMargins(3, 3, 3, 3)
         seg_lay.setSpacing(2)
 
-        self.btn_mode1 = QPushButton("原声 vs 变声")
+        self.btn_mode1 = QPushButton(tr("cmp.mode1"))
         self.btn_mode1.setObjectName("ModeBtn")
         self.btn_mode1.setFixedHeight(28)
         self.btn_mode1.setCheckable(True)
-        self.btn_mode2 = QPushButton("变声直接 PK")
+        self.btn_mode2 = QPushButton(tr("cmp.mode2"))
         self.btn_mode2.setObjectName("ModeBtn")
         self.btn_mode2.setFixedHeight(28)
         self.btn_mode2.setCheckable(True)
@@ -152,11 +153,12 @@ class CompareTab(QWidget):
         # 1b. Compact Language Profile Selector (Chinese vs Overseas EN/JA/KO/Global)
         lang_row = QHBoxLayout()
         lang_row.setSpacing(8)
-        lbl_lang = QLabel("测评语种")
+        lbl_lang = QLabel(tr("cmp.lang_label"))
         lbl_lang.setStyleSheet("font-weight: 600; color: #3C4043;")
         self.cmb_lang = QComboBox()
         for code, label, tip in LANGUAGE_PROFILES:
-            self.cmb_lang.addItem(label, code)
+            loc_label = tr(f"lang.{code}") if tr(f"lang.{code}") != f"lang.{code}" else label
+            self.cmb_lang.addItem(loc_label, code)
             self.cmb_lang.setItemData(self.cmb_lang.count() - 1, tip, Qt.ToolTipRole)
         init_lang = str(self.cfg.get("runtime", {}).get("language", "zh")).lower()
         for i in range(self.cmb_lang.count()):
@@ -178,29 +180,29 @@ class CompareTab(QWidget):
         self.vc_list.play_requested.connect(self.play_requested.emit)
         ctrl_lay.addWidget(self.vc_list, 1)
 
-        # 4. Collapsible Drawer: Optional Reference Text & Hotwords (collapsed by default -> zero clutter)
-        self.sec_text = CollapsibleSection("参考文案与热词（可选）", expanded=False)
+        # 4. Collapsible Drawer: Optional Reference Text & Hotwords
+        self.sec_text = CollapsibleSection(tr("cmp.sec_text"), expanded=False)
         self.txt_ref = QTextEdit()
-        self.txt_ref.setPlaceholderText("粘贴原文案可精确检测吞字与错音...")
+        self.txt_ref.setPlaceholderText(tr("cmp.ref_other"))
         self.txt_ref.setFixedHeight(58)
         self.inp_hotwords = QLineEdit()
-        self.inp_hotwords.setPlaceholderText("专有名词热词（空格分隔）")
+        self.inp_hotwords.setPlaceholderText(tr("cmp.hotwords_ph"))
         self.sec_text.body_layout.addWidget(self.txt_ref)
         self.sec_text.body_layout.addWidget(self.inp_hotwords)
         ctrl_lay.addWidget(self.sec_text)
 
         # 5. Collapsible Drawer: Dynamically discovered N Open-Source Engines
         plugins = get_all_plugins()
-        self.sec_engines = CollapsibleSection(f"评测引擎 · 已选 0/{len(plugins)}", expanded=False)
+        self.sec_engines = CollapsibleSection(tr("cmp.sec_engines", checked=0, total=len(plugins)), expanded=False)
         preset_row = QHBoxLayout()
         preset_row.setSpacing(6)
-        btn_all = QPushButton("当前语种全选")
+        btn_all = QPushButton(tr("cmp.preset_all"))
         btn_all.setObjectName("MiniBtn")
         btn_all.clicked.connect(lambda: self._select_preset("all"))
-        btn_std = QPushButton("经典 8 项")
+        btn_std = QPushButton(tr("cmp.preset_std"))
         btn_std.setObjectName("MiniBtn")
         btn_std.clicked.connect(lambda: self._select_preset("standard"))
-        btn_fast = QPushButton("极速 4 项")
+        btn_fast = QPushButton(tr("cmp.preset_fast"))
         btn_fast.setObjectName("MiniBtn")
         btn_fast.clicked.connect(lambda: self._select_preset("fast"))
         preset_row.addWidget(btn_all)
@@ -215,8 +217,9 @@ class CompareTab(QWidget):
         init_defaults = get_default_engines_for_language(init_lang, preset="all")
         for idx, plugin in enumerate(plugins):
             s = plugin.spec
-            cb = QCheckBox(s.name)
-            cb.setToolTip(f"[{s.language_badge}] {s.desc}\n上游：{s.upstream_repo}")
+            e_name, e_badge, e_src = tr_engine_meta(s.key, s.name, s.language_badge, s.desc)
+            cb = QCheckBox(e_name)
+            cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
             cb.setChecked(bool(init_defaults.get(s.key, s.default_enabled)))
             cb.stateChanged.connect(self._sync_engine_count_label)
             self.engine_checks[s.key] = cb
@@ -238,17 +241,17 @@ class CompareTab(QWidget):
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.lbl_status = QLabel("就绪 · 拖入音频后点击开始评测")
+        self.lbl_status = QLabel(tr("cmp.status_ready"))
         self.lbl_status.setObjectName("SubHint")
         self.lbl_status.setWordWrap(True)
 
         act_row = QHBoxLayout()
         act_row.setSpacing(8)
-        self.btn_run = QPushButton("开始对比评测")
+        self.btn_run = QPushButton(tr("cmp.btn_run"))
         self.btn_run.setObjectName("PrimaryBtn")
         self.btn_run.setFixedHeight(38)
         self.btn_run.clicked.connect(self.start_eval)
-        self.btn_cancel = QPushButton("停止")
+        self.btn_cancel = QPushButton(tr("cmp.btn_stop"))
         self.btn_cancel.setObjectName("DangerBtn")
         self.btn_cancel.setFixedSize(64, 38)
         self.btn_cancel.setEnabled(False)
@@ -278,10 +281,10 @@ class CompareTab(QWidget):
 
         kpi_left = QVBoxLayout()
         kpi_left.setSpacing(3)
-        self.lbl_headline = QLabel("拖入音频并点击左侧【开始对比评测】")
+        self.lbl_headline = QLabel(tr("cmp.kpi_idle_title"))
         self.lbl_headline.setObjectName("KpiTitle")
         self.lbl_headline.setWordWrap(True)
-        self.lbl_bullets = QLabel("支持【原声 vs 变声】与【变声直接 PK】，8 引擎确定性零漂移评分。")
+        self.lbl_bullets = QLabel(tr("cmp.kpi_idle_sub"))
         self.lbl_bullets.setObjectName("SubHint")
         self.lbl_bullets.setWordWrap(True)
         kpi_left.addWidget(self.lbl_headline)
@@ -289,16 +292,16 @@ class CompareTab(QWidget):
 
         kpi_actions = QHBoxLayout()
         kpi_actions.setSpacing(8)
-        self.btn_copy_ai = QPushButton("复制 AI 排障日志")
+        self.btn_copy_ai = QPushButton(tr("cmp.btn_copy_ai"))
         self.btn_copy_ai.setObjectName("TonalBtn")
         self.btn_copy_ai.setEnabled(False)
         self.btn_copy_ai.clicked.connect(self.copy_ai_debug_log)
 
-        self.btn_export = QPushButton("导出报告")
+        self.btn_export = QPushButton(tr("cmp.btn_export"))
         self.btn_export.setEnabled(False)
         self.btn_export.clicked.connect(self.export_current)
 
-        self.btn_open_dir = QPushButton("报告目录")
+        self.btn_open_dir = QPushButton(tr("cmp.btn_open_dir"))
         self.btn_open_dir.setObjectName("TextBtn")
         self.btn_open_dir.clicked.connect(self._open_results_dir)
 
@@ -324,14 +327,12 @@ class CompareTab(QWidget):
         ov_lay.setSpacing(16)
 
         self.tbl_rank = QTableWidget(0, 9)
-        self.tbl_rank.setHorizontalHeaderLabels(
-            ["排名", "样本名称", "试听", "评级", "自然度", "声学", "清晰", "稳定", "综合总分"]
-        )
+        self.tbl_rank.setHorizontalHeaderLabels(tr("cmp.rank_headers").split("|"))
         _apply_header_tooltips(self.tbl_rank)
         self.tbl_rank.verticalHeader().setVisible(False)
         self.tbl_rank.setAlternatingRowColors(True)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for col, w in [(0, 56), (2, 40), (3, 44), (4, 52), (5, 50), (6, 50), (7, 50), (8, 68)]:
+        for col, w in [(0, 64), (2, 46), (3, 52), (4, 58), (5, 62), (6, 54), (7, 62), (8, 66)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
             self.tbl_rank.setColumnWidth(col, w)
 
@@ -341,27 +342,27 @@ class CompareTab(QWidget):
 
         ov_lay.addWidget(self.tbl_rank, 3)
         ov_lay.addWidget(self.radar, 2)
-        self.res_tabs.addTab(tab_ov, "概览与雷达")
+        self.res_tabs.addTab(tab_ov, tr("cmp.sub_overview"))
 
-        # --- Sub-tab 2: A/B Matrix & 8-Project Raw Scores ---
+        # --- Sub-tab 2: A/B Matrix & N-Engine Raw Scores ---
         tab_det = QWidget()
         det_lay = QVBoxLayout(tab_det)
         det_lay.setContentsMargins(16, 14, 16, 14)
         det_lay.setSpacing(10)
 
-        lbl_ab = QLabel("前两名 A/B 胜负对比")
+        lbl_ab = QLabel(tr("cmp.ab_title"))
         lbl_ab.setObjectName("SectionTitle")
         self.tbl_ab = QTableWidget(0, 5)
-        self.tbl_ab.setHorizontalHeaderLabels(["能力维度", "样本 A", "样本 B", "分差", "判定"])
+        self.tbl_ab.setHorizontalHeaderLabels(tr("cmp.ab_headers").split("|"))
         self.tbl_ab.verticalHeader().setVisible(False)
         self.tbl_ab.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_ab.setMaximumHeight(185)
 
         self._score_columns = get_score_columns()
-        lbl_eng = QLabel(f"{len(get_all_plugins())} 大开源引擎独立得分（统一折算 1~5 分，悬停表头看说明）")
+        lbl_eng = QLabel(tr("cmp.eng_title", n=len(get_all_plugins())))
         lbl_eng.setObjectName("SectionTitle")
         self.tbl_eng = QTableWidget(0, 1 + len(self._score_columns))
-        self.tbl_eng.setHorizontalHeaderLabels(["样本"] + [c.header for c in self._score_columns])
+        self.tbl_eng.setHorizontalHeaderLabels([tr("cmp.eng_sample_col")] + [c.header for c in self._score_columns])
         for idx, col in enumerate(self._score_columns, 1):
             hi = self.tbl_eng.horizontalHeaderItem(idx)
             if hi:
@@ -377,16 +378,16 @@ class CompareTab(QWidget):
         det_lay.addWidget(self.tbl_ab)
         det_lay.addWidget(lbl_eng)
         det_lay.addWidget(self.tbl_eng, 1)
-        self.res_tabs.addTab(tab_det, "引擎明细")
+        self.res_tabs.addTab(tab_det, tr("cmp.sub_engines"))
 
         # --- Sub-tab 3: R&D Timeline Curves ---
         self.timeline_widget = TimelineChartWidget()
         self.timeline_widget.seek_play_requested.connect(self.seek_play_requested.emit)
-        self.res_tabs.addTab(self.timeline_widget, "秒级排障曲线")
+        self.res_tabs.addTab(self.timeline_widget, tr("cmp.sub_timeline"))
 
         # --- Sub-tab 4: R&D Mel-Spectrogram Comparison ---
         self.spec_widget = SpectrogramCompareWidget()
-        self.res_tabs.addTab(self.spec_widget, "梅尔频谱")
+        self.res_tabs.addTab(self.spec_widget, tr("cmp.sub_mel"))
 
         # --- Sub-tab 5: Diagnostics & ASR Diff ---
         tab_diag = QWidget()
@@ -394,16 +395,16 @@ class CompareTab(QWidget):
         dg_lay.setContentsMargins(16, 14, 16, 14)
         self.txt_diag = QTextBrowser()
         self.txt_diag.setStyleSheet("border: none;")
-        self.txt_diag.setHtml("<p style='color:#5F6368;'>评测完成后显示 ASR 转写、吞字标红、秒级异常时间切片及频段能量剖面。</p>")
+        self.txt_diag.setHtml(f"<p style='color:#5F6368;'>{tr('cmp.diag_empty')}</p>")
         dg_lay.addWidget(self.txt_diag)
-        self.res_tabs.addTab(tab_diag, "吞字与诊断")
+        self.res_tabs.addTab(tab_diag, tr("cmp.sub_diag"))
 
         # --- Sub-tab 6: Real-Time Weight Sliders ---
         tab_w = QWidget()
         wl = QVBoxLayout(tab_w)
         wl.setContentsMargins(20, 16, 20, 16)
         wl.setSpacing(14)
-        wh = QLabel("拖动滑块实时重算综合得分与排名（无需重跑模型）")
+        wh = QLabel(tr("cmp.weights_title"))
         wh.setObjectName("SectionTitle")
         wl.addWidget(wh)
 
@@ -412,7 +413,9 @@ class CompareTab(QWidget):
         cur_w = self.cfg.get("weights", {})
         for key, label, desc in GROUP_META:
             row = QHBoxLayout()
-            lbl = QLabel(f"<b>{label}</b><br><span style='color:#5F6368;font-size:11.5px;'>{desc}</span>")
+            g_lbl = tr(f"grp.{key}")
+            g_desc = tr(f"grp_desc.{key}")
+            lbl = QLabel(f"<b>{g_lbl}</b><br><span style='color:#5F6368;font-size:11.5px;'>{g_desc}</span>")
             lbl.setFixedWidth(260)
             sl_w = QSlider(Qt.Horizontal)
             sl_w.setRange(0, 100)
@@ -430,17 +433,17 @@ class CompareTab(QWidget):
             self.weight_labels[key] = val_lbl
 
         w_btns = QHBoxLayout()
-        btn_save_w = QPushButton("保存为默认权重")
+        btn_save_w = QPushButton(tr("cmp.btn_save_w"))
         btn_save_w.setObjectName("TonalBtn")
         btn_save_w.clicked.connect(self._save_weights_to_config)
-        btn_reset_w = QPushButton("恢复默认")
+        btn_reset_w = QPushButton(tr("cmp.btn_reset_w"))
         btn_reset_w.clicked.connect(self._reset_default_weights)
         w_btns.addWidget(btn_save_w)
         w_btns.addWidget(btn_reset_w)
         w_btns.addStretch(1)
         wl.addLayout(w_btns)
         wl.addStretch(1)
-        self.res_tabs.addTab(tab_w, "权重调优")
+        self.res_tabs.addTab(tab_w, tr("cmp.sub_weights"))
 
         splitter.addWidget(right_box)
         splitter.setStretchFactor(0, 0)
@@ -449,7 +452,7 @@ class CompareTab(QWidget):
     def _sync_engine_count_label(self) -> None:
         total = len(self.engine_checks)
         checked = sum(1 for cb in self.engine_checks.values() if cb.isChecked())
-        self.sec_engines.set_title(f"评测引擎 · 已选 {checked}/{total}")
+        self.sec_engines.set_title(tr("cmp.sec_engines", checked=checked, total=total))
 
     def _set_mode(self, mode: int) -> None:
         self.current_mode = mode
@@ -638,8 +641,9 @@ class CompareTab(QWidget):
 
         summary = generate_plain_summary(self.results, run_cfg)
         self.lbl_headline.setText(summary["headline"])
-        bullets_clean = [b.rstrip("。") for b in summary.get("bullets", [])[:2] if b]
-        self.lbl_bullets.setText(("  ·  ".join(bullets_clean) + "。") if bullets_clean else "评测完成。")
+        bullets_clean = [b.rstrip("。.") for b in summary.get("bullets", [])[:2] if b]
+        end_punc = "。" if get_ui_language() == "zh" else "."
+        self.lbl_bullets.setText(("  ·  ".join(bullets_clean) + end_punc) if bullets_clean else "")
 
         src_rows = [r for r in self.results if r.is_source]
         vc_ranked = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
@@ -647,7 +651,7 @@ class CompareTab(QWidget):
 
         self.tbl_rank.setRowCount(len(display_rows))
         for row_idx, r in enumerate(display_rows):
-            rank_str = "原声" if r.is_source else f"#{row_idx - len(src_rows) + 1}"
+            rank_str = tr("cmp.rank_source") if r.is_source else f"#{row_idx - len(src_rows) + 1}"
             grade_letter, grade_desc, g_fg, g_bg = assign_grade(r.total_score)
             vals = [
                 rank_str,
@@ -662,7 +666,7 @@ class CompareTab(QWidget):
             ]
             for c, val in enumerate(vals):
                 if c == 2:
-                    btn = QPushButton("听")
+                    btn = QPushButton(tr("drop.listen"))
                     btn.setObjectName("CellBtn")
                     btn.clicked.connect(lambda _=False, p=r.path, n=r.name: self.play_requested.emit(p, n))
                     self.tbl_rank.setCellWidget(row_idx, c, btn)
@@ -729,47 +733,57 @@ class CompareTab(QWidget):
         html_parts = []
         for r in display_rows:
             g_l, g_desc, g_fg, g_bg = assign_grade(r.total_score)
-            badge = "<span style='background:#FEF7E0;color:#B06000;padding:2px 7px;border-radius:10px;font-size:12px;'>原声基准</span> " if r.is_source else ""
-            g_badge = f"<span style='background:{g_bg};color:{g_fg};padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;'>{g_l} 级</span>"
-            html_parts.append(f"<h3 style='color:#202124;margin-bottom:4px;'>{badge}{r.name} &nbsp;{g_badge} &nbsp;<span style='color:#1A73E8;'>{r.total_score:.4f}</span></h3>")
+            badge = f"<span style='background:#FEF7E0;color:#B06000;padding:2px 7px;border-radius:10px;font-size:12px;'>{tr('diag.src_badge')}</span> " if r.is_source else ""
+            g_badge = f"<span style='background:{g_bg};color:{g_fg};padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;'>{tr('diag.grade_badge', g=g_l)}</span>"
+            html_parts.append(f"<h3 style='color:#202124;margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge} &nbsp;<span style='color:#1A73E8;'>{r.total_score:.4f}</span></h3>")
             m = r.raw_metrics
             dsp = r.dsp
-            src_sim_txt = f" · 原声相似度 <b>{m['src_speaker_sim']:.3f}</b>" if m.get("src_speaker_sim") is not None else ""
-            f0_txt = f" · F0 韵律 <b>{m['prosody_f0_corr']:.3f}</b>" if m.get("prosody_f0_corr") is not None else ""
-            emo_txt = f" · 情感 <b>{m['emotion_label']}</b>" if m.get("emotion_label") else ""
-            if m.get("emotion_src_sim") is not None:
-                emo_txt += f"(原声保真 {m['emotion_src_sim']:.3f})"
-            band_txt = (
-                f" · 频段低/中/高 <b>{dsp.get('band_low_60_300_pct')}% / {dsp.get('band_mid_300_3k_pct')}% / {dsp.get('band_high_3k_7k5_pct')}%</b>"
-                if dsp.get("band_low_60_300_pct") is not None
-                else ""
-            )
-            bw_txt = f" · 有效带宽 <b>{int(dsp['effective_bw98_hz'])} Hz</b>" if dsp.get("effective_bw98_hz") else ""
-            f0d_txt = f" · 语调动态 <b>{dsp['f0_dynamic_std_st']:.2f} st</b>" if dsp.get("f0_dynamic_std_st") else ""
-            html_parts.append(
-                f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>时长 {dsp.get('duration_sec')}s · 有效响度 {dsp.get('active_rms_db', dsp.get('rms_db'))} dBFS · 底噪 {dsp.get('noise_floor_db')} dBFS{bw_txt}{f0d_txt}{src_sim_txt}{f0_txt}{emo_txt}{band_txt}</p>"
-            )
+            meta_items = [
+                tr("diag.meta_dur", v=dsp.get("duration_sec")),
+                tr("diag.meta_rms", v=dsp.get("active_rms_db", dsp.get("rms_db"))),
+                tr("diag.meta_noise", v=dsp.get("noise_floor_db")),
+            ]
+            if dsp.get("effective_bw98_hz"):
+                meta_items.append(tr("diag.meta_bw", v=int(dsp["effective_bw98_hz"])))
+            if dsp.get("f0_dynamic_std_st"):
+                meta_items.append(tr("diag.meta_f0d", v=float(dsp["f0_dynamic_std_st"])))
+            if m.get("src_speaker_sim") is not None:
+                meta_items.append(tr("diag.meta_srcsim", v=float(m["src_speaker_sim"])))
+            if m.get("prosody_f0_corr") is not None:
+                meta_items.append(tr("diag.meta_f0corr", v=float(m["prosody_f0_corr"])))
+            if m.get("emotion_label"):
+                emo_v = str(m["emotion_label"])
+                if get_ui_language() != "zh" and "/" in emo_v:
+                    emo_v = emo_v.split("/", 1)[1]
+                e_str = tr("diag.meta_emo", v=html_lib.escape(emo_v))
+                if m.get("emotion_src_sim") is not None:
+                    e_str += tr("diag.meta_emosim", v=float(m["emotion_src_sim"]))
+                meta_items.append(e_str)
+            if dsp.get("band_low_60_300_pct") is not None:
+                meta_items.append(tr("diag.meta_bands", l=dsp.get("band_low_60_300_pct"), m=dsp.get("band_mid_300_3k_pct"), h=dsp.get("band_high_3k_7k5_pct")))
+            html_parts.append(f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>{' · '.join(meta_items)}</p>")
+
             if r.asr_text:
-                html_parts.append(f"<p><b>ASR 转写：</b><code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{html_lib.escape(str(r.asr_text))}</code></p>")
+                html_parts.append(f"<p><b>{tr('diag.asr_label')}</b> <code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{html_lib.escape(str(r.asr_text))}</code></p>")
             if r.asr_diff:
                 diff_html = " &nbsp; ".join(
                     f"<span style='background:#FCE8E6;color:#C5221F;padding:2px 7px;border-radius:10px;font-weight:600;'>{html_lib.escape(str(d))}</span>"
                     for d in r.asr_diff
                 )
-                html_parts.append(f"<p><b>吞字/错音：</b>{diff_html}</p>")
+                html_parts.append(f"<p><b>{tr('diag.diff_label')}</b> {diff_html}</p>")
 
             anoms = detect_timeline_anomalies(r)
             if r.diagnostics:
                 d_li = "".join(f"<li style='color:#C5221F;'>{html_lib.escape(str(d))}</li>" for d in r.diagnostics)
-                html_parts.append(f"<p><b>声学与听感告警：</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
+                html_parts.append(f"<p><b>{tr('diag.alerts_label')}</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
             if anoms:
                 li = "".join(
                     f"<li style='color:#B06000;'><code>{html_lib.escape(str(a['time_range']))}</code> <b>{html_lib.escape(str(a['type']))}</b> ({html_lib.escape(str(a['value']))}) — {html_lib.escape(str(a['hint']))}</li>"
                     for a in anoms
                 )
-                html_parts.append(f"<p><b>秒级异常切片（可在【秒级排障曲线】点低谷跳听）：</b></p><ul style='margin-top:2px;'>{li}</ul>")
+                html_parts.append(f"<p><b>{tr('diag.anoms_label')}</b></p><ul style='margin-top:2px;'>{li}</ul>")
             if not r.diagnostics and not anoms:
-                html_parts.append("<p style='color:#137333;'>未检出客观告警与显著秒级低谷。</p>")
+                html_parts.append(f"<p style='color:#137333;'>{tr('diag.clean')}</p>")
             html_parts.append("<hr style='border:none;border-top:1px solid #E8EAED;'>")
         self.txt_diag.setHtml("".join(html_parts))
 
@@ -801,7 +815,7 @@ class CompareTab(QWidget):
             self.results,
             run_cfg,
             out_dir=str(ROOT_DIR / "results"),
-            prefix=f"评测报告_{stamp}",
+            prefix=f"eval_report_{stamp}",
             ref_text=self._last_ref_text,
             source_path=self._last_source_path,
         )

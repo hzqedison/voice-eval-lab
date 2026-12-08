@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import List, Optional
 
 ROOT = Path(__file__).resolve().parent
-INBOX = ROOT / "待测音频"
+INBOX = ROOT / "sample_audio"
 RESULTS = ROOT / "results"
 AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".opus"}
 
@@ -60,7 +60,7 @@ def main() -> None:
                 audio_files.append(p)
                 search_dir = p.parent
     else:
-        # Double-click mode: read everything inside 待测音频/
+        # Double-click mode: read everything inside sample_audio/
         for f in sorted(INBOX.iterdir()):
             if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
                 audio_files.append(f)
@@ -86,7 +86,7 @@ def main() -> None:
         ref_text, hotwords = _read_optional_text(INBOX)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    prefix = f"对比报告_{stamp}"
+    prefix = f"compare_report_{stamp}"
 
     cmd = [
         sys.executable,

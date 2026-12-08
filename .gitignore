@@ -15,7 +15,7 @@ models_cache/
 *.bin
 *.ckpt
 
-# 本地评测输出报告与私人测试音频（不上传 GitHub）
+# Local evaluation reports & private sample audio (never committed to GitHub)
 results/
 data/
 *.wav
@@ -26,8 +26,6 @@ data/
 *.aac
 *.opus
 *.xlsx
-待测音频/文案.txt
-待测音频/热词.txt
-待测音频/text.txt
-待测音频/hotwords.txt
-!待测音频/放音频说明.txt
+sample_audio/text.txt
+sample_audio/hotwords.txt
+!sample_audio/README.txt

@@ -92,7 +92,10 @@ def compute_spectral_profile(
 
 
 def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
-    """Extract exact timestamped dips from sliding-window UTMOSv2 & CAM++ timelines."""
+    """Extract exact timestamped dips from sliding-window UTMOSv2, SCOREQ & CAM++ timelines."""
+    from .i18n import get_ui_language
+
+    is_zh = get_ui_language() == "zh"
     anomalies: List[Dict[str, Any]] = []
     ut_tl = result.timelines.get("utmos") or []
     if len(ut_tl) >= 2:
@@ -104,10 +107,10 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
                     "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                     "start_sec": pt["start"],
                     "end_sec": pt["end"],
-                    "type": "自然度骤降 (UTMOSv2)",
+                    "type": "自然度骤降 (UTMOSv2)" if is_zh else "Naturalness Dip (UTMOSv2)",
                     "value": round(pt["score"], 3),
                     "delta_vs_mean": round(drop, 3),
-                    "hint": "该时间段可能存在电音、咬字失真、抽气杂音或声码器伪影",
+                    "hint": "该时间段可能存在电音、咬字失真、抽气杂音或声码器伪影" if is_zh else "Possible metallic vocoder artifacts, slurred pronunciation, or breath glitches",
                 })
 
     sq_tl = result.timelines.get("scoreq") or []
@@ -120,10 +123,10 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
                     "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                     "start_sec": pt["start"],
                     "end_sec": pt["end"],
-                    "type": "泛化音质低谷 (SCOREQ)",
+                    "type": "泛化音质低谷 (SCOREQ)" if is_zh else "Perceptual Quality Dip (SCOREQ)",
                     "value": round(pt["score"], 3),
                     "delta_vs_mean": round(drop, 3),
-                    "hint": "对比学习音质模型检出显著失真段落，建议跳秒复听核查声码器/伪影",
+                    "hint": "对比学习音质模型检出显著失真段落，建议跳秒复听核查声码器/伪影" if is_zh else "Contrastive quality model flagged notable distortion; audition this slice for vocoder artifacts",
                 })
 
     spk_tl = result.timelines.get("timbre") or []
@@ -134,10 +137,10 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
                     "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                     "start_sec": pt["start"],
                     "end_sec": pt["end"],
-                    "type": "音色波动/漂移 (CAM++)",
+                    "type": "音色波动/漂移 (CAM++)" if is_zh else "Timbre Drift (CAM++)",
                     "value": round(pt["sim"], 3),
                     "delta_vs_mean": round(pt["sim"] - float(result.raw_metrics.get("timbre_consistency_mean") or pt["sim"]), 3),
-                    "hint": "该时间段音色偏离全局均值或与前段突变，检查变调/串音/断层",
+                    "hint": "该时间段音色偏离全局均值或与前段突变，检查变调/串音/断层" if is_zh else "Timbre drifted from utterance centroid; inspect pitch jump, speaker bleed, or discontinuity",
                 })
 
     # Add edge noise anomalies from DSP check
@@ -147,10 +150,10 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
             "time_range": f"00:00.0-{_fmt_sec(dsp['head_lead_sec'])}",
             "start_sec": 0.0,
             "end_sec": float(dsp["head_lead_sec"]),
-            "type": "句首非语音杂音泄漏 (DSP)",
+            "type": "句首非语音杂音泄漏 (DSP)" if is_zh else "Leading Non-Speech Noise Leak (DSP)",
             "value": dsp["head_noise_peak_db"],
             "delta_vs_mean": None,
-            "hint": "起音前 VAD/门限未拦住环境噪、唇齿音或误转杂字",
+            "hint": "起音前 VAD/门限未拦住环境噪、唇齿音或误转杂字" if is_zh else "Pre-onset VAD gate leaked ambient noise, lip clicks, or spurious phonemes",
         })
     if dsp.get("tail_trail_sec", 0.0) >= 0.20 and dsp.get("tail_noise_peak_db", -90.0) > -45.0:
         dur = float(dsp.get("duration_sec") or 0.0)
@@ -159,10 +162,10 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
             "time_range": f"{_fmt_sec(st)}-{_fmt_sec(dur)}",
             "start_sec": round(st, 2),
             "end_sec": round(dur, 2),
-            "type": "句尾按键/底噪泄漏 (DSP)",
+            "type": "句尾按键/底噪泄漏 (DSP)" if is_zh else "Trailing Keyclick / Noise Leak (DSP)",
             "value": dsp["tail_noise_peak_db"],
             "delta_vs_mean": None,
-            "hint": "尾音结束后门限关闭偏慢，漏出键盘/鼠标敲击或底噪",
+            "hint": "尾音结束后门限关闭偏慢，漏出键盘/鼠标敲击或底噪" if is_zh else "Slow post-speech gate release leaked keyboard/mouse clicks or background floor",
         })
 
     anomalies.sort(key=lambda x: x["start_sec"])

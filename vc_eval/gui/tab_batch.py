@@ -328,7 +328,7 @@ class BatchTab(QWidget):
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        out = export_artifacts(results, run_cfg, str(ROOT_DIR / "results"), prefix=f"批量竞品对标_{stamp}")
+        out = export_artifacts(results, run_cfg, str(ROOT_DIR / "results"), prefix=f"batch_report_{stamp}")
 
         df = pd.read_csv(out["csv"])
         grp = (

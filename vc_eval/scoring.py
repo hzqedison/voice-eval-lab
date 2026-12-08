@@ -206,9 +206,11 @@ def compare_pair(a: SampleEvalResult, b: SampleEvalResult, cfg: dict) -> List[Di
 
 
 def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[str, Any]:
-    """Generate human-readable one-line conclusion & key bullets for non-technical stakeholders."""
+    """Generate human-readable one-line conclusion & key bullets (localized via vc_eval.i18n)."""
+    from .i18n import tr
+
     if not results:
-        return {"headline": "尚未运行评测", "bullets": []}
+        return {"headline": tr("cmp.kpi_idle_title"), "bullets": []}
 
     vcs = [r for r in results if not r.is_source]
     srcs = [r for r in results if r.is_source]
@@ -221,31 +223,29 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
         margin = float(cfg.get("pairwise", {}).get("total_tie_margin", 0.04))
         diff = best.total_score - second.total_score
         if abs(diff) <= margin:
-            headline = f"综合打平：{best.name}（{best.total_score:.3f}）与 {second.name}（{second.total_score:.3f}）难分高下"
+            headline = tr("sum.tie", a=best.name, sa=best.total_score, b=second.name, sb=second.total_score)
         else:
-            headline = f"综合最佳：{best.name}（{best.total_score:.3f} 分），领先第 2 名 {second.name} +{diff:.3f} 分"
+            headline = tr("sum.win", a=best.name, sa=best.total_score, b=second.name, diff=diff)
 
         dim_diffs = []
         for k, label, _ in GROUP_META:
             va, vb = best.dim_scores.get(k), second.dim_scores.get(k)
             if va is not None and vb is not None:
-                dim_diffs.append((va - vb, label, va, vb))
+                dim_diffs.append((va - vb, tr(f"grp.{k}"), va, vb))
         dim_diffs.sort(key=lambda x: x[0], reverse=True)
         if dim_diffs and dim_diffs[0][0] > 0.05:
             d, lbl, va, vb = dim_diffs[0]
-            bullets.append(f"主要领先项：【{lbl}】高出 {second.name} +{d:.3f} 分（{va:.2f} vs {vb:.2f}）。")
+            bullets.append(tr("sum.lead", lbl=lbl, b=second.name, d=d, va=va, vb=vb))
         if dim_diffs and dim_diffs[-1][0] < -0.05:
             d, lbl, va, vb = dim_diffs[-1]
-            bullets.append(f"相对短板：【{lbl}】略低于 {second.name} {d:.3f} 分（{va:.2f} vs {vb:.2f}）。")
+            bullets.append(tr("sum.weak", lbl=lbl, b=second.name, d=d, va=va, vb=vb))
 
         rms_a = best.dsp.get("active_rms_db")
         rms_b = second.dsp.get("active_rms_db")
         if rms_a is not None and rms_b is not None and abs(float(rms_a) - float(rms_b)) >= 5.0:
-            bullets.append(
-                f"响度差异提醒：{best.name}({rms_a:.1f} dBFS) 与 {second.name}({rms_b:.1f} dBFS) 响度差超过 5 dB，建议开启底部【等响度试听】做盲听复核。"
-            )
+            bullets.append(tr("sum.loudness", a=best.name, ra=float(rms_a), b=second.name, rb=float(rms_b)))
     else:
-        headline = f"单样本评测：{best.name} 综合得分 {best.total_score:.3f} / 5.0"
+        headline = tr("sum.single", a=best.name, sa=best.total_score)
 
     if srcs:
         s0 = srcs[0]
@@ -254,16 +254,16 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
         deid_txt = ""
         if sim is not None:
             if sim < 0.25:
-                deid_txt = f"，去原声非常彻底（原声相似度 {sim:.3f}）"
+                deid_txt = tr("sum.deid_full", sim=float(sim))
             elif sim < 0.50:
-                deid_txt = f"，去原声较彻底（原声相似度 {sim:.3f}）"
+                deid_txt = tr("sum.deid_good", sim=float(sim))
             else:
-                deid_txt = f"，注意：有漏原声风险（原声相似度 {sim:.3f}）"
-        bullets.append(f"对照原声基准（{s0.total_score:.3f} 分）：最佳变声距原声仅差 {gap:+.3f} 分{deid_txt}。")
+                deid_txt = tr("sum.deid_risk", sim=float(sim))
+        bullets.append(tr("sum.src_ref", s=s0.total_score, gap=gap, deid=deid_txt))
 
     if best.diagnostics:
-        bullets.append(f"重点排障提示（{best.name}）：{'；'.join(best.diagnostics[:3])}。")
+        bullets.append(tr("sum.alerts", name=best.name, alerts="; ".join(best.diagnostics[:3])))
     else:
-        bullets.append(f"健康度提示：{best.name} 未触发头尾杂音、削波或严重吞字告警。")
+        bullets.append(tr("sum.healthy", name=best.name))
 
     return {"headline": headline, "bullets": bullets}

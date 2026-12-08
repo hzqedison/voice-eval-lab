@@ -4,265 +4,252 @@
 
 # Voice Eval Lab
 
-**插件化多引擎 · 跨语种语音客观评测实验室**  
-*面向实时变声（VC）、语音合成（TTS）与海外多语种语音产品，让客观评测分数真正贴近人的真实耳朵*
+**Pluggable Multi-Engine, Cross-Lingual Speech Quality Benchmark Studio**  
+*Built for real-time Voice Conversion (VC), Text-to-Speech (TTS), and global voice products — bringing objective metrics in line with human ears.*
 
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-11%20Models%20%C2%B7%208%20Orgs-1A73E8?style=flat-square)](#四内置-11-大开源评测引擎全景)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#六开箱即用windows--macos-双平台)
-[![Languages](https://img.shields.io/badge/Languages-ZH%20%C2%B7%20EN%20%C2%B7%20JA%20%C2%B7%20KO%20%C2%B7%2099%2B-F9AB00?style=flat-square)](#五国内中文与海外多语种测评方案)
-[![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#二为什么需要-voice-eval-lab)
-[![Cache](https://img.shields.io/badge/Model%20Cache-100%25%20Local%20%C2%B7%20Zero%20C%3A%5C%20Pollution-5F6368?style=flat-square)](#七零污染本地缓存与版本锁定)
-[![License](https://img.shields.io/badge/License-MIT-4285F4?style=flat-square)](LICENSE)
+**English** | [简体中文](README_ZH.md)
 
-[核心亮点](#一核心亮点) · [痛点与方案](#二为什么需要-voice-eval-lab) · [界面全景导览](#三桌面端全景界面导览) · [11 大引擎矩阵](#四内置-11-大开源评测引擎全景) · [多语种支持](#五国内中文与海外多语种测评方案) · [快速上手](#六开箱即用windows--macos-双平台) · [插件扩展](#八插件化扩展1-个文件接入第-12-引擎) · [AI 排障与 CLI](#九研发-ai-排障与命令行-cli)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-11%20Models%20%C2%B7%208%20Orgs-1A73E8?style=flat-square)](#4-11-built-in-open-source-evaluation-engines)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-quick-start-windows--macos)
+[![UI Languages](https://img.shields.io/badge/UI%20i18n-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-4285F4?style=flat-square)](#3-desktop-studio-visual-tour)
+[![Speech Languages](https://img.shields.io/badge/Speech%20Profiles-ZH%20%C2%B7%20EN%20%C2%B7%20JA%20%C2%B7%20KO%20%C2%B7%2099%2B-F9AB00?style=flat-square)](#5-cross-lingual-speech-profiles)
+[![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#2-why-voice-eval-lab)
+[![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
+
+[Highlights](#1-key-highlights) · [Why Voice Eval Lab](#2-why-voice-eval-lab) · [Visual Tour](#3-desktop-studio-visual-tour) · [11 Engines](#4-11-built-in-open-source-evaluation-engines) · [Cross-Lingual](#5-cross-lingual-speech-profiles) · [Quick Start](#6-quick-start-windows--macos) · [Plugins](#8-pluggable-n-engine-architecture) · [AI Debug & CLI](#9-ai-debugging-logs--cli)
 
 <br />
 
-<img src="docs/images/01_compare_overview.png" width="100%" alt="Voice Eval Lab 对比评测主界面" />
+<img src="docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab Compare Overview" />
 
-<sub>▲ Google Material 3 极简桌面工作台：原声基准对照、S/A/B/C 分级排名、四维能力雷达图、实时语种切换、底部「等响度试听」与一键导出 AI 排障日志</sub>
+<sub>▲ Google Material 3 native desktop workstation: live 4-language UI switcher (EN / 中文 / 日本語 / 한국어), Source vs VC reference grading, 4-axis capability radar, equal-loudness audition bar, and one-click AI debug log export</sub>
 
 </div>
 
 ---
 
-## 一、核心亮点
+## 1. Key Highlights
 
-- **11 大权威开源引擎交叉印证**：汇聚东京大学、德国柏林工大（TUB）、Meta、微软研究院、PyTorch、OpenAI、阿里达摩院、Sony/Surrey（NeurIPS）等 **8 家顶级机构的独立开源项目**，从「自然度、声学重建、清晰不吞字、音色稳定与情感保真」4 大维度综合打分，彻底告别单一模型偏科。
-- **深度对齐人耳心理声学听感**：
-  - **有效语音帧门控**：所有滑窗引擎自动跳过录前/句间静音段，杜绝“开头静音 3 秒导致自然度误报 0.5 分”的经典失真；
-  - **最差 20% 尾部惩罚（`p20`）**：贴合人耳对瞬间电音/破音的“短板放大效应”，不再被 30 秒长音频的平均值掩盖；
-  - **全频段有效带宽拆穿假 48kHz**：自动测算 98% 能量有效带宽（`effective_bw98_hz`）与语调动态（`f0_dynamic_std_st`），一眼识破“壳子是 48kHz 实际高频闷罐”与“无感情机械棒读”；
-  - **内置「等响度试听」**：播放器默认按有效人声响度自动对齐至 `-22 dBFS`，并在响度差 ≥ 5 dB 时主动提醒，消除人工盲听时“大声更占便宜”的心理偏差。
-- **100% 离线确定性零漂移**：修复上游随机裁切与推理态 mixup 抖动，**同一批音频正序/反序/跨天复跑，全部 86 项数值指标误差严格 `0.0000`**；本地模型加载 0 网络请求，完全断网也能秒跑。
-- **国内中文 & 海外 99 语种原生切换**：内置「测评语种档案（Language Profile）」，切至英语/日语/韩语/海外多语时自动停用纯中文 ASR、启用 **OpenAI Whisper-small**，英文/欧语自动算词错率 **WER**，中/日/韩自动算字错率 **CER**。
-- **插件化 N 引擎架构**：新增第 12、13、20 个开源引擎只需往 [`vc_eval/engines/`](vc_eval/engines/) 放入 **1 个插件文件**，GUI 勾选框、明细表、本地缓存管理、远端版本检更、双盲校准与 AI 日志全自动发现生效。
-- **开箱即用 · 双平台原生启动**：提供 Windows 原生 **[`VoiceEvalLab.exe`](VoiceEvalLab.exe)**（无黑框闪烁，支持拖拽音频到图标启动）与 macOS 原生 **[`VoiceEvalLab.app`](VoiceEvalLab.app)**（支持 Apple Silicon M1–M4 MPS 加速与 Intel Mac）。
+- **11 Authoritative Open-Source Engines from 8 Organizations**: Combines independent models from UTokyo Sarulab, TU Berlin, Meta Research, Microsoft Research, PyTorch, OpenAI, Alibaba DAMO, and Sony/Univ. of Surrey (NeurIPS) across 4 balanced capability groups — preventing single-model blind spots.
+- **Psychoacoustic Human-Ear Alignment**:
+  - **Active Speech Frame Gating**: Every sliding-window engine measures 25 ms active-frame speech ratios, skipping leading/trailing silence so a 3-second recording pause never triggers bogus `0.40` MOS dips.
+  - **Worst-20% Tail Penalty (`p20`)**: Blends `0.78 × mean + 0.22 × p20` on `UTMOSv2` and `SCOREQ`, reflecting how human listeners heavily penalize even brief metallic glitches or vocoder breaks.
+  - **Effective Bandwidth & Pitch Vitality Guards**: Extracts full-band 98% spectral bandwidth (`effective_bw98_hz`) to expose "fake 48 kHz muffled vocoders" (`< 4.2 kHz`) and tracks F0 dynamic range in semitones (`f0_dynamic_std_st`) to flag monotone robotic reads.
+  - **Built-In Equal-Loudness Auditioning**: The bottom audio player automatically aligns playback volume to `-22 dBFS` active speech RMS (enabled by default) and warns when candidate loudness differs by `≥ 5 dB` — eliminating loudness bias during blind A/B listening.
+- **Bit-Exact `0.0000` Offline Reproducibility**: Patches upstream random cropping and inference-time mixup jitter. Forward `[A, B]` vs reversed `[B, A]` runs match to `0.0000` across all 86 numeric fields with **zero network calls** once weights are cached.
+- **Globalized Desktop App & Pure-ASCII Repository**: Live top-bar UI switcher supporting **English, 简体中文, 日本語, and 한국어**; 100% pure-ASCII folder and file layout; native launchers for both **Windows** ([`VoiceEvalLab.exe`](VoiceEvalLab.exe)) and **macOS Apple Silicon / Intel** ([`VoiceEvalLab.app`](VoiceEvalLab.app)).
+- **Pluggable N-Engine Architecture**: Drop **1 plugin file** into [`vc_eval/engines/`](vc_eval/engines/) to add Engine #12, #13, or #20 — GUI checkboxes, score tables, local cache inspection, upstream update checks, double-blind calibration, and AI logs auto-discover it automatically.
 
 ---
 
-## 二、为什么需要 Voice Eval Lab？
+## 2. Why Voice Eval Lab?
 
-在做实时变声（VC）和语音合成（TTS）评测时，常规脚本和单一 MOS 模型经常出现 **“机器分很高，人耳一听却很怪”** 的脱节。本工具专门针对这 6 大行业痛点做了工程化求解：
+Traditional single-MOS evaluation scripts routinely produce high objective scores for audio that sounds muffled, robotic, or glitchy to human ears. Voice Eval Lab solves six real-world benchmarking pitfalls:
 
-| 常见评测痛点 | 传统单模型 / 脚本的局限 | Voice Eval Lab 的工程化解法 |
+| Common Evaluation Pitfall | Why Naive Scripts Fail | How Voice Eval Lab Solves It |
 | :--- | :--- | :--- |
-| **1. 单模型偏科与刷分** | 只看 UTMOS 或 DNSMOS，降噪过猛变“闷罐/机械音”反而拿高分 | **4 组 11 引擎交叉印证**（UTMOSv2 + NISQA-TTS + Meta Audiobox + SCOREQ + 声学 + ASR + 声纹 + 情感） |
-| **2. 静音段拉垮分数** | 录音开头/结尾几秒静音被送进滑窗，报出假的 0.4 分崩溃低谷 | 统一接入 **25ms 有效语音帧活动率门控**，只评真实发声切片 |
-| **3. 瞬间电音被平均掉** | 30 秒音频里有 3 秒明显电音破音，整段均值依旧好看 | `UTMOSv2` / `SCOREQ` 引入 **`0.78 均值 + 0.22 最差 p20`**，同时在秒级曲线标红叉点击跳听 |
-| **4. 假高采样发闷 & 机械棒读** | 48kHz 封装但声码器 4kHz 以上全糊；发音清晰但毫无起伏 | 自动计算 **98% 有效带宽**、**梅尔频谱对比** 与 **F0 半音动态活力守卫**，超阈值直接红字告警 |
-| **5. 盲听“大声占便宜”** | 竞品音量比自家大 6 dB，人工盲听下意识觉得更饱满清晰 | 底部播放器内置 **「✓ 等响度试听」**（统一对齐至 `-22 dBFS`），盲听投票与客观榜公平对标 |
-| **6. 海外多语误用中文模型** | 拿英文变声跑中文 ASR，乱转出一堆中文字符直接把总分拉爆 | **测评语种档案自动路由**：海外语种自动关闭纯中文 FunASR，无缝切换 Whisper 99 语种 WER/CER |
+| **1. Single-Model Gaming** | Over-aggressive denoising sounds like a tin can yet boosts DNSMOS | **4-group, 11-engine cross-validation** (Naturalness + Acoustic + ASR Clarity + Timbre/Emotion) |
+| **2. Silence-Window Crashes** | 2–4 s of leading/trailing silence gets fed into sliding windows, tanking min MOS | **25 ms active-speech frame ratio gate** ensures only voiced speech windows are scored |
+| **3. Averaging Away Glitches** | A 2 s vocoder screech inside a 30 s clip barely moves the overall mean | **`0.78 mean + 0.22 worst-20% (p20)`** penalty + clickable red `×` dips on timeline curves |
+| **4. Fake 48 kHz Muffling** | Upsampled 48 kHz files hide a 3.7 kHz vocoder cutoff; clear speech sounds flat | **98% Effective Bandwidth** alert, **0–8 kHz Mel-Spectrogram**, and **F0 vitality guard** |
+| **5. Loudness Bias in Blind Tests** | A +6 dB louder system feels richer in casual A/B listening | **Built-in `✓ Equal Loudness`** player (`-22 dBFS` active RMS alignment) + auto `≥ 5 dB` warning |
+| **6. Wrong-Language ASR Pollution** | Running a Chinese ASR model on English speech outputs gibberish and wrecks scores | **Language Profile Routing**: switches automatically between **FunASR (zh)** and **Whisper (99 langs)** |
 
-### 核心评测流水线架构
+### Evaluation Pipeline Architecture
 
 ```mermaid
 flowchart LR
-    A["音频输入\n原声 / 多候选变声 / 批量目录"] --> B["标准化解码 & 全频段 DSP\n有效响度 · 底噪 · 98% 带宽 · F0 动态"]
-    B --> C{"语种档案路由\nzh / en / ja / ko / global"}
-    C --> G1["G1 自然度与听感 (30%)\nUTMOSv2 · NISQA-TTS\nMeta Audiobox · SCOREQ"]
-    C --> G2["G2 声学与抗噪 (30%)\nNISQA v2 · DNSMOS\nTorchAudio SQUIM"]
-    C --> G3["G3 清晰度不吞字 (20%)\nFunASR 中文 CER\nWhisper 99 语种 WER/CER"]
-    C --> G4["G4 稳定·去原声·情感 (20%)\nCAM++ · F0 韵律\nemotion2vec+"]
-    G1 & G2 & G3 & G4 --> D["心理声学尾部融合 (p20)\n0.0000 确定性汇总评分"]
-    D --> E["输出交付\nS/A/B/C 分级 · 雷达图 · 秒级曲线\n梅尔频谱 · Excel · AI 排障日志"]
+    A["Audio Input\nSource Ref / Candidates / Batch Dirs"] --> B["Standardized Decode & Full-Band DSP\nActive RMS · Noise Floor · 98% BW · F0 Dyn"]
+    B --> C{"Language Profile Router\nzh / en / ja / ko / global"}
+    C --> G1["G1 Naturalness (30%)\nUTMOSv2 · NISQA-TTS\nMeta Audiobox · SCOREQ"]
+    C --> G2["G2 Acoustic & Denoise (30%)\nNISQA v2 · DNSMOS\nTorchAudio SQUIM"]
+    C --> G3["G3 Clarity & ASR (20%)\nFunASR (zh CER)\nOpenAI Whisper (99 Langs WER/CER)"]
+    C --> G4["G4 Stability & Emotion (20%)\nCAM++ · F0 Prosody\nemotion2vec+"]
+    G1 & G2 & G3 & G4 --> D["Perceptual p20 Tail Blending\n0.0000 Deterministic Scoring"]
+    D --> E["Deliverables\nS/A/B/C Grades · Radar · Timelines\nMel-Spectrogram · Excel · AI Debug Log"]
 ```
 
 ---
 
-## 三、桌面端全景界面导览
+## 3. Desktop Studio Visual Tour
 
-软件采用 **Google Material 3** 极简视觉语言与底部常驻主按钮布局，笔记本小屏也能完整显示全部操作，分为 **5 大核心页面**：
+Built with PySide6 in a clean Google Material 3 aesthetic with collapsible controls and a sticky action footer, the studio organizes every workflow into **5 dedicated workspaces** and supports live switching between **English, 简体中文, 日本語, and 한국어**:
 
-### 1. 对比评测（主工作台）
-支持 **「模式一：原声 vs 多变声」**（同时测去原声彻底度、原声韵律/情绪保真度）与 **「模式二：多变声直接 PK」**（无原声直接横向评测多款竞品）。左侧支持拖入音频、切换测评语种、展开参考文案/热词与自由勾选引擎；右侧提供 **6 个递进式分析子页**：
+### 1. Compare Workspace — Overview, Radar, Breakdown & Weight Sliders
+Supports **Mode 1 (`Source vs VC`)** for source de-identification, F0 prosody, and emotion preservation, and **Mode 2 (`Direct VC PK`)** for head-to-head competitor comparison. Includes real-time weight sliders to re-rank candidates instantaneously without re-running models.
 
-#### ▸ 概览与雷达 · 引擎明细 · 权重调优
-- 顶部一句话白话结论（直接指出领先维度、分差、去原声风险与响度差异提醒），下方展示 **S / A / B / C 评级总榜** 与 **四维能力雷达图**，并支持在【权重调优】拖动滑块实时重算排名（无需重跑模型）。
+### 2. Second-Level Timeline Curves (Click Any Dip to Audition)
+<img src="docs/images/en/02_timeline_debug.png" width="100%" alt="Second-Level Timeline Curves" />
 
-#### ▸ 秒级排障曲线（点击低谷直接跳秒试听）
-<img src="docs/images/02_timeline_debug.png" width="100%" alt="秒级排障曲线" />
+- Dual-track **UTMOSv2 Naturalness** and **CAM++ Timbre Consistency** timelines automatically flag anomalous dips with red `×` markers. **Click any point on either curve to jump the audio player straight to that exact second.**
 
-- 双轨呈现 **UTMOSv2 自然度时间轴** 与 **CAM++ 音色一致性时间轴**，自动用红叉 `×` 标出电音破音、断层、中途变调/串音低谷；**在曲线上任意位置单击，底部播放器立刻跳转到那一秒复听**，算法定位问题省时 90%。
+### 3. Side-by-Side Mel-Spectrogram Comparison (0–8 kHz)
+<img src="docs/images/en/03_mel_spectrogram.png" width="100%" alt="Mel-Spectrogram Comparison" />
 
-#### ▸ 梅尔频谱对比（一眼看穿高频发闷与底噪泄漏）
-<img src="docs/images/03_mel_spectrogram.png" width="100%" alt="梅尔频谱对比" />
+- Auto-renders when you open the tab. In the example above, `Candidate v2.4` preserves full-band 0–8 kHz harmonics with pitch-black pauses, whereas `Baseline v2.1` visibly clips above `3.7 kHz` and leaks a purple noise floor during pauses.
 
-- 切换到【梅尔频谱】自动渲染双样本 `0–8 kHz` 高清频谱对比。如上图所示：上方 `候选方案 v2.4` 高频饱满、停顿处底噪纯黑；下方 `基线方案 v2.1` 在 `3.7 kHz` 以上明显截断发闷且停顿区间残留紫色底噪——视觉证据比数字更直观。
+### 4. Diagnostics, ASR Word/Char Error Diffs & Acoustic Alerts
+<img src="docs/images/en/04_diagnostics_asr.png" width="100%" alt="Diagnostics and ASR Diff" />
 
-#### ▸ 吞字与诊断报告（ASR 逐字标红 + 声学告警 + 秒级切片）
-<img src="docs/images/04_diagnostics_asr.png" width="100%" alt="吞字与诊断报告" />
+- Displays active RMS, noise floor, **98% effective bandwidth**, **pitch dynamic range (semitones)**, emotion label & fidelity, low/mid/high spectral band ratios, red word/character omission chips, acoustic alerts, and timestamped anomaly slices.
 
-- 同屏汇集 **有效响度、底噪、98% 有效带宽、语调动态（st）、情感标签与保真度、低/中/高频能量占比**，逐字标红 `吞字 / 错音 / 漏词` Diff，并列出红色 **声学与听感告警** 与琥珀色 **秒级异常切片**。
-
----
-
-### 2. 批量对标 & 3. 双盲校准 & 4. 历史记录
-| 页面 | 适用角色 | 核心工作流 |
+### 5. Batch Bench · Double-Blind Calibration · Version History · Model Cache
+| Workspace | Target Users | Core Capabilities |
 | :--- | :--- | :--- |
-| **批量对标** | 产品 / 测试 | 拖入多个版本或竞品目录（如 `ours_v2/`、`competitor_a/`），按统一语种与引擎一键跑完全量测试集，自动汇总均值榜并导出多 Sheet Excel 报告 |
-| **双盲校准** | 产品 / 算法 | 自动隐藏文件名并随机打乱为 `神秘声音 A / B`，配合底部 **等响度试听** 进行纯盲听投票；揭晓人工胜率，实时排行 **11 个开源引擎各自与人耳盲听的一致率**，一键拟合最贴合团队听感的专属权重 |
-| **历史记录** | 研发 / 产品 | 自动归档每次评测快照与版本指纹；按住 `Ctrl` / `Cmd` 选中任意 2 条历史记录，一键生成跨版本回归对比与 AI 排障日志（若两次语种或模型版本不一致自动高亮警示） |
+| **Batch Bench** | Product / QA | Drop multiple system/version directories (e.g., `ours_v2/`, `competitor_a/`) to benchmark entire datasets and export multi-sheet Excel reports |
+| **Blind Calib** | Product / Algo | Anonymizes filenames into `Mystery Voice A / B` with Equal-Loudness playback, ranks **each of the 11 engines by human-agreement rate**, and fits custom weights in one click |
+| **History** | R&D / Product | Auto-archives snapshots with model/language fingerprints; `Ctrl`/`Cmd`-select any 2 snapshots to generate cross-version regression diffs |
+| **Model Cache** | Everyone | Hardware acceleration self-check (CUDA / Apple Silicon MPS / CPU), smart mirror routing, version-pinned local cache inspector, and one-click upstream update checker |
+
+<img src="docs/images/en/05_model_cache.png" width="100%" alt="Model Cache and Version Control Center" />
 
 ---
 
-### 5. 模型缓存与版本中心
-<img src="docs/images/05_model_cache.png" width="100%" alt="模型缓存与版本中心" />
+## 4. 11 Built-In Open-Source Evaluation Engines
 
-- 集中展示本机硬件加速状态（Windows NVIDIA CUDA / macOS Apple Silicon MPS / CPU）、HuggingFace 智能国内镜像切换（`auto / hf-mirror.com / official`）、全部 **11 个开源引擎的适用语种标签、本地锁定版本号、体积与缓存位置**；支持 **一键联机检更**、**按需同步新权重** 与 **一键拉取仓库最新代码与新引擎**。
+All 11 independent models from 8 research organizations are normalized onto a unified `1.0–5.0` scale across 4 capability groups (default weights `30% / 30% / 20% / 20%`):
+
+### G1. Naturalness & Perceptual Quality (30%)
+
+| # | Engine | Organization / Upstream | Languages | What It Measures |
+| :---: | :--- | :--- | :---: | :--- |
+| **1** | **UTMOSv2** | UTokyo Sarulab · `sarulab-speech/UTMOSv2` | Multi (EN/ZH/JA) | VoiceMOS champion: naturalness MOS, metallic artifacts; deterministic 4 s sliding windows + `p20` tail penalty & timeline |
+| **2** | **NISQA-TTS** | TU Berlin · `gabrielmittag/NISQA` | Multi (EN-Strong) | Synthetic/TTS naturalness branch highly sensitive to robotic cadence & vocoder artifacts |
+| **3** | **Meta Audiobox** | Meta Research · `facebook/audiobox-aesthetics` | **Global** | Audio aesthetics model measuring Production Quality (`PQ`) & Content Enjoyment (`CE`) with CUDA & Apple MPS support |
+| **4** | **SCOREQ (ONNX)** | Sony / Univ. of Surrey (NeurIPS) · `santi-pdp/scoreq` | **Global** | Contrastive learning MOS (fast multi-threaded ONNX) with strong cross-lingual generalization + `p20` tail penalty |
+
+### G2. Acoustic Reconstruction & Denoising (30%)
+
+| # | Engine | Organization / Upstream | Languages | What It Measures |
+| :---: | :--- | :--- | :---: | :--- |
+| **5** | **NISQA v2** | TU Berlin · `gabrielmittag/NISQA` | **Global** | Communication quality dimensions: Coloration (`COL`), Discontinuity (`DIS`), Noisiness (`NOI`), Loudness (`LOUD`) |
+| **6** | **Microsoft DNSMOS** | Microsoft Research · `microsoft/DNS-Challenge` | **Global** | ITU-T P.835 real-time speech enhancement standard (ONNX): Speech Signal (`SIG`) & Background (`BAK`) |
+| **7** | **TorchAudio SQUIM** | PyTorch / Meta · `pytorch/audio` | **Global** | Reference-free signal-level prediction of `PESQ`, `STOI` intelligibility, and `SI-SDR` |
+
+### G3. Clarity & Intelligibility (20%, Auto-Routed by Language)
+
+| # | Engine | Organization / Upstream | Languages | What It Measures |
+| :---: | :--- | :--- | :---: | :--- |
+| **8** | **FunASR Paraformer** | Alibaba DAMO · `modelscope/FunASR` | **Chinese Only** | High-accuracy Chinese ASR (supports custom hotwords), exact **CER** & character omission/substitution diffs; auto-disabled for non-Chinese profiles |
+| **9** | **OpenAI Whisper** | OpenAI · `openai/whisper-small` | **Global 99 Langs** | Auto-enabled for EN / JA / KO / Global profiles: computes **WER** for English/European languages and **CER** for CJK |
+
+> When no reference transcript is supplied, G3 gracefully falls back to language-independent `DNSMOS SIG + SQUIM STOI` clarity while still showing ASR transcripts for manual inspection.
+
+### G4. Timbre Stability, De-ID, Prosody & Emotion (20%)
+
+| # | Engine | Organization / Upstream | Languages | What It Measures |
+| :---: | :--- | :--- | :---: | :--- |
+| **10** | **CAM++ & F0 Prosody** | Alibaba `3D-Speaker` + `librosa` | Global (ZH-Strong) | Intra-clip timbre stability timeline, Mode-1 source voice de-identification similarity, and cross-gender normalized F0/energy prosody correlation |
+| **11** | **emotion2vec+** | USTC / DAMO · `ddlBoJack/emotion2vec` | **Global Emotion** | 9-class universal emotion 768-D embeddings: Mode-1 emotion preservation, Mode-2 emotional coherence + anti-monotone vitality guard |
+
+> **Composite Grade Bands (Max 5.0)**: **`S` ≥ 4.30** (Near-Human) ｜ **`A` ≥ 3.85** (Production Ready) ｜ **`B` ≥ 3.30** (Usable with Minor Flaws) ｜ **`C` < 3.30** (Needs Optimization)
 
 ---
 
-## 四、内置 11 大开源评测引擎全景
+## 5. Cross-Lingual Speech Profiles
 
-本项目将业内 **8 家顶级机构/高校的 11 套独立开源模型** 按 **4 大能力组** 归一化至 `1.0–5.0` 统一标尺（默认权重 `30% / 30% / 20% / 20%`，可滑块微调或双盲校准）：
+Switch the **Speech Lang** selector in the left sidebar to adapt automatically across domestic and international releases:
 
-### G1. 自然度与听感质感（默认 30%，4 方交叉印证）
-
-| # | 引擎名称 | 来源机构 / 上游项目 | 适用语种 | 测什么 & 填补什么盲区 |
-| :---: | :--- | :--- | :---: | :--- |
-| **1** | **UTMOSv2** | 东京大学 Sarulab · `sarulab-speech/UTMOSv2` | 多语 (英中日强) | VoiceMOS 国际冠军：综合自然度 MOS、电音与机械合成味；4s 确定性滑窗 + `p20` 尾部惩罚，输出秒级波动曲线 |
-| **2** | **NISQA-TTS** | 德国柏林工大 (TUB) · `gabrielmittag/NISQA` | 多语 (英语强) | 专攻合成/变声语料的 TTS 自然度分支，对机械朗读感和声码器伪影极敏感 |
-| **3** | **Meta Audiobox** | Meta Research · `facebook/audiobox-aesthetics` | **全球通用** | Meta 2025 开源音频美学模型，衡量制作质感 `PQ` 与听感愉悦度 `CE`（原生支持 CUDA & macOS MPS） |
-| **4** | **SCOREQ (ONNX)** | Sony / Univ. of Surrey (NeurIPS) · `santi-pdp/scoreq` | **全球通用** | NeurIPS 对比学习音质评估（纯 ONNX 多线程推理），面对未见过的变声伪影与海外语种泛化极稳 + `p20` 惩罚 |
-
-### G2. 声学重建与抗噪洁净（默认 30%，3 方全语言无关）
-
-| # | 引擎名称 | 来源机构 / 上游项目 | 适用语种 | 测什么 & 填补什么盲区 |
-| :---: | :--- | :--- | :---: | :--- |
-| **5** | **NISQA v2** | 德国柏林工大 (TUB) · `gabrielmittag/NISQA` | **全球通用** | 通信级多维音质：去闷罐频响 `COL`、防卡顿断层 `DIS`、抗底噪 `NOI`、响度 `LOUD` |
-| **6** | **微软 DNSMOS P.835** | 微软研究院 · `microsoft/DNS-Challenge` | **全球通用** | ITU-T P.835 实时语音降噪标准（ONNX），拆分人声信号质量 `SIG` 与背景洁净度 `BAK` |
-| **7** | **TorchAudio SQUIM** | PyTorch / Meta 官方 · `pytorch/audio` | **全球通用** | 无参考信号级预测经典通信指标：`PESQ`、`STOI` 可懂度与 `SI-SDR` 信噪比 |
-
-### G3. 清晰度与不吞字（默认 20%，按语种自动路由）
-
-| # | 引擎名称 | 来源机构 / 上游项目 | 适用语种 | 测什么 & 填补什么盲区 |
-| :---: | :--- | :--- | :---: | :--- |
-| **8** | **FunASR Paraformer-zh** | 阿里达摩院 · `modelscope/FunASR` | **仅中文** | 中文高精度 ASR（支持业务热词），计算精确字错率 **CER** 与逐字 `吞字/错音` Diff；切换海外语种时自动关闭 |
-| **9** | **OpenAI Whisper** | OpenAI · `openai/whisper-small` | **海外 99 语种** | 切换 `英语/日语/韩语/海外多语` 时自动启用：英/欧美语种按词错率 **WER** 标出 `漏词/错词`，日韩按 **CER** 标出吞字 |
-
-> 未提供参考文案时，G3 自动回退到语言无关的 `DNSMOS SIG + SQUIM STOI` 信号清晰度组合，并仍保留 ASR 自动转写供人工核对。
-
-### G4. 音色稳定 · 去原声 · 韵律与情感保真（默认 20%）
-
-| # | 引擎名称 | 来源机构 / 上游项目 | 适用语种 | 测什么 & 填补什么盲区 |
-| :---: | :--- | :--- | :---: | :--- |
-| **10** | **CAM++ & F0 韵律** | 阿里达摩院 · `modelscope/3D-Speaker` + `librosa` | 通用 (偏中文声纹) | CAM++ 测段内音色一致性（防中途变调跳音）与模式一下原声去除彻底度；搭配跨性别 F0/能量韵律相关性 |
-| **11** | **emotion2vec+** | 中科大 / 阿里达摩院 · `ddlBoJack/emotion2vec` | **全球多语情感** | 9 类普世情感 768 维表征：模式一测原声情绪保留度，模式二测段内情绪连贯度 + 语调动态防棒读守卫 |
-
-> **综合技术分评级参考（满分 5.0）**：  
-> **`S 级` ≥ 4.30**（接近真人自然度） ｜ **`A 级` ≥ 3.85**（商用优秀水准） ｜ **`B 级` ≥ 3.30**（基本可用，有可听瑕疵） ｜ **`C 级` < 3.30**（存在明显问题，需重点优化）
-
----
-
-## 五、国内中文与海外多语种测评方案
-
-在主界面左侧控制栏顶部切换 **「测评语种」** 即可一键适配国内外业务线：
-
-| 语种档案 | 代码 | 自动启用的 ASR 引擎 | 差错率指标 | 默认激活引擎数 | 适用业务场景 |
+| Profile | Code | Active ASR Engine | Error Metric | Default Engines | Best For |
 | :--- | :---: | :--- | :---: | :---: | :--- |
-| **中文** | `zh` | FunASR Paraformer-zh | 字错率 **CER** | 10 / 11 | 国内实时变声、直播/游戏语音、中文 TTS |
-| **英语** | `en` | OpenAI Whisper-small | 词错率 **WER** | 10 / 11 | 欧美海外版变声、英文配音/客服合成 |
-| **日语** | `ja` | OpenAI Whisper-small | 字错率 **CER** | 10 / 11 | 日区语音产品、二次元/VTuber 变声 |
-| **韩语** | `ko` | OpenAI Whisper-small | 字错率 **CER** | 10 / 11 | 韩区语音产品与实时变声 |
-| **海外多语** | `global` | OpenAI Whisper-small (Auto) | 词错率 **WER** | 10 / 11 | 西/法/德/葡/东南亚等 99 语种混测 |
-
-- **11 个引擎中有 10 个全球通用**：`UTMOSv2`、`NISQA-TTS`、`Meta Audiobox`、`SCOREQ`、`NISQA v2`、`DNSMOS`、`SQUIM`、`Whisper`、`emotion2vec+`、`F0 韵律` 在海外英语及多语种下均表现优异；
-- 每次评测自动将 `language` 档案写入 `*_ai_debug.json` 与历史快照，跨版本对比时若语种不同会自动提醒，避免口径错配。
+| **English** | `en` | OpenAI Whisper-small | Word Error Rate (**WER**) | 10 / 11 | Global English VC, dubbing, voice agents |
+| **Chinese** | `zh` | FunASR Paraformer-zh | Char Error Rate (**CER**) | 10 / 11 | Real-time Chinese VC, livestreaming, TTS |
+| **Japanese** | `ja` | OpenAI Whisper-small | Char Error Rate (**CER**) | 10 / 11 | Japanese VC, VTuber & anime voice tech |
+| **Korean** | `ko` | OpenAI Whisper-small | Char Error Rate (**CER**) | 10 / 11 | Korean VC & conversational TTS |
+| **Multilingual / Global** | `global` | OpenAI Whisper-small (Auto) | **WER** | 10 / 11 | Spanish, French, German, SEA & mixed 99-language clips |
 
 ---
 
-## 六、开箱即用（Windows & macOS 双平台）
+## 6. Quick Start (Windows & macOS)
 
 ```bash
 git clone https://github.com/hzqedison/voice-eval-lab.git
 cd voice-eval-lab
 ```
 
-### Windows 10 / 11（支持 NVIDIA CUDA 显卡加速 / CPU）
-1. 直接双击项目根目录 **[`VoiceEvalLab.exe`](VoiceEvalLab.exe)**（可固定到任务栏/桌面，无黑框闪烁，支持将多个音频文件直接拖到 `.exe` 图标上启动对比）。
-2. 首次启动若检测到尚无 `.venv`，弹窗确认后自动调用 [`setup.ps1`](setup.ps1) 完成 Python 3.12、国内镜像自动探测（清华源 + `hf-mirror.com`）、CUDA/CPU PyTorch 与依赖安装，装完自动打开主界面。
+### Windows 10 / 11 (NVIDIA CUDA / CPU)
+1. Double-click **[`VoiceEvalLab.exe`](VoiceEvalLab.exe)** in the project root (zero console window flash; pin to taskbar or drag-and-drop multiple audio files onto the `.exe` icon).
+2. On first launch without `.venv`, confirm the prompt to run [`setup.ps1`](setup.ps1) automatically (sets up Python 3.12, auto-detects fastest PyPI/HuggingFace mirror, installs CUDA/CPU PyTorch & dependencies, then launches the app).
 
-### macOS（支持 Apple Silicon M1/M2/M3/M4 MPS 加速 & Intel Mac）
-1. 在 Finder 中双击 **[`VoiceEvalLab.app`](VoiceEvalLab.app)**（可拖入程序坞 Dock），首次运行自动引导 [`setup_mac.sh`](setup_mac.sh)；或终端手动安装：
+### macOS (Apple Silicon M1–M4 MPS / Intel)
+1. Double-click **[`VoiceEvalLab.app`](VoiceEvalLab.app)** in Finder (drag to Dock), or run from Terminal:
    ```bash
    bash setup_mac.sh
    open VoiceEvalLab.app
    ```
-2. 若首次双击遇到 macOS 未签名弹窗，右键 `VoiceEvalLab.app` → **打开**（或执行 `xattr -cr VoiceEvalLab.app`）即可放行。
+2. If macOS Gatekeeper warns on first launch, right-click `VoiceEvalLab.app` → **Open** (or run `xattr -cr VoiceEvalLab.app`).
 
 ---
 
-## 七、零污染本地缓存与版本锁定
+## 7. Zero System-Drive Pollution & Version Pinning
 
-- **100% 本地闭环，绝不污染系统盘**：全部 11 个引擎权重严格集中保存在项目目录下的 **`models_cache/`**（不向 Windows `C:\Users\<user>\.cache` 或 macOS `~/.cache` 写入任何模型文件）。
-- **团队离线秒拷即用**：在软件第 5 页 **【模型缓存】** 点击「补齐 / 同步最新模型」一次拉全后，直接把 `models_cache/` 文件夹拷贝给同事或离线评测机，即可 0 网络请求秒跑。
-- **默认锁版本 + 显式检更**：客观评测工具严禁后台静默换模型（否则新旧历史分数不可比）。本工具平时锁定本地 `manifest.json` 记录的 Commit SHA 保证 100% 可复现；需要升级时点击 **【检查全部更新】**，逐一比对 HuggingFace / ModelScope / GitHub 与本仓库远端更新后按需同步。
-
----
-
-## 八、插件化扩展（1 个文件接入第 12 引擎）
-
-全部引擎由 [`vc_eval/engines/`](vc_eval/engines/) 自动扫描注册。接入新模型只需 2 步，**零修改 GUI 与主调度器代码**：
-
-1. 在 `vc_eval/engines/` 下新建插件文件（例如 `p12_aasist.py`），继承 [`BaseEnginePlugin`](vc_eval/engines/base.py) 并声明 `EngineSpec`（引擎名、所属组、适用语种、缓存检查逻辑、归一化分列）与 `run_stage()` / `normalize_scores()`；
-2. 在 [`config.yaml`](config.yaml) 的 `engines` 与 `sub_weights` 中补充默认开关与子权重。
-
-### 扩展生态路线图（Roadmap · 欢迎 PR 共建）
-- [ ] **`WeSpeaker (VoxCeleb)`**：国际多语种声纹模型，与 CAM++ 互补加强欧美/小语种去原声与音色稳定分辨
-- [ ] **`AASIST / SSL-Anti-Spoofing`**：AI 合成与声码器伪影反检测（量化“有多容易被听出 AI 味”）
-- [ ] **`SingMOS-Pro`**：面向 K 歌 / 歌声变声的专项自然度评测引擎
-- [ ] **`DNSMOS Pro / DNSMOS-C`**：带不确定度/方差估计的新一代通信质量模型
+- **100% Local Model Cache**: All 11 engine weights live exclusively under **`models_cache/`** inside the project folder (never writes to Windows `C:\Users\<user>\.cache` or macOS `~/.cache`).
+- **Air-Gapped Team Transfer**: Download once via **Model Cache → Download / Sync Models**, then copy the `models_cache/` directory to teammates or offline evaluation rigs for instant zero-network benchmarking.
+- **Version Pinning by Default**: Objective benchmarks must never silently change weights behind your back. All model commit SHAs are locked in `models_cache/manifest.json` and stamped into every report; click **Check All Updates** whenever you want to inspect and pull upstream updates explicitly.
 
 ---
 
-## 九、研发 AI 排障与命令行 CLI
+## 8. Pluggable N-Engine Architecture
 
-### 一键喂给 AI 编程助手排障
-点击主界面右上角 **【复制 AI 排障日志】**（或在 `results/` 目录获取 `*_ai_debug.md` / `*_ai_debug.json`），日志内已按研发定位视角打包：引擎版本指纹、语种档案、各样本 11 引擎明细、98% 有效带宽、F0 动态、吞字 Diff 与秒级异常切片。直接粘贴给 Cursor / Claude / Antigravity 即可让 AI 精准定位是前端 VAD、音素编码器、F0 预测器、声码器还是情绪模块出了问题。
+All engines are auto-discovered from [`vc_eval/engines/`](vc_eval/engines/). Adding Engine #12 requires **zero edits to GUI or orchestrator code**:
 
-### 命令行 CLI（适合 CI / 自动化回归脚本）
+1. Create a plugin file in `vc_eval/engines/` (e.g., `p12_wespeaker.py`) subclassing [`BaseEnginePlugin`](vc_eval/engines/base.py) with `EngineSpec`, `run_stage()`, and `normalize_scores()`.
+2. Register default enable flag and sub-weight in [`config.yaml`](config.yaml).
+
+### Roadmap (PRs Welcome)
+- [ ] **`WeSpeaker (VoxCeleb)`**: Global multilingual speaker verification to complement CAM++ on Western/global voices
+- [ ] **`AASIST / SSL-Anti-Spoofing`**: AI synthesis & vocoder artifact spoofing detector ("how robotic/synthetic does it sound?")
+- [ ] **`SingMOS-Pro`**: Singing voice conversion quality evaluation
+- [ ] **`DNSMOS Pro / DNSMOS-C`**: Next-gen communication MOS with uncertainty estimation
+
+---
+
+## 9. AI Debugging Logs & CLI
+
+- **AI Coding Assistant Handoff**: Click **Copy AI Debug Log** (or inspect `results/*_ai_debug.md`) to paste structured engine versions, language profile, 11-engine breakdown, effective bandwidth, F0 range, WER/CER diffs, and second-level anomaly slices straight into Cursor, Claude, or Antigravity for instant root-cause diagnosis.
+- **Command-Line Automation**:
 
 ```bash
-# 1) 中文模式一：原声 vs 多变声（Windows 用 .venv\Scripts\python，macOS 用 .venv/bin/python）
-.venv/Scripts/python eval_vc.py --lang zh compare 方案A.mp3 竞品B.mp3 --source 原声.mp3 --names 候选v2.4 基线v2.1
-
-# 2) 海外英语模式二：多变声直接 PK + 英文词错率 WER 核查
-.venv/bin/python eval_vc.py --lang en compare ours_en.mp3 comp_en.mp3 --names Ours Comp \
+# 1) English Mode 1: Source Reference vs Multiple VC Candidates + WER Check
+.venv/bin/python eval_vc.py --lang en compare candidate_v2_4.wav baseline_v2_1.wav \
+  --source source_reference.wav --names Candidate_v2.4 Baseline_v2.1 \
   --text "Welcome to Voice Eval Lab for cross-lingual speech quality benchmarking."
 
-# 3) 批量目录自动化对标（输出均值对比榜与多 Sheet Excel）
-.venv/bin/python eval_vc.py --lang zh batch --system 候选=./data/ours --system 基线=./data/base --source-dir ./data/source
+# 2) Chinese Mode 2: Direct VC Comparison (Windows uses .venv\Scripts\python)
+.venv/Scripts/python eval_vc.py --lang zh compare sample_audio/cand.mp3 sample_audio/base.mp3 --names Cand Base
 
-# 4) 运行核心单元测试（DSP / 有效帧门控 / p20 尾部惩罚 / CER / 权重校准 / 清单校验）
+# 3) Multi-Folder Batch Benchmark (outputs console ranking + multi-sheet Excel)
+.venv/bin/python eval_vc.py --lang en batch --system Cand=./data/ours --system Base=./data/base --source-dir ./data/source
+
+# 4) Run Core Unit Tests
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
 ---
 
-## 十、常见问题（FAQ）
+## 10. FAQ
 
 <details>
-<summary><b>Q1：没有独立显卡（或用 Mac 笔记本）可以跑吗？速度大概多快？</b></summary>
+<summary><b>Q1: Does it work without an NVIDIA GPU (or on Apple Silicon Macs)?</b></summary>
 
-完全可以。Windows 支持 NVIDIA CUDA（如 RTX 3060 Ti 跑 2 段 30 秒音频 × 10 引擎约 **32 秒**），无显卡自动回退多核 CPU；macOS Apple Silicon（M1/M2/M3/M4）已对 `UTMOSv2`、`NISQA`、`Meta Audiobox`、`Whisper` 等开启 `MPS` 加速。若只想快速初筛，可在左侧引擎面板点击 **「快速预设」**（仅几秒出结果）。
+Yes. Windows supports NVIDIA CUDA (e.g., ~32 s for two 30 s clips across 10 engines on an RTX 3060 Ti) and automatically falls back to multi-core CPU; macOS Apple Silicon (M1–M4) enables native `MPS` acceleration for `UTMOSv2`, `NISQA`, `Meta Audiobox`, and `Whisper`. Use the **Fast 4** preset in the sidebar for rapid screening in seconds.
 </details>
 
 <details>
-<summary><b>Q2：国内无代理网络下载 HuggingFace 模型失败怎么办？</b></summary>
+<summary><b>Q2: What if HuggingFace is slow or unreachable in my region?</b></summary>
 
-项目默认采用 **`auto` 智能镜像策略**：检测到 HuggingFace 官方直连超时后自动无缝切换至国内 `https://hf-mirror.com`，FunASR/CAM++/emotion2vec+ 则走阿里 ModelScope 国内源。也可在第 5 页【模型缓存】手动切换为「强制国内镜像」。
+The default `auto` mirror policy automatically falls back to `https://hf-mirror.com` when `huggingface.co` times out, and can be switched anytime in **Model Cache → HuggingFace Mirror Policy**.
 </details>
 
 <details>
-<summary><b>Q3：客观总分和我们团队主观听感略有出入，怎么校准？</b></summary>
+<summary><b>Q3: How do I align composite weights with my team's subjective taste?</b></summary>
 
-打开软件第 3 页 **【双盲校准】**，放 10~20 组真实对比样本并勾选底部 **「等响度试听」** 完成匿名盲听投票。揭晓后系统会列出全部 11 个引擎各自与人工盲听的一致率排名，并支持一键拟合最优权重写回 `config.yaml`。
+Open **Blind Calib**, load 10–20 real A/B pairs, enable **Equal Loudness** in the bottom bar, and complete blind voting. The studio ranks all 11 engines by agreement with your team's ears and fits optimal weights to `config.yaml` in one click.
 </details>
 
 ---
 
-## 致谢与开源许可
+## License & Acknowledgments
 
-本仓库主体代码采用 **[MIT License](LICENSE)** 开源。  
-衷心感谢所有上游开源项目与研究机构（东京大学 Sarulab、TU Berlin、Meta Research、Microsoft Research、PyTorch、OpenAI、阿里达摩院 / FunASR / 3D-Speaker / emotion2vec、Sony / Univ. of Surrey SCOREQ）——完整的第三方项目归属、论文出处与协议明细详见 **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)**，贡献指南见 **[CONTRIBUTING.md](CONTRIBUTING.md)**。
+Released under the **[MIT License](LICENSE)**.  
+Deep gratitude to all upstream research teams (UTokyo Sarulab, TU Berlin, Meta Research, Microsoft Research, PyTorch, OpenAI, Alibaba DAMO / FunASR / 3D-Speaker / emotion2vec, Sony / Univ. of Surrey SCOREQ). See **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)** for full upstream attributions and **[CONTRIBUTING.md](CONTRIBUTING.md)** for contribution guidelines.

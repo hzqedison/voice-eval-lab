@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..engine import ROOT_DIR
+from ..i18n import tr, tr_engine_meta
 from ..model_updater import (
     check_all_updates,
     get_local_model_manifest,
@@ -132,11 +133,11 @@ class EnvModelsTab(QWidget):
         hl.setSpacing(8)
 
         top_hdr = QHBoxLayout()
-        t = QLabel("本机运行环境、镜像源与版本控制")
+        t = QLabel(tr("env.card_title"))
         t.setObjectName("SectionTitle")
-        self.lbl_repo = QLabel("仓库代码与新引擎：默认版本锁定（点击下方【检查全部更新】联机比对）")
+        self.lbl_repo = QLabel(tr("env.repo_idle"))
         self.lbl_repo.setObjectName("SubHint")
-        self.btn_pull_repo = QPushButton("拉取最新代码与新引擎")
+        self.btn_pull_repo = QPushButton(tr("env.btn_pull"))
         self.btn_pull_repo.setObjectName("TonalBtn")
         self.btn_pull_repo.setVisible(False)
         self.btn_pull_repo.clicked.connect(self._pull_repo)
@@ -150,17 +151,17 @@ class EnvModelsTab(QWidget):
         self.lbl_hw.setWordWrap(True)
 
         m_row = QHBoxLayout()
-        m_row.addWidget(QLabel("HuggingFace 下载源策略："))
+        m_row.addWidget(QLabel(tr("env.mirror_label")))
         self.cmb_mirror = QComboBox()
-        self.cmb_mirror.addItem("自动检测（直连不通自动切换国内 hf-mirror.com，推荐）", "auto")
-        self.cmb_mirror.addItem("强制国内镜像（https://hf-mirror.com，无梯子必选）", "mirror")
-        self.cmb_mirror.addItem("官方直连（https://huggingface.co）", "official")
+        self.cmb_mirror.addItem(tr("env.mirror_auto"), "auto")
+        self.cmb_mirror.addItem(tr("env.mirror_cn"), "mirror")
+        self.cmb_mirror.addItem(tr("env.mirror_official"), "official")
         cur_m = str(self.cfg.get("runtime", {}).get("hf_mirror", "auto"))
         for i in range(self.cmb_mirror.count()):
             if self.cmb_mirror.itemData(i) == cur_m:
                 self.cmb_mirror.setCurrentIndex(i)
                 break
-        btn_apply_m = QPushButton("应用并保存")
+        btn_apply_m = QPushButton(tr("env.btn_apply"))
         btn_apply_m.setObjectName("MiniBtn")
         btn_apply_m.clicked.connect(self._save_mirror)
         m_row.addWidget(self.cmb_mirror, 1)
@@ -174,22 +175,22 @@ class EnvModelsTab(QWidget):
         # Model Status Table Toolbar
         act = QHBoxLayout()
         act.setSpacing(8)
-        lbl_m = QLabel("已注册开源引擎本地缓存与版本状态（默认锁版本保复现，支持手动检更与多语种切换）")
+        lbl_m = QLabel(tr("env.sec_models"))
         lbl_m.setObjectName("SectionTitle")
 
-        btn_open_cache = QPushButton("打开缓存目录")
+        btn_open_cache = QPushButton(tr("env.btn_open_cache"))
         btn_open_cache.setObjectName("MiniBtn")
         btn_open_cache.clicked.connect(self._open_cache_dir)
 
-        btn_ref = QPushButton("刷新")
+        btn_ref = QPushButton(tr("env.btn_refresh"))
         btn_ref.setObjectName("MiniBtn")
         btn_ref.clicked.connect(self.refresh)
 
-        self.btn_check = QPushButton("检查全部更新")
+        self.btn_check = QPushButton(tr("env.btn_check"))
         self.btn_check.setObjectName("TonalBtn")
         self.btn_check.clicked.connect(self._start_check_updates)
 
-        self.btn_sync = QPushButton("补齐 / 同步最新模型")
+        self.btn_sync = QPushButton(tr("env.btn_sync"))
         self.btn_sync.setObjectName("PrimaryBtn")
         self.btn_sync.setFixedHeight(34)
         self.btn_sync.clicked.connect(self._start_sync)
@@ -209,22 +210,21 @@ class EnvModelsTab(QWidget):
         lay.addWidget(self.lbl_prog)
 
         self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels(
-            ["引擎名称", "适用语种", "来源", "本地状态", "本地版本", "远端更新状态", "占用体积", "缓存目录"]
-        )
+        self.table.setHorizontalHeaderLabels(tr("env.headers").split("|"))
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
-        for c, w in [(0, 148), (1, 124), (2, 168), (3, 64), (4, 122), (5, 142), (6, 94)]:
+        for c, w in [(0, 152), (1, 148), (2, 232), (3, 76), (4, 118), (5, 148), (6, 86)]:
             self.table.setColumnWidth(c, w)
         lay.addWidget(self.table, 1)
 
     def refresh(self) -> None:
         hw = get_hardware_summary()
         self.lbl_hw.setText(
-            f"系统 {hw['os']}  ·  Python {hw['python']}  ·  PyTorch {hw['torch']}  ·  "
-            f"加速设备 {hw['accel_label']}\n统一模型目录：{hw['cache_root']}  ·  HF 源：{hw['hf_endpoint']}"
+            tr("env.hw_line1", os=hw["os"], py=hw["python"], torch=hw["torch"], accel=hw["accel_label"])
+            + "\n"
+            + tr("env.hw_line2", cache=hw["cache_root"], hf=hw["hf_endpoint"])
         )
 
         items = inspect_models_status()
@@ -239,9 +239,9 @@ class EnvModelsTab(QWidget):
             key = it["key"]
             if it["ready"]:
                 ready_cnt += 1
-            st_txt = "已就绪" if it["ready"] else "待下载"
+            st_txt = tr("env.st_ready") if it["ready"] else tr("env.st_missing")
             loc_ver = manifest.get(key, {}).get("local_version", "-")
-            lang_badge = it.get("language_badge", "全球通用")
+            e_name, lang_badge, e_source = tr_engine_meta(key, it["name"], it.get("language_badge", "全球通用"), it["source"])
 
             chk = checked_eng.get(key)
             if chk:
@@ -250,18 +250,19 @@ class EnvModelsTab(QWidget):
                 if chk.get("update_available"):
                     updatable_cnt += 1
             else:
-                upd_txt = "未检查（已锁定本地）" if it["ready"] else "待下载"
+                upd_txt = tr("env.upd_pinned") if it["ready"] else tr("env.st_missing")
                 upd_st = "idle"
 
             sz_txt = f"{it['size_mb']:.1f} MB" if it["size_mb"] > 0 else "-"
-            vals = [it["name"], lang_badge, it["source"], st_txt, loc_ver, upd_txt, sz_txt, it["path"]]
+            vals = [e_name, lang_badge, e_source, st_txt, loc_ver, upd_txt, sz_txt, it["path"]]
             for c, val in enumerate(vals):
                 cell = QTableWidgetItem(val)
                 cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
                 if c in (1, 3, 4, 5, 6):
                     cell.setTextAlignment(Qt.AlignCenter)
                 if c == 1:
-                    cell.setForeground(QColor("#B06000" if "仅中文" in lang_badge else "#1A73E8"))
+                    is_zh_only = ("仅中文" in lang_badge) or ("Chinese Only" in lang_badge)
+                    cell.setForeground(QColor("#B06000" if is_zh_only else "#1A73E8"))
                 elif c == 3:
                     cell.setForeground(QColor("#137333" if it["ready"] else "#B06000"))
                 elif c == 5:
@@ -275,12 +276,10 @@ class EnvModelsTab(QWidget):
 
         extra = ""
         if self._last_check:
-            extra = f" · 上次检更：{self._last_check.get('checked_at', '')}"
+            extra = f" · {self._last_check.get('checked_at', '')}"
             if updatable_cnt:
-                extra += f" · 发现 {updatable_cnt} 个模型可更新"
-        self.lbl_prog.setText(
-            f"当前就绪：{ready_cnt} / {len(items)} 个开源引擎已缓存于 models_cache/{extra}"
-        )
+                extra += f" · +{updatable_cnt} updates"
+        self.lbl_prog.setText(tr("env.prog_summary", ready=ready_cnt, total=len(items), extra=extra))
         self.models_changed.emit()
 
     def _open_cache_dir(self) -> None:

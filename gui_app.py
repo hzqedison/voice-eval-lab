@@ -63,6 +63,7 @@ from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -83,6 +84,7 @@ from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
 from vc_eval.gui.tab_env import EnvModelsTab  # noqa: E402
 from vc_eval.gui.tab_history import HistoryTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
+from vc_eval.i18n import UI_LANGUAGES, get_ui_language, set_ui_language, tr  # noqa: E402
 from vc_eval.net_env import configure_hf_mirror, inspect_models_status  # noqa: E402
 from vc_eval.scoring import GRADE_BANDS, METRIC_TOOLTIPS  # noqa: E402
 
@@ -100,35 +102,35 @@ def _close_splash() -> None:
 class ScoringGuideDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Voice Eval Lab · 指标与分档说明")
+        self.setWindowTitle(tr("guide.title"))
         self.resize(660, 500)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 16)
 
         grade_rows = "".join(
-            f"<tr><td><span style='background:{bg};color:{fg};padding:2px 8px;border-radius:10px;font-weight:600;'>{g} 级</span></td>"
-            f"<td><b>≥ {th:.2f}</b></td><td>{desc}</td></tr>"
+            f"<tr><td><span style='background:{bg};color:{fg};padding:2px 8px;border-radius:10px;font-weight:600;'>{tr('diag.grade_badge', g=g)}</span></td>"
+            f"<td><b>≥ {th:.2f}</b></td><td>{tr('grade.' + g)}</td></tr>"
             for g, th, desc, fg, bg in GRADE_BANDS
         )
-        tip_rows = "".join(f"<li><b>{k}</b>：{v}</li>" for k, v in METRIC_TOOLTIPS.items())
+        tip_rows = "".join(f"<li><b>{k}</b>: {v}</li>" for k, v in METRIC_TOOLTIPS.items())
 
         html = f"""
-        <h3 style="color:#202124;margin-top:0;">综合技术分档标准（满分 5.0）</h3>
+        <h3 style="color:#202124;margin-top:0;">{tr('guide.grades_hdr')}</h3>
         <table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;border-color:#E8EAED;width:100%;">
-          <tr style="background:#F8F9FA;"><th>评级</th><th>分数线</th><th>参考含义</th></tr>
+          <tr style="background:#F8F9FA;"><th>{tr('guide.th_grade')}</th><th>{tr('guide.th_threshold')}</th><th>{tr('guide.th_desc')}</th></tr>
           {grade_rows}
         </table>
         <p style="color:#5F6368;margin-top:10px;">
-          <b>去原声参考（模式一）：</b>原声相似度 <code>&lt; 0.25</code> 彻底去原声；<code>0.25 ~ 0.50</code> 较彻底；<code>&gt; 0.55</code> 存在漏原声风险。<br>
-          <b>研发排障：</b>使用【秒级排障曲线】点低谷跳秒复听，或点【复制 AI 排障日志】粘贴给 AI 编程助手定位问题。
+          {tr('guide.deid_hint')}<br>
+          {tr('guide.debug_hint')}
         </p>
-        <h3 style="color:#202124;">各维度与 8 大开源项目说明</h3>
+        <h3 style="color:#202124;">{tr('guide.engines_hdr')}</h3>
         <ul>{tip_rows}</ul>
         """
         browser = QTextBrowser()
         browser.setStyleSheet("border: none;")
         browser.setHtml(html)
-        btn_ok = QPushButton("关闭")
+        btn_ok = QPushButton(tr("btn.close"))
         btn_ok.setObjectName("TonalBtn")
         btn_ok.clicked.connect(self.accept)
         lay.addWidget(browser, 1)
@@ -139,10 +141,13 @@ class VCEvalMainWindow(QMainWindow):
     def __init__(self, cfg: dict) -> None:
         super().__init__()
         self.cfg = cfg
+        set_ui_language(str(self.cfg.get("runtime", {}).get("ui_language", "auto")))
         self.setWindowTitle("Voice Eval Lab")
         self.resize(1340, 820)
         self.setMinimumSize(1080, 660)
+        self._build_all_ui(active_page=0)
 
+    def _build_all_ui(self, active_page: int = 0) -> None:
         central = QWidget()
         self.setCentralWidget(central)
         main_lay = QVBoxLayout(central)
@@ -155,9 +160,8 @@ class VCEvalMainWindow(QMainWindow):
         topbar.setFixedHeight(50)
         tl = QHBoxLayout(topbar)
         tl.setContentsMargins(18, 0, 16, 0)
-        tl.setSpacing(18)
+        tl.setSpacing(14)
 
-        # Clean brand mark (4-dot subtle Google-like color bar + title)
         brand_wrap = QHBoxLayout()
         brand_wrap.setSpacing(6)
         dot = QLabel("●")
@@ -168,9 +172,14 @@ class VCEvalMainWindow(QMainWindow):
         brand_wrap.addWidget(title)
         tl.addLayout(brand_wrap)
 
-        # Horizontal underline nav buttons
         self.nav_btns: list[QPushButton] = []
-        nav_labels = ["对比评测", "批量对标", "双盲校准", "历史记录", "模型缓存"]
+        nav_labels = [
+            tr("nav.compare"),
+            tr("nav.batch"),
+            tr("nav.blind"),
+            tr("nav.history"),
+            tr("nav.models"),
+        ]
         nav_row = QHBoxLayout()
         nav_row.setSpacing(2)
         for idx, label in enumerate(nav_labels):
@@ -184,7 +193,7 @@ class VCEvalMainWindow(QMainWindow):
         tl.addLayout(nav_row)
         tl.addStretch(1)
 
-        # Right status pill + guide button
+        # Right status pill + global UI language switcher + guide button
         self.lbl_model_pill = QLabel("")
         self.lbl_model_pill.setFixedHeight(26)
         self.lbl_model_pill.setAlignment(Qt.AlignCenter)
@@ -192,11 +201,25 @@ class VCEvalMainWindow(QMainWindow):
         self.lbl_model_pill.mousePressEvent = lambda _e: self._switch_page(4)
         self._refresh_model_pill()
 
-        btn_guide = QPushButton("指标说明")
+        self.cmb_ui_lang = QComboBox()
+        self.cmb_ui_lang.setFixedHeight(28)
+        self.cmb_ui_lang.setFixedWidth(96)
+        self.cmb_ui_lang.setToolTip("UI Language / 界面语言")
+        cur_ui = get_ui_language()
+        for code, lbl in UI_LANGUAGES:
+            self.cmb_ui_lang.addItem(lbl, code)
+        for i in range(self.cmb_ui_lang.count()):
+            if self.cmb_ui_lang.itemData(i) == cur_ui:
+                self.cmb_ui_lang.setCurrentIndex(i)
+                break
+        self.cmb_ui_lang.currentIndexChanged.connect(self._on_ui_lang_changed)
+
+        btn_guide = QPushButton(tr("top.guide"))
         btn_guide.setObjectName("TextBtn")
         btn_guide.clicked.connect(lambda: ScoringGuideDialog(self).exec())
 
         tl.addWidget(self.lbl_model_pill)
+        tl.addWidget(self.cmb_ui_lang)
         tl.addWidget(btn_guide)
         main_lay.addWidget(topbar)
 
@@ -238,7 +261,38 @@ class VCEvalMainWindow(QMainWindow):
         self.tab_blind.weights_calibrated.connect(self.tab_compare.apply_external_weights)
         self.tab_env.models_changed.connect(self._refresh_model_pill)
 
-        self._switch_page(0)
+        self._switch_page(active_page)
+
+    def _on_ui_lang_changed(self) -> None:
+        new_lang = str(self.cmb_ui_lang.currentData() or "en")
+        if new_lang == get_ui_language():
+            return
+        cur_page = self.stack.currentIndex()
+        prev_results = list(self.tab_compare.results)
+        prev_src = self.tab_compare.source_card.file_path
+        prev_items = [p for p, _ in self.tab_compare.vc_list.get_items()]
+        prev_sub = self.tab_compare.res_tabs.currentIndex()
+
+        set_ui_language(new_lang)
+        self.cfg.setdefault("runtime", {})["ui_language"] = new_lang
+        try:
+            with open(ROOT_DIR / "config.yaml", "w", encoding="utf-8") as f:
+                yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
+        except Exception:
+            pass
+
+        self._build_all_ui(active_page=cur_page)
+        if prev_src:
+            self.tab_compare.source_card.set_file(prev_src)
+        if prev_items:
+            self.tab_compare.vc_list.add_paths(prev_items)
+        if prev_results:
+            self.tab_compare.results = prev_results
+            self.tab_compare.btn_copy_ai.setEnabled(True)
+            self.tab_compare.btn_export.setEnabled(True)
+            self.tab_compare._render_results()
+            self._cache_player_loudness(prev_results)
+            self.tab_compare.res_tabs.setCurrentIndex(prev_sub)
 
     def _switch_page(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
@@ -267,7 +321,8 @@ class VCEvalMainWindow(QMainWindow):
         items = inspect_models_status()
         ready = sum(1 for x in items if x["ready"])
         total = len(items)
-        self.lbl_model_pill.setText(f"{ready}/{total} 本地模型就绪")
+        key = "top.models_ready" if ready == total else "top.models_missing"
+        self.lbl_model_pill.setText(tr(key, ready=ready, total=total))
         self.lbl_model_pill.setObjectName("StatusPillReady" if ready == total else "StatusPillWarn")
         self.lbl_model_pill.style().polish(self.lbl_model_pill)
 

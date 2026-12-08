@@ -29,6 +29,8 @@ matplotlib.use("QtAgg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
+from ..i18n import tr
+
 plt.rcParams["font.sans-serif"] = ["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
@@ -110,17 +112,17 @@ class AudioPlayerBar(QFrame):
         lay.setContentsMargins(14, 6, 14, 6)
         lay.setSpacing(10)
 
-        self.btn_toggle = QPushButton("播放")
+        self.btn_toggle = QPushButton(tr("player.play"))
         self.btn_toggle.setObjectName("MiniBtn")
         self.btn_toggle.setFixedWidth(56)
         self.btn_toggle.clicked.connect(self.toggle_play)
 
-        self.btn_stop = QPushButton("停止")
+        self.btn_stop = QPushButton(tr("player.stop"))
         self.btn_stop.setObjectName("MiniBtn")
         self.btn_stop.setFixedWidth(52)
         self.btn_stop.clicked.connect(self.stop)
 
-        self.lbl_now = QLabel("未选择试听音频")
+        self.lbl_now = QLabel(tr("player.idle"))
         self.lbl_now.setObjectName("SubHint")
         self.lbl_now.setMinimumWidth(190)
 
@@ -129,9 +131,9 @@ class AudioPlayerBar(QFrame):
         self.slider.sliderPressed.connect(lambda: setattr(self, "_seeking", True))
         self.slider.sliderReleased.connect(self._on_seek_release)
 
-        self.chk_norm = QCheckBox("等响度试听")
+        self.chk_norm = QCheckBox(tr("player.equal_loudness"))
         self.chk_norm.setChecked(True)
-        self.chk_norm.setToolTip("自动按有效语音响度对齐播放音量（对齐至 -22 dBFS），防止盲听被大音量误导")
+        self.chk_norm.setToolTip(tr("player.equal_loudness_tip"))
         self.chk_norm.stateChanged.connect(self._apply_volume_for_current)
 
         self.lbl_time = QLabel("00:00 / 00:00")
@@ -203,7 +205,7 @@ class AudioPlayerBar(QFrame):
         if self._pending_seek_ms > 0:
             self.player.setPosition(self._pending_seek_ms)
         sec_hint = f" · {int(start_sec)}s" if start_sec > 0.1 else ""
-        self.lbl_now.setText(f"试听：{label or p.name}{sec_hint}")
+        self.lbl_now.setText(tr("player.now", label=label or p.name, sec=sec_hint))
         self.lbl_now.setStyleSheet("color: #1A73E8; font-weight: 600;")
 
     def toggle_play(self) -> None:
@@ -214,7 +216,7 @@ class AudioPlayerBar(QFrame):
 
     def stop(self) -> None:
         self.player.stop()
-        self.btn_toggle.setText("播放")
+        self.btn_toggle.setText(tr("player.play"))
 
     def _on_seek_release(self) -> None:
         self._seeking = False
@@ -235,7 +237,7 @@ class AudioPlayerBar(QFrame):
         self.lbl_time.setText(f"{_fmt_ms(self.player.position())} / {_fmt_ms(dur)}")
 
     def _on_state(self, state) -> None:
-        self.btn_toggle.setText("暂停" if state == QMediaPlayer.PlayingState else "播放")
+        self.btn_toggle.setText(tr("player.pause") if state == QMediaPlayer.PlayingState else tr("player.play"))
 
 
 class SingleAudioDropCard(QFrame):
@@ -256,19 +258,19 @@ class SingleAudioDropCard(QFrame):
 
         top = QHBoxLayout()
         top.setSpacing(6)
-        title = QLabel("原声基准")
+        title = QLabel(tr("drop.source_title"))
         title.setStyleSheet("font-weight: 600; color: #202124;")
-        self.btn_pick = QPushButton("选择")
+        self.btn_pick = QPushButton(tr("drop.choose"))
         self.btn_pick.setObjectName("MiniBtn")
         self.btn_pick.clicked.connect(self._browse)
-        self.btn_play = QPushButton("听")
+        self.btn_play = QPushButton(tr("drop.listen"))
         self.btn_play.setObjectName("MiniBtn")
-        self.btn_play.setFixedWidth(34)
+        self.btn_play.setMinimumWidth(38)
         self.btn_play.setEnabled(False)
         self.btn_play.clicked.connect(self._emit_play)
-        self.btn_clear = QPushButton("清")
+        self.btn_clear = QPushButton(tr("drop.clear"))
         self.btn_clear.setObjectName("MiniBtn")
-        self.btn_clear.setFixedWidth(34)
+        self.btn_clear.setMinimumWidth(38)
         self.btn_clear.setEnabled(False)
         self.btn_clear.clicked.connect(self.clear)
 
@@ -277,7 +279,7 @@ class SingleAudioDropCard(QFrame):
         top.addWidget(self.btn_play)
         top.addWidget(self.btn_clear)
 
-        self.lbl_file = QLabel("拖入 1 个原声音频（计算去原声度与语调保真）")
+        self.lbl_file = QLabel(tr("drop.source_hint"))
         self.lbl_file.setObjectName("SubHint")
         self.lbl_file.setWordWrap(True)
 
@@ -304,7 +306,7 @@ class SingleAudioDropCard(QFrame):
 
     def clear(self) -> None:
         self._path = None
-        self.lbl_file.setText("拖入 1 个原声音频（计算去原声度与语调保真）")
+        self.lbl_file.setText(tr("drop.source_hint"))
         self.lbl_file.setToolTip("")
         self.lbl_file.setStyleSheet("")
         self.setProperty("loaded", False)
@@ -360,12 +362,12 @@ class MultiAudioDropList(QFrame):
 
         hdr = QHBoxLayout()
         hdr.setSpacing(6)
-        self.lbl_title = QLabel("待测音频 (0)")
+        self.lbl_title = QLabel(tr("drop.target_title", n=0))
         self.lbl_title.setStyleSheet("font-weight: 600; color: #202124;")
-        self.btn_add = QPushButton("+ 添加")
+        self.btn_add = QPushButton(tr("drop.add"))
         self.btn_add.setObjectName("MiniBtn")
         self.btn_add.clicked.connect(self._browse)
-        self.btn_clear = QPushButton("清空")
+        self.btn_clear = QPushButton(tr("drop.clear"))
         self.btn_clear.setObjectName("MiniBtn")
         self.btn_clear.clicked.connect(self.clear)
         hdr.addWidget(self.lbl_title, 1)
@@ -373,18 +375,18 @@ class MultiAudioDropList(QFrame):
         hdr.addWidget(self.btn_clear)
 
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["名称（双击改名）", "听", "删"])
+        self.table.setHorizontalHeaderLabels([tr("drop.col_name"), tr("drop.col_play"), tr("drop.col_del")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
-        self.table.setColumnWidth(1, 42)
+        self.table.setColumnWidth(1, 46)
         self.table.setColumnWidth(2, 38)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(32)
         self.table.setMinimumHeight(105)
         self.table.setAlternatingRowColors(True)
 
-        self.lbl_empty = QLabel("直接拖入 2 个及以上音频文件或文件夹")
+        self.lbl_empty = QLabel(tr("drop.source_hint") if False else "Drag & drop 2+ audio files or folders here" if tr("drop.col_play") == "Play" else "直接拖入 2 个及以上音频文件或文件夹")
         self.lbl_empty.setObjectName("SubHint")
         self.lbl_empty.setAlignment(Qt.AlignCenter)
 
@@ -394,7 +396,7 @@ class MultiAudioDropList(QFrame):
 
     def _sync_count(self) -> None:
         n = self.table.rowCount()
-        self.lbl_title.setText(f"待测音频 ({n})")
+        self.lbl_title.setText(tr("drop.target_title", n=n))
         self.lbl_empty.setVisible(n == 0)
 
     def add_paths(self, paths: List[str]) -> None:
@@ -427,7 +429,7 @@ class MultiAudioDropList(QFrame):
         item.setData(Qt.UserRole, path)
         self.table.setItem(row, 0, item)
 
-        btn_p = QPushButton("听")
+        btn_p = QPushButton(tr("drop.listen"))
         btn_p.setObjectName("CellBtn")
         btn_p.clicked.connect(lambda _=False, p=path: self._play_by_path(p))
         self.table.setCellWidget(row, 1, btn_p)
@@ -508,7 +510,7 @@ class RadarChartWidget(QWidget):
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         ax.axis("off")
-        ax.text(0.5, 0.5, "评测完成后生成能力雷达图", ha="center", va="center", color="#80868B", fontsize=10)
+        ax.text(0.5, 0.5, tr("radar.empty"), ha="center", va="center", color="#80868B", fontsize=10)
         self.canvas.draw()
 
     def plot_results(self, results: list) -> None:
@@ -520,10 +522,10 @@ class RadarChartWidget(QWidget):
         ax.spines["polar"].set_linewidth(0.9)
 
         short_labels = {
-            "naturalness": "自然度\n与听感",
-            "acoustic": "声学\n与抗噪",
-            "intelligibility": "清晰度\n不吞字",
-            "stability": "稳定·去原声\n与韵律",
+            "naturalness": tr("radar.naturalness"),
+            "acoustic": tr("radar.acoustic"),
+            "intelligibility": tr("radar.intelligibility"),
+            "stability": tr("radar.stability"),
         }
         keys = [k for k, _, _ in GROUP_META]
         labels = [short_labels.get(k, lbl) for k, lbl, _ in GROUP_META]
@@ -555,5 +557,5 @@ class RadarChartWidget(QWidget):
                 vc_idx += 1
 
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.38), ncol=2, frameon=False, fontsize=8.5)
-        self.fig.subplots_adjust(top=0.84, bottom=0.31, left=0.22, right=0.78)
+        self.fig.subplots_adjust(top=0.84, bottom=0.31, left=0.25, right=0.75)
         self.canvas.draw()

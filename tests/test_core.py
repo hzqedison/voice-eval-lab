@@ -255,6 +255,28 @@ class TestVCEvalCore(unittest.TestCase):
         compute_scores(robot, self.cfg)
         self.assertGreater(alive.engine_scores["emotion"], robot.engine_scores["emotion"])
 
+    def test_i18n_and_ascii_repo_structure(self) -> None:
+        from vc_eval.i18n import get_ui_language, set_ui_language, tr, tr_engine_meta
+
+        prev = get_ui_language()
+        try:
+            for code, expected_nav in [("en", "Compare"), ("zh", "对比评测"), ("ja", "比較評価"), ("ko", "비교 평가")]:
+                set_ui_language(code)
+                self.assertEqual(tr("nav.compare"), expected_nav)
+            set_ui_language("en")
+            e_name, e_badge, _ = tr_engine_meta("whisper", "Whisper 多语ASR", "海外 99 语种", "src")
+            self.assertEqual(e_name, "OpenAI Whisper")
+            self.assertIn("99", e_badge)
+        finally:
+            set_ui_language(prev)
+
+        # Ensure sample_audio/README.txt exists and no legacy Chinese inbox folder remains
+        self.assertTrue((ROOT / "sample_audio" / "README.txt").is_file())
+        self.assertTrue((ROOT / "README.md").is_file())
+        self.assertTrue((ROOT / "README_ZH.md").is_file())
+        self.assertTrue((ROOT / "docs" / "images" / "en" / "01_compare_overview.png").is_file())
+        self.assertTrue((ROOT / "docs" / "images" / "zh" / "01_compare_overview.png").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

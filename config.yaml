@@ -3,8 +3,9 @@
 
 runtime:
   seed: 42
-  device: auto            # auto（自动选 CUDA / Apple Silicon MPS / CPU）| cuda:0 | mps | cpu
-  language: zh            # 测评语种：zh（中文）| en（英语）| ja（日语）| ko（韩语）| global（海外多语/混读）
+  device: auto            # auto (CUDA / Apple Silicon MPS / CPU) | cuda:0 | mps | cpu
+  ui_language: auto       # auto (follow OS) | en | zh | ja | ko
+  language: zh            # Speech language profile: zh | en | ja | ko | global
   hf_mirror: auto         # auto（直连不通自动切国内 hf-mirror）| mirror | official
   serial_vram_safe: true  # 串行跑完每个开源引擎后立即释放 GPU/MPS 内存
   engines:
