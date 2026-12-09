@@ -157,6 +157,8 @@ def render_comparison_card_pixmap(
     bullets = [b.rstrip("。.") for b in summary.get("bullets", [])[:2] if b]
     end_punc = "。" if get_ui_language() == "zh" else "."
     sub_line = ("  ·  ".join(bullets) + end_punc) if bullets else ""
+    fair_warns = [fw for fw in summary.get("fairness_warnings", []) if fw.get("severity") == "warning"]
+    fair_line = (f"⚠ {fair_warns[0]['message']} — {fair_warns[0]['advice']}") if fair_warns else ""
 
     # Target sample for bottom priority R&D summary
     target_r = None
@@ -184,15 +186,18 @@ def render_comparison_card_pixmap(
     f_td_bold = QFont(font_family, 9, QFont.Bold)
     f_small = QFont(font_family, 8)
 
-    # Measure wrapped subtitle height dynamically
+    # Measure wrapped subtitle & optional fairness notice heights dynamically
     sub_rect = QFontMetrics(f_sub).boundingRect(0, 0, inner_w, 200, Qt.TextWordWrap, sub_line)
     sub_h = max(20, sub_rect.height() + 4) if sub_line else 0
+    fair_rect = QFontMetrics(f_small).boundingRect(0, 0, inner_w - 20, 120, Qt.TextWordWrap, fair_line)
+    fair_h = max(24, fair_rect.height() + 10) if fair_line else 0
 
     total_h = (
         6  # top aurora bar
         + 44  # brand header
         + 32  # headline
         + (sub_h + 8 if sub_h else 4)
+        + (fair_h + 8 if fair_h else 0)
         + 10
         + table_h
         + (16 + bottom_h if bottom_h else 0)
@@ -253,9 +258,19 @@ def render_comparison_card_pixmap(
         p.setFont(f_sub)
         p.setPen(QColor("#5F6368"))
         p.drawText(QRectF(pad_x, y, inner_w, sub_h), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, sub_line)
-        y += sub_h + 10
+        y += sub_h + 8
     else:
         y += 6
+
+    if fair_line:
+        f_rect = QRectF(pad_x, y, inner_w, fair_h)
+        p.setPen(QPen(QColor("#FDD663"), 1.0))
+        p.setBrush(QColor("#FEF7E0"))
+        p.drawRoundedRect(f_rect, 6.0, 6.0)
+        p.setFont(f_small)
+        p.setPen(QColor("#8A4B00"))
+        p.drawText(QRectF(pad_x + 10, y + 4, inner_w - 20, fair_h - 8), Qt.AlignLeft | Qt.AlignVCenter | Qt.TextWordWrap, fair_line)
+        y += fair_h + 8
 
     # 4. Complete Full-Width Ranking Table (ALL N rows, zero scrollbar!)
     tbl_rect = QRectF(pad_x, y, inner_w, table_h)
@@ -319,6 +334,10 @@ def render_comparison_card_pixmap(
         else:
             delta_txt = "-"
 
+        gate_st = str((r.dsp or {}).get("deid_gate_status") or (r.raw_metrics or {}).get("deid_gate_status") or "")
+        is_gated = gate_st in ("G1_MILD", "G2_SEVERE")
+        gate_lbl = (tr("cmp.deid_badge_g2") if gate_st == "G2_SEVERE" else tr("cmp.deid_badge_g1")) if is_gated else ""
+
         vals = [
             rank_str,
             r.name,
@@ -333,14 +352,26 @@ def render_comparison_card_pixmap(
         for c_i, txt in enumerate(vals):
             cell_r = QRectF(col_xs[c_i], ry, col_ws[c_i], row_h)
             if c_i == 1:
-                # Colored dot + elided sample name
+                # Colored dot + elided sample name + optional G1/G2 De-ID cap pill
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(dot_hex))
                 p.drawEllipse(QRectF(cell_r.left() + 10, ry + (row_h - 9) * 0.5, 9, 9))
+                pill_reserve = 0.0
+                if is_gated:
+                    p.setFont(f_small)
+                    pill_w = QFontMetrics(f_small).horizontalAdvance(gate_lbl) + 14.0
+                    pill_reserve = pill_w + 8.0
+                    gp_rect = QRectF(cell_r.right() - pill_w - 8.0, ry + 7.0, pill_w, row_h - 14.0)
+                    p.setPen(QPen(QColor("#F6AEA9" if gate_st == "G2_SEVERE" else "#FDD663"), 1.0))
+                    p.setBrush(QColor("#FCE8E6" if gate_st == "G2_SEVERE" else "#FEF7E0"))
+                    p.drawRoundedRect(gp_rect, 7.0, 7.0)
+                    p.setPen(QColor("#C5221F" if gate_st == "G2_SEVERE" else "#B06000"))
+                    p.drawText(gp_rect, Qt.AlignCenter, gate_lbl)
                 is_top = (not r.is_source and row_idx == len(src_rows))
-                p.setFont(f_td_bold if is_top else f_td)
-                p.setPen(QColor("#1A73E8") if is_top else QColor("#202124"))
-                text_r = QRectF(cell_r.left() + 26, ry, cell_r.width() - 32, row_h)
+                p.setFont(f_td_bold if (is_top or is_gated) else f_td)
+                name_fg = QColor("#C5221F") if gate_st == "G2_SEVERE" else (QColor("#B06000") if gate_st == "G1_MILD" else (QColor("#1A73E8") if is_top else QColor("#202124")))
+                p.setPen(name_fg)
+                text_r = QRectF(cell_r.left() + 26, ry, max(40.0, cell_r.width() - 32 - pill_reserve), row_h)
                 elided = QFontMetrics(p.font()).elidedText(txt, Qt.ElideRight, int(text_r.width()))
                 p.drawText(text_r, Qt.AlignVCenter | Qt.AlignLeft, elided)
             elif c_i == 2:
@@ -355,7 +386,10 @@ def render_comparison_card_pixmap(
             else:
                 fg = QColor("#202124")
                 fnt = f_td
-                if c_i in (0, 7) and (not r.is_source and row_idx == len(src_rows)):
+                if c_i == 7 and is_gated:
+                    fg = QColor("#C5221F" if gate_st == "G2_SEVERE" else "#B06000")
+                    fnt = f_td_bold
+                elif c_i in (0, 7) and (not r.is_source and row_idx == len(src_rows)):
                     fg = QColor("#1A73E8")
                     fnt = f_td_bold
                 elif c_i == 7:

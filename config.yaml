@@ -74,5 +74,23 @@ pairwise:
   dimension_tie_margin: 0.05
   total_tie_margin: 0.04
 
+# 去原声漏底硬封顶门控（防“少变声/透传刷高分”）
+deid_gate:
+  enabled: true
+  mode: standard          # standard（跨声线变声） | mild_beautify（同声线微美化，不封顶）
+  campp_mild: 0.58        # G1 轻度漏底阈值
+  campp_severe: 0.72      # G2 严重漏原声阈值
+  wavlm_mild: 0.78        # WavLM-SV G1 轻度漏底阈值
+  wavlm_severe: 0.86      # WavLM-SV G2 严重漏原声阈值
+  mild_cap: 3.30          # G1 总分封顶
+  severe_cap: 2.60        # G2 总分封顶
+
+# 声学/感知惩罚总上限与开关（防连环扣分砸穿 1.0 分地板）
+penalties:
+  enabled: true
+  g1_max_pen: 1.25        # G1 自然度组最高总扣分封顶
+  g2_max_pen: 1.25        # G2 声学与抗噪组最高总扣分封顶
+  g4_max_pen: 0.90        # G4 稳定与韵律组最高总扣分封顶
+
 boundary_check:
   edge_window_sec: 1.5

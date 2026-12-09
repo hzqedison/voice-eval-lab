@@ -498,8 +498,17 @@ class CompareTab(QWidget):
         self.lbl_bullets.setObjectName("SubHint")
         self.lbl_bullets.setWordWrap(True)
         self.lbl_bullets.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_fairness_banner = QLabel("")
+        self.lbl_fairness_banner.setWordWrap(True)
+        self.lbl_fairness_banner.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_fairness_banner.setStyleSheet(
+            "background:#FEF7E0; color:#8A4B00; border:1px solid #FDD663; "
+            "border-radius:6px; padding:4px 9px; font-size:11.5px; font-weight:600;"
+        )
+        self.lbl_fairness_banner.setVisible(False)
         kpi_left.addWidget(self.lbl_headline)
         kpi_left.addWidget(self.lbl_bullets)
+        kpi_left.addWidget(self.lbl_fairness_banner)
 
         kpi_actions = QGridLayout()
         kpi_actions.setSpacing(6)
@@ -1145,6 +1154,12 @@ class CompareTab(QWidget):
     def _reset_default_weights(self) -> None:
         self.apply_external_weights(dict(DEFAULT_WEIGHTS), source="default")
 
+    def recompute_after_rules_changed(self) -> None:
+        """Recompute & re-render immediately when De-ID Gate or penalty rules change in Rules Dialog."""
+        if self.results:
+            recompute_all(self.results, self.cfg, weights_override=self.get_current_weights())
+            self._render_results()
+
     def get_selected_engines(self) -> Dict[str, bool]:
         return {k: (cb.isChecked() and cb.isEnabled()) for k, cb in self.engine_checks.items()}
 
@@ -1331,6 +1346,15 @@ class CompareTab(QWidget):
         end_punc = "。" if get_ui_language() == "zh" else "."
         self.lbl_bullets.setText(("  ·  ".join(bullets_clean) + end_punc) if bullets_clean else "")
 
+        fair_warns = [fw for fw in summary.get("fairness_warnings", []) if fw.get("severity") == "warning"]
+        if fair_warns:
+            extra_n = f" (+{len(fair_warns) - 1})" if len(fair_warns) > 1 else ""
+            self.lbl_fairness_banner.setText(f"⚠ {fair_warns[0]['message']}{extra_n} · {fair_warns[0]['advice']}")
+            self.lbl_fairness_banner.setToolTip("\n".join(fw["message"] for fw in fair_warns) + "\n→ " + fair_warns[0]["advice"])
+            self.lbl_fairness_banner.setVisible(True)
+        else:
+            self.lbl_fairness_banner.setVisible(False)
+
         src_rows = [r for r in self.results if r.is_source]
         vc_ranked = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
         display_rows = src_rows + vc_ranked
@@ -1366,9 +1390,17 @@ class CompareTab(QWidget):
             else:
                 delta_txt = "-"
 
+            gate_st = str((r.dsp or {}).get("deid_gate_status") or (r.raw_metrics or {}).get("deid_gate_status") or "")
+            raw_tot = (r.dsp or {}).get("raw_total_score")
+            is_gated = gate_st in ("G1_MILD", "G2_SEVERE")
+            gate_badge = (
+                tr("cmp.deid_badge_g2") if gate_st == "G2_SEVERE" else tr("cmp.deid_badge_g1")
+            ) if is_gated else ""
+            disp_name = f"{r.name}  [{gate_badge}]" if is_gated else r.name
+
             vals = [
                 rank_str,
-                r.name,
+                disp_name,
                 grade_letter,
                 _fmt(r.dim_scores.get("naturalness"), 2),
                 _fmt(r.dim_scores.get("acoustic"), 2),
@@ -1386,14 +1418,33 @@ class CompareTab(QWidget):
                 if c == 1:
                     item.setIcon(make_rank_badge_icon(color_hex))
                     item.setData(Qt.UserRole, str(r.path))
-                    item.setToolTip(f"{r.name}\n{r.path}")
+                    tip_s = f"{r.name}\n{r.path}"
+                    if is_gated and raw_tot is not None:
+                        tip_s = tr("cmp.deid_cap_tip", code=gate_st[:2], cap=r.total_score, raw=float(raw_tot)) + "\n" + tip_s
+                    item.setToolTip(tip_s)
+                    if is_gated:
+                        f_g = QFont()
+                        f_g.setBold(True)
+                        item.setFont(f_g)
+                        item.setForeground(QColor("#C5221F" if gate_st == "G2_SEVERE" else "#B06000"))
                 if c == 2:
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
                     item.setForeground(QColor(g_fg))
                     item.setBackground(QColor(g_bg))
-                    item.setToolTip(tr("cmp.grade_tip", g=grade_letter, desc=tr(f"grade.{grade_letter}")))
+                    gtip = tr("cmp.grade_tip", g=grade_letter, desc=tr(f"grade.{grade_letter}"))
+                    if is_gated and raw_tot is not None:
+                        gtip += "\n" + tr("cmp.deid_cap_tip", code=gate_st[:2], cap=r.total_score, raw=float(raw_tot))
+                    item.setToolTip(gtip)
+                elif c == 7 and is_gated:
+                    f = QFont()
+                    f.setBold(True)
+                    item.setFont(f)
+                    item.setForeground(QColor("#C5221F" if gate_st == "G2_SEVERE" else "#B06000"))
+                    item.setBackground(QColor("#FCE8E6" if gate_st == "G2_SEVERE" else "#FEF7E0"))
+                    if raw_tot is not None:
+                        item.setToolTip(tr("cmp.deid_cap_tip", code=gate_st[:2], cap=r.total_score, raw=float(raw_tot)))
                 elif c == 8:
                     f = QFont()
                     f.setBold(True)
@@ -1418,7 +1469,7 @@ class CompareTab(QWidget):
                             f.setBold(True)
                             item.setFont(f)
                             item.setForeground(QColor("#C5221F"))
-                elif row_idx == len(src_rows) and c in (0, 1, 7):
+                elif row_idx == len(src_rows) and c in (0, 1, 7) and not (is_gated and c in (1, 7)):
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
@@ -1476,7 +1527,16 @@ class CompareTab(QWidget):
             g_l, g_desc, g_fg, g_bg = assign_grade(r.total_score)
             badge = f"<span style='background:#FEF7E0;color:#B06000;padding:2px 7px;border-radius:10px;font-size:12px;'>{tr('diag.src_badge')}</span> " if r.is_source else ""
             g_badge = f"<span style='background:{g_bg};color:{g_fg};padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;'>{tr('diag.grade_badge', g=g_l)}</span>"
-            html_parts.append(f"<h3 style='color:#202124;margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge} &nbsp;<span style='color:#1A73E8;'>{r.total_score:.4f}</span></h3>")
+            gate_st_d = str((r.dsp or {}).get("deid_gate_status") or "")
+            raw_tot_d = (r.dsp or {}).get("raw_total_score")
+            gate_pill_d = ""
+            if gate_st_d in ("G1_MILD", "G2_SEVERE"):
+                gb_bg = "#FCE8E6" if gate_st_d == "G2_SEVERE" else "#FEF7E0"
+                gb_fg = "#C5221F" if gate_st_d == "G2_SEVERE" else "#B06000"
+                gb_lbl = tr("cmp.deid_badge_g2") if gate_st_d == "G2_SEVERE" else tr("cmp.deid_badge_g1")
+                raw_part = f" (raw {float(raw_tot_d):.3f})" if raw_tot_d is not None else ""
+                gate_pill_d = f" &nbsp;<span style='background:{gb_bg};color:{gb_fg};padding:2px 8px;border-radius:10px;font-size:11.5px;font-weight:700;'>{html_lib.escape(gb_lbl + raw_part)}</span>"
+            html_parts.append(f"<h3 style='color:#202124;margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge}{gate_pill_d} &nbsp;<span style='color:#1A73E8;'>{r.total_score:.4f}</span></h3>")
             m = r.raw_metrics
             dsp = r.dsp
             meta_items = [

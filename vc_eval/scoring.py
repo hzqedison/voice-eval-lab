@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -128,6 +129,12 @@ PERCEPTUAL_VETO_RULES: List[Dict[str, Any]] = [
         "trigger": "UTMOSv2 Min Window < 1.50",
         "groups": ("naturalness", "acoustic"),
         "max_penalty": "-0.15 (G1) / -0.30 (G2)",
+    },
+    {
+        "key": "deid_gate",
+        "trigger": "CAM++ ≥ 0.58 / 0.72 or WavLM ≥ 0.78 / 0.86",
+        "groups": ("total",),
+        "max_penalty": "Cap 3.30 (G1) / 2.60 (G2)",
     },
 ]
 
@@ -274,6 +281,7 @@ def compute_scores(
     result: SampleEvalResult,
     cfg: dict,
     weights_override: Optional[Dict[str, float]] = None,
+    source_ref: Optional[SampleEvalResult] = None,
 ) -> SampleEvalResult:
     """Dynamically compute normalized scores from all registered engine plugins + 4 capability groups."""
     from .engines import get_all_plugins
@@ -435,7 +443,21 @@ def compute_scores(
 
     # Anti-inflation guards: penalize HF bandwidth cutoff, muddy 0.7-3.5kHz harmonics, low-end boom, wet smear,
     # plus non-source F0 accent drift (relaxed in singing), background noise/glitch bursts, 0dBFS limiter stress, & local dip breakdown.
+    pen_cfg = cfg.get("penalties", {}) if isinstance(cfg, dict) else {}
+    pen_enabled = bool(pen_cfg.get("enabled", True))
+    g1_max_pen = max(0.0, float(pen_cfg.get("g1_max_pen", 1.25)))
+    g2_max_pen = max(0.0, float(pen_cfg.get("g2_max_pen", 1.25)))
+    g4_max_pen = max(0.0, float(pen_cfg.get("g4_max_pen", 0.90)))
+
     low_pct = result.dsp.get("band_low_60_300_pct")
+    f0_med_dsp = result.dsp.get("f0_median_hz")
+    low_delta_vs_ref = result.dsp.get("low_freq_delta_vs_ref_pct")
+    if low_delta_vs_ref is None and source_ref is not None and not result.is_source:
+        src_low_ref = (source_ref.dsp or {}).get("band_low_60_300_pct")
+        if low_pct is not None and src_low_ref is not None and float(src_low_ref) > 0.0:
+            low_delta_vs_ref = round(float(low_pct) - float(src_low_ref), 2)
+            result.dsp["low_freq_delta_vs_ref_pct"] = low_delta_vs_ref
+
     bw_pen = (
         min(0.55, (5200.0 - float(bw98)) / 2200.0 * 0.55)
         if (bw98 is not None and 0 < float(bw98) < 5200.0)
@@ -452,9 +474,18 @@ def compute_scores(
         if (wet_pct is not None and float(wet_pct) > wet_thresh)
         else 0.0
     )
+    # Refined boom_pen: avoid falsely penalizing clean, resonant deep male voices (F0 <= 145 Hz, MidHNR >= 0 dB, no >=+18% low buildup)
+    boom_cond_muddy = mid_hnr is not None and float(mid_hnr) < 0.0
+    boom_cond_pitch = f0_med_dsp is not None and float(f0_med_dsp) > 145.0
+    boom_cond_delta = low_delta_vs_ref is not None and float(low_delta_vs_ref) >= 18.0
+    boom_triggered = (
+        low_pct is not None
+        and float(low_pct) > 58.0
+        and (boom_cond_muddy or boom_cond_pitch or boom_cond_delta)
+    )
     boom_pen = (
         min(0.25, (float(low_pct) - 58.0) * 0.015)
-        if (low_pct is not None and float(low_pct) > 58.0)
+        if boom_triggered
         else 0.0
     )
 
@@ -518,9 +549,45 @@ def compute_scores(
         else 0.0
     )
 
-    g1_pen = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + 0.50 * local_pen + 0.35 * sing_pen + metal_pen + 0.55 * pitch_break_pen + formant_pen
-    g2_pen = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen + 0.45 * metal_pen + click_pen
-    g4_pen = sing_pen + 0.70 * pitch_break_pen + 0.80 * formant_pen
+    g1_pen_raw = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + 0.50 * local_pen + 0.35 * sing_pen + metal_pen + 0.55 * pitch_break_pen + formant_pen
+    g2_pen_raw = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen + 0.45 * metal_pen + click_pen
+    g4_pen_raw = sing_pen + 0.70 * pitch_break_pen + 0.80 * formant_pen
+
+    if pen_enabled:
+        g1_pen = min(g1_pen_raw, g1_max_pen)
+        g2_pen = min(g2_pen_raw, g2_max_pen)
+        g4_pen = min(g4_pen_raw, g4_max_pen)
+    else:
+        g1_pen = 0.0
+        g2_pen = 0.0
+        g4_pen = 0.0
+
+    result.dsp["penalty_breakdown"] = {
+        "enabled": pen_enabled,
+        "bw_pen": round(bw_pen, 4),
+        "mud_pen": round(mud_pen, 4),
+        "wet_pen": round(wet_pen, 4),
+        "boom_pen": round(boom_pen, 4),
+        "f0_pen": round(f0_pen, 4),
+        "bak_pen": round(bak_pen, 4),
+        "peak_pen": round(peak_pen, 4),
+        "local_pen": round(local_pen, 4),
+        "sing_pen": round(sing_pen, 4),
+        "metal_pen": round(metal_pen, 4),
+        "pitch_break_pen": round(pitch_break_pen, 4),
+        "formant_pen": round(formant_pen, 4),
+        "click_pen": round(click_pen, 4),
+        "g1_pen_raw": round(g1_pen_raw, 4),
+        "g1_pen_capped": round(g1_pen, 4),
+        "g1_max_pen": round(g1_max_pen, 4),
+        "g2_pen_raw": round(g2_pen_raw, 4),
+        "g2_pen_capped": round(g2_pen, 4),
+        "g2_max_pen": round(g2_max_pen, 4),
+        "g4_pen_raw": round(g4_pen_raw, 4),
+        "g4_pen_capped": round(g4_pen, 4),
+        "g4_max_pen": round(g4_max_pen, 4),
+    }
+
     if g1 is not None and g1_pen > 0.0:
         g1 = round(float(np.clip(g1 - g1_pen, 1.0, 5.0)), 4)
     if g2 is not None and g2_pen > 0.0:
@@ -539,9 +606,74 @@ def compute_scores(
     active = [(float(w.get(k, 0.0)), v) for k, v in result.dim_scores.items() if v is not None]
     if active and sum(x[0] for x in active) > 0:
         wsum = sum(x[0] for x in active)
-        result.total_score = round(sum(x[0] * x[1] for x in active) / wsum, 4)
+        raw_total = round(sum(x[0] * x[1] for x in active) / wsum, 4)
     else:
-        result.total_score = 0.0
+        raw_total = 0.0
+
+    result.raw_metrics["raw_total_score"] = raw_total
+    result.dsp["raw_total_score"] = raw_total
+    result.total_score = raw_total
+
+    # 4. De-identification leakage hard-cap gate (prevents minimal-VC / near-passthrough gaming 4.3+ S)
+    dg = cfg.get("deid_gate", {}) if isinstance(cfg, dict) else {}
+    dg_enabled = bool(dg.get("enabled", True))
+    dg_mode = str(dg.get("mode", "standard") or "standard").strip().lower()
+    campp_mild = float(dg.get("campp_mild", 0.58))
+    campp_severe = float(dg.get("campp_severe", 0.72))
+    wavlm_mild = float(dg.get("wavlm_mild", 0.78))
+    wavlm_severe = float(dg.get("wavlm_severe", 0.86))
+    mild_cap = float(dg.get("mild_cap", 3.30))
+    severe_cap = float(dg.get("severe_cap", 2.60))
+
+    cam_sim = m.get("src_speaker_sim")
+    wlm_sim = m.get("wavlm_src_sim")
+    gate_status = "G_NA"
+    applied_cap: Optional[float] = None
+
+    if not result.is_source:
+        if (not dg_enabled) or dg_mode == "mild_beautify":
+            gate_status = "G_EXEMPT"
+        elif cam_sim is None and wlm_sim is None:
+            gate_status = "G_NA"
+        else:
+            is_severe = (
+                (cam_sim is not None and float(cam_sim) >= campp_severe)
+                or (wlm_sim is not None and float(wlm_sim) >= wavlm_severe)
+            )
+            is_mild = (
+                (cam_sim is not None and float(cam_sim) >= campp_mild)
+                or (wlm_sim is not None and float(wlm_sim) >= wavlm_mild)
+            )
+            sim_parts: List[str] = []
+            if cam_sim is not None:
+                sim_parts.append(f"CAM++={float(cam_sim):.3f}")
+            if wlm_sim is not None:
+                sim_parts.append(f"WavLM={float(wlm_sim):.3f}")
+            sim_str = ", ".join(sim_parts)
+            if is_severe:
+                gate_status = "G2_SEVERE"
+                applied_cap = severe_cap
+                result.total_score = round(min(raw_total, severe_cap), 4)
+                diags.insert(
+                    0,
+                    f"[去原声硬门控 G2] 严重原声漏底 ({sim_str})，总分硬封顶 {severe_cap:.2f}（封顶前 {raw_total:.3f}）",
+                )
+            elif is_mild:
+                gate_status = "G1_MILD"
+                applied_cap = mild_cap
+                result.total_score = round(min(raw_total, mild_cap), 4)
+                diags.insert(
+                    0,
+                    f"[去原声硬门控 G1] 轻度原声漏底 ({sim_str})，总分封顶 {mild_cap:.2f}（封顶前 {raw_total:.3f}）",
+                )
+            else:
+                gate_status = "G0_PASS"
+
+    result.raw_metrics["deid_gate_status"] = gate_status
+    result.dsp["deid_gate_status"] = gate_status
+    result.dsp["deid_gate_cap"] = applied_cap
+    result.dsp["deid_gate_mode"] = dg_mode if dg_enabled else "disabled"
+
     result.grade = assign_grade(result.total_score)[0]
     result.diagnostics = diags
     return result
@@ -552,10 +684,137 @@ def recompute_all(
     cfg: dict,
     weights_override: Optional[Dict[str, float]] = None,
 ) -> List[SampleEvalResult]:
-    """Instant in-memory score recomputation when user drags weight sliders."""
+    """Instant in-memory score recomputation when user drags weight sliders or toggles gates."""
+    src_ref = next((r for r in results if r.is_source), None)
     for r in results:
-        compute_scores(r, cfg, weights_override=weights_override)
+        compute_scores(r, cfg, weights_override=weights_override, source_ref=src_ref)
     return results
+
+
+_LOSSLESS_CODECS = {
+    "flac", "alac", "wav", "wavpack", "aiff", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_u8",
+}
+_LOSSLESS_EXTS = {".wav", ".flac", ".aiff", ".aif"}
+
+
+def _is_lossless_sample(codec: str, path: str) -> bool:
+    c = (codec or "").strip().lower()
+    if c.startswith("pcm_") or c in _LOSSLESS_CODECS:
+        return True
+    if not c and path:
+        return Path(path).suffix.lower() in _LOSSLESS_EXTS
+    return False
+
+
+def check_input_fairness(results: List[SampleEvalResult]) -> List[Dict[str, Any]]:
+    """Deterministic pre-eval fairness check across non-source samples (SR, codec/bitrate, loudness)."""
+    from .i18n import tr
+
+    vcs = sorted([r for r in results if not r.is_source], key=lambda x: (x.name, x.path))
+    if not vcs:
+        return []
+
+    records: List[Dict[str, Any]] = []
+    for r in vcs:
+        dsp = r.dsp or {}
+        sr_raw = dsp.get("orig_sr")
+        orig_sr = int(sr_raw) if (sr_raw is not None and int(sr_raw) > 0) else None
+        codec = str(dsp.get("source_codec") or "").strip().lower()
+        br_raw = dsp.get("source_bit_rate_kbps")
+        kbps = round(float(br_raw), 1) if (br_raw is not None and float(br_raw) > 0.0) else None
+        rms_raw = dsp.get("active_rms_db")
+        rms_db = round(float(rms_raw), 2) if rms_raw is not None else None
+        is_lossless = _is_lossless_sample(codec, r.path)
+        records.append({
+            "name": r.name,
+            "orig_sr": orig_sr,
+            "codec": codec or ("pcm" if is_lossless else "unknown"),
+            "bit_rate_kbps": kbps,
+            "active_rms_db": rms_db,
+            "is_lossless": is_lossless,
+        })
+
+    alerts: List[Dict[str, Any]] = []
+    advice = tr("fair.advice")
+
+    # 1. Any low-bitrate lossy sample (< 64 kbps)
+    low_br = [x for x in records if (not x["is_lossless"]) and x["bit_rate_kbps"] is not None and x["bit_rate_kbps"] < 64.0]
+    if low_br:
+        items_str = ", ".join(
+            f"{x['name']} ({x['codec']} {x['bit_rate_kbps']:.0f} kbps"
+            + (f" / {x['orig_sr'] // 1000}kHz)" if x["orig_sr"] else ")")
+            for x in low_br
+        )
+        alerts.append({
+            "kind": "low_bitrate",
+            "severity": "warning",
+            "samples": low_br,
+            "advice": advice,
+            "message": tr("fair.low_bitrate", items=items_str),
+        })
+
+    # 2. Lossy bitrate ratio >= 2.0x across compared samples
+    lossy_br = [x for x in records if (not x["is_lossless"]) and x["bit_rate_kbps"] is not None]
+    if len(lossy_br) >= 2:
+        lossy_sorted = sorted(lossy_br, key=lambda x: (x["bit_rate_kbps"], x["name"]))
+        lo, hi = lossy_sorted[0], lossy_sorted[-1]
+        ratio = hi["bit_rate_kbps"] / max(1e-6, lo["bit_rate_kbps"])
+        if ratio >= 2.0:
+            alerts.append({
+                "kind": "bitrate_ratio",
+                "severity": "warning",
+                "ratio": round(ratio, 2),
+                "samples": [lo, hi],
+                "advice": advice,
+                "message": tr(
+                    "fair.bitrate_ratio",
+                    hi_name=hi["name"],
+                    hi_br=hi["bit_rate_kbps"],
+                    lo_name=lo["name"],
+                    lo_br=lo["bit_rate_kbps"],
+                    ratio=ratio,
+                ),
+            })
+
+    # 3. Sample rate mismatch (e.g. 16 kHz vs 48 kHz)
+    with_sr = [x for x in records if x["orig_sr"] is not None]
+    distinct_srs = sorted({x["orig_sr"] for x in with_sr})
+    if len(distinct_srs) >= 2:
+        sr_sorted = sorted(with_sr, key=lambda x: (x["orig_sr"], x["name"]))
+        items_str = ", ".join(f"{x['name']} ({x['orig_sr']} Hz)" for x in sr_sorted)
+        alerts.append({
+            "kind": "sample_rate_mismatch",
+            "severity": "warning",
+            "sample_rates": distinct_srs,
+            "samples": sr_sorted,
+            "advice": advice,
+            "message": tr("fair.sr_mismatch", items=items_str),
+        })
+
+    # 4. Active loudness spread >= 6.0 dB
+    with_rms = [x for x in records if x["active_rms_db"] is not None]
+    if len(with_rms) >= 2:
+        rms_sorted = sorted(with_rms, key=lambda x: (x["active_rms_db"], x["name"]))
+        lo_r, hi_r = rms_sorted[0], rms_sorted[-1]
+        spread = round(hi_r["active_rms_db"] - lo_r["active_rms_db"], 2)
+        if spread >= 6.0:
+            alerts.append({
+                "kind": "loudness_mismatch",
+                "severity": "info",
+                "spread_db": spread,
+                "samples": [lo_r, hi_r],
+                "advice": advice,
+                "message": tr(
+                    "fair.loudness_mismatch",
+                    hi_name=hi_r["name"],
+                    hi_rms=hi_r["active_rms_db"],
+                    lo_name=lo_r["name"],
+                    lo_rms=lo_r["active_rms_db"],
+                    spread=spread,
+                ),
+            })
+
+    return alerts
 
 
 def compare_pair(a: SampleEvalResult, b: SampleEvalResult, cfg: dict) -> List[Dict[str, Any]]:
@@ -713,24 +972,47 @@ def build_actionable_recommendations(
                 "action": "Strengthen phonetic content encoder invariance and crisp consonant reconstruction.",
             })
 
-    # 4. De-identification source speaker leakage
+    # 4. De-identification source speaker leakage (including G1/G2 hard-gate cap)
     src_spk = m.get("src_speaker_sim")
-    if not target.is_source and src_spk is not None and float(src_spk) >= 0.45:
+    wlm_spk = m.get("wavlm_src_sim")
+    gate_st = str(dsp.get("deid_gate_status") or m.get("deid_gate_status") or "")
+    if not target.is_source and (
+        gate_st in ("G1_MILD", "G2_SEVERE")
+        or (src_spk is not None and float(src_spk) >= 0.45)
+        or (wlm_spk is not None and float(wlm_spk) >= 0.75)
+    ):
+        ev_parts_d: List[str] = []
+        if src_spk is not None:
+            ev_parts_d.append(f"CAM++ {float(src_spk):.3f}")
+        if wlm_spk is not None:
+            ev_parts_d.append(f"WavLM {float(wlm_spk):.3f}")
+        ev_deid = " · ".join(ev_parts_d)
+        raw_tot = dsp.get("raw_total_score")
+        cap_note_zh = (
+            f"（触发 {gate_st[:2]} 封顶 {target.total_score:.2f}，原分 {float(raw_tot):.3f}）"
+            if (gate_st in ("G1_MILD", "G2_SEVERE") and raw_tot is not None)
+            else ""
+        )
+        cap_note_en = (
+            f" ({gate_st[:2]} hard cap {target.total_score:.2f}, raw {float(raw_tot):.3f})"
+            if (gate_st in ("G1_MILD", "G2_SEVERE") and raw_tot is not None)
+            else ""
+        )
         if is_zh:
-            recs.append({
+            recs.insert(0, {
                 "severity": "high",
-                "tag": "高优必改",
-                "title": "加强去原声彻底度（防原声泄露）",
-                "evidence": f"与原声声纹相似度偏高（{float(src_spk):.3f} ≥ 0.45）",
-                "action": "收紧说话人信息瓶颈或增强音色解耦训练权重。",
+                "tag": f"门控封顶 {gate_st[:2]}" if gate_st in ("G1_MILD", "G2_SEVERE") else "高优必改",
+                "title": "加强去原声彻底度（防原声漏底/少变声）",
+                "evidence": f"与原声声纹相似度偏高（{ev_deid}）{cap_note_zh}",
+                "action": "收紧说话人信息瓶颈或增强音色解耦训练权重；若为同声线微美化评测，可在右上角【权重与规则】切换「同声线微美化」模式豁免封顶。",
             })
         else:
-            recs.append({
+            recs.insert(0, {
                 "severity": "high",
-                "tag": "HIGH PRIORITY",
+                "tag": f"GATE {gate_st[:2]}" if gate_st in ("G1_MILD", "G2_SEVERE") else "HIGH PRIORITY",
                 "title": "Tighten Speaker Anonymization (Source Leakage)",
-                "evidence": f"Source speaker cosine similarity too high ({float(src_spk):.3f})",
-                "action": "Tighten speaker disentanglement bottleneck to suppress source timbre leakage.",
+                "evidence": f"Source speaker similarity too high ({ev_deid}){cap_note_en}",
+                "action": "Tighten speaker disentanglement bottleneck; if evaluating mild same-voice beautification, switch De-ID Gate to Mild Beautify mode.",
             })
 
     # 4b. Background micro-noise, HF glitches & 0dBFS hard-limiter overload
@@ -1029,12 +1311,13 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     from .i18n import tr
 
     if not results:
-        return {"headline": tr("cmp.kpi_idle_title"), "bullets": [], "recommendations": []}
+        return {"headline": tr("cmp.kpi_idle_title"), "bullets": [], "recommendations": [], "fairness_warnings": []}
 
     vcs = [r for r in results if not r.is_source]
     srcs = [r for r in results if r.is_source]
     ranked = sorted(vcs if vcs else results, key=lambda r: r.total_score, reverse=True)
     best = ranked[0]
+    fairness_warnings = check_input_fairness(results)
 
     bullets: List[str] = []
     if len(ranked) >= 2:
@@ -1066,6 +1349,16 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     else:
         headline = tr("sum.single", a=best.name, sa=best.total_score)
 
+    # De-ID gate summary notes (capped warnings OR unverified without source baseline)
+    capped_vcs = [r for r in ranked if str((r.dsp or {}).get("deid_gate_status") or "") in ("G1_MILD", "G2_SEVERE")]
+    if capped_vcs:
+        cap_items = ", ".join(
+            f"{r.name}[{str(r.dsp.get('deid_gate_status'))[:2]}→{r.total_score:.2f}]" for r in capped_vcs
+        )
+        bullets.append(tr("sum.deid_capped", items=cap_items))
+    elif vcs and not srcs and any(str((r.dsp or {}).get("deid_gate_status") or "") == "G_NA" for r in vcs):
+        bullets.append(tr("sum.deid_na_note"))
+
     if srcs:
         s0 = srcs[0]
         gap = s0.total_score - best.total_score
@@ -1080,6 +1373,10 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
                 deid_txt = tr("sum.deid_risk", sim=float(sim))
         bullets.append(tr("sum.src_ref", s=s0.total_score, gap=gap, deid=deid_txt))
 
+    for fw in fairness_warnings:
+        if fw.get("severity") == "warning":
+            bullets.append(tr("fair.bullet_fmt", msg=fw["message"], advice=fw["advice"]))
+
     if best.diagnostics:
         bullets.append(tr("sum.alerts", name=best.name, alerts="; ".join(best.diagnostics[:3])))
     else:
@@ -1088,4 +1385,9 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     src_ref = srcs[0] if srcs else None
     peer_ref = ranked[1] if len(ranked) >= 2 else None
     recs = build_actionable_recommendations(best, source=src_ref, peer=peer_ref)
-    return {"headline": headline, "bullets": bullets, "recommendations": recs}
+    return {
+        "headline": headline,
+        "bullets": bullets,
+        "recommendations": recs,
+        "fairness_warnings": fairness_warnings,
+    }

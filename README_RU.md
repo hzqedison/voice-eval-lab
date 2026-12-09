@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | **Русский** | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.40.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.41.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-встроенных-open-source-моделей-оценки)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-почему-это-эталонная-станция-оценки-голоса)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-почему-это-эталонная-станция-оценки-голоса)
@@ -30,7 +30,7 @@
 
 - **18 open-source движков от 12 исследовательских организаций**: UTokyo Sarulab (UTMOSv2), Microsoft Research (DistillMOS v7 / DNSMOS / WavLM-SV), TU Berlin (NISQA), Meta Research (Audiobox), KTH (DNSMOS Pro), CMU VERSA (SpeechBERTScore), PyTorch (SQUIM), OpenAI (Whisper small / large-v3-turbo), Alibaba DAMO (FunASR / CAM++ / emotion2vec+), Sony/Surrey (SCOREQ), South-Twilight (SingMOS-Pro) и MelodyMachine (AI Anti-Spoof).
 - **Самоэволюция под живой слух (ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**: встроенные десктоп- и веб-тесты **MUSHRA 0–100** (скрытый якорь 3.5 кГц + отсев небрежных оценщиков), постоянный банк голосов, расчёт **Spearman SRCC / Kendall τ** и автоматическое продвижение весов через **CV Gate**.
-- **9 психоакустических «вето-барьеров» против накрутки баллов**: металлический звон, гул вокодера, октавные скачки F0, кросс-гендерный сбой формант, 2 мс клики стриминга, обрез ВЧ, мутность MidHNR, хриплое дыхание и просадка худших 20% (`p20`); отдельный режим **вокала** (`SingMOS-Pro` + 65–1100 Гц).
+- **10 психоакустических «вето-барьеров» + жёсткий порог De-ID + проверка справедливости входа**: защита от утечки исходного голоса (`G1 3.30 / G2 2.60`, режим `mild_beautify`), металлический звон, гул вокодера, скачки F0, сбой формант, 2 мс клики, обрез ВЧ, MidHNR, хрипы, `p20`, потолок штрафов, предупреждение о разном битрейте/SR, стресс-тест `S8_noise_only` и **парный тест Уилкоксона + Fleiss' Kappa**.
 - **4-уровневое ускорение и живая консоль AI Aurora**: ленивый старт `< 0.5 с`, резидентный LRU-кэш VRAM (`2x+` быстрее, дрейф `0.0000`), хэш-кэш SHA-256 (`0.0 с` на неизменённых файлах), параллелизм CUDA+CPU, пресет **`Fast 5 (~4 с)`** и анимированная стена прогресса 18 движков.
 - **DAW-таймлайн, 4-шаговый мастер, реальный Opus VoIP и CI-гейт**: 14 языковых профилей (включая `ru` с нормализацией `ё/е`), эмуляция **Discord 32k/64k / Game VoIP 24k / Live 48k** через `libopus`, тренды по конкретной модели, нарезка badcase и CI-проверка регрессий.
 

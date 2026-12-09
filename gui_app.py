@@ -94,6 +94,7 @@ from PySide6.QtGui import QColor, QFont, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFrame,
@@ -211,6 +212,8 @@ class ScoringRulesAndWeightsDialog(QDialog):
         on_apply_preset=None,
         on_open_sliders=None,
         on_open_blind=None,
+        on_rules_changed=None,
+        persist_config: bool = True,
     ) -> None:
         super().__init__(parent)
         self.cfg = cfg if cfg is not None else (getattr(parent, "cfg", None) or {})
@@ -218,6 +221,8 @@ class ScoringRulesAndWeightsDialog(QDialog):
         self.on_apply_preset = on_apply_preset
         self.on_open_sliders = on_open_sliders
         self.on_open_blind = on_open_blind
+        self.on_rules_changed = on_rules_changed
+        self.persist_config = bool(persist_config)
 
         self.setWindowTitle(tr("guide.dlg_title"))
         self.resize(780, 600)
@@ -315,10 +320,37 @@ class ScoringRulesAndWeightsDialog(QDialog):
         t1_l.addWidget(self.lbl_eff_note)
         self.tabs.addTab(t1, tr("guide.tab_weights"))
 
-        # ---- Tab 2: Grade Bands & Perceptual Veto Rules ----
+        # ---- Tab 2: Grade Bands & Perceptual Veto Rules + Live De-ID Hard Cap Gate Control ----
         t2 = QWidget()
         t2_l = QVBoxLayout(t2)
         t2_l.setContentsMargins(10, 10, 10, 10)
+        t2_l.setSpacing(8)
+
+        dg_card = QFrame()
+        dg_card.setObjectName("SubtleCard")
+        dg_row = QHBoxLayout(dg_card)
+        dg_row.setContentsMargins(12, 8, 12, 8)
+        dg_row.setSpacing(10)
+        dg_cfg = self.cfg.setdefault("deid_gate", {})
+        self.chk_deid_gate = QCheckBox(tr("guide.deid_gate_chk"))
+        self.chk_deid_gate.setChecked(bool(dg_cfg.get("enabled", True)))
+        lbl_dgm = QLabel(tr("guide.deid_mode_lbl"))
+        lbl_dgm.setStyleSheet("font-weight:600; color:#3C4043;")
+        self.cmb_deid_mode = QComboBox()
+        self.cmb_deid_mode.addItem(tr("guide.deid_mode_std"), "standard")
+        self.cmb_deid_mode.addItem(tr("guide.deid_mode_mild"), "mild_beautify")
+        cur_dgm = str(dg_cfg.get("mode", "standard") or "standard").strip().lower()
+        idx_dgm = self.cmb_deid_mode.findData(cur_dgm)
+        self.cmb_deid_mode.setCurrentIndex(idx_dgm if idx_dgm >= 0 else 0)
+        self.cmb_deid_mode.setEnabled(self.chk_deid_gate.isChecked())
+        self.chk_deid_gate.toggled.connect(self._on_deid_gate_changed)
+        self.cmb_deid_mode.currentIndexChanged.connect(self._on_deid_gate_changed)
+        dg_row.addWidget(self.chk_deid_gate)
+        dg_row.addStretch(1)
+        dg_row.addWidget(lbl_dgm)
+        dg_row.addWidget(self.cmb_deid_mode)
+        t2_l.addWidget(dg_card)
+
         self.txt_rules = QTextBrowser()
         self.txt_rules.setStyleSheet("border: none;")
         t2_l.addWidget(self.txt_rules, 1)
@@ -368,6 +400,25 @@ class ScoringRulesAndWeightsDialog(QDialog):
     def _apply_preset_and_refresh(self, preset_key: str) -> None:
         if callable(self.on_apply_preset):
             self.on_apply_preset(preset_key)
+        self.refresh_contents()
+
+    def _on_deid_gate_changed(self, *_args) -> None:
+        enabled = bool(self.chk_deid_gate.isChecked())
+        mode = str(self.cmb_deid_mode.currentData() or "standard")
+        self.cmb_deid_mode.setEnabled(enabled)
+        dg_cfg = self.cfg.setdefault("deid_gate", {})
+        dg_cfg["enabled"] = enabled
+        dg_cfg["mode"] = mode
+        if self.persist_config and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            try:
+                cfg_p = ROOT_DIR / "config.yaml"
+                if cfg_p.is_file():
+                    with open(cfg_p, "w", encoding="utf-8") as f:
+                        yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
+            except Exception:
+                pass
+        if callable(self.on_rules_changed):
+            self.on_rules_changed()
         self.refresh_contents()
 
     def refresh_contents(self) -> None:
@@ -439,6 +490,15 @@ class ScoringRulesAndWeightsDialog(QDialog):
             f"<td style='padding:5px 8px;color:#C5221F;font-weight:600;'>{vr['max_penalty']}</td></tr>"
             for vr in PERCEPTUAL_VETO_RULES
         )
+        pen_cfg = self.cfg.get("penalties", {}) if isinstance(self.cfg, dict) else {}
+        pen_on = bool(pen_cfg.get("enabled", True))
+        pen_note = tr(
+            "guide.pen_cap_line",
+            g1=float(pen_cfg.get("g1_max_pen", 1.25)),
+            g2=float(pen_cfg.get("g2_max_pen", 1.25)),
+            g4=float(pen_cfg.get("g4_max_pen", 0.90)),
+            state=tr("guide.status_on") if pen_on else tr("guide.status_off"),
+        )
         self.txt_rules.setHtml(
             f"<h3 style='color:#202124;margin-top:0;'>{tr('guide.grades_hdr')}</h3>"
             f"<table width='100%' border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;font-size:12.5px;'>"
@@ -449,7 +509,8 @@ class ScoringRulesAndWeightsDialog(QDialog):
             f"<tr style='background:#FCE8E6;color:#C5221F;'><th style='padding:6px;text-align:left;'>{v_cols[0]}</th>"
             f"<th style='padding:6px;text-align:left;'>{v_cols[1]}</th><th style='padding:6px;text-align:left;'>{v_cols[2]}</th>"
             f"<th style='padding:6px;text-align:left;'>{v_cols[3]}</th></tr>{veto_rows}</table>"
-            f"<p style='color:#5F6368;margin-top:10px;font-size:12px;'>{tr('guide.deid_hint')}<br>{tr('guide.debug_hint')}</p>"
+            f"<p style='color:#1967D2;margin-top:8px;font-size:12px;font-weight:600;'>{pen_note}</p>"
+            f"<p style='color:#5F6368;margin-top:6px;font-size:12px;'>{tr('guide.deid_hint')}<br>{tr('guide.debug_hint')}</p>"
         )
 
         # Tab 3 HTML: Self-Evolution Bank + 18 Engines Encyclopedia
@@ -902,6 +963,7 @@ class VCEvalMainWindow(QMainWindow):
             on_apply_preset=lambda pk: self.tab_compare.apply_preset(pk),
             on_open_sliders=lambda: (self._switch_page(0), self.tab_compare.open_weight_tuning_tab()),
             on_open_blind=lambda: self._switch_page(2),
+            on_rules_changed=lambda: self.tab_compare.recompute_after_rules_changed(),
         )
         dlg.exec()
 

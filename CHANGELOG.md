@@ -8,6 +8,32 @@
 
 ---
 
+## [v0.41.0] - 2026-12-09
+
+### Evaluation Fairness Hardening, De-ID Hard Cap Gate, S8 Anti-Hallucination & Statistical Rigor
+- **De-ID Leakage Hard Cap Gate (`config.yaml`, `vc_eval/scoring.py`, `gui_app.py`, `tab_compare.py`, `battle_card.py`, `report.py`, `html_report.py`)**:
+  - Added configurable `deid_gate` block (`enabled`, `mode: standard | mild_beautify`, `campp_mild: 0.58`, `campp_severe: 0.72`, `wavlm_mild: 0.78`, `wavlm_severe: 0.86`, `mild_cap: 3.30`, `severe_cap: 2.60`) to prevent minimal-VC / near-passthrough samples from scoring `4.3+ (S)`.
+  - Automatically assigns `G2_SEVERE` / `G1_MILD` / `G0_PASS` / `G_NA` / `G_EXEMPT`, caps `total_score`, preserves `raw_total_score`, recomputes `grade`, and appends high-priority alerts.
+  - Registered `deid_gate` as the **10th Perceptual Veto Rule** with a live enable/mode switcher (`Standard` vs `Mild Beautify`) inside `ScoringRulesAndWeightsDialog` Tab 2, plus prominent `G1/G2` badges across `CompareTab`, HD Battle Card PNG, Markdown, CLI, and interactive HTML reports.
+- **Input Encoding / Bitrate / Sample-Rate Fairness Pre-Check (`vc_eval/scoring.py`, `report.py`, `html_report.py`, `tab_compare.py`, `battle_card.py`)**:
+  - Added deterministic `check_input_fairness(results)` checking non-source samples for low-bitrate lossy audio (`< 64 kbps`), `≥ 2.0×` lossy bitrate gaps, mismatched `orig_sr` (e.g., `16 kHz` vs `48 kHz`), and `≥ 6 dB` active RMS spreads.
+  - Surfaces actionable lossless-WAV re-export advisories in `generate_plain_summary()`, CLI console, Markdown/HTML reports, `CompareTab` top amber banner, and HD Battle Card PNG.
+- **Capped Configurable Penalties & Deep-Voice `boom_pen` Anti-False-Positive (`config.yaml`, `vc_eval/scoring.py`)**:
+  - Added `penalties` caps (`g1_max_pen: 1.25`, `g2_max_pen: 1.25`, `g4_max_pen: 0.90`, `enabled: true`) preventing chained penalties from crushing mid/low samples to the `1.0` floor, and persisted full per-term `penalty_breakdown` in `result.dsp`.
+  - Refined `boom_pen` (`60–300 Hz > 58%`) to require corroborating evidence (`mid_hnr < 0.0 dB` OR `f0_median_hz > 145 Hz` OR `≥ +18%` low-end buildup vs source), eliminating false penalties on clean resonant deep male voices.
+- **`S8_noise_only` Anti-Hallucination Stress Condition & Noise-Resilient Prosody (`vc_eval/corpus.py`, `voice_diagnostics.py`, `metrics_prosody.py`, `engine.py`, `batch_analytics.py`)**:
+  - Extended `STRESS_CONDITION_DIRS` with `("S8", "S8_noise_only")` and added deterministic 10s `synthesize_noise_only_clip()` (mechanical keyboard + mouse double-clicks + subtle fan floor, zero speech).
+  - Added `compute_noise_hallucination_metrics(wav_16k)` measuring `hallucination_voiced_pct`, `false_trigger_sec`, and `false_trigger_peak_db`, aggregated separately per system in `batch_analytics.py`.
+  - Upgraded `metrics_prosody.py` with frame-level unbiased normalized autocorrelation periodicity confidence + spectral flatness gating so `S2` keyboard impulses and `S6` BGM bleed no longer pollute voiced F0 contours.
+- **Paired Batch Significance, Conversion Difficulty Buckets & Blind Inter-Rater Reliability (`vc_eval/batch_analytics.py`, `blind_web.py`, `report.py`, `html_report.py`)**:
+  - Added deterministic pairwise **Wilcoxon signed-rank `p-value`**, **95% Bootstrap CI** (`n=1000, seed=42`), and clip-level **Win / Tie / Loss** statistics when `≥ 2` systems share `≥ 5` paired clips, exported to `analytics.json`, Markdown, and HTML battle reports.
+  - Extended `parse_sample_metadata()` and `_breakdown_matrix.csv` with the `Bucket` conversion difficulty axis (`M2M / M2F / F2M / F2F / SameGender / CrossGender / Unspecified`).
+  - Added **Fleiss' Kappa**, **majority-vote inter-rater agreement %**, and **per-rater win-rate & panel alignment** breakdown into `analyze_blind_responses()`, `blind_report.md`, and `blind_analysis.json`.
+- **4-Language Parity & Regression Suite (`vc_eval/i18n.py`, `tests/test_core.py`)**:
+  - Added full `en / zh / ja / ko` translations and `test_v0410_deid_gate_fairness_penalties_s8_and_stats` validating all 5 subsystems with strict `0.0000` forward/reverse determinism.
+
+---
+
 ## [v0.40.0] - 2026-12-09
 
 ### Cross-Platform GPU + NPU + macOS Apple Silicon (MPS & ANE) Heterogeneous Acceleration (`6×–9×` Faster)

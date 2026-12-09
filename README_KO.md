@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | **한국어** | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.40.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.41.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-내장-18개-오픈소스-평가-엔진)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-왜-업계-최정상급-음성-평가-워크스테이션인가)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-왜-업계-최정상급-음성-평가-워크스테이션인가)
@@ -32,7 +32,7 @@
 - **인간 청감 자가 진화 루프(ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**:
   - 데스크톱 & 서버리스 웹 **ITU MUSHRA 0–100 다중 자극 블라인드 평가**(3.5 kHz 숨김 저음질 앵커 + 평가자 스크리닝) 및 **A/B 블라인드 보정** 내장;
   - 청감 투표가 영구 뱅크에 누적되어 엔진별 **Spearman SRCC / Kendall τ** 와 **교차 검증 승격 게이트(CV Gate)** 로 가중치가 스스로 진화합니다. **한·일 VTuber / 북미·유럽 게이밍 / 중국 보이스룸 / 동남아 VoIP** 글로벌 프리셋 원클릭 전환 지원.
-- **9종 심리음향 「거부권(Veto)」 과대평가 방어선**: 금속음·콤필터 치찰, 보코더 버즈, F0 옥타브 튐, 크로스젠더 포먼트 불일치, 2ms 스트리밍 클릭, 고역 컷오프 먹먹함, 중역 HNR 탁함, 습한 호흡 번짐, 하위 20% 급락(`p20`)을 정밀 적발. **말하기 / 가창 모드**(`SingMOS-Pro` + 65–1100 Hz 음정 추적) 지원.
+- **10종 심리음향 「거부권(Veto)」 + 원본 누출 하드 상한 + 입력 공정성 검증**: 원본 누출 하드 상한 게이트(`G1 3.30 / G2 2.60`, 미세 보정 면제 전환)·금속음·보코더 버즈·F0 옥타브 튐·포먼트 불일치·2ms 클릭·고역 컷오프·중역 HNR·습한 호흡·`p20` 급락 적발, 그룹 감점 상한·저음 남성 오탐 방지·저비트레이트/샘플레이트 경고·`S8_noise_only` 순수 소음 오발화 검사·**쌍대 Wilcoxon 검정 + Fleiss' Kappa** 지원.
 - **4단계 초고속 아키텍처 & AI Aurora 실시간 음파 콘솔**: `< 0.5s` 지연 시작, **VRAM 상주 LRU 캐시(2배+ 가속 · 오차 `0.0000`)**, **SHA-256 해시 캐시(미변경 오디오 `0.0s` 통과)**, **CUDA/CPU 병렬 실행**, **`Fast 5 (~4s)` 초고속 선별**, 18개 엔진이 실시간 점등되는 **AI Aurora 실시간 평가 콘솔** 탑재.
 - **DAW 4트랙 동축 타임라인 · 4단계 초보자 마법사 · 실제 Opus VoIP 시뮬레이션**: 10ms 발화 정렬, 빨간 `×` 호버 진단, 다중 가상 마이크 동시 녹음, **14개 글로벌 언어 + S1–S7 극한 스트레스 대본**, **PyAV `libopus` VoIP 압축**(Discord 32k/64k, 게임 24k, 라이브 48k), **단일 샘플별 버전 추세 그래프**, **CI 릴리스 회귀 게이트**를 모두 제공합니다.
 

@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.40.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.40.0")
+        # 1. Version 0.41.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.41.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.40.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.40.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.41.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.41.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -3393,8 +3393,8 @@ class TestVCEvalCore(unittest.TestCase):
             in_d.mkdir()
             sf.write(in_d / "ja_01.wav", speech, sr, subtype="PCM_16")
             res = build_gaming_corpus(in_d, out_d, language="ja", sr=sr, mode="extended")
-            self.assertEqual(res["generated_clips"], 7)
-            for sub in ("S5_whisper_breath", "S6_bgm_bleed", "S7_vocalization_burst"):
+            self.assertEqual(res["generated_clips"], 8)
+            for sub in ("S5_whisper_breath", "S6_bgm_bleed", "S7_vocalization_burst", "S8_noise_only"):
                 self.assertTrue((out_d / sub).is_dir())
 
     def test_v0320_human_aligner_elo_active_learning_and_self_evolution(self) -> None:
@@ -3825,7 +3825,7 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.scoring import PERCEPTUAL_VETO_RULES, compute_effective_weight_breakdown
 
         # 1. Exact effective weight math across default 14 engines, Fast 5, and Singing domain
-        self.assertEqual(len(PERCEPTUAL_VETO_RULES), 9)
+        self.assertEqual(len(PERCEPTUAL_VETO_RULES), 10)
         for preset, ctype in [("all", "speech"), ("fast", "speech"), ("singing", "singing")]:
             sel = get_default_engines_for_language("zh", preset=preset, content_type=ctype)
             bd = compute_effective_weight_breakdown(self.cfg, selected_engines=sel, content_type=ctype)
@@ -4684,6 +4684,394 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertIn("ANE NPU", stage.lbl_hw_pill.text())
                 stage.stop_animations()
                 stage.close()
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0410_deid_gate_fairness_penalties_s8_and_stats(self) -> None:
+        """v0.41.0: De-ID hard cap gate, input fairness warnings, capped penalties & deep-voice boom guard, S8 anti-hallucination, noise-resilient prosody, Wilcoxon & Fleiss' Kappa."""
+        import copy
+        import json
+        import tempfile
+        from pathlib import Path
+        import pandas as pd
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        from vc_eval.audio_io import resample_deterministic
+        from vc_eval.batch_analytics import (
+            build_batch_analytics,
+            export_batch_analytics_files,
+            parse_sample_metadata,
+        )
+        from vc_eval.blind_web import analyze_blind_responses, export_blind_web_bundle
+        from vc_eval.corpus import (
+            STRESS_CONDITION_DIRS,
+            mix_at_active_snr,
+            synthesize_mechanical_keyboard_noise,
+            synthesize_noise_only_clip,
+        )
+        from vc_eval.gui.battle_card import render_comparison_card_pixmap
+        from vc_eval.gui.styles import apply_app_theme
+        from vc_eval.html_report import build_interactive_html_report
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.metrics_prosody import compute_prosody_preservation
+        from vc_eval.report import build_markdown_report
+        from vc_eval.scoring import (
+            PERCEPTUAL_VETO_RULES,
+            SampleEvalResult,
+            check_input_fairness,
+            compute_scores,
+            generate_plain_summary,
+            recompute_all,
+        )
+        from vc_eval.voice_diagnostics import compute_noise_hallucination_metrics
+
+        # ---- 1. Task 1: De-ID Hard Cap Gate (G2_SEVERE, G1_MILD, G0_PASS, G_NA, mild_beautify exemption) ----
+        self.assertTrue(any(vr["key"] == "deid_gate" for vr in PERCEPTUAL_VETO_RULES))
+        src_ref = _make_sample("SourceVoice", 4.4, 0.0, is_source=True)
+        src_ref.dsp["band_low_60_300_pct"] = 35.0
+        compute_scores(src_ref, self.cfg)
+
+        vc_passthrough = _make_sample("PassthroughCheat", 4.6, 0.0, is_source=False)
+        vc_passthrough.raw_metrics["src_speaker_sim"] = 0.85
+        vc_passthrough.raw_metrics["wavlm_src_sim"] = 0.90
+        compute_scores(vc_passthrough, self.cfg, source_ref=src_ref)
+        self.assertEqual(vc_passthrough.dsp["deid_gate_status"], "G2_SEVERE")
+        self.assertGreater(vc_passthrough.dsp["raw_total_score"], 4.0)
+        self.assertLessEqual(vc_passthrough.total_score, 2.60)
+        self.assertEqual(vc_passthrough.grade, "C")
+        self.assertTrue(any("G2" in d for d in vc_passthrough.diagnostics))
+
+        vc_mild = _make_sample("MildLeakVC", 4.5, 0.0, is_source=False)
+        vc_mild.raw_metrics["src_speaker_sim"] = 0.62
+        compute_scores(vc_mild, self.cfg, source_ref=src_ref)
+        self.assertEqual(vc_mild.dsp["deid_gate_status"], "G1_MILD")
+        self.assertLessEqual(vc_mild.total_score, 3.30)
+        self.assertEqual(vc_mild.grade, "B")
+
+        vc_wlm_only = _make_sample("WavLMLeakOnly", 4.5, 0.0, is_source=False)
+        vc_wlm_only.raw_metrics["src_speaker_sim"] = None
+        vc_wlm_only.raw_metrics["wavlm_src_sim"] = 0.88
+        compute_scores(vc_wlm_only, self.cfg, source_ref=src_ref)
+        self.assertEqual(vc_wlm_only.dsp["deid_gate_status"], "G2_SEVERE")
+        self.assertLessEqual(vc_wlm_only.total_score, 2.60)
+
+        vc_clean = _make_sample("CleanDeID", 4.5, 0.0, is_source=False)
+        vc_clean.raw_metrics["src_speaker_sim"] = 0.14
+        compute_scores(vc_clean, self.cfg, source_ref=src_ref)
+        self.assertEqual(vc_clean.dsp["deid_gate_status"], "G0_PASS")
+        self.assertAlmostEqual(vc_clean.total_score, vc_clean.dsp["raw_total_score"], places=4)
+        self.assertGreater(vc_clean.total_score, 4.0)
+
+        # mild_beautify mode exempts high source similarity from capping
+        cfg_mild = copy.deepcopy(self.cfg)
+        cfg_mild.setdefault("deid_gate", {})["mode"] = "mild_beautify"
+        vc_beautify = _make_sample("MildBeautify", 4.6, 0.0, is_source=False)
+        vc_beautify.raw_metrics["src_speaker_sim"] = 0.88
+        compute_scores(vc_beautify, cfg_mild, source_ref=src_ref)
+        self.assertEqual(vc_beautify.dsp["deid_gate_status"], "G_EXEMPT")
+        self.assertAlmostEqual(vc_beautify.total_score, vc_beautify.dsp["raw_total_score"], places=4)
+        self.assertGreater(vc_beautify.total_score, 4.0)
+
+        # Missing source reference -> G_NA + summary warning note
+        vc_no_src = _make_sample("NoSrcVC", 4.2, 0.0, is_source=False)
+        vc_no_src.raw_metrics["src_speaker_sim"] = None
+        vc_no_src.raw_metrics["wavlm_src_sim"] = None
+        compute_scores(vc_no_src, self.cfg)
+        self.assertEqual(vc_no_src.dsp["deid_gate_status"], "G_NA")
+        sum_no_src = generate_plain_summary([vc_no_src], self.cfg)
+        self.assertTrue(any("去原声" in b or "De-ID" in b for b in sum_no_src["bullets"]))
+
+        # ---- 2. Task 2: Input encoding / bitrate / SR fairness warnings ----
+        s_hi = _make_sample("HiQual_48k", 4.2, 0.0, is_source=False)
+        s_hi.path = "hi_48k.mp3"
+        s_hi.dsp.update({"orig_sr": 48000, "source_codec": "mp3", "source_bit_rate_kbps": 128.0, "active_rms_db": -20.0})
+        s_lo = _make_sample("LowBit_16k", 3.6, 0.0, is_source=False)
+        s_lo.path = "lo_16k.mp3"
+        s_lo.dsp.update({"orig_sr": 16000, "source_codec": "mp3", "source_bit_rate_kbps": 33.0, "active_rms_db": -21.0})
+        recompute_all([s_hi, s_lo], self.cfg)
+        f_fwd = check_input_fairness([s_hi, s_lo])
+        f_rev = check_input_fairness([s_lo, s_hi])
+        self.assertEqual([x["kind"] for x in f_fwd], [x["kind"] for x in f_rev])
+        kinds = {x["kind"] for x in f_fwd}
+        self.assertIn("low_bitrate", kinds)
+        self.assertIn("bitrate_ratio", kinds)
+        self.assertIn("sample_rate_mismatch", kinds)
+
+        # Matched lossless WAVs -> zero warnings
+        w1 = _make_sample("WavA", 4.0, 0.0, is_source=False)
+        w1.path = "a.wav"
+        w1.dsp.update({"orig_sr": 48000, "source_codec": "pcm_s16le", "source_bit_rate_kbps": 768.0, "active_rms_db": -20.0})
+        w2 = _make_sample("WavB", 4.0, 0.0, is_source=False)
+        w2.path = "b.wav"
+        w2.dsp.update({"orig_sr": 48000, "source_codec": "pcm_s16le", "source_bit_rate_kbps": 768.0, "active_rms_db": -20.5})
+        self.assertEqual(check_input_fairness([w1, w2]), [])
+
+        # ---- 3. Task 3: Capped penalties + deep male voice boom_pen anti-false-positive ----
+        vc_extreme = _make_sample("MultiFlawVC", 3.2, 0.05, is_source=False)
+        vc_extreme.raw_metrics.update({"prosody_f0_corr": 0.15, "dns_bak": 3.4, "utmosv2_min": 0.8})
+        vc_extreme.dsp.update({
+            "effective_bw98_hz": 2800.0,
+            "mid_hnr_db": -2.5,
+            "wet_smear_pct": 65.0,
+            "band_low_60_300_pct": 75.0,
+            "f0_median_hz": 180.0,
+            "peak_db": -0.1,
+            "metallic_harshness_index": 90.0,
+            "vocoder_buzz_index": 85.0,
+            "pitch_glitch_pct": 12.0,
+            "formant_issue": "pitch_only_shift",
+            "chunk_click_count": 10,
+        })
+        compute_scores(vc_extreme, self.cfg)
+        pb = vc_extreme.dsp["penalty_breakdown"]
+        self.assertGreater(pb["g1_pen_raw"], 1.25)
+        self.assertGreater(pb["g2_pen_raw"], 1.25)
+        self.assertAlmostEqual(pb["g1_pen_capped"], 1.25, places=4)
+        self.assertAlmostEqual(pb["g2_pen_capped"], 1.25, places=4)
+        self.assertLessEqual(pb["g4_pen_capped"], 0.90)
+
+        # Clean deep male voice must NOT be falsely penalized by boom_pen
+        vc_deep_clean = _make_sample("DeepCleanMale", 4.2, 0.0, is_source=False)
+        vc_deep_clean.dsp.update({
+            "band_low_60_300_pct": 66.0,
+            "mid_hnr_db": 2.1,
+            "f0_median_hz": 112.0,
+            "low_freq_delta_vs_ref_pct": 5.0,
+            "effective_bw98_hz": 7200.0,
+        })
+        compute_scores(vc_deep_clean, self.cfg)
+        self.assertEqual(vc_deep_clean.dsp["penalty_breakdown"]["boom_pen"], 0.0)
+
+        # Muddy low-end buildup DOES trigger boom_pen
+        vc_muddy_boom = _make_sample("MuddyBoom", 4.2, 0.0, is_source=False)
+        vc_muddy_boom.dsp.update({
+            "band_low_60_300_pct": 68.0,
+            "mid_hnr_db": -0.9,
+            "f0_median_hz": 112.0,
+        })
+        compute_scores(vc_muddy_boom, self.cfg)
+        self.assertGreater(vc_muddy_boom.dsp["penalty_breakdown"]["boom_pen"], 0.0)
+
+        # Penalties toggle off
+        cfg_nopen = copy.deepcopy(self.cfg)
+        cfg_nopen.setdefault("penalties", {})["enabled"] = False
+        compute_scores(vc_extreme, cfg_nopen)
+        self.assertEqual(vc_extreme.dsp["penalty_breakdown"]["g1_pen_capped"], 0.0)
+        self.assertEqual(vc_extreme.dsp["penalty_breakdown"]["g2_pen_capped"], 0.0)
+
+        # ---- 4. Task 4: S8_noise_only anti-hallucination + noise-resilient prosody ----
+        self.assertIn(("S8", "S8_noise_only"), STRESS_CONDITION_DIRS)
+        s8_48k = synthesize_noise_only_clip(duration_sec=10.0, sr=48000, seed=42)
+        s8_48k_b = synthesize_noise_only_clip(duration_sec=10.0, sr=48000, seed=42)
+        self.assertEqual(len(s8_48k), 480000)
+        self.assertTrue(np.allclose(s8_48k, s8_48k_b))
+
+        # Pure silence -> 0.0% hallucination
+        sil_m = compute_noise_hallucination_metrics(np.zeros(16000 * 5, dtype=np.float32), sr=16000)
+        self.assertEqual(sil_m["hallucination_voiced_pct"], 0.0)
+        self.assertEqual(sil_m["false_trigger_sec"], 0.0)
+        self.assertEqual(sil_m["false_trigger_peak_db"], -90.0)
+
+        # Raw S8 mechanical keyboard + fan -> near-zero false trigger
+        s8_16k = resample_deterministic(s8_48k, 48000, 16000)
+        raw_s8_m = compute_noise_hallucination_metrics(s8_16k, sr=16000)
+        self.assertLess(raw_s8_m["hallucination_voiced_pct"], 1.0)
+
+        # Inject 1.5s pseudo-voiced speech harmonic burst -> reliably detected
+        halluc_16k = s8_16k.copy()
+        t_h = np.arange(int(1.5 * 16000), dtype=np.float32) / 16000.0
+        voiced_burst = (
+            0.14 * np.sin(2.0 * np.pi * 185.0 * t_h)
+            + 0.09 * np.sin(2.0 * np.pi * 370.0 * t_h)
+            + 0.05 * np.sin(2.0 * np.pi * 555.0 * t_h)
+            + 0.03 * np.sin(2.0 * np.pi * 740.0 * t_h)
+        ).astype(np.float32)
+        halluc_16k[16000 * 3 : 16000 * 3 + len(voiced_burst)] += voiced_burst
+        hal_m = compute_noise_hallucination_metrics(halluc_16k, sr=16000)
+        self.assertGreaterEqual(hal_m["hallucination_voiced_pct"], 10.0)
+        self.assertGreaterEqual(hal_m["false_trigger_sec"], 1.0)
+        self.assertGreater(hal_m["false_trigger_peak_db"], -25.0)
+
+        # Prosody preservation under S2 mechanical keyboard noise stays high & deterministic
+        sr16 = 16000
+        t_p = np.arange(sr16 * 3, dtype=np.float32) / float(sr16)
+        f0_contour = 150.0 + 45.0 * np.sin(2.0 * np.pi * 0.7 * t_p)
+        phase = 2.0 * np.pi * np.cumsum(f0_contour) / float(sr16)
+        env = 0.55 + 0.45 * np.sin(2.0 * np.pi * 1.4 * t_p)
+        clean_sp = (env * (0.16 * np.sin(phase) + 0.08 * np.sin(2.0 * phase) + 0.04 * np.sin(3.0 * phase))).astype(np.float32)
+        kb16 = synthesize_mechanical_keyboard_noise(len(clean_sp), sr=sr16, clicks_per_sec=6.0, seed=7)
+        noisy_sp = mix_at_active_snr(clean_sp, kb16, sr=sr16, snr_db=10.0)
+        pr1 = compute_prosody_preservation(noisy_sp, clean_sp)
+        pr2 = compute_prosody_preservation(noisy_sp, clean_sp)
+        self.assertEqual(pr1, pr2)
+        self.assertGreater(pr1["prosody_f0_corr"], 0.70)
+
+        # ---- 5. Task 5: Paired Wilcoxon + 95% Bootstrap CI + Conversion Bucket + S8 batch + Fleiss' Kappa ----
+        meta_m2f = parse_sample_metadata("OurVC/zh_01_S1_M2F.wav", "/data/M2F/S1_clean/zh_01_S1_M2F.wav")
+        self.assertEqual(meta_m2f["condition"], "S1")
+        self.assertEqual(meta_m2f["bucket"], "M2F")
+        meta_s8 = parse_sample_metadata("OurVC/zh_01_S8.wav", "/data/S8_noise_only/zh_01_S8.wav")
+        self.assertEqual(meta_s8["condition"], "S8")
+
+        batch_rows = []
+        for idx_c in range(6):
+            bkt = "M2F" if idx_c < 3 else "M2M"
+            cond = "S1" if idx_c % 2 == 0 else "S2"
+            stem = f"zh_{idx_c+1:02d}_{cond}_{bkt}.wav"
+            ra = _make_sample(f"SysA/{stem}", 4.35 + 0.04 * idx_c, 0.0, is_source=False)
+            ra.group = "SysA"
+            ra.path = f"/tmp/SysA/{bkt}/{stem}"
+            compute_scores(ra, self.cfg)
+            rb = _make_sample(f"SysB/{stem}", 3.55 + 0.03 * idx_c, 0.04, is_source=False)
+            rb.group = "SysB"
+            rb.path = f"/tmp/SysB/{bkt}/{stem}"
+            compute_scores(rb, self.cfg)
+            batch_rows.extend([ra, rb])
+
+        # Add S8 clips for both systems
+        s8_a = _make_sample("SysA/noise_01_S8.wav", 3.5, 0.0, is_source=False)
+        s8_a.group = "SysA"
+        s8_a.path = "/tmp/SysA/S8_noise_only/noise_01_S8.wav"
+        s8_a.dsp.update({"hallucination_voiced_pct": 0.0, "false_trigger_sec": 0.0, "false_trigger_peak_db": -90.0})
+        compute_scores(s8_a, self.cfg)
+        s8_b = _make_sample("SysB/noise_01_S8.wav", 3.5, 0.0, is_source=False)
+        s8_b.group = "SysB"
+        s8_b.path = "/tmp/SysB/S8_noise_only/noise_01_S8.wav"
+        s8_b.dsp.update({"hallucination_voiced_pct": 14.5, "false_trigger_sec": 1.45, "false_trigger_peak_db": -16.2})
+        compute_scores(s8_b, self.cfg)
+        batch_rows.extend([s8_a, s8_b])
+
+        an_fwd = build_batch_analytics(batch_rows)
+        an_rev = build_batch_analytics(list(reversed(batch_rows)))
+        # Strict 0.0000 drift between forward and reverse ordering
+        self.assertEqual(an_fwd["pairwise_significance"], an_rev["pairwise_significance"])
+        self.assertEqual(an_fwd["bucket_matrix"], an_rev["bucket_matrix"])
+        self.assertEqual(an_fwd["noise_hallucination_summary"], an_rev["noise_hallucination_summary"])
+
+        self.assertEqual(len(an_fwd["pairwise_significance"]), 1)
+        ps0 = an_fwd["pairwise_significance"][0]
+        self.assertEqual(ps0["n_paired"], 7)
+        self.assertTrue(ps0["significant_p05"])
+        self.assertLess(ps0["wilcoxon_p"], 0.05)
+        self.assertGreater(ps0["ci95_low"], 0.0)
+        self.assertEqual(ps0["wins_a"], 6)
+        self.assertIn("M2F", an_fwd["bucket_matrix"])
+        self.assertIn("M2M", an_fwd["bucket_matrix"])
+        self.assertEqual(len(an_fwd["noise_hallucination_summary"]), 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            exp_files = export_batch_analytics_files(an_fwd, td, prefix="test_b")
+            df_bm = pd.read_csv(exp_files["breakdown_csv"])
+            self.assertIn("Bucket", set(df_bm["axis"]))
+            md_txt = build_markdown_report([src_ref, vc_passthrough, s_hi, s_lo], self.cfg, batch_analytics=an_fwd)
+            html_txt = build_interactive_html_report([src_ref, vc_passthrough, s_hi, s_lo], self.cfg, batch_analytics=an_fwd, embed_audio=False)
+            self.assertIn("Wilcoxon", md_txt)
+            self.assertIn("S8", md_txt)
+            self.assertIn("Wilcoxon", html_txt)
+            self.assertIn("fair-banner", html_txt)
+            self.assertIn("gate-g2", html_txt)
+
+            # Blind web Fleiss' Kappa (unanimous vs split raters)
+            d_a = td / "sys_a"
+            d_b = td / "sys_b"
+            d_a.mkdir()
+            d_b.mkdir()
+            for k_i in range(4):
+                sf.write(d_a / f"c{k_i}.wav", clean_sp[:16000], 16000, subtype="PCM_16")
+                sf.write(d_b / f"c{k_i}.wav", clean_sp[:16000] * 0.7, 16000, subtype="PCM_16")
+            b_meta = export_blind_web_bundle([("SysA", d_a), ("SysB", d_b)], td / "blind_pack", max_pairs=4)
+            key_obj = json.loads(Path(b_meta["answer_key_json"]).read_text(encoding="utf-8"))
+            real_tids = [t["trial_id"] for t in key_obj["trials"] if not t["is_anchor"]]
+            anc_tid = next(t["trial_id"] for t in key_obj["trials"] if t["is_anchor"])
+
+            # 3 raters with 100% unanimous agreement (2 A, 2 B) -> Fleiss' Kappa == 1.0
+            resp_dir = td / "resp_agree"
+            resp_dir.mkdir()
+            for r_i in range(3):
+                ans = [{"trial_id": anc_tid, "swapped": False, "vote": "L"}]
+                for ti, tid in enumerate(real_tids):
+                    ans.append({"trial_id": tid, "swapped": False, "vote": "L" if ti < 2 else "R"})
+                (resp_dir / f"r{r_i}.json").write_text(
+                    json.dumps({"participant_id": f"rater_{r_i}", "ui_language": "en", "answers": ans}),
+                    encoding="utf-8",
+                )
+            an_agree = analyze_blind_responses(b_meta["answer_key_json"], resp_dir, out_dir=td / "out_agree")
+            self.assertEqual(an_agree["fleiss_kappa"], 1.0)
+            self.assertEqual(an_agree["inter_rater_agreement_pct"], 100.0)
+            self.assertEqual(an_agree["agreement_level"], "substantial")
+            self.assertEqual(len(an_agree["per_rater_summaries"]), 3)
+            self.assertIn("Fleiss' Kappa", Path(an_agree["report_md"]).read_text(encoding="utf-8"))
+
+            # 3 raters completely split (A, B, TIE on every trial) -> poor_split (< 0.21)
+            resp_split = td / "resp_split"
+            resp_split.mkdir()
+            votes_cycle = ["L", "R", "TIE"]
+            for r_i in range(3):
+                ans = [{"trial_id": anc_tid, "swapped": False, "vote": "L"}]
+                for tid in real_tids:
+                    ans.append({"trial_id": tid, "swapped": False, "vote": votes_cycle[r_i]})
+                (resp_split / f"r{r_i}.json").write_text(
+                    json.dumps({"participant_id": f"split_{r_i}", "ui_language": "zh", "answers": ans}),
+                    encoding="utf-8",
+                )
+            an_split = analyze_blind_responses(b_meta["answer_key_json"], resp_split, out_dir=td / "out_split")
+            self.assertLess(an_split["fleiss_kappa"], 0.21)
+            self.assertEqual(an_split["agreement_level"], "poor_split")
+
+        # ---- 6. GUI: CompareTab G2 badge + Fairness banner + RulesDialog De-ID Gate live toggle + Battle Card ----
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app)
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                # Populate CompareTab with source + G2-capped + mismatched bitrate/SR sample
+                r_list = [copy.deepcopy(src_ref), copy.deepcopy(vc_passthrough), copy.deepcopy(s_lo), copy.deepcopy(vc_clean)]
+                recompute_all(r_list, cfg_c)
+                win.tab_compare.results = r_list
+                win.tab_compare._render_results()
+                app.processEvents()
+
+                self.assertTrue(win.tab_compare.lbl_fairness_banner.isVisible())
+                row_names = [win.tab_compare.tbl_rank.item(i, 1).text() for i in range(win.tab_compare.tbl_rank.rowCount())]
+                self.assertTrue(any("G2" in nm for nm in row_names), f"Missing G2 badge in {row_names}")
+
+                # Battle Card renders cleanly with fairness banner + G2 pill
+                pix = render_comparison_card_pixmap(r_list, cfg_c, weight_pill_text="Balanced 30/30/20/20")
+                self.assertFalse(pix.isNull())
+                self.assertGreater(pix.height(), 500)
+
+                # RulesDialog Tab 2 live De-ID gate toggle switches passthrough from G2_SEVERE -> G_EXEMPT
+                dlg = gui_mod.ScoringRulesAndWeightsDialog(
+                    parent=win,
+                    cfg=cfg_c,
+                    get_state_fn=win._get_live_weight_state,
+                    on_rules_changed=win.tab_compare.recompute_after_rules_changed,
+                    persist_config=False,
+                )
+                dlg.tabs.setCurrentIndex(1)
+                dlg.show()
+                app.processEvents()
+                self.assertTrue(dlg.chk_deid_gate.isChecked())
+                idx_mild = dlg.cmb_deid_mode.findData("mild_beautify")
+                dlg.cmb_deid_mode.setCurrentIndex(idx_mild)
+                app.processEvents()
+                pt_after = next(r for r in win.tab_compare.results if r.name == "PassthroughCheat")
+                self.assertEqual(pt_after.dsp["deid_gate_status"], "G_EXEMPT")
+                self.assertGreater(pt_after.total_score, 4.0)
+                dlg.close()
                 win.player_bar.stop()
                 win.close()
         finally:

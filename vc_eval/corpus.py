@@ -46,6 +46,7 @@ STRESS_CONDITION_DIRS: Tuple[Tuple[str, str], ...] = (
     ("S5", "S5_whisper_breath"),
     ("S6", "S6_bgm_bleed"),
     ("S7", "S7_vocalization_burst"),
+    ("S8", "S8_noise_only"),
 )
 
 EXTENDED_CONDITION_DIRS: Tuple[Tuple[str, str], ...] = CONDITION_DIRS + STRESS_CONDITION_DIRS
@@ -242,6 +243,53 @@ def synthesize_mechanical_keyboard_noise(
     out += rng.normal(0.0, 0.0025, size=n_samples).astype(np.float32)
     peak = float(np.max(np.abs(out)) + 1e-8)
     return (out / peak * 0.85).astype(np.float32)
+
+
+def synthesize_noise_only_clip(
+    duration_sec: float = 10.0,
+    sr: int = 48000,
+    seed: int = 42,
+) -> np.ndarray:
+    """Synthesize deterministic 10s pure non-speech stress clip (mechanical keyboard + mouse double-clicks + subtle fan floor).
+
+    Used for S8_noise_only anti-hallucination testing: any voiced human-like output after a VC model indicates false triggering.
+    """
+    from scipy import signal as sps
+
+    n_samples = max(sr, int(round(duration_sec * sr)))
+    rng = np.random.default_rng(seed + 808)
+
+    # 1. Mechanical keyboard typing bursts (zero vocal speech)
+    kb = synthesize_mechanical_keyboard_noise(n_samples, sr=sr, clicks_per_sec=5.5, seed=seed + 81)
+    out = (kb * 0.32).astype(np.float32)
+
+    # 2. Explicit mouse double-clicks (crisp 3.2-7.5 kHz micro-switch pairs, 22ms apart)
+    n_mouse = max(3, int(round(duration_sec * 0.7)))
+    m_times = np.sort(rng.uniform(0.35, max(0.5, duration_sec - 0.35), size=n_mouse))
+    c_len = int(0.012 * sr)
+    tm = np.arange(c_len, dtype=np.float32) / float(sr)
+    gap_dbl = int(0.024 * sr)
+    for t_s in m_times:
+        f_sw = float(rng.uniform(3400.0, 7200.0))
+        pulse = (
+            0.75 * np.exp(-tm / 0.0014) * np.sin(2.0 * np.pi * f_sw * tm)
+            + 0.35 * np.exp(-tm / 0.0020) * rng.normal(0.0, 1.0, size=c_len)
+        ).astype(np.float32)
+        pulse = pulse / (float(np.max(np.abs(pulse))) + 1e-8) * float(rng.uniform(0.18, 0.34))
+        for offset in (0, gap_dbl):
+            st = int(round(t_s * sr)) + offset
+            ed = min(n_samples, st + c_len)
+            if ed > st:
+                out[st:ed] += pulse[: ed - st]
+
+    # 3. Gentle PC case fan broadband floor (band-limited 120-1600 Hz, ~-44 dBFS, aperiodic)
+    raw_fan = rng.normal(0.0, 1.0, size=n_samples).astype(np.float64)
+    sos_fan = sps.butter(2, [120.0, min(1600.0, sr * 0.4)], btype="bandpass", fs=sr, output="sos")
+    fan = sps.sosfiltfilt(sos_fan, raw_fan).astype(np.float32)
+    fan_rms = float(np.sqrt(np.mean(fan ** 2) + 1e-12))
+    out += (fan / fan_rms * 0.0065).astype(np.float32)
+
+    return np.clip(out, -0.85, 0.85).astype(np.float32)
 
 
 def mix_at_active_snr(speech: np.ndarray, noise: np.ndarray, sr: int, snr_db: float = 12.0) -> np.ndarray:
@@ -475,9 +523,12 @@ def build_gaming_corpus(
                 proc = mix_at_active_snr(dry, bgm, sr=sr, snr_db=10.0)
             elif cond_code == "S7":
                 proc = apply_vocalization_burst(dry, sr=sr, seed=seed + idx)
+            elif cond_code == "S8":
+                proc = synthesize_noise_only_clip(duration_sec=10.0, sr=sr, seed=seed + idx)
             else:
                 proc = dry
 
+            clip_ref_text = "" if cond_code == "S8" else ref_text
             out_sub = out_root / sub_name
             out_sub.mkdir(parents=True, exist_ok=True)
             out_name = f"{fp.stem}_{cond_code}.wav"
@@ -492,11 +543,11 @@ def build_gaming_corpus(
                     "condition": cond_code,
                     "language": language,
                     "duration_sec": round(len(proc) / float(sr), 3),
-                    "ref_text": ref_text,
+                    "ref_text": clip_ref_text,
                 }
             )
-            if ref_text:
-                texts_rows.append((out_name, ref_text))
+            if clip_ref_text:
+                texts_rows.append((out_name, clip_ref_text))
 
     m_path = out_root / "manifest.csv"
     with open(m_path, "w", newline="", encoding="utf-8-sig") as f:

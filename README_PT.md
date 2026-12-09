@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | **Português** | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.40.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.41.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-motores-open-source-integrados)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-por-que-é-referência-em-avaliação-de-voz)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-por-que-é-referência-em-avaliação-de-voz)
@@ -30,7 +30,7 @@
 
 - **18 Motores Open-Source de 12 Organizações**: UTokyo Sarulab (UTMOSv2), Microsoft Research (DistillMOS v7 / DNSMOS / WavLM-SV), TU Berlin (NISQA), Meta Research (Audiobox), KTH (DNSMOS Pro), CMU VERSA (SpeechBERTScore), PyTorch (SQUIM), OpenAI (Whisper small / large-v3-turbo), Alibaba DAMO (FunASR / CAM++ / emotion2vec+), Sony/Surrey (SCOREQ), South-Twilight (SingMOS-Pro) e MelodyMachine (AI Anti-Spoof).
 - **Auto-Evolução Alinhada ao Ouvido Humano (ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**: testes cegos **MUSHRA 0–100** desktop e web sem servidor (âncora oculta 3.5 kHz + triagem ITU), banco persistente de votos, correlação **SRCC / Kendall τ** e promoção automática via **CV Gate** + 4 presets globais (Gaming US/EU, VTuber JP/KR, Voice Room CN, Mobile VoIP SEA).
-- **9 Guardas Psicoacústicas "Veto" Anti-Inflação**: detecta brilho metálico, zumbido de vocoder, saltos de oitava F0, formantes cruzados, cliques de streaming 2 ms, corte de agudos, MidHNR abafado, sopro turvo e quedas `p20`; modo dedicado para **Canto** (`SingMOS-Pro` + pitch 65–1100 Hz).
+- **10 Guardas Psicoacústicas "Veto" + Porta Anti-Vazamento De-ID + Equidade de Entrada**: teto rígido anti-vazamento (`G1 3.30 / G2 2.60`, modo `mild_beautify`), brilho metálico, zumbido de vocoder, saltos F0, formantes cruzados, cliques 2 ms, corte de agudos, MidHNR, sopro turvo, quedas `p20`, teto configurável de penalidades, alerta de bitrate/SR desigual, estresse `S8_noise_only` e **Wilcoxon pareado + Fleiss' Kappa**.
 - **Arquitetura de Velocidade em 4 Níveis & Console AI Aurora**: início `< 0.5 s`, cache residente VRAM LRU (`2x+`, drift `0.0000`), cache SHA-256 (`0.0 s` instantâneo), paralelo CUDA/CPU, preset **`Fast 5 (~4 s)`** e painel animado **AI Aurora** com 18 chips em tempo real.
 - **Timeline DAW, Assistente em 4 Passos, VoIP Opus Real & CI Gate**: 14 perfis globais de idioma + roteiros de estresse **S1–S7**, simulação real `libopus` (Discord 32k/64k, Game VoIP 24k, Live 48k), tendência por amostra e portão de regressão para CI.
 

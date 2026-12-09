@@ -411,3 +411,103 @@ def compute_streaming_glitch_profile(
         "vad_onset_clip_risk": bool(vad_onset_risk),
         "vad_tail_clip_risk": bool(vad_tail_risk),
     }, click_events
+
+
+def compute_noise_hallucination_metrics(
+    wav_16k: np.ndarray,
+    sr: int = 16000,
+) -> Dict[str, float]:
+    """Detect false-triggered pseudo-speech / vocal hallucination on noise-only (S8) VC outputs.
+
+    Uses frame RMS (> -40 dBFS) + unbiased normalized autocorrelation periodicity (80-450 Hz)
+    + speech-band energy concentration (80-3500 Hz) + >= 30ms run-length persistence so pure silence,
+    broadband fan hum, and transient mechanical keyboard clicks do not false-trigger.
+    """
+    y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
+    win = 512   # 32 ms @ 16 kHz
+    hop = 160   # 10 ms @ 16 kHz
+    if len(y) < win:
+        return {
+            "hallucination_voiced_pct": 0.0,
+            "false_trigger_sec": 0.0,
+            "false_trigger_peak_db": -90.0,
+        }
+
+    frames = librosa.util.frame(y, frame_length=win, hop_length=hop).T.astype(np.float64)  # (n_f, win)
+    n_f = frames.shape[0]
+    if n_f == 0:
+        return {
+            "hallucination_voiced_pct": 0.0,
+            "false_trigger_sec": 0.0,
+            "false_trigger_peak_db": -90.0,
+        }
+
+    rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
+    rms_db = 20.0 * np.log10(rms + 1e-12)
+    peak_db = 20.0 * np.log10(np.max(np.abs(frames), axis=1) + 1e-12)
+
+    active_idx = np.flatnonzero(rms_db > -40.0)
+    if len(active_idx) == 0:
+        return {
+            "hallucination_voiced_pct": 0.0,
+            "false_trigger_sec": 0.0,
+            "false_trigger_peak_db": -90.0,
+        }
+
+    lag_min = max(8, int(sr / 450.0))   # ~35 samples (450 Hz)
+    lag_max = min(win - 64, int(sr / 80.0))  # ~200 samples (80 Hz)
+    n_fft_acf = 1024
+    hann = np.hanning(win).astype(np.float64)
+    freqs_sp = np.fft.rfftfreq(win, d=1.0 / float(sr))
+    sp_mask = (freqs_sp >= 80.0) & (freqs_sp <= 3500.0)
+
+    cand_frames = frames[active_idx]
+    cand_dc = cand_frames - np.mean(cand_frames, axis=1, keepdims=True)
+
+    # Exact unbiased normalized autocorrelation across lags [lag_min, lag_max] via FFT + prefix energies
+    spec_acf = np.fft.rfft(cand_dc, n=n_fft_acf, axis=1)
+    acf_full = np.fft.irfft(spec_acf * np.conj(spec_acf), n=n_fft_acf, axis=1)[:, : lag_max + 1]
+    sq = cand_dc ** 2
+    csum = np.concatenate([np.zeros((len(active_idx), 1), dtype=np.float64), np.cumsum(sq, axis=1)], axis=1)
+    tot_e = csum[:, -1:]
+    lags = np.arange(lag_min, lag_max + 1)
+    e_prefix = csum[:, win - lags]
+    e_suffix = tot_e - csum[:, lags]
+    denom = np.sqrt(np.maximum(e_prefix * e_suffix, 1e-18))
+    nacf_band = acf_full[:, lag_min : lag_max + 1] / denom
+    max_nacf = np.max(nacf_band, axis=1)
+
+    # Speech-band energy ratio (80-3500 Hz)
+    pow_sp = np.abs(np.fft.rfft(cand_dc * hann[None, :], n=win, axis=1)) ** 2
+    sp_ratio = np.sum(pow_sp[:, sp_mask], axis=1) / (np.sum(pow_sp, axis=1) + 1e-12)
+
+    raw_voiced = np.zeros(n_f, dtype=bool)
+    raw_voiced[active_idx] = (max_nacf >= 0.55) & (sp_ratio >= 0.45)
+
+    # Keep only persistent voiced runs >= 3 consecutive frames (>= 30 ms) to ignore transient clicks
+    voiced_mask = np.zeros(n_f, dtype=bool)
+    i = 0
+    while i < n_f:
+        if not raw_voiced[i]:
+            i += 1
+            continue
+        j = i
+        while j < n_f and raw_voiced[j]:
+            j += 1
+        if (j - i) >= 3:
+            voiced_mask[i:j] = True
+        i = j
+
+    n_voiced = int(np.sum(voiced_mask))
+    if n_voiced == 0:
+        return {
+            "hallucination_voiced_pct": 0.0,
+            "false_trigger_sec": 0.0,
+            "false_trigger_peak_db": -90.0,
+        }
+
+    return {
+        "hallucination_voiced_pct": round(100.0 * n_voiced / float(n_f), 2),
+        "false_trigger_sec": round(n_voiced * hop / float(sr), 3),
+        "false_trigger_peak_db": round(float(np.max(peak_db[voiced_mask])), 2),
+    }

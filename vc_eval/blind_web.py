@@ -703,9 +703,15 @@ def analyze_blind_responses(
         lambda: defaultdict(lambda: {"a_wins": 0, "b_wins": 0, "ties": 0})
     )
     lang_calib_votes: Dict[str, List[Tuple[str, str, str]]] = defaultdict(list)
+    trial_votes: Dict[str, List[str]] = defaultdict(list)
+    rater_records: List[Dict[str, Any]] = []
 
-    for p in valid_participants:
+    for p_idx, p in enumerate(valid_participants):
         r_lang = str(p.get("ui_language", "unknown") or "unknown").lower()
+        pid = str(p.get("participant_id") or f"rater_{p_idx + 1:02d}")
+        r_votes_by_trial: Dict[str, str] = {}
+        r_pair: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(lambda: {"a_wins": 0, "b_wins": 0, "ties": 0})
+        r_a = r_b = r_t = 0
         for ans in p.get("answers", []):
             tid = str(ans.get("trial_id"))
             tmeta = trial_map.get(tid)
@@ -715,22 +721,101 @@ def analyze_blind_responses(
             sa, sb = tmeta["sys_a"], tmeta["sys_b"]
             st = pair_stats[(sa, sb)]
             lst = lang_pair_stats[r_lang][(sa, sb)]
+            rst_p = r_pair[(sa, sb)]
             reasons = [str(r) for r in (ans.get("reasons") or []) if r]
             if winner == "A":
                 st["a_wins"] += 1
                 st["b_flaws"].update(reasons)
                 lst["a_wins"] += 1
+                rst_p["a_wins"] += 1
+                r_a += 1
             elif winner == "B":
                 st["b_wins"] += 1
                 st["a_flaws"].update(reasons)
                 lst["b_wins"] += 1
+                rst_p["b_wins"] += 1
+                r_b += 1
             else:
                 st["ties"] += 1
                 lst["ties"] += 1
+                rst_p["ties"] += 1
+                r_t += 1
 
+            trial_votes[tid].append(winner)
+            r_votes_by_trial[tid] = winner
             calib_votes.append((tmeta["a_path"], tmeta["b_path"], winner))
             elo_votes.append((sa, sb, winner))
             lang_calib_votes[r_lang].append((tmeta["a_path"], tmeta["b_path"], winner))
+
+        rater_records.append({
+            "participant_id": pid,
+            "ui_language": r_lang,
+            "a_wins": r_a,
+            "b_wins": r_b,
+            "ties": r_t,
+            "total_votes": r_a + r_b + r_t,
+            "a_win_rate_pct": round(r_a / max(1, r_a + r_b) * 100.0, 1) if (r_a + r_b) > 0 else 50.0,
+            "pair_win_rates": {
+                f"{psa} vs {psb}": round(pst["a_wins"] / max(1, pst["a_wins"] + pst["b_wins"]) * 100.0, 1)
+                for (psa, psb), pst in sorted(r_pair.items())
+            },
+            "_votes_by_trial": r_votes_by_trial,
+        })
+
+    # Compute Fleiss' Kappa & Majority-Vote Inter-Rater Agreement across shared real trials (n_i >= 2 raters)
+    shared_tids = sorted(tid for tid, vs in trial_votes.items() if len(vs) >= 2)
+    fleiss_kappa: Optional[float] = None
+    inter_rater_agreement_pct: Optional[float] = None
+    agreement_level = "insufficient_raters"
+    majority_choice: Dict[str, str] = {}
+
+    if shared_tids:
+        cats = ("A", "B", "TIE")
+        cat_totals = Counter()
+        p_is: List[float] = []
+        maj_ratios: List[float] = []
+        total_ratings = 0
+        for tid in shared_tids:
+            vs = trial_votes[tid]
+            n_i = len(vs)
+            c_i = Counter(vs)
+            total_ratings += n_i
+            for c in cats:
+                cat_totals[c] += c_i[c]
+            p_i = sum(c_i[c] * (c_i[c] - 1) for c in cats) / float(n_i * (n_i - 1))
+            p_is.append(p_i)
+            top_cat, top_cnt = sorted(c_i.items(), key=lambda x: (-x[1], x[0]))[0]
+            majority_choice[tid] = top_cat
+            maj_ratios.append(top_cnt / float(n_i))
+
+        p_bar = float(np.mean(p_is))
+        p_e = sum((cat_totals[c] / float(total_ratings)) ** 2 for c in cats)
+        if 1.0 - p_e < 1e-12:
+            kappa_val = 1.0 if p_bar >= 1.0 - 1e-12 else 0.0
+        else:
+            kappa_val = (p_bar - p_e) / (1.0 - p_e)
+        fleiss_kappa = round(float(kappa_val), 4)
+        inter_rater_agreement_pct = round(float(np.mean(maj_ratios)) * 100.0, 2)
+
+        if fleiss_kappa >= 0.61:
+            agreement_level = "substantial"
+        elif fleiss_kappa >= 0.41:
+            agreement_level = "moderate"
+        elif fleiss_kappa >= 0.21:
+            agreement_level = "fair"
+        else:
+            agreement_level = "poor_split"
+
+    per_rater_summaries: List[Dict[str, Any]] = []
+    for rec in sorted(rater_records, key=lambda x: x["participant_id"]):
+        vbt = rec.pop("_votes_by_trial")
+        shared_here = [tid for tid in shared_tids if tid in vbt]
+        if shared_here:
+            agree_cnt = sum(1 for tid in shared_here if vbt[tid] == majority_choice[tid])
+            rec["majority_alignment_pct"] = round(agree_cnt / float(len(shared_here)) * 100.0, 1)
+        else:
+            rec["majority_alignment_pct"] = None
+        per_rater_summaries.append(rec)
 
     from .human_aligner import fit_bradley_terry_elo
 
@@ -798,18 +883,28 @@ def analyze_blind_responses(
                 rw.writerows(rv)
             regional_calib_csvs[rl] = str(rc_path)
 
+    kappa_str = f"**{fleiss_kappa:.4f}** (`{agreement_level}`)" if fleiss_kappa is not None else "N/A (< 2 raters)"
+    agree_str = f"**{inter_rater_agreement_pct:.1f}%**" if inter_rater_agreement_pct is not None else "N/A"
     report_lines = [
         f"# Double-Blind Human Listening Analysis — {key_obj.get('title', 'Voice Eval Lab')}",
         "",
         f"- Total Respondents: **{len(payloads)}** | Valid Passed Anchor: **{len(valid_participants)}** | Filtered Spam: **{filtered_spam}**",
         f"- Respondent Languages: `{dict(lang_counts)}`",
         f"- Total Real A/B Votes: **{len(calib_votes)}**",
+        f"- Inter-Rater Reliability (Fleiss' Kappa on {len(shared_tids)} shared trials): {kappa_str} | Majority Agreement: {agree_str}",
         "",
+    ]
+    if agreement_level == "poor_split":
+        report_lines.extend([
+            "> **WARNING**: Inter-rater agreement is low (`Fleiss' Kappa < 0.21`), indicating strong rater disagreement. Inspect per-rater win rates below before auto-fitting scoring weights.",
+            "",
+        ])
+    report_lines.extend([
         "## Pairwise Statistical Verdicts (Two-Sided Binomial Test)",
         "",
         "| System A | System B | A Wins | B Wins | Ties | A Win Rate (excl. Ties) | p-value | Significant (p < 0.05) |",
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
-    ]
+    ])
     for ps in pair_summaries:
         sig_txt = "YES" if ps["significant_p05"] else "No"
         report_lines.append(
@@ -829,6 +924,20 @@ def analyze_blind_responses(
         for er in bt_out["elo_ranking"]:
             report_lines.append(
                 f"| #{er['rank']} | {er['name']} | **{er['elo']:.1f}** | [{er['ci_low']:.1f}, {er['ci_high']:.1f}] | {er['win_rate_pct']:.1f}% | {er['wins']}-{er['losses']}-{er['ties']} |"
+            )
+
+    if per_rater_summaries:
+        report_lines.extend([
+            "",
+            "## Per-Rater Win-Rate & Panel Alignment",
+            "",
+            "| Rater ID | Lang | Votes | A Wins | B Wins | Ties | A Win Rate | Panel Alignment |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ])
+        for rr in per_rater_summaries:
+            al_str = f"{rr['majority_alignment_pct']:.1f}%" if rr["majority_alignment_pct"] is not None else "N/A"
+            report_lines.append(
+                f"| `{rr['participant_id']}` | `{rr['ui_language']}` | {rr['total_votes']} | {rr['a_wins']} | {rr['b_wins']} | {rr['ties']} | {rr['a_win_rate_pct']:.1f}% | {al_str} |"
             )
 
     if per_language_summaries:
@@ -855,6 +964,11 @@ def analyze_blind_responses(
         "filtered_spam": filtered_spam,
         "language_breakdown": dict(lang_counts),
         "total_real_votes": len(calib_votes),
+        "shared_trials_count": len(shared_tids),
+        "fleiss_kappa": fleiss_kappa,
+        "inter_rater_agreement_pct": inter_rater_agreement_pct,
+        "agreement_level": agreement_level,
+        "per_rater_summaries": per_rater_summaries,
         "pair_summaries": pair_summaries,
         "elo_ranking": bt_out["elo_ranking"],
         "per_language_summaries": per_language_summaries,

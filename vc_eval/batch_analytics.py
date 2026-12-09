@@ -1,4 +1,4 @@
-"""Multi-dimensional Batch Analytics (System x Condition x Language x Gender) & Latency/CPU/GPU Pareto Frontier."""
+"""Multi-dimensional Batch Analytics (System x Condition x Language x Gender x Bucket), Paired Wilcoxon Significance, S8 Hallucination, & Pareto Frontier."""
 
 from __future__ import annotations
 
@@ -6,22 +6,39 @@ import json
 import re
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from scipy.stats import wilcoxon
 
 from .scoring import SampleEvalResult
 
 KNOWN_LANGS = ("zh", "en", "ru", "pt", "es", "ja", "ko", "fr", "de", "id", "vi", "th", "ar")
 
+_BUCKET_PATTERNS: Tuple[Tuple[str, str], ...] = (
+    ("M2F", r"(?:^|[/_.-])(?:m2f|male2female|male_to_female|man2woman)(?:[/_.-]|$)"),
+    ("F2M", r"(?:^|[/_.-])(?:f2m|female2male|female_to_male|woman2man)(?:[/_.-]|$)"),
+    ("M2M", r"(?:^|[/_.-])(?:m2m|male2male|male_to_male)(?:[/_.-]|$)"),
+    ("F2F", r"(?:^|[/_.-])(?:f2f|female2female|female_to_female)(?:[/_.-]|$)"),
+    ("CrossGender", r"(?:^|[/_.-])(?:crossgender|cross_gender|cross-gender)(?:[/_.-]|$)"),
+    ("SameGender", r"(?:^|[/_.-])(?:samegender|same_gender|same-gender)(?:[/_.-]|$)"),
+)
+
 
 def parse_sample_metadata(name: str, path: str = "") -> Dict[str, str]:
-    """Infer condition (S1..S7), language code, and speaker gender (M/F/U) deterministically from name/path."""
-    joined = f"{name}/{Path(path).name if path else ''}"
+    """Infer condition (S1..S8), language code, speaker gender (M/F/U), and conversion difficulty bucket."""
+    norm_path = str(path or "").replace("\\", "/")
+    joined = f"{name}/{Path(norm_path).name if norm_path else ''}"
+    joined_full = f"{name}/{norm_path}"
 
-    m_cond = re.search(r"(?:^|[/_.-])(S[1-7])(?:[_.-]|$)", joined, re.IGNORECASE)
-    cond = m_cond.group(1).upper() if m_cond else "Other"
+    m_cond = re.search(r"(?:^|[/_.-])(S[1-8])(?:[/_.-]|$)", joined_full, re.IGNORECASE)
+    if m_cond:
+        cond = m_cond.group(1).upper()
+    elif re.search(r"noise[_-]?only", joined_full, re.IGNORECASE):
+        cond = "S8"
+    else:
+        cond = "Other"
 
     m_lang = re.search(rf"(?:^|[/_.-])({'|'.join(KNOWN_LANGS)})(?:[_.-]|$)", joined, re.IGNORECASE)
     lang = m_lang.group(1).lower() if m_lang else "unknown"
@@ -34,7 +51,104 @@ def parse_sample_metadata(name: str, path: str = "") -> Dict[str, str]:
         tok = m_gen.group(1).upper()
         gender = "M" if tok in ("M", "MALE") else ("F" if tok in ("F", "FEMALE") else "U")
 
-    return {"condition": cond, "language": lang, "gender": gender}
+    bucket = "Unspecified"
+    for b_label, pat in _BUCKET_PATTERNS:
+        if re.search(pat, joined_full, re.IGNORECASE):
+            bucket = b_label
+            break
+
+    return {"condition": cond, "language": lang, "gender": gender, "bucket": bucket}
+
+
+def _paired_clip_key(r: SampleEvalResult) -> str:
+    """Canonical clip stem used to pair identical test utterances across compared systems."""
+    nm = str(r.name or "").replace("\\", "/").strip()
+    grp = str(r.group or "").strip()
+    if grp and nm.lower().startswith(grp.lower() + "/"):
+        nm = nm[len(grp) + 1 :]
+    elif grp and nm.lower().startswith(grp.lower() + ":"):
+        nm = nm[len(grp) + 1 :]
+    base = Path(nm).stem if nm else ""
+    if (not base or base.lower() == grp.lower()) and r.path:
+        base = Path(str(r.path)).stem
+    return base.strip().lower()
+
+
+def compute_pairwise_significance(
+    results: List[SampleEvalResult],
+    system_order: Optional[List[str]] = None,
+    tie_margin: float = 0.04,
+    n_bootstrap: int = 1000,
+    seed: int = 42,
+) -> List[Dict[str, Any]]:
+    """Compute paired Wilcoxon signed-rank p-value, deterministic 95% Bootstrap CI, and clip-level W/T/L."""
+    vcs = [r for r in results if not r.is_source]
+    by_sys_clip: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
+    for r in vcs:
+        ck = _paired_clip_key(r)
+        if ck:
+            by_sys_clip[r.group][ck].append(float(r.total_score))
+
+    systems = list(system_order) if system_order else sorted(by_sys_clip.keys())
+    systems = [s for s in systems if s in by_sys_clip]
+    if len(systems) < 2:
+        return []
+
+    collapsed: Dict[str, Dict[str, float]] = {
+        s: {ck: float(np.mean(vals)) for ck, vals in by_sys_clip[s].items()}
+        for s in systems
+    }
+
+    pairs_out: List[Dict[str, Any]] = []
+    for i in range(len(systems)):
+        for j in range(i + 1, len(systems)):
+            sa, sb = systems[i], systems[j]
+            common = sorted(set(collapsed[sa].keys()) & set(collapsed[sb].keys()))
+            if len(common) < 5:
+                continue
+            va = np.array([collapsed[sa][k] for k in common], dtype=np.float64)
+            vb = np.array([collapsed[sb][k] for k in common], dtype=np.float64)
+            diffs = va - vb
+            mean_diff = float(np.mean(diffs))
+
+            # Paired two-sided Wilcoxon signed-rank test (handles exact zero-diff ties safely)
+            if np.all(np.abs(diffs) < 1e-12):
+                p_val = 1.0
+            else:
+                try:
+                    stat = wilcoxon(diffs, zero_method="wilcox", alternative="two-sided")
+                    p_val = float(stat.pvalue) if not np.isnan(stat.pvalue) else 1.0
+                except ValueError:
+                    p_val = 1.0
+
+            # Deterministic 95% Bootstrap confidence interval for mean difference
+            rng = np.random.default_rng(int(seed))
+            idx_b = rng.integers(0, len(diffs), size=(max(100, int(n_bootstrap)), len(diffs)))
+            boot_means = np.mean(diffs[idx_b], axis=1)
+            ci_lo = float(np.percentile(boot_means, 2.5))
+            ci_hi = float(np.percentile(boot_means, 97.5))
+
+            wins_a = int(np.sum(diffs > float(tie_margin)))
+            losses_a = int(np.sum(diffs < -float(tie_margin)))
+            ties = int(len(diffs) - wins_a - losses_a)
+
+            pairs_out.append({
+                "sys_a": sa,
+                "sys_b": sb,
+                "n_paired": len(common),
+                "mean_a": round(float(np.mean(va)), 4),
+                "mean_b": round(float(np.mean(vb)), 4),
+                "mean_diff": round(mean_diff, 4),
+                "ci95_low": round(ci_lo, 4),
+                "ci95_high": round(ci_hi, 4),
+                "wilcoxon_p": round(p_val, 6),
+                "significant_p05": bool(p_val < 0.05),
+                "wins_a": wins_a,
+                "ties": ties,
+                "losses_a": losses_a,
+            })
+
+    return pairs_out
 
 
 def load_system_capture_perf(folder: str | Path) -> Dict[str, Any]:
@@ -87,13 +201,16 @@ def compute_pareto_frontier(points: List[Dict[str, Any]]) -> List[Dict[str, Any]
 def build_batch_analytics(
     results: List[SampleEvalResult],
     system_dirs: Optional[Dict[str, str]] = None,
+    tie_margin: float = 0.04,
 ) -> Dict[str, Any]:
-    """Aggregate batch results by System, Condition (S1-S7), Language, Gender, and Quality-Latency Pareto."""
+    """Aggregate batch results by System, Condition (S1-S8), Language, Gender, Conversion Bucket, S8 Hallucination, Paired Wilcoxon, and Pareto."""
     vcs = [r for r in results if not r.is_source]
     by_sys: Dict[str, List[SampleEvalResult]] = defaultdict(list)
     by_cond_sys: Dict[tuple, List[float]] = defaultdict(list)
     by_lang_sys: Dict[tuple, List[float]] = defaultdict(list)
     by_gen_sys: Dict[tuple, List[float]] = defaultdict(list)
+    by_bucket_sys: Dict[tuple, List[float]] = defaultdict(list)
+    s8_by_sys: Dict[str, List[SampleEvalResult]] = defaultdict(list)
 
     for r in vcs:
         by_sys[r.group].append(r)
@@ -101,6 +218,9 @@ def build_batch_analytics(
         by_cond_sys[(meta["condition"], r.group)].append(r.total_score)
         by_lang_sys[(meta["language"], r.group)].append(r.total_score)
         by_gen_sys[(meta["gender"], r.group)].append(r.total_score)
+        by_bucket_sys[(meta["bucket"], r.group)].append(r.total_score)
+        if meta["condition"] == "S8":
+            s8_by_sys[r.group].append(r)
 
     def _mean_dim(rows: List[SampleEvalResult], dim: str) -> Optional[float]:
         vals = [float(x.dim_scores[dim]) for x in rows if x.dim_scores.get(dim) is not None]
@@ -126,6 +246,7 @@ def build_batch_analytics(
     for idx, row in enumerate(summary, 1):
         row["rank"] = idx
     compute_pareto_frontier(summary)
+    sys_order = [s["system"] for s in summary]
 
     def _pivot(bucket: Dict[tuple, List[float]], order_keys: Optional[List[str]] = None) -> Dict[str, Dict[str, float]]:
         keys = sorted({k[0] for k in bucket})
@@ -141,11 +262,43 @@ def build_batch_analytics(
                     out[dim_val][sn] = round(float(np.mean(vals)), 4)
         return out
 
+    # S8 pure-noise hallucination / false-trigger summary (computed separately so speech gates don't skip it)
+    noise_hallucination_summary: List[Dict[str, Any]] = []
+    for sn in sys_order:
+        s8_rows = s8_by_sys.get(sn)
+        if not s8_rows:
+            continue
+        vpcts = [float((r.dsp or {}).get("hallucination_voiced_pct", 0.0)) for r in s8_rows]
+        fsecs = [float((r.dsp or {}).get("false_trigger_sec", 0.0)) for r in s8_rows]
+        peaks = [float((r.dsp or {}).get("false_trigger_peak_db", -90.0)) for r in s8_rows]
+        avg_vpct = round(float(np.mean(vpcts)), 2)
+        avg_fsec = round(float(np.mean(fsecs)), 3)
+        max_pk = round(float(np.max(peaks)), 2)
+        noise_hallucination_summary.append({
+            "system": sn,
+            "s8_count": len(s8_rows),
+            "avg_hallucination_voiced_pct": avg_vpct,
+            "avg_false_trigger_sec": avg_fsec,
+            "max_false_trigger_peak_db": max_pk,
+            "pass_clean": bool(avg_vpct < 2.0 and avg_fsec < 0.20),
+        })
+
+    pairwise_sig = compute_pairwise_significance(
+        results,
+        system_order=sys_order,
+        tie_margin=tie_margin,
+        n_bootstrap=1000,
+        seed=42,
+    )
+
     return {
         "system_summary": summary,
-        "condition_matrix": _pivot(by_cond_sys, ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "Other"]),
+        "condition_matrix": _pivot(by_cond_sys, ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "Other"]),
         "language_matrix": _pivot(by_lang_sys),
         "gender_matrix": _pivot(by_gen_sys, ["M", "F", "U"]),
+        "bucket_matrix": _pivot(by_bucket_sys, ["M2M", "M2F", "F2M", "F2F", "SameGender", "CrossGender", "Unspecified"]),
+        "pairwise_significance": pairwise_sig,
+        "noise_hallucination_summary": noise_hallucination_summary,
         "pareto_points": [
             {
                 "system": s["system"],
@@ -174,6 +327,7 @@ def export_batch_analytics_files(
         ("Condition", "condition_matrix"),
         ("Language", "language_matrix"),
         ("Gender", "gender_matrix"),
+        ("Bucket", "bucket_matrix"),
     ):
         mat = analytics.get(mat_key, {})
         for slice_val, sys_scores in mat.items():

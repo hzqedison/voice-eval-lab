@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.40.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.41.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-built-in-open-source-evaluation-engines)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
@@ -36,10 +36,10 @@
 - **Closed-Loop Human Alignment & Self-Evolution (ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**:
   - Native desktop & serverless HTML5 **ITU-R BS.1534 MUSHRA 0–100** multi-stimulus blind tests (auto-generated 3.5 kHz hidden low-pass anchor + ITU assessor screening) alongside **A/B blind calibration** and 1-click competitor pack import;
   - Every human vote accumulates in a persistent **Human Alignment Bank**, tracking per-engine **Spearman SRCC / Kendall τ** and promoting cross-validated weights automatically via a **CV Promotion Gate** — getting closer to your listeners' ears on every iteration;
-  - Persistent **Global Top-Right Weight & Rules Pill** opens a 3-tab transparent dashboard showing exact re-normalized per-engine total-score shares, all 9 perceptual veto redlines, live evolution bank status, and 1-click global regional templates (**US/EU Gaming, JP/KR VTuber, CN Voice Room, SEA Mobile VoIP**).
-- **9 Psychoacoustic "Perceptual Veto" Anti-Inflation Guards**:
-  - Catches real-world VC artifacts that fool naive MOS models: **metallic comb-filter harshness, vocoder buzz, F0 octave-jump glitches, cross-gender formant/chest-leak mismatch, 2ms streaming chunk clicks, muffled HF bandwidth cutoffs, 0.7–3.5 kHz mid-band HNR muddiness, wet-breath smear, and worst-20% tail drops (`p20`)**;
-  - 1-click **🗣️ Speech VC / 🎤 Singing VC** domain routing activating **SingMOS-Pro** and **65–1100 Hz octave-aligned intonation & crack tracking**.
+  - Persistent **Global Top-Right Weight & Rules Pill** opens a 3-tab transparent dashboard showing exact re-normalized per-engine total-score shares, all **10 perceptual veto & De-ID hard-cap rules (with live Standard / Mild Beautify toggle)**, capped penalty limits, live evolution bank status, and 1-click global regional templates (**US/EU Gaming, JP/KR VTuber, CN Voice Room, SEA Mobile VoIP**).
+- **10 Psychoacoustic "Perceptual Veto" Guards, De-ID Hard Cap & Input Fairness Pre-Check**:
+  - Catches real-world VC artifacts and score gaming: **De-ID source-leakage hard cap (`G1 3.30 / G2 2.60`), metallic comb-filter harshness, vocoder buzz, F0 octave-jump glitches, cross-gender formant/chest-leak mismatch, 2ms streaming chunk clicks, muffled HF cutoffs, 0.7–3.5 kHz MidHNR muddiness, wet-breath smear, and worst-20% tail drops (`p20`)** — with configurable group penalty caps and deep-male-voice `boom_pen` protection;
+  - Automatic **Input Encoding / Bitrate / Sample-Rate Fairness Pre-Check** (`< 64 kbps` lossy, `≥ 2×` bitrate gap, mismatched `orig_sr`) plus 1-click **🗣️ Speech VC / 🎤 Singing VC** domain routing.
 - **4-Level Speed Architecture & AI Aurora Acoustic-Wave Console**:
   - **`< 0.5s` lazy startup** + lightweight **AI Aurora cold-start splash** driven by real initialization milestones;
   - **Cross-Platform GPU + NPU + macOS Apple Silicon Acceleration (`6×–9×` Faster, `~100s → ~12–15s` warm across 14 engines)**: Windows auto-routes **CUDA Tensor Cores (FP16/BF16/TF32) + DirectML / OpenVINO Intel AI Boost NPU / Qualcomm QNN NPU** in parallel; macOS Apple Silicon (M1–M4) unlocks **8 PyTorch MPS GPU engines + CoreML Apple Neural Engine (ANE NPU) + Unified Memory caching**;
@@ -47,8 +47,8 @@
   - Live **AI Aurora Acoustic-Wave Eval Stage** renders 30fps multi-layer sine waves, a real-time 18-engine pipeline wall (`⚡ 0.0s` cached / `✓` done / `◉` parallel running), smart ETA, and human-friendly explanations of what each engine is inspecting right now.
 - **DAW-Grade Diagnostics, 4-Step Beginner Wizard & Real Opus VoIP Simulation**:
   - 4-track `sharex` coaxial timeline (UTMOSv2 / 0.5s Clarity / Speaker Stability / **1:1 Waveform Scrub Bar**) with **10ms energy cross-correlation onset sync**, in-chart red-`×` hover diagnosis cards, `[` / `]` anomaly jumps, A-B looping, and `1–9` / `Tab` in-place switching;
-  - **4-Step Beginner Wizard** supporting **simultaneous multi-mic capture** (speak once to capture dry mic + multiple live voice changers perfectly aligned!), **14 global speech profiles + S1–S7 stress scripts**, and **real PyAV `libopus` VoIP link simulation** (Discord 32k/64k, Game VoIP 24k, Live 48k);
-  - **Per-sample cross-version trend chart** (with `MM-DD HH:MM` axis, config-change markers, hover detail callouts & table click sync), **Badcase Auto-Miner**, standalone **HTML Battle Reports**, and automated **CI Release Regression Gates**.
+  - **4-Step Beginner Wizard** supporting **simultaneous multi-mic capture** (speak once to capture dry mic + multiple live voice changers perfectly aligned!), **14 global speech profiles + S1–S8 stress scripts (including `S8_noise_only` anti-hallucination testing)**, and **real PyAV `libopus` VoIP link simulation** (Discord 32k/64k, Game VoIP 24k, Live 48k);
+  - **Paired Wilcoxon signed-rank tests + 95% Bootstrap CI**, **conversion difficulty buckets (`M2F/F2M/M2M/F2F`)**, **Fleiss' Kappa blind inter-rater agreement**, per-sample cross-version trends, **Badcase Auto-Miner**, standalone **HTML Battle Reports**, and automated **CI Release Regression Gates**.
 
 ---
 
@@ -56,7 +56,7 @@
 
 | Industry Evaluation Pitfall | Why Naive Scripts Fail | How Voice Eval Lab Solves It |
 | :--- | :--- | :--- |
-| **1. Single-Metric Gaming** | Aggressive denoising sounds metallic/muffled yet boosts DNSMOS | **18-engine cross-validation + 9 Perceptual Veto Guards** (metallic, buzz, formants, clicks, cutoff, AI anti-spoof) |
+| **1. Single-Metric / Passthrough Gaming** | Aggressive denoising or near-passthrough audio fools naive MOS | **18-engine cross-validation + 10 Perceptual Veto & De-ID Hard Cap Guards** + input bitrate/SR fairness alerts + capped penalties |
 | **2. Misalignment With Real Users** | Hard-coded weights miss regional & scenario preferences | **ITU MUSHRA + Bradley-Terry Elo Self-Evolution** + CV Gate + 4 global market weight profiles |
 | **3. Silence Drops & Averaged Glitches** | Pauses tank min MOS; 2s clicks vanish in 30s averages | **25ms active-speech frame gate + `0.78 mean + 0.22 p20`** + DAW anomaly jumps & A-B loop audition |
 | **4. Blind-Test Loudness Bias** | Louder clips unfairly feel richer to human ears | Built-in **`-22 dBFS` Equal-Loudness** playback + `≥ 5 dB` alerts + dual PortAudio/Qt audio engine |

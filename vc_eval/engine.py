@@ -28,6 +28,7 @@ from .audio_io import AudioData, compute_dsp_stats, prepare_audio, resample_dete
 from .diagnostics_ai import compute_spectral_profile, compute_vocal_clarity_profile
 from .voice_diagnostics import (
     compute_metallic_vocoder_profile,
+    compute_noise_hallucination_metrics,
     compute_pitch_and_formant_profile,
     compute_streaming_glitch_profile,
 )
@@ -296,6 +297,7 @@ class SerialMultiEngineEvaluator:
                 r.dsp.update(clk_dsp)
                 if clk_ev:
                     r.timelines["clicks"] = clk_ev
+                r.dsp.update(compute_noise_hallucination_metrics(a.waveform_16k))
                 return a, r
 
             max_w = min(len(eval_items), max(1, int(self.profile.get("decode_workers", 2))))
@@ -587,12 +589,13 @@ class SerialMultiEngineEvaluator:
 
             _emit(98, f"汇总 {total_active} 引擎指标并计算加权综合评分...")
             _emit_event({"type": "stage_scoring", "pct": 98})
+            src_ref = next((x for x in results if x.is_source), None)
             for r in results:
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
                 r.dsp["eval_cache_hits"] = dict(stage_cache_hits)
                 r.dsp["accelerator_summary"] = str(self.accel_info.get("summary_badge") or self.device)
                 r.dsp["precision_mode"] = self.precision_mode
-                compute_scores(r, self.cfg)
+                compute_scores(r, self.cfg, source_ref=src_ref)
             tot_s = round(sum(stage_timings.values()), 1)
             tot_hits = sum(stage_cache_hits.values())
             hit_summary = f"，命中跨轮缓存 {tot_hits} 项" if tot_hits else ""

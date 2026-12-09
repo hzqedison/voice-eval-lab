@@ -148,19 +148,31 @@ def build_interactive_html_report(
     score_rows_html = []
     for idx, r in enumerate(src_rows + vc_ranked):
         rank_lbl = tr("diag.src_badge") if r.is_source else f"#{idx - len(src_rows) + 1}"
+        dsp = r.dsp or {}
+        gate_st = str(dsp.get("deid_gate_status") or "")
+        raw_tot = dsp.get("raw_total_score")
+        gate_html = ""
+        tot_cell = f"<b>{r.total_score:.4f}</b>"
+        if gate_st in ("G1_MILD", "G2_SEVERE"):
+            g_cls = "gate-g2" if gate_st == "G2_SEVERE" else "gate-g1"
+            g_lbl = tr("cmp.deid_badge_g2") if gate_st == "G2_SEVERE" else tr("cmp.deid_badge_g1")
+            raw_tip = f"Pre-cap raw score: {float(raw_tot):.4f}" if raw_tot is not None else gate_st
+            gate_html = f" <span class='gate-pill {g_cls}' title='{html_lib.escape(raw_tip)}'>{html_lib.escape(g_lbl)}</span>"
+            if raw_tot is not None:
+                tot_cell = f"<b style='color:#C5221F;' title='{html_lib.escape(raw_tip)}'>{r.total_score:.4f}</b> <span class='muted'>({float(raw_tot):.2f})</span>"
         score_rows_html.append(
             "<tr>"
             f"<td><b>{html_lib.escape(rank_lbl)}</b></td>"
-            f"<td>{html_lib.escape(r.name)}</td>"
+            f"<td>{html_lib.escape(r.name)}{gate_html}</td>"
             f"<td><span class='pill'>{html_lib.escape(r.grade)}</span></td>"
             f"<td>{r.dim_scores.get('naturalness', '-')}</td>"
             f"<td>{r.dim_scores.get('acoustic', '-')}</td>"
             f"<td>{r.dim_scores.get('intelligibility', '-')}</td>"
             f"<td>{r.dim_scores.get('stability', '-')}</td>"
-            f"<td><b>{r.total_score:.4f}</b></td>"
-            f"<td>{float((r.dsp or {}).get('metallic_harshness_index') or 0.0):.1f}</td>"
-            f"<td>{int((r.dsp or {}).get('pitch_glitch_count') or 0)}</td>"
-            f"<td>{int((r.dsp or {}).get('chunk_click_count') or 0)}</td>"
+            f"<td>{tot_cell}</td>"
+            f"<td>{float(dsp.get('metallic_harshness_index') or 0.0):.1f}</td>"
+            f"<td>{int(dsp.get('pitch_glitch_count') or 0)}</td>"
+            f"<td>{int(dsp.get('chunk_click_count') or 0)}</td>"
             "</tr>"
         )
 
@@ -195,6 +207,14 @@ def build_interactive_html_report(
                 for sn in sys_names
             )
             mat_rows.append(f"<tr><td><i>Lang:{html_lib.escape(lng)}</i></td>{cs}</tr>")
+        for bkt, mp in batch_analytics.get("bucket_matrix", {}).items():
+            if bkt == "Unspecified":
+                continue
+            cs = "".join(
+                f"<td style='background:{_cell_bg(mp.get(sn))};'>{mp[sn]:.3f}</td>" if mp.get(sn) is not None else "<td>-</td>"
+                for sn in sys_names
+            )
+            mat_rows.append(f"<tr><td><i>Bucket:{html_lib.escape(bkt)}</i></td>{cs}</tr>")
         pareto_rows = []
         for s in batch_analytics.get("system_summary", []):
             lat_s = f"{s['avg_latency_ms']:.1f}ms ({s['latency_grade']})" if s.get("avg_latency_ms") is not None else "-"
@@ -204,14 +224,48 @@ def build_interactive_html_report(
                 f"<tr><td>#{s['rank']}</td><td><b>{html_lib.escape(s['system'])}</b>{star}</td>"
                 f"<td>{s['count']}</td><td><b>{s['total_score']:.4f}</b></td><td>{lat_s}</td><td>{cpu_s}</td></tr>"
             )
+        sig_html = ""
+        pw_sig = batch_analytics.get("pairwise_significance") or []
+        if pw_sig:
+            sig_rows = "".join(
+                f"<tr><td><b>{html_lib.escape(ps['sys_a'])}</b> vs <b>{html_lib.escape(ps['sys_b'])}</b></td>"
+                f"<td>{ps['n_paired']}</td><td>{ps['mean_diff']:+.4f}</td>"
+                f"<td>[{ps['ci95_low']:+.4f}, {ps['ci95_high']:+.4f}]</td>"
+                f"<td><code>{ps['wilcoxon_p']:.4f}</code></td>"
+                f"<td><span class='pill'>{'YES' if ps.get('significant_p05') else 'No'}</span></td>"
+                f"<td>{ps['wins_a']}W / {ps['ties']}T / {ps['losses_a']}L</td></tr>"
+                for ps in pw_sig
+            )
+            sig_html = (
+                "<h3 style='margin-top:14px;'>Paired Wilcoxon Significance &amp; 95% Bootstrap CI</h3>"
+                "<table><thead><tr><th>Pair</th><th>N</th><th>Mean Δ</th><th>95% CI</th><th>Wilcoxon p</th><th>p &lt; 0.05</th><th>W / T / L</th></tr></thead>"
+                f"<tbody>{sig_rows}</tbody></table>"
+            )
+        s8_html = ""
+        s8_rows_data = batch_analytics.get("noise_hallucination_summary") or []
+        if s8_rows_data:
+            s8_rows = "".join(
+                f"<tr><td><b>{html_lib.escape(row['system'])}</b></td><td>{row['s8_count']}</td>"
+                f"<td>{row['avg_hallucination_voiced_pct']:.2f}%</td><td>{row['avg_false_trigger_sec']:.3f}s</td>"
+                f"<td>{row['max_false_trigger_peak_db']:.1f} dB</td>"
+                f"<td><span class='gate-pill {'gate-pass' if row.get('pass_clean') else 'gate-g2'}'>{'PASS' if row.get('pass_clean') else 'TRIGGERED'}</span></td></tr>"
+                for row in s8_rows_data
+            )
+            s8_html = (
+                "<h3 style='margin-top:14px;'>S8 Noise-Only Anti-Hallucination</h3>"
+                "<table><thead><tr><th>System</th><th>S8 Clips</th><th>Voiced Halluc %</th><th>False Trigger</th><th>Peak dBFS</th><th>Status</th></tr></thead>"
+                f"<tbody>{s8_rows}</tbody></table>"
+            )
         batch_html = f"""
         <div class="card">
           <h2>Batch Matrix &amp; Pareto Perf</h2>
           <table><thead><tr><th>Rank</th><th>System</th><th>Clips</th><th>Total</th><th>Latency</th><th>CPU</th></tr></thead>
           <tbody>{''.join(pareto_rows)}</tbody></table>
-          <h3 style="margin-top:14px;">Condition / Language Breakdown</h3>
+          <h3 style="margin-top:14px;">Condition / Language / Bucket Breakdown</h3>
           <table><thead><tr><th>Slice</th>{''.join(f'<th>{html_lib.escape(sn)}</th>' for sn in sys_names)}</tr></thead>
           <tbody>{''.join(mat_rows)}</tbody></table>
+          {sig_html}
+          {s8_html}
         </div>
         """
 
@@ -245,6 +299,15 @@ def build_interactive_html_report(
         for rc in summary.get("recommendations", [])
     )
 
+    fair_warns = [fw for fw in summary.get("fairness_warnings", []) if fw.get("severity") == "warning"]
+    fair_banner_html = ""
+    if fair_warns:
+        fw_lines = "".join(f"<div>⚠ {html_lib.escape(fw['message'])}</div>" for fw in fair_warns)
+        fair_banner_html = (
+            f"<div class='fair-banner'>{fw_lines}"
+            f"<div class='muted' style='color:#7C4A03;margin-top:4px;'>{html_lib.escape(fair_warns[0]['advice'])}</div></div>"
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="{html_lib.escape(ui_lang)}">
 <head>
@@ -267,6 +330,11 @@ def build_interactive_html_report(
   th {{ background:#F8F9FA; color:#3C4043; font-weight:600; }}
   td:first-child, th:first-child {{ text-align:left; }}
   .pill {{ background:#E8F0FE; color:#1967D2; border-radius:999px; padding:2px 8px; font-weight:700; font-size:11.5px; }}
+  .gate-pill {{ border-radius:999px; padding:2px 7px; font-weight:700; font-size:11px; margin-left:4px; }}
+  .gate-g2 {{ background:#FCE8E6; color:#C5221F; border:1px solid #F6AEA9; }}
+  .gate-g1 {{ background:#FEF7E0; color:#B06000; border:1px solid #FDD663; }}
+  .gate-pass {{ background:#E6F4EA; color:#137333; border:1px solid #A8DAB5; }}
+  .fair-banner {{ margin-top:10px; padding:10px 12px; border-radius:8px; background:#FEF7E0; border:1px solid #FDD663; color:#8A4B00; font-size:12.5px; font-weight:600; }}
   .aud-card {{ border:1px solid #E8EAED; border-radius:10px; padding:12px; margin-bottom:10px; background:#FCFDFE; }}
   .aud-head {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }}
   audio {{ width:100%; height:36px; }}
@@ -284,6 +352,7 @@ def build_interactive_html_report(
     <div class="muted">{html_lib.escape(t_sub)}</div>
     <div class="headline">{html_lib.escape(summary['headline'])}</div>
     <div class="muted">{' · '.join(html_lib.escape(b) for b in summary.get('bullets', []))}</div>
+    {fair_banner_html}
   </div>
   <div class="grid2">
     <div class="card" style="display:flex;align-items:center;justify-content:center;">{radar_svg}</div>

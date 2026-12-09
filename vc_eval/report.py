@@ -25,6 +25,16 @@ def _fmt(v: Any, digits: int = 3) -> str:
     return str(v)
 
 
+def _deid_badge_text(r: SampleEvalResult, markdown: bool = False) -> str:
+    st = str((r.dsp or {}).get("deid_gate_status") or (r.raw_metrics or {}).get("deid_gate_status") or "")
+    if st not in ("G1_MILD", "G2_SEVERE"):
+        return ""
+    raw_tot = (r.dsp or {}).get("raw_total_score")
+    tag = tr("cmp.deid_badge_g2") if st == "G2_SEVERE" else tr("cmp.deid_badge_g1")
+    raw_s = f" · raw {float(raw_tot):.3f}" if raw_tot is not None else ""
+    return f" `[{tag}{raw_s}]`" if markdown else f" [{tag}{raw_s}]"
+
+
 def print_console_summary(results: List[SampleEvalResult], cfg: dict) -> None:
     from .engines import get_all_plugins
 
@@ -38,6 +48,11 @@ def print_console_summary(results: List[SampleEvalResult], cfg: dict) -> None:
     console.print(f"\n[bold green]{'结论' if is_zh else 'Verdict'}: {summary['headline']}[/bold green]")
     for b in summary.get("bullets", []):
         console.print(f"  • {b}")
+    fair_warns = [w for w in summary.get("fairness_warnings", []) if w.get("severity") == "warning"]
+    if fair_warns:
+        console.print(f"[bold yellow]{'⚠ 输入公平性提示' if is_zh else '⚠ Input Fairness Warning'}:[/bold yellow]")
+        for fw in fair_warns:
+            console.print(f"  [yellow]! {fw['message']} — {fw['advice']}[/yellow]")
 
     t_title = f"{n_plugins} {'引擎客观标准化测评汇总（100% 确定性）' if is_zh else 'Engine Objective Benchmark Summary (Deterministic)'}"
     t = Table(title=t_title, show_lines=True)
@@ -62,7 +77,7 @@ def print_console_summary(results: List[SampleEvalResult], cfg: dict) -> None:
     for idx, r in enumerate(vc_ranked, 1):
         t.add_row(
             str(idx),
-            r.name,
+            r.name + _deid_badge_text(r, markdown=False),
             _fmt(r.dim_scores.get("naturalness")),
             _fmt(r.dim_scores.get("acoustic")),
             _fmt(r.dim_scores.get("intelligibility")),
@@ -91,6 +106,7 @@ def build_markdown_report(
     ref_text: str | None = None,
     source_path: str | None = None,
     title: str | None = None,
+    batch_analytics: Dict[str, Any] | None = None,
 ) -> str:
     from .engines import get_all_plugins, get_score_columns
 
@@ -129,6 +145,15 @@ def build_markdown_report(
     for b in summary.get("bullets", []):
         lines.append(f"- {b}")
 
+    fair_warns = [fw for fw in summary.get("fairness_warnings", []) if fw.get("severity") == "warning"]
+    if fair_warns:
+        lines.append("")
+        hdr_fw = "⚠️ 输入公平性前置告警" if is_zh else "⚠️ Input Fairness Pre-Check Warning"
+        lines.append(f"> **{hdr_fw}**")
+        for fw in fair_warns:
+            lines.append(f"> - {fw['message']}")
+        lines.append(f"> - *{fair_warns[0]['advice']}*")
+
     lines += [
         "",
         "## " + ("二、4 大能力组综合排名（满分 5.0）" if is_zh else "2. 4-Group Composite Ranking (out of 5.0)"),
@@ -144,7 +169,7 @@ def build_markdown_report(
         )
     for idx, r in enumerate(vc_ranked, 1):
         lines.append(
-            f"| {idx} | **{r.name}** | {_fmt(r.dim_scores.get('naturalness'))} | "
+            f"| {idx} | **{r.name}**{_deid_badge_text(r, markdown=True)} | {_fmt(r.dim_scores.get('naturalness'))} | "
             f"{_fmt(r.dim_scores.get('acoustic'))} | {_fmt(r.dim_scores.get('intelligibility'))} | "
             f"{_fmt(r.dim_scores.get('stability'))} | **{_fmt(r.total_score, 4)}** |"
         )
@@ -198,12 +223,26 @@ def build_markdown_report(
     for r in src_rows + vc_ranked:
         tag = f"[{tr('diag.src_badge')}] " if r.is_source else ""
         dsp = r.dsp or {}
-        lines.append(f"### {tag}{r.name} (`{r.total_score:.4f}` · {r.grade})")
+        gate_st = str(dsp.get("deid_gate_status") or "")
+        raw_tot = dsp.get("raw_total_score")
+        gate_note = (
+            f" · `{gate_st}` (raw `{float(raw_tot):.4f}`)"
+            if gate_st in ("G1_MILD", "G2_SEVERE") and raw_tot is not None
+            else ""
+        )
+        lines.append(f"### {tag}{r.name} (`{r.total_score:.4f}` · {r.grade}{gate_note})")
         lines.append(
             f"- **DSP**: `orig_sr={dsp.get('orig_sr')} Hz`, `dur={dsp.get('duration_sec')}s`, "
             f"`RMS={dsp.get('rms_db')} dBFS`, `F0_med={dsp.get('f0_median_hz', 0)} Hz`, "
             f"`Metal={dsp.get('metallic_harshness_index', 0)}`, `FormantCoherence={dsp.get('formant_coherence_score', '-')}`"
         )
+        pb = dsp.get("penalty_breakdown")
+        if isinstance(pb, dict) and (pb.get("g1_pen_capped", 0) > 0 or pb.get("g2_pen_capped", 0) > 0 or pb.get("g4_pen_capped", 0) > 0):
+            lines.append(
+                f"- **Penalty Breakdown**: `G1=-{pb.get('g1_pen_capped', 0):.3f}` (raw `-{pb.get('g1_pen_raw', 0):.3f}`, cap `{pb.get('g1_max_pen', 1.25):.2f}`) · "
+                f"`G2=-{pb.get('g2_pen_capped', 0):.3f}` (raw `-{pb.get('g2_pen_raw', 0):.3f}`, cap `{pb.get('g2_max_pen', 1.25):.2f}`) · "
+                f"`G4=-{pb.get('g4_pen_capped', 0):.3f}` (raw `-{pb.get('g4_pen_raw', 0):.3f}`, cap `{pb.get('g4_max_pen', 0.90):.2f}`)"
+            )
         if r.asr_text:
             lines.append(f"- **ASR**: `{r.asr_text}`")
         if r.asr_diff:
@@ -215,6 +254,40 @@ def build_markdown_report(
         else:
             lines.append(f"- **{'自动检出问题' if is_zh else 'Diagnostic Alerts'}**: None")
         lines.append("")
+
+    if batch_analytics:
+        pw_sig = batch_analytics.get("pairwise_significance") or []
+        if pw_sig:
+            lines += [
+                "## " + ("七、批量配对显著性检验（Wilcoxon + 95% Bootstrap CI）" if is_zh else "7. Paired Statistical Significance (Wilcoxon & 95% Bootstrap CI)"),
+                "",
+                "| System A | System B | Paired N | Mean Diff (A-B) | 95% Bootstrap CI | Wilcoxon p | Sig (p<0.05) | Win / Tie / Loss |",
+                "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+            ]
+            for ps in pw_sig:
+                sig_lbl = "**YES**" if ps.get("significant_p05") else "No"
+                lines.append(
+                    f"| {ps['sys_a']} | {ps['sys_b']} | {ps['n_paired']} | {ps['mean_diff']:+.4f} | "
+                    f"[{ps['ci95_low']:+.4f}, {ps['ci95_high']:+.4f}] | `{ps['wilcoxon_p']:.4f}` | {sig_lbl} | "
+                    f"{ps['wins_a']}W / {ps['ties']}T / {ps['losses_a']}L |"
+                )
+            lines.append("")
+
+        s8_sum = batch_analytics.get("noise_hallucination_summary") or []
+        if s8_sum:
+            lines += [
+                "## " + ("八、S8 纯噪防鬼畜误触发汇总" if is_zh else "8. S8 Noise-Only Anti-Hallucination Summary"),
+                "",
+                "| System | S8 Clips | Hallucination Voiced % | False Trigger Sec | Peak dBFS | Status |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: |",
+            ]
+            for row_s8 in s8_sum:
+                st_lbl = "PASS" if row_s8.get("pass_clean") else "TRIGGERED"
+                lines.append(
+                    f"| {row_s8['system']} | {row_s8['s8_count']} | {row_s8['avg_hallucination_voiced_pct']:.2f}% | "
+                    f"{row_s8['avg_false_trigger_sec']:.3f}s | {row_s8['max_false_trigger_peak_db']:.1f} dB | **{st_lbl}** |"
+                )
+            lines.append("")
 
     return "\n".join(lines)
 
@@ -237,7 +310,13 @@ def export_artifacts(
     csv_path = os.path.join(out_dir, f"{prefix}.csv")
     xlsx_path = os.path.join(out_dir, f"{prefix}.xlsx")
 
-    md = build_markdown_report(results, cfg, ref_text=ref_text, source_path=source_path)
+    md = build_markdown_report(
+        results,
+        cfg,
+        ref_text=ref_text,
+        source_path=source_path,
+        batch_analytics=batch_analytics,
+    )
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md)
 
