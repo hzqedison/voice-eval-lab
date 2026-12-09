@@ -441,11 +441,11 @@ class ScoringRulesAndWeightsDialog(QDialog):
         )
         self.txt_rules.setHtml(
             f"<h3 style='color:#202124;margin-top:0;'>{tr('guide.grades_hdr')}</h3>"
-            f"<table border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;width:100%;font-size:12.5px;'>"
-            f"<tr style='background:#F8F9FA;'><th style='padding:6px;'>{tr('guide.th_grade')}</th><th>{tr('guide.th_threshold')}</th><th>{tr('guide.th_desc')}</th></tr>"
+            f"<table width='100%' border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;font-size:12.5px;'>"
+            f"<tr style='background:#F8F9FA;'><th style='padding:6px;width:72px;'>{tr('guide.th_grade')}</th><th style='width:96px;'>{tr('guide.th_threshold')}</th><th style='text-align:left;padding:6px 8px;'>{tr('guide.th_desc')}</th></tr>"
             f"{grade_rows}</table>"
             f"<h3 style='color:#202124;margin-top:14px;'>{tr('guide.veto_hdr')}</h3>"
-            f"<table border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;width:100%;font-size:12px;'>"
+            f"<table width='100%' border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;font-size:12px;'>"
             f"<tr style='background:#FCE8E6;color:#C5221F;'><th style='padding:6px;text-align:left;'>{v_cols[0]}</th>"
             f"<th style='padding:6px;text-align:left;'>{v_cols[1]}</th><th style='padding:6px;text-align:left;'>{v_cols[2]}</th>"
             f"<th style='padding:6px;text-align:left;'>{v_cols[3]}</th></tr>{veto_rows}</table>"

@@ -8,6 +8,22 @@
 
 ---
 
+## [v0.38.0] - 2026-12-09
+
+### Full-App Sub-View, MUSHRA & Dialog UI Integrity Audit + Deep Automated Gate
+- **Fixed MUSHRA 0–100 Multi-Stimulus Slider Overlap (`vc_eval/gui/tab_blind.py`)**:
+  - Removed tight `aud_stack` height cap in `mushra` mode, fixed `mushra_scroll` height (`196px`), pinned each stimulus row (`34px`, play button `104×28`, score badge `38×28`), and cleanly detached old widgets on re-render so sliders and the `Save & Next` footer never collide or squish buttons.
+- **Fixed CompareTab `Engine Breakdown` Matrix Squeeze & `None dBFS` Guard (`vc_eval/gui/tab_compare.py`)**:
+  - Wrapped `Engine Breakdown` (`tab_det`) in a smooth `QScrollArea`, compacted the Top-2 A/B diff table (`170px`), and set `tbl_eng.setMinimumHeight(280)` so the 18-engine matrix is spacious and scrollable at `1280×720`.
+  - Guarded missing DSP duration/RMS/noise fields in `Diagnostics` so `None dBFS` never appears in rendered HTML.
+- **Global Polish & Consistency (`vc_eval/gui/styles.py`, `tab_batch.py`, `gui_app.py`, `i18n.py`)**:
+  - Extended `ModernComboBoxFilter` to also prevent unfocused `QSlider`s from hijacking parent `QScrollArea` wheel scrolling.
+  - Added CJK-safe Matplotlib font configuration to `BatchTab` Pareto charts, aligned Grade & Veto tables to 100% width inside `ScoringRulesAndWeightsDialog`, and updated all remaining `"15 engines"` UI copy to `"18 engines"` across `en / zh / ja / ko`.
+- **Deep Full-App Automated UI Integrity Gate (`tests/test_core.py`)**:
+  - Added `test_v0380_deep_subtabs_mushra_wizard_dialogs_ui_integrity` inspecting every Compare sub-tab (populated), Blind MUSHRA with 6 sliders, all 4 Wizard steps, EnginePickerDialog, and all 3 Rules Dialog tabs across `zh / en / ja / ko` for zero collapsed/bloated labels, zero squished buttons (`h < 18`), zero crushed tables (`h < 85`), and zero MUSHRA slider/footer overlap.
+
+---
+
 ## [v0.37.0] - 2026-12-09
 
 ### Full-App Vertical Layout & Scroll Fix + Permanent 6-Tab Anti-Collapse Regression Gate

@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.37.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.37.0")
+        # 1. Version 0.38.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.38.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.37.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.37.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.38.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.38.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -4287,6 +4287,132 @@ class TestVCEvalCore(unittest.TestCase):
                 QApplication.sendEvent(cmb, we)
                 app.processEvents()
                 self.assertEqual(cmb.currentIndex(), before_idx, f"Closed QComboBox hijacked wheel event on {lang}")
+
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0380_deep_subtabs_mushra_wizard_dialogs_ui_integrity(self) -> None:
+        """v0.38.0: Deep full-app UI integrity gate across all Compare sub-tabs, 6-slider MUSHRA, 4 Wizard steps & both dialogs."""
+        import copy
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget
+        import gui_app as gui_mod
+        from vc_eval.gui.styles import apply_app_theme
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app)
+        prev_ui = get_ui_language()
+
+        def _assert_clean_view(root_w, tag: str) -> None:
+            for lb in root_w.findChildren(QLabel):
+                if lb.isVisible() and lb.text().strip():
+                    txt = lb.text().strip()
+                    if len(txt) <= 1 and lb.width() <= 16:
+                        continue  # single-glyph brand dot in TopBar
+                    self.assertFalse(
+                        lb.width() < 24 and lb.height() > 44,
+                        f"Collapsed label in {tag}: {txt[:30]!r} ({lb.width()}x{lb.height()})",
+                    )
+                    self.assertLessEqual(
+                        lb.height(),
+                        155,
+                        f"Bloated label in {tag}: {txt[:30]!r} ({lb.width()}x{lb.height()})",
+                    )
+            for btn in root_w.findChildren(QPushButton):
+                if btn.isVisible() and btn.text().strip():
+                    self.assertGreaterEqual(
+                        btn.height(),
+                        20,
+                        f"Squished button in {tag}: {btn.text()[:24]!r} (h={btn.height()})",
+                    )
+            for tb in root_w.findChildren(QTableWidget):
+                if tb.isVisible():
+                    self.assertGreaterEqual(
+                        tb.height(),
+                        95,
+                        f"Crushed table in {tag}: {tb.width()}x{tb.height()}",
+                    )
+
+        try:
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                # 1. CompareTab all 6 sub-tabs with populated samples (including Engine Breakdown >= 240px & no "None dBFS")
+                ct = win.tab_compare
+                r1 = _make_sample("ModelA", 4.15, 0.04)
+                r2 = _make_sample("ModelB", 3.65, 0.09)
+                ct._on_finished([r1, r2], save_history=False)
+                for st_i in range(ct.res_tabs.count()):
+                    ct.res_tabs.setCurrentIndex(st_i)
+                    app.processEvents()
+                    _assert_clean_view(win, f"{lang}/Compare/sub{st_i}")
+                ct.res_tabs.setCurrentIndex(1)
+                app.processEvents()
+                self.assertGreaterEqual(ct.tbl_eng.height(), 240, f"Engine breakdown table too short on {lang}")
+                self.assertNotIn("None dBFS", ct.txt_diag.toPlainText())
+
+                # 2. BlindCalibrationTab MUSHRA mode with 6 stimuli: zero button squish & zero overlap with Save footer
+                win._switch_page(2)
+                win.tab_blind.mushra_trials = [{
+                    "trial_id": "T1",
+                    "rated": False,
+                    "reference_path": "",
+                    "stimuli": [
+                        {"id": f"s{i}", "blind_label": f"S{i+1}", "system": f"Sys{i}", "path": "", "is_anchor": i == 5, "is_reference": i == 0}
+                        for i in range(6)
+                    ],
+                    "scores": {f"s{i}": 50.0 + i * 5 for i in range(6)},
+                }]
+                win.tab_blind.cur_idx = 0
+                win.tab_blind.set_eval_mode("mushra")
+                win.tab_blind._render_current_mushra_sliders()
+                app.processEvents()
+                _assert_clean_view(win, f"{lang}/Blind/MUSHRA")
+                # Assert mushra_scroll bottom sits strictly ABOVE btn_mushra_save_next top (zero overlap!)
+                sc_bot = win.tab_blind.mushra_scroll.mapToGlobal(QPoint(0, win.tab_blind.mushra_scroll.height())).y()
+                btn_top = win.tab_blind.btn_mushra_save_next.mapToGlobal(QPoint(0, 0)).y()
+                self.assertLessEqual(
+                    sc_bot,
+                    btn_top + 2,
+                    f"MUSHRA scroll overlaps Save button on {lang}: scroll_bottom={sc_bot} > btn_top={btn_top}",
+                )
+
+                # 3. Wizard all 4 steps
+                win._switch_page(5)
+                for wsi in range(4):
+                    win.tab_wizard._goto_step(wsi)
+                    app.processEvents()
+                    _assert_clean_view(win, f"{lang}/Wizard/step{wsi}")
+
+                # 4. Both Dialogs (EnginePickerDialog & ScoringRulesAndWeightsDialog all 3 tabs)
+                ct.engine_picker_dlg.show()
+                app.processEvents()
+                _assert_clean_view(ct.engine_picker_dlg, f"{lang}/EnginePickerDialog")
+                ct.engine_picker_dlg.hide()
+
+                dlg = gui_mod.ScoringRulesAndWeightsDialog(
+                    parent=win,
+                    cfg=win.cfg,
+                    get_state_fn=win._get_live_weight_state,
+                    on_apply_preset=lambda pk: ct.apply_preset(pk),
+                    on_open_sliders=lambda: None,
+                    on_open_blind=lambda: None,
+                )
+                dlg.show()
+                for dti in range(dlg.tabs.count()):
+                    dlg.tabs.setCurrentIndex(dti)
+                    app.processEvents()
+                    _assert_clean_view(dlg, f"{lang}/RulesDialog/tab{dti}")
+                dlg.close()
 
                 win.player_bar.stop()
                 win.close()

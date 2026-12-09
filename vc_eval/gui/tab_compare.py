@@ -638,19 +638,25 @@ class CompareTab(QWidget):
         ov_root.addLayout(ov_bottom, 4)
         self.res_tabs.addTab(tab_ov, tr("cmp.sub_overview"))
 
-        # --- Sub-tab 2: A/B Matrix & N-Engine Raw Scores ---
+        # --- Sub-tab 2: A/B Matrix & N-Engine Raw Scores (Scrollable on 720p so 18-engine matrix never squishes) ---
+        tab_det_scroll = QScrollArea()
+        tab_det_scroll.setWidgetResizable(True)
+        tab_det_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        tab_det_scroll.setFrameShape(QFrame.NoFrame)
         tab_det = QWidget()
+        tab_det_scroll.setWidget(tab_det)
         det_lay = QVBoxLayout(tab_det)
-        det_lay.setContentsMargins(16, 14, 16, 14)
-        det_lay.setSpacing(10)
+        det_lay.setContentsMargins(16, 12, 16, 12)
+        det_lay.setSpacing(8)
 
         lbl_ab = QLabel(tr("cmp.ab_title"))
         lbl_ab.setObjectName("SectionTitle")
         self.tbl_ab = QTableWidget(0, 5)
         self.tbl_ab.setHorizontalHeaderLabels(tr("cmp.ab_headers").split("|"))
         self.tbl_ab.verticalHeader().setVisible(False)
+        self.tbl_ab.verticalHeader().setDefaultSectionSize(28)
         self.tbl_ab.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.tbl_ab.setMaximumHeight(185)
+        self.tbl_ab.setFixedHeight(184)
 
         self._score_columns = get_score_columns()
         self._eng_matrix_vertical = True
@@ -695,13 +701,14 @@ class CompareTab(QWidget):
         self.tbl_eng.verticalHeader().setVisible(False)
         self.tbl_eng.verticalHeader().setDefaultSectionSize(32)
         self.tbl_eng.setAlternatingRowColors(True)
+        self.tbl_eng.setMinimumHeight(280)
 
         det_lay.addLayout(eng_hdr_row)
         det_lay.addLayout(eng_flt_row)
         det_lay.addWidget(lbl_ab)
         det_lay.addWidget(self.tbl_ab)
         det_lay.addWidget(self.tbl_eng, 1)
-        self.res_tabs.addTab(tab_det, tr("cmp.sub_engines"))
+        self.res_tabs.addTab(tab_det_scroll, tr("cmp.sub_engines"))
 
         # --- Sub-tab 3: R&D Timeline Curves ---
         self.timeline_widget = TimelineChartWidget()
@@ -1417,9 +1424,9 @@ class CompareTab(QWidget):
             m = r.raw_metrics
             dsp = r.dsp
             meta_items = [
-                tr("diag.meta_dur", v=dsp.get("duration_sec")),
-                tr("diag.meta_rms", v=dsp.get("active_rms_db", dsp.get("rms_db"))),
-                tr("diag.meta_noise", v=dsp.get("noise_floor_db")),
+                tr("diag.meta_dur", v=_fmt(dsp.get("duration_sec"), 1)),
+                tr("diag.meta_rms", v=_fmt(dsp.get("active_rms_db", dsp.get("rms_db")), 1)),
+                tr("diag.meta_noise", v=_fmt(dsp.get("noise_floor_db"), 1)),
             ]
             if dsp.get("effective_bw98_hz"):
                 meta_items.append(tr("diag.meta_bw", v=int(dsp["effective_bw98_hz"])))

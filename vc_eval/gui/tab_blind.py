@@ -323,9 +323,9 @@ class BlindCalibrationTab(QWidget):
 
         self.mushra_scroll = QScrollArea()
         self.mushra_scroll.setWidgetResizable(True)
+        self.mushra_scroll.setFrameShape(QFrame.NoFrame)
         self.mushra_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.mushra_scroll.setMinimumHeight(130)
-        self.mushra_scroll.setMaximumHeight(210)
+        self.mushra_scroll.setFixedHeight(196)
         self.mushra_rows_host = QWidget()
         self.mushra_rows_lay = QVBoxLayout(self.mushra_rows_host)
         self.mushra_rows_lay.setContentsMargins(4, 4, 4, 4)
@@ -348,7 +348,7 @@ class BlindCalibrationTab(QWidget):
         self.aud_stack.addWidget(mu_page)
 
         al.addWidget(self.aud_stack)
-        self.aud_stack.setMaximumHeight(96)
+        self.aud_stack.setMaximumHeight(104)
         lay.addWidget(aud)
 
         # Reveal & Calibrate Action Row
@@ -421,7 +421,7 @@ class BlindCalibrationTab(QWidget):
         self.btn_mode_ab.setChecked(m == "ab")
         self.btn_mode_mushra.setChecked(m == "mushra")
         self.aud_stack.setCurrentIndex(1 if m == "mushra" else 0)
-        self.aud_stack.setMaximumHeight(245 if m == "mushra" else 96)
+        self.aud_stack.setMaximumHeight(16777215 if m == "mushra" else 104)
         if m == "mushra" and self.mushra_trials:
             self._goto(min(self.cur_idx, len(self.mushra_trials) - 1))
         elif m == "ab" and self.trials:
@@ -482,8 +482,11 @@ class BlindCalibrationTab(QWidget):
     def _render_current_mushra_sliders(self) -> None:
         while self.mushra_rows_lay.count():
             ch = self.mushra_rows_lay.takeAt(0)
-            if ch.widget() is not None:
-                ch.widget().deleteLater()
+            w = ch.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
         self._mushra_sliders.clear()
         if not self.mushra_trials or not (0 <= self.cur_idx < len(self.mushra_trials)):
             self.btn_mushra_ref.setVisible(False)
@@ -494,6 +497,8 @@ class BlindCalibrationTab(QWidget):
         scores = mt.setdefault("scores", {})
         for idx_s, st in enumerate(mt.get("stimuli") or [], start=1):
             row_w = QWidget()
+            row_w.setFixedHeight(34)
+            row_w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             rl = QHBoxLayout(row_w)
             rl.setContentsMargins(2, 2, 2, 2)
             rl.setSpacing(8)
@@ -501,14 +506,14 @@ class BlindCalibrationTab(QWidget):
             lbl_tag = st.get("blind_label") or f"S{idx_s}"
             btn_p = QPushButton(f"▶ [{idx_s}] {lbl_tag}")
             btn_p.setObjectName("TonalBtn")
-            btn_p.setFixedWidth(98)
+            btn_p.setFixedSize(104, 28)
             btn_p.clicked.connect(lambda _=False, p=st["path"], n=lbl_tag: self.play_requested.emit(p, n))
             sl = QSlider(Qt.Horizontal)
             sl.setRange(0, 100)
             init_v = int(round(float(scores.get(sid, 50.0))))
             sl.setValue(init_v)
             val_lbl = QLabel(f"{init_v}")
-            val_lbl.setFixedWidth(36)
+            val_lbl.setFixedSize(38, 28)
             val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             val_lbl.setStyleSheet("font-weight: 700; color: #1A73E8;")
 
