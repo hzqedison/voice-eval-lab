@@ -1,5 +1,13 @@
 # Voice Eval Lab — Repository Engineering & Release Guide
 
+## 0. Mandatory Git Sync & Smart Merge Workflow (Before Every New Iteration!)
+- **Before starting any new version iteration (and immediately after completing an iteration)**:
+  1. Run `git fetch --all --prune` and check `git status -sb` + `git log HEAD..origin/main --oneline` (and any active feature/PR branches if present).
+  2. **If remote `origin/main` has new commits ahead of local `HEAD`**:
+     - Inspect the remote diff (`git log -p HEAD..origin/main`) and analyze whether the upstream changes should be integrated cleanly (`git pull --rebase` or `git merge origin/main`), resolved selectively if conflicting with local WIP, or flagged if unexpected/breaking.
+     - Re-run `unittest` after merging any upstream changes before starting new feature edits.
+  3. **Only begin the next version iteration on top of an up-to-date, cleanly merged workspace.**
+
 ## 1. Versioning Policy
 - Iterative feature releases increment the **minor** digit by default (`0.17.0 -> 0.18.0 -> 0.19.0 ...`).
 - Major digit (`1.0.0`) increments only upon explicit product owner confirmation.
