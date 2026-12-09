@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
+import matplotlib
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -26,9 +28,37 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..history import build_cross_version_diff_md, build_history_trend_series, delete_history_run, list_history, load_history_run
+from ..history import (
+    build_cross_version_diff_md,
+    build_history_trend_series,
+    delete_history_run,
+    list_history,
+    list_history_sample_names,
+    load_history_run,
+)
 from ..i18n import tr
 from .widgets import HoverGuideButton
+
+matplotlib.rcParams["font.sans-serif"] = [
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    "Yu Gothic",
+    "Meiryo",
+    "Malgun Gothic",
+    "SimHei",
+    "DejaVu Sans",
+]
+matplotlib.rcParams["axes.unicode_minus"] = False
+
+
+def _fmt_opt(val: Any) -> str:
+    if val is None:
+        return "-"
+    try:
+        return f"{float(val):.2f}"
+    except Exception:
+        return "-"
 
 
 class HistoryTab(QWidget):
@@ -36,6 +66,12 @@ class HistoryTab(QWidget):
         super().__init__(parent)
         self._entries: List[Dict[str, Any]] = []
         self._current_md: str = ""
+        self._trend_pts: List[Dict[str, Any]] = []
+        self._trend_ax = None
+        self._hover_vline = None
+        self._hover_ring = None
+        self._hover_annot = None
+        self._hover_idx: Optional[int] = None
         self._build_ui()
         self.refresh()
 
@@ -108,17 +144,39 @@ class HistoryTab(QWidget):
         tl = QVBoxLayout(trend_box)
         tl.setContentsMargins(8, 8, 8, 8)
         tl.setSpacing(6)
+
+        flt_row = QHBoxLayout()
+        flt_row.setSpacing(6)
+        self.cmb_trend_sample = QComboBox()
+        self.cmb_trend_sample.setMinimumWidth(140)
+        self.cmb_trend_sample.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.cmb_trend_sample.addItem(tr("hist.trend_all_samples"), "")
+        self.cmb_trend_sample.currentIndexChanged.connect(lambda _i: self._render_trend_chart())
+
         self.inp_trend_filter = QLineEdit()
         self.inp_trend_filter.setPlaceholderText(tr("hist.trend_filter_ph"))
+        self.inp_trend_filter.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.inp_trend_filter.textChanged.connect(lambda _s: self._render_trend_chart())
+
+        flt_row.addWidget(self.cmb_trend_sample, 3)
+        flt_row.addWidget(self.inp_trend_filter, 2)
+        tl.addLayout(flt_row)
+
+        self.lbl_trend_banner = QLabel("")
+        self.lbl_trend_banner.setWordWrap(True)
+        self.lbl_trend_banner.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_trend_banner.setVisible(False)
+        tl.addWidget(self.lbl_trend_banner)
+
         self.lbl_trend_empty = QLabel(tr("hist.trend_empty"))
         self.lbl_trend_empty.setObjectName("SubHint")
         self.lbl_trend_empty.setWordWrap(True)
         self.lbl_trend_empty.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.trend_fig = Figure(figsize=(6.4, 3.6), dpi=100)
+        self.trend_fig = Figure(figsize=(6.4, 3.8), dpi=100)
         self.trend_canvas = FigureCanvasQTAgg(self.trend_fig)
         self.trend_canvas.setMinimumHeight(230)
-        tl.addWidget(self.inp_trend_filter)
+        self.trend_canvas.mpl_connect("motion_notify_event", self._on_trend_hover)
+        self.trend_canvas.mpl_connect("button_press_event", self._on_trend_click)
         tl.addWidget(self.lbl_trend_empty)
         tl.addWidget(self.trend_canvas, 1)
         self.right_tabs.addTab(trend_box, tr("hist.tab_trend"))
@@ -128,6 +186,20 @@ class HistoryTab(QWidget):
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         lay.addWidget(splitter, 1)
+
+    def _populate_sample_combo(self) -> None:
+        if not hasattr(self, "cmb_trend_sample"):
+            return
+        prev_val = str(self.cmb_trend_sample.currentData() or "")
+        samples = list_history_sample_names(self._entries)
+        self.cmb_trend_sample.blockSignals(True)
+        self.cmb_trend_sample.clear()
+        self.cmb_trend_sample.addItem(tr("hist.trend_all_samples"), "")
+        for s_name, cnt in samples:
+            self.cmb_trend_sample.addItem(tr("hist.trend_sample_item", name=s_name, n=cnt), s_name)
+        idx = self.cmb_trend_sample.findData(prev_val)
+        self.cmb_trend_sample.setCurrentIndex(idx if idx >= 0 else 0)
+        self.cmb_trend_sample.blockSignals(False)
 
     def refresh(self) -> None:
         self._entries = list_history()
@@ -149,27 +221,79 @@ class HistoryTab(QWidget):
                 if c in (1, 3, 4):
                     it.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(i, c, it)
+        self._populate_sample_combo()
         self._render_trend_chart()
 
     def _render_trend_chart(self) -> None:
         if not hasattr(self, "trend_fig"):
             return
         self.trend_fig.clear()
+        self._trend_ax = None
+        self._hover_vline = None
+        self._hover_ring = None
+        self._hover_annot = None
+        self._hover_idx = None
+
         ax = self.trend_fig.add_subplot(111)
+        sel_sample = str(self.cmb_trend_sample.currentData() or "") if hasattr(self, "cmb_trend_sample") else ""
         flt = self.inp_trend_filter.text() if hasattr(self, "inp_trend_filter") else ""
-        pts = build_history_trend_series(self._entries, limit=25, name_filter=flt)
+        pts = build_history_trend_series(self._entries, limit=25, name_filter=flt, sample_name=sel_sample)
+        self._trend_pts = pts
+
         if len(pts) < 2:
+            self.lbl_trend_banner.setVisible(False)
             self.lbl_trend_empty.setVisible(True)
             self.trend_canvas.draw_idle()
             return
+
         self.lbl_trend_empty.setVisible(False)
+        distinct_names = {str(p.get("sample_name") or p.get("best_name") or "-") for p in pts}
+        if sel_sample:
+            self.lbl_trend_banner.setText(tr("hist.trend_single_info", name=sel_sample, n=len(pts)))
+            self.lbl_trend_banner.setStyleSheet(
+                "background:#E8F0FE;color:#1967D2;border:1px solid #D2E3FC;"
+                "border-radius:7px;padding:4px 9px;font-size:11.5px;"
+            )
+            self.lbl_trend_banner.setVisible(True)
+        elif len(distinct_names) > 1:
+            self.lbl_trend_banner.setText(tr("hist.trend_mixed_warn", n=len(distinct_names)))
+            self.lbl_trend_banner.setStyleSheet(
+                "background:#FEF7E0;color:#B06000;border:1px solid #FDE293;"
+                "border-radius:7px;padding:4px 9px;font-size:11.5px;"
+            )
+            self.lbl_trend_banner.setVisible(True)
+        else:
+            only_name = next(iter(distinct_names))
+            self.lbl_trend_banner.setText(tr("hist.trend_single_info", name=only_name, n=len(pts)))
+            self.lbl_trend_banner.setStyleSheet(
+                "background:#E6F4EA;color:#137333;border:1px solid #CEEAD6;"
+                "border-radius:7px;padding:4px 9px;font-size:11.5px;"
+            )
+            self.lbl_trend_banner.setVisible(True)
+
         xs = list(range(len(pts)))
-        ax.plot(xs, [p["total_score"] for p in pts], marker="o", linewidth=2.2, color="#1A73E8", label="Total")
-        for dim, col_hex, lbl in (
-            ("naturalness", "#0F9D58", "Nat"),
-            ("acoustic", "#F4B400", "Aco"),
-            ("intelligibility", "#9334E6", "Intg"),
-            ("stability", "#EA4335", "Stab"),
+        totals = [float(p["total_score"]) for p in pts]
+
+        # Subtle vertical markers where evaluation config (engine count or weights) changed
+        for x_i, p in enumerate(pts):
+            if p.get("config_changed"):
+                ax.axvline(x_i - 0.5, color="#F4B400", linestyle=":", linewidth=1.2, alpha=0.65)
+
+        ax.plot(
+            xs,
+            totals,
+            marker="o",
+            markersize=5.5,
+            linewidth=2.3,
+            color="#1A73E8",
+            label=tr("hist.trend_leg_total"),
+            zorder=4,
+        )
+        for dim, col_hex, leg_key in (
+            ("naturalness", "#0F9D58", "hist.trend_leg_nat"),
+            ("acoustic", "#F4B400", "hist.trend_leg_aco"),
+            ("intelligibility", "#9334E6", "hist.trend_leg_intg"),
+            ("stability", "#EA4335", "hist.trend_leg_stab"),
         ):
             vals = [p.get(dim) for p in pts]
             if any(v is not None for v in vals):
@@ -178,19 +302,153 @@ class HistoryTab(QWidget):
                     [float(v) for v in vals if v is not None],
                     linestyle="--",
                     marker=".",
+                    markersize=4.5,
                     alpha=0.82,
                     color=col_hex,
-                    label=lbl,
+                    label=tr(leg_key),
+                    zorder=3,
                 )
-        ax.set_xticks(xs)
-        ax.set_xticklabels([p["run_id"].replace("run_", "")[-6:] for p in pts], rotation=28, fontsize=8)
-        ax.set_ylim(1.0, 5.05)
-        ax.set_ylabel("Score (1-5)")
-        ax.set_title("Cross-Version Evaluation Trend")
+
+        # Clean MM-DD HH:MM X-axis ticks (auto-thin labels slightly if very dense)
+        step = 1 if len(pts) <= 10 else (2 if len(pts) <= 18 else 3)
+        tick_pos = [i for i in xs if i % step == 0 or i == xs[-1]]
+        if len(tick_pos) >= 2 and (tick_pos[-1] - tick_pos[-2]) == 1 and step > 1:
+            tick_pos.pop(-2)
+        ax.set_xticks(tick_pos)
+        ax.set_xticklabels([pts[i].get("short_time") or pts[i]["run_id"][-6:] for i in tick_pos], rotation=26, ha="right", fontsize=8)
+        ax.set_xlim(-0.4, max(1.0, len(pts) - 0.6))
+        ax.set_ylim(1.0, 5.08)
+        ax.set_ylabel(tr("hist.trend_ylabel"), fontsize=9)
+        chart_title = (
+            tr("hist.trend_title_sample", name=sel_sample)
+            if sel_sample
+            else tr("hist.trend_title_all")
+        )
+        ax.set_title(chart_title, fontsize=10.5, fontweight="bold", color="#202124")
         ax.grid(True, linestyle=":", alpha=0.45)
-        ax.legend(loc="lower right", fontsize=8, ncol=3)
+        ax.legend(loc="lower right", fontsize=8, ncol=3, framealpha=0.92)
+
+        # Interactive hover artists (hidden until mouse enters chart)
+        self._trend_ax = ax
+        self._hover_vline = ax.axvline(0, color="#1A73E8", linestyle="--", linewidth=1.0, alpha=0.45, visible=False, zorder=5)
+        (self._hover_ring,) = ax.plot(
+            [0],
+            [3.0],
+            marker="o",
+            markersize=10.5,
+            markerfacecolor="none",
+            markeredgecolor="#1A73E8",
+            markeredgewidth=2.0,
+            visible=False,
+            zorder=6,
+        )
+        self._hover_annot = ax.annotate(
+            "",
+            xy=(0, 3.0),
+            xytext=(12, 12),
+            textcoords="offset points",
+            fontsize=8.2,
+            color="#202124",
+            bbox=dict(boxstyle="round,pad=0.5", fc="#FFFFFF", ec="#1A73E8", lw=1.1, alpha=0.96),
+            visible=False,
+            zorder=10,
+        )
+
         self.trend_fig.tight_layout()
         self.trend_canvas.draw_idle()
+
+    def _format_hover_text(self, pt: Dict[str, Any]) -> str:
+        ts_full = str(pt.get("timestamp") or pt.get("short_time") or pt.get("run_id") or "").replace("T", " ")
+        s_name = str(pt.get("sample_name") or pt.get("best_name") or "-")
+        line1 = f"{ts_full}  ·  {s_name}"
+        line2 = tr(
+            "hist.trend_tip_score",
+            score=float(pt.get("total_score") or 0.0),
+            grade=str(pt.get("grade") or "-"),
+            rank=int(pt.get("rank") or 1),
+            cnt=int(pt.get("sample_count") or 1),
+        )
+        line3 = tr(
+            "hist.trend_tip_dims",
+            nat=_fmt_opt(pt.get("naturalness")),
+            aco=_fmt_opt(pt.get("acoustic")),
+            intg=_fmt_opt(pt.get("intelligibility")),
+            stab=_fmt_opt(pt.get("stability")),
+        )
+        eng_n = int(pt.get("engine_count") or 0)
+        w_str = str(pt.get("weights_str") or "-")
+        meta = tr("hist.trend_tip_meta", eng=eng_n if eng_n > 0 else "-", w=w_str)
+        if pt.get("config_changed"):
+            meta += f" · [{tr('hist.trend_tip_cfg_chg')}]"
+        return f"{line1}\n{line2}\n{line3}\n{meta}"
+
+    def _show_hover_for_index(self, idx: int) -> None:
+        if (
+            self._trend_ax is None
+            or self._hover_annot is None
+            or not (0 <= idx < len(self._trend_pts))
+        ):
+            return
+        pt = self._trend_pts[idx]
+        y_val = float(pt.get("total_score") or 0.0)
+        self._hover_idx = idx
+        self._hover_vline.set_xdata([idx, idx])
+        self._hover_vline.set_visible(True)
+        self._hover_ring.set_data([idx], [y_val])
+        self._hover_ring.set_visible(True)
+
+        self._hover_annot.xy = (idx, y_val)
+        self._hover_annot.set_text(self._format_hover_text(pt))
+        # Smart quadrant placement so tooltip never clips outside axes bounds
+        n_pts = max(1, len(self._trend_pts))
+        x_off = -12 if idx > n_pts * 0.55 else 12
+        ha = "right" if x_off < 0 else "left"
+        y_off = -14 if y_val > 3.7 else 14
+        va = "top" if y_off < 0 else "bottom"
+        self._hover_annot.set_position((x_off, y_off))
+        self._hover_annot.set_ha(ha)
+        self._hover_annot.set_va(va)
+        self._hover_annot.set_visible(True)
+        self.trend_canvas.draw_idle()
+
+    def _hide_hover(self) -> None:
+        if self._hover_idx is None:
+            return
+        self._hover_idx = None
+        if self._hover_vline is not None:
+            self._hover_vline.set_visible(False)
+        if self._hover_ring is not None:
+            self._hover_ring.set_visible(False)
+        if self._hover_annot is not None:
+            self._hover_annot.set_visible(False)
+        self.trend_canvas.draw_idle()
+
+    def _on_trend_hover(self, event) -> None:
+        if event.inaxes is not self._trend_ax or event.xdata is None or not self._trend_pts:
+            self._hide_hover()
+            return
+        idx = int(round(float(event.xdata)))
+        if 0 <= idx < len(self._trend_pts) and abs(float(event.xdata) - idx) <= 0.45:
+            if idx != self._hover_idx:
+                self._show_hover_for_index(idx)
+        else:
+            self._hide_hover()
+
+    def _on_trend_click(self, event) -> None:
+        if event.inaxes is not self._trend_ax or event.xdata is None or not self._trend_pts:
+            return
+        idx = int(round(float(event.xdata)))
+        if not (0 <= idx < len(self._trend_pts)):
+            return
+        rid = str(self._trend_pts[idx].get("run_id") or "")
+        if not rid:
+            return
+        for row in range(self.table.rowCount()):
+            it = self.table.item(row, 0)
+            if it is not None and str(it.data(Qt.UserRole) or "") == rid:
+                self.table.selectRow(row)
+                self.table.scrollToItem(it)
+                break
 
     def _selected_run_ids(self) -> List[str]:
         rows = sorted({idx.row() for idx in self.table.selectedIndexes()})

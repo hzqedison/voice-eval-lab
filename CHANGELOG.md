@@ -8,6 +8,18 @@
 
 ---
 
+## [v0.36.0] - 2026-12-09
+
+### Per-Sample Cross-Version Trend Selector, 4-Language Chart Localization & Interactive Hover Callout
+- **True Per-Sample Historical Tracking (`vc_eval/history.py`)**:
+  - Added `list_history_sample_names()` and upgraded `build_history_trend_series(..., sample_name=...)` to extract any specific voice/product sample across all archived runs (even when it did not rank #1 in a given run), recording exact rank, grade, active engine count, compact weights (`30/30/20/20`), `MM-DD HH:MM` timestamps, and `config_changed` provenance markers.
+- **Upgraded History Multi-Version Trend UI (`vc_eval/gui/tab_history.py`, `vc_eval/i18n.py`)**:
+  - Added 1-click **Sample Selector Dropdown** (`cmb_trend_sample`) with occurrence counts alongside keyword filtering, plus an automatic mixed-sample warning pill whenever multiple distinct voices are plotted together.
+  - Localized chart titles, axis labels, legends, and tooltips across all 4 UI languages (`en`/`zh`/`ja`/`ko`) with CJK-safe Matplotlib font families and clear `MM-DD HH:MM` X-axis ticks.
+  - Added interactive hover crosshair + auto-positioned detail callout card (showing full timestamp, sample name, total/grade/rank, 4-dimension scores, engine count, weights, and config-change alerts) plus click-to-select sync with the left History table.
+
+---
+
 ## [v0.35.0] - 2026-12-09
 
 ### AI Aurora Acoustic-Wave Startup Splash & Anti-Anxiety Live Evaluation Console

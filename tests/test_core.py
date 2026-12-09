@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.35.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.35.0")
+        # 1. Version 0.36.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.36.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.35.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.35.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.36.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.36.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -4073,6 +4073,125 @@ class TestVCEvalCore(unittest.TestCase):
                 win.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0360_history_trend_sample_selector_i18n_and_hover(self) -> None:
+        """v0.36.0: Per-sample trend selector, MM-DD HH:MM ticks, 4-lang localization, config-change markers & hover callout."""
+        import copy
+        from unittest import mock
+        from PySide6.QtWidgets import QApplication
+        from vc_eval.gui.tab_history import HistoryTab
+        from vc_eval.history import build_history_trend_series, list_history_sample_names
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        fake_runs = {
+            "run_20261208_100000": {
+                "generated_at": "2026-12-08T10:00:00",
+                "language": "zh",
+                "weights": {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20},
+                "samples": [
+                    {
+                        "name": "ModelA",
+                        "is_source": False,
+                        "total_score": 4.10,
+                        "grade": "A",
+                        "group_scores": {"naturalness": 3.9, "acoustic": 4.2, "intelligibility": 4.1, "stability": 4.2},
+                        "dsp_and_spectral": {"eval_stage_timings_sec": {"utmos": 1.0, "nisqa": 0.2, "asr": 0.5}},
+                    },
+                    {
+                        "name": "ModelB",
+                        "is_source": False,
+                        "total_score": 3.60,
+                        "grade": "B",
+                        "group_scores": {"naturalness": 3.4, "acoustic": 3.7, "intelligibility": 3.6, "stability": 3.8},
+                        "dsp_and_spectral": {"eval_stage_timings_sec": {"utmos": 1.0, "nisqa": 0.2, "asr": 0.5}},
+                    },
+                ],
+            },
+            "run_20261209_013000": {
+                "generated_at": "2026-12-09T01:30:00",
+                "language": "zh",
+                "weights": {"naturalness": 0.25, "acoustic": 0.30, "intelligibility": 0.25, "stability": 0.20},
+                "samples": [
+                    {
+                        "name": "ModelC",
+                        "is_source": False,
+                        "total_score": 4.25,
+                        "grade": "A",
+                        "group_scores": {"naturalness": 4.1, "acoustic": 4.3, "intelligibility": 4.2, "stability": 4.4},
+                        "dsp_and_spectral": {"eval_stage_timings_sec": {"utmos": 1.0, "nisqa": 0.2, "asr": 0.5, "distillmos": 0.2}},
+                    },
+                    {
+                        "name": "ModelB",
+                        "is_source": False,
+                        "total_score": 3.88,
+                        "grade": "A",
+                        "group_scores": {"naturalness": 3.7, "acoustic": 3.9, "intelligibility": 3.9, "stability": 4.0},
+                        "dsp_and_spectral": {"eval_stage_timings_sec": {"utmos": 1.0, "nisqa": 0.2, "asr": 0.5, "distillmos": 0.2}},
+                    },
+                ],
+            },
+        }
+        fake_entries = [
+            {"run_id": "run_20261209_013000", "timestamp": "2026-12-09T01:30:00", "mode": "vc_vs_vc", "best_name": "ModelC", "best_grade": "A", "best_score": 4.25, "sample_count": 2, "label": "Run 2"},
+            {"run_id": "run_20261208_100000", "timestamp": "2026-12-08T10:00:00", "mode": "vc_vs_vc", "best_name": "ModelA", "best_grade": "A", "best_score": 4.10, "sample_count": 2, "label": "Run 1"},
+        ]
+
+        with mock.patch("vc_eval.history.load_history_run", side_effect=lambda rid: fake_runs.get(rid)), \
+             mock.patch("vc_eval.gui.tab_history.list_history", return_value=fake_entries), \
+             mock.patch("vc_eval.gui.tab_history.load_history_run", side_effect=lambda rid: fake_runs.get(rid)):
+            # 1. Sample discovery & exact non-#1 sample tracking + config-change detection
+            names = list_history_sample_names(fake_entries)
+            self.assertEqual(names[0], ("ModelB", 2))
+
+            pts_b = build_history_trend_series(fake_entries, sample_name="ModelB")
+            self.assertEqual(len(pts_b), 2)
+            self.assertEqual([p["total_score"] for p in pts_b], [3.6, 3.88])
+            self.assertEqual([p["rank"] for p in pts_b], [2, 2])
+            self.assertEqual([p["short_time"] for p in pts_b], ["12-08 10:00", "12-09 01:30"])
+            self.assertEqual([p["engine_count"] for p in pts_b], [3, 4])
+            self.assertEqual([p["weights_str"] for p in pts_b], ["30/30/20/20", "25/30/25/20"])
+            self.assertFalse(pts_b[0]["config_changed"])
+            self.assertTrue(pts_b[1]["config_changed"])
+
+            # 2. HistoryTab UI across all 4 languages: mixed warning -> single sample -> hover callout -> zero overflow
+            app = QApplication.instance() or QApplication([])
+            prev_ui = get_ui_language()
+            try:
+                for lang in ("zh", "en", "ja", "ko"):
+                    set_ui_language(lang)
+                    tab = HistoryTab()
+                    tab.resize(1240, 680)
+                    tab.right_tabs.setCurrentIndex(1)
+                    tab.show()
+                    app.processEvents()
+
+                    # Mixed-sample warning shown when All Runs plots ModelA + ModelC
+                    self.assertTrue(tab.lbl_trend_banner.isVisible())
+                    self.assertIn("2", tab.lbl_trend_banner.text())
+
+                    # Select ModelB from dropdown -> exact single-sample tracking
+                    idx_b = tab.cmb_trend_sample.findData("ModelB")
+                    self.assertGreater(idx_b, 0)
+                    tab.cmb_trend_sample.setCurrentIndex(idx_b)
+                    app.processEvents()
+                    self.assertEqual(len(tab._trend_pts), 2)
+                    self.assertIn("ModelB", tab._trend_ax.get_title())
+                    self.assertIn("ModelB", tab.lbl_trend_banner.text())
+
+                    # Trigger hover callout on index 1 -> shows score, engines, weights & config change
+                    tab._show_hover_for_index(1)
+                    self.assertTrue(tab._hover_annot.get_visible())
+                    tip_txt = tab._hover_annot.get_text()
+                    self.assertIn("ModelB", tip_txt)
+                    self.assertIn("3.880", tip_txt)
+                    self.assertIn("25/30/25/20", tip_txt)
+                    tab._hide_hover()
+                    self.assertFalse(tab._hover_annot.get_visible())
+
+                    self.assertLessEqual(tab.minimumSizeHint().width(), 1250)
+                    tab.close()
+            finally:
+                set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

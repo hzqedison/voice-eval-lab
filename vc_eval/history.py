@@ -151,45 +151,175 @@ def build_cross_version_diff_md(old_run: Dict[str, Any], new_run: Dict[str, Any]
     return "\n".join(lines)
 
 
+def _format_short_timestamp(ts: str, run_id: str) -> str:
+    raw = (ts or "").strip()
+    if len(raw) >= 16 and "-" in raw:
+        # ISO "2026-12-09T01:34:45" -> "12-09 01:34"
+        return f"{raw[5:10]} {raw[11:16]}"
+    clean = (run_id or "").replace("run_", "")
+    if len(clean) >= 15 and "_" in clean:
+        # "20261209_013445" -> "12-09 01:34"
+        return f"{clean[4:6]}-{clean[6:8]} {clean[9:11]}:{clean[11:13]}"
+    return clean[-6:] or "-"
+
+
+def _format_weights_compact(weights: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(weights, dict) or not weights:
+        return "-"
+    vals = [
+        int(round(float(weights.get(k, 0.0) or 0.0) * 100.0))
+        for k in ("naturalness", "acoustic", "intelligibility", "stability")
+    ]
+    if sum(vals) <= 0:
+        return "-"
+    return "/".join(str(v) for v in vals)
+
+
+def _count_run_engines(sample: Dict[str, Any]) -> int:
+    dsp = sample.get("dsp_and_spectral") or {}
+    timings = dsp.get("eval_stage_timings_sec")
+    if isinstance(timings, dict) and timings:
+        return len(timings)
+    per_eng = sample.get("per_engine_normalized_scores")
+    if isinstance(per_eng, dict) and per_eng:
+        return len(per_eng)
+    return 0
+
+
+def list_history_sample_names(entries: Optional[List[Dict[str, Any]]] = None) -> List[tuple[str, int]]:
+    """Return unique non-source sample names across archived runs sorted by occurrence count descending."""
+    rows = entries if entries is not None else list_history()
+    counts: Dict[str, int] = {}
+    for e in rows:
+        run_id = str(e.get("run_id") or "")
+        run_obj = load_history_run(run_id) if run_id else None
+        seen_in_run: set[str] = set()
+        if run_obj:
+            for s in run_obj.get("samples", []):
+                if s.get("is_source"):
+                    continue
+                nm = str(s.get("name") or "").strip()
+                if nm and nm not in seen_in_run:
+                    counts[nm] = counts.get(nm, 0) + 1
+                    seen_in_run.add(nm)
+        else:
+            bn = str(e.get("best_name") or "").strip()
+            if bn and bn != "-":
+                counts[bn] = counts.get(bn, 0) + 1
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))
+
+
 def build_history_trend_series(
     entries: Optional[List[Dict[str, Any]]] = None,
     limit: int = 30,
     name_filter: str = "",
+    sample_name: str = "",
 ) -> List[Dict[str, Any]]:
-    """Build chronological multi-version score series (`total` + 4 groups) from archived runs."""
+    """Build chronological multi-version score series (`total` + 4 groups) from archived runs.
+
+    When `sample_name` is specified, tracks that exact sample across all runs (even when it did not
+    rank #1 in a given run). Otherwise plots the highest-scoring matching VC sample per run.
+    """
     rows = entries if entries is not None else list_history()
     flt = (name_filter or "").strip().lower()
+    exact_sample = (sample_name or "").strip()
     series: List[Dict[str, Any]] = []
     # list_history() stores newest first; reverse for chronological trend
     for e in reversed(rows):
-        if flt:
-            hay = f"{e.get('label', '')} {e.get('best_name', '')}".lower()
-            if flt not in hay:
-                continue
         run_id = str(e.get("run_id") or "")
         run_obj = load_history_run(run_id) if run_id else None
         dims: Dict[str, Optional[float]] = {"naturalness": None, "acoustic": None, "intelligibility": None, "stability": None}
         lang = "-"
+        picked_name = str(e.get("best_name") or "-")
+        picked_score = round(float(e.get("best_score") or 0.0), 4)
+        picked_grade = str(e.get("best_grade") or "-")
+        picked_rank = 1
+        total_vcs = int(e.get("sample_count") or 1)
+        engine_count = 0
+        weights_str = "-"
+
         if run_obj:
             lang = str(run_obj.get("language") or "-")
+            weights_str = _format_weights_compact(run_obj.get("weights"))
             vcs = [s for s in run_obj.get("samples", []) if not s.get("is_source")]
-            if vcs:
-                best = max(vcs, key=lambda x: float(x.get("total_score") or 0.0))
-                gs = best.get("group_scores") or {}
+            vcs_sorted = sorted(vcs, key=lambda x: float(x.get("total_score") or 0.0), reverse=True)
+            total_vcs = len(vcs_sorted)
+            chosen: Optional[Dict[str, Any]] = None
+
+            if exact_sample:
+                for idx_r, s in enumerate(vcs_sorted, start=1):
+                    if str(s.get("name") or "").strip() == exact_sample:
+                        chosen = s
+                        picked_rank = idx_r
+                        break
+                if chosen is None:
+                    continue
+                if flt:
+                    hay = f"{e.get('label', '')} {exact_sample}".lower()
+                    if flt not in hay:
+                        continue
+            elif flt:
+                for idx_r, s in enumerate(vcs_sorted, start=1):
+                    if flt in str(s.get("name") or "").lower():
+                        chosen = s
+                        picked_rank = idx_r
+                        break
+                if chosen is None:
+                    hay = f"{e.get('label', '')} {e.get('best_name', '')}".lower()
+                    if flt not in hay:
+                        continue
+                    chosen = vcs_sorted[0] if vcs_sorted else None
+                    picked_rank = 1
+            else:
+                chosen = vcs_sorted[0] if vcs_sorted else None
+                picked_rank = 1
+
+            if chosen is not None:
+                picked_name = str(chosen.get("name") or picked_name)
+                picked_score = round(float(chosen.get("total_score") or 0.0), 4)
+                picked_grade = str(chosen.get("grade") or picked_grade)
+                engine_count = _count_run_engines(chosen)
+                gs = chosen.get("group_scores") or {}
                 for k in dims:
                     if gs.get(k) is not None:
                         dims[k] = round(float(gs[k]), 4)
+        else:
+            if exact_sample and str(e.get("best_name") or "").strip() != exact_sample:
+                continue
+            if flt:
+                hay = f"{e.get('label', '')} {e.get('best_name', '')}".lower()
+                if flt not in hay:
+                    continue
+
+        ts_str = str(e.get("timestamp", ""))
         series.append({
             "run_id": run_id,
-            "timestamp": str(e.get("timestamp", "")),
+            "timestamp": ts_str,
+            "short_time": _format_short_timestamp(ts_str, run_id),
             "label": str(e.get("label") or e.get("best_name") or run_id),
-            "best_name": str(e.get("best_name") or "-"),
-            "total_score": round(float(e.get("best_score") or 0.0), 4),
+            "best_name": picked_name,
+            "sample_name": picked_name,
+            "total_score": picked_score,
+            "grade": picked_grade,
+            "rank": picked_rank,
+            "sample_count": total_vcs,
+            "engine_count": engine_count,
+            "weights_str": weights_str,
             "language": lang,
+            "config_changed": False,
             **dims,
         })
+
     if limit > 0 and len(series) > limit:
         series = series[-limit:]
+
+    prev_sig: Optional[tuple[int, str]] = None
+    for pt in series:
+        cur_sig = (int(pt["engine_count"]), str(pt["weights_str"]))
+        if prev_sig is not None and cur_sig != prev_sig and (cur_sig[0] > 0 or cur_sig[1] != "-"):
+            pt["config_changed"] = True
+        if cur_sig[0] > 0 or cur_sig[1] != "-":
+            prev_sig = cur_sig
     return series
 
 
