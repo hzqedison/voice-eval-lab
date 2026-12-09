@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.36.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.36.0")
+        # 1. Version 0.37.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.37.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.36.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.36.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.37.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.37.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -4192,6 +4192,106 @@ class TestVCEvalCore(unittest.TestCase):
                     tab.close()
             finally:
                 set_ui_language(prev_ui)
+
+    def test_v0370_all_tabs_vertical_scroll_and_no_crushed_widgets(self) -> None:
+        """v0.37.0: Permanent 6-tab x 4-lang gate preventing collapsed wordWrap labels, crushed tables, or wheel-scroll traps."""
+        import copy
+        from PySide6.QtCore import QPoint, QPointF, Qt
+        from PySide6.QtGui import QWheelEvent
+        from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QTableWidget
+        import gui_app as gui_mod
+        from vc_eval.gui.styles import apply_app_theme
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app)
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                for idx, name in [(0, "Compare"), (1, "Batch"), (2, "Blind"), (3, "History"), (4, "Models"), (5, "Wizard")]:
+                    win._switch_page(idx)
+                    app.processEvents()
+                    page = win.stack.widget(idx)
+
+                    # 1. Zero horizontal OR vertical minimumSizeHint overflow at 1280x720
+                    mh = page.minimumSizeHint()
+                    self.assertLessEqual(mh.width(), 1250, f"Width overflow lang={lang} tab={name}: {mh.width()}")
+                    self.assertLessEqual(mh.height(), 600, f"Vertical overflow lang={lang} tab={name}: {mh.height()}")
+
+                    # 2. Zero Ignored+wordWrap collapse bombs (narrow vertical pillars or bloated >140px labels)
+                    for lb in page.findChildren(QLabel):
+                        if lb.isVisible() and lb.text().strip():
+                            self.assertFalse(
+                                lb.width() < 24 and lb.height() > 48,
+                                f"Collapsed wordWrap label bomb on lang={lang} tab={name}: {lb.text()[:40]!r} ({lb.width()}x{lb.height()})",
+                            )
+                            self.assertLessEqual(
+                                lb.height(),
+                                140,
+                                f"Vertically bloated label on lang={lang} tab={name}: {lb.text()[:40]!r} (h={lb.height()})",
+                            )
+
+                    # 3. Every visible QTableWidget has usable height (no 58px slit regressions!)
+                    for tb in page.findChildren(QTableWidget):
+                        if tb.isVisible():
+                            self.assertGreaterEqual(
+                                tb.height(),
+                                100,
+                                f"Crushed table on lang={lang} tab={name}: {tb.width()}x{tb.height()}",
+                            )
+
+                # 4. Specific generous viewport height assertions at 1280x720 + mandatory QScrollArea on scrollable tabs
+                win._switch_page(4)
+                app.processEvents()
+                self.assertGreaterEqual(win.tab_env.table.height(), 250, f"Models table too short on {lang}")
+                self.assertTrue(any(sa.widgetResizable() for sa in win.tab_env.findChildren(QScrollArea)))
+
+                win._switch_page(2)
+                win.tab_blind.set_eval_mode("ab")
+                app.processEvents()
+                self.assertGreaterEqual(win.tab_blind.tbl_trials.height(), 220, f"Blind trials table too short on {lang}")
+                self.assertTrue(any(sa.widgetResizable() for sa in win.tab_blind.findChildren(QScrollArea)))
+
+                win._switch_page(1)
+                app.processEvents()
+                self.assertGreaterEqual(win.tab_batch.tbl_sum.height(), 200, f"Batch summary table too short on {lang}")
+                self.assertTrue(any(sa.widgetResizable() for sa in win.tab_batch.findChildren(QScrollArea)))
+
+                # 5. Also verify minimum window size (1080x660) keeps Models table usable & zero collapsed labels
+                win.resize(1080, 660)
+                win._switch_page(4)
+                app.processEvents()
+                self.assertGreaterEqual(win.tab_env.table.height(), 240, f"Models table crushed at 1080x660 on {lang}")
+
+                # 6. Closed QComboBox never hijacks wheel scroll or mutates selection accidentally
+                cmb = win.tab_env.cmb_mirror
+                before_idx = cmb.currentIndex()
+                we = QWheelEvent(
+                    QPointF(10, 10),
+                    QPointF(10, 10),
+                    QPoint(0, -120),
+                    QPoint(0, -120),
+                    Qt.NoButton,
+                    Qt.NoModifier,
+                    Qt.NoScrollPhase,
+                    False,
+                )
+                QApplication.sendEvent(cmb, we)
+                app.processEvents()
+                self.assertEqual(cmb.currentIndex(), before_idx, f"Closed QComboBox hijacked wheel event on {lang}")
+
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

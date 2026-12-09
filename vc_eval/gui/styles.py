@@ -889,11 +889,18 @@ def polish_combobox(combo: QComboBox) -> None:
 
 
 class ModernComboBoxFilter(QObject):
-    """Application-level event filter that polishes every QComboBox automatically."""
+    """Application-level event filter: polishes every QComboBox & prevents closed combos from hijacking page wheel scroll."""
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
-        if isinstance(obj, QComboBox) and event.type() in (QEvent.Polish, QEvent.Show):
-            polish_combobox(obj)
+        if isinstance(obj, QComboBox):
+            et = event.type()
+            if et in (QEvent.Polish, QEvent.Show):
+                polish_combobox(obj)
+            elif et == QEvent.Wheel:
+                view = obj.view()
+                if view is None or not view.isVisible():
+                    event.ignore()
+                    return True
         return super().eventFilter(obj, event)
 
 

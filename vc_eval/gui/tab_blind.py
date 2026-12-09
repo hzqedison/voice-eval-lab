@@ -146,13 +146,25 @@ class BlindCalibrationTab(QWidget):
             self.eval_cache[str(Path(r.path).resolve())] = rec
 
     def _build_ui(self) -> None:
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(18, 12, 18, 12)
-        lay.setSpacing(10)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self._page_scroll = QScrollArea()
+        self._page_scroll.setWidgetResizable(True)
+        self._page_scroll.setFrameShape(QFrame.NoFrame)
+        self._page_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.addWidget(self._page_scroll, 1)
+
+        page_host = QWidget()
+        lay = QVBoxLayout(page_host)
+        lay.setContentsMargins(18, 10, 18, 12)
+        lay.setSpacing(8)
 
         # Top Source Import & Mode Bar (2 compact rows so 1280x720 fits cleanly across 4 langs)
         top = QFrame()
         top.setObjectName("Card")
+        top.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         top_v = QVBoxLayout(top)
         top_v.setContentsMargins(12, 8, 12, 8)
         top_v.setSpacing(6)
@@ -220,9 +232,10 @@ class BlindCalibrationTab(QWidget):
         # Middle Blind / MUSHRA Audition Card
         aud = QFrame()
         aud.setObjectName("SubtleCard")
+        aud.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         al = QVBoxLayout(aud)
-        al.setContentsMargins(16, 12, 16, 12)
-        al.setSpacing(10)
+        al.setContentsMargins(16, 10, 16, 10)
+        al.setSpacing(8)
 
         nav = QHBoxLayout()
         self.lbl_q = QLabel(tr("blind.empty_q"))
@@ -335,6 +348,7 @@ class BlindCalibrationTab(QWidget):
         self.aud_stack.addWidget(mu_page)
 
         al.addWidget(self.aud_stack)
+        self.aud_stack.setMaximumHeight(96)
         lay.addWidget(aud)
 
         # Reveal & Calibrate Action Row
@@ -368,6 +382,7 @@ class BlindCalibrationTab(QWidget):
         self.tbl_trials.verticalHeader().setVisible(False)
         self.tbl_trials.verticalHeader().setDefaultSectionSize(34)
         self.tbl_trials.setAlternatingRowColors(True)
+        self.tbl_trials.setMinimumHeight(180)
         self.tbl_trials.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_trials.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_trials.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -376,11 +391,13 @@ class BlindCalibrationTab(QWidget):
         self.tbl_trials.cellClicked.connect(lambda row, _col: self._goto(row))
 
         self.txt_cal = QTextBrowser()
+        self.txt_cal.setMinimumHeight(180)
         self.txt_cal.setHtml(tr("blind.idle_html"))
 
         bot.addWidget(self.tbl_trials, 1)
         bot.addWidget(self.txt_cal, 1)
         lay.addLayout(bot, 1)
+        self._page_scroll.setWidget(page_host)
 
     def _load_active_disputed_pairs(self) -> None:
         if len(self.eval_cache) < 2:
@@ -404,6 +421,7 @@ class BlindCalibrationTab(QWidget):
         self.btn_mode_ab.setChecked(m == "ab")
         self.btn_mode_mushra.setChecked(m == "mushra")
         self.aud_stack.setCurrentIndex(1 if m == "mushra" else 0)
+        self.aud_stack.setMaximumHeight(245 if m == "mushra" else 96)
         if m == "mushra" and self.mushra_trials:
             self._goto(min(self.cur_idx, len(self.mushra_trials) - 1))
         elif m == "ab" and self.trials:

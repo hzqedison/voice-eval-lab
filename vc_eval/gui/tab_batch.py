@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
@@ -52,8 +53,8 @@ class FolderDropList(QFrame):
         self.setAcceptDrops(True)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(6)
 
         hdr = QHBoxLayout()
         lbl = QLabel(tr("batch.drop_hdr"))
@@ -80,7 +81,8 @@ class FolderDropList(QFrame):
         self.table.setColumnWidth(0, 190)
         self.table.setColumnWidth(1, 72)
         self.table.setColumnWidth(3, 56)
-        self.table.setMinimumHeight(96)
+        self.table.setMinimumHeight(86)
+        self.table.setMaximumHeight(136)
 
         lay.addLayout(hdr)
         lay.addWidget(self.table)
@@ -179,11 +181,23 @@ class BatchTab(QWidget):
         self._build_ui()
 
     def _build_ui(self) -> None:
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(12)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self._page_scroll = QScrollArea()
+        self._page_scroll.setWidgetResizable(True)
+        self._page_scroll.setFrameShape(QFrame.NoFrame)
+        self._page_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.addWidget(self._page_scroll, 1)
+
+        page_host = QWidget()
+        lay = QVBoxLayout(page_host)
+        lay.setContentsMargins(18, 12, 18, 12)
+        lay.setSpacing(10)
 
         self.folder_list = FolderDropList()
+        self.folder_list.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         self.btn_guide = self.folder_list.btn_guide
         lay.addWidget(self.folder_list)
 
@@ -282,6 +296,7 @@ class BatchTab(QWidget):
         lay.addWidget(self.lbl_status)
 
         self.res_tabs = QTabWidget()
+        self.res_tabs.setMinimumHeight(230)
 
         # Tab 1: Leaderboard & Perf (8 non-clipping columns)
         tab_lead = QWidget()
@@ -321,14 +336,15 @@ class BatchTab(QWidget):
         self.lbl_pareto_hint.setObjectName("SubHint")
         self.lbl_pareto_hint.setWordWrap(True)
         self.lbl_pareto_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.pareto_fig = Figure(figsize=(7.5, 3.2), dpi=100)
+        self.pareto_fig = Figure(figsize=(7.5, 3.0), dpi=100)
         self.pareto_canvas = FigureCanvasQTAgg(self.pareto_fig)
-        self.pareto_canvas.setMinimumHeight(210)
+        self.pareto_canvas.setMinimumHeight(180)
         pl.addWidget(self.lbl_pareto_hint)
         pl.addWidget(self.pareto_canvas, 1)
         self.res_tabs.addTab(tab_par, tr("batch.tab_pareto"))
 
         lay.addWidget(self.res_tabs, 1)
+        self._page_scroll.setWidget(page_host)
 
     def _pick_src_dir(self) -> None:
         d = QFileDialog.getExistingDirectory(self, tr("batch.dlg_src_dir"))

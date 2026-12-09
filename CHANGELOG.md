@@ -8,6 +8,21 @@
 
 ---
 
+## [v0.37.0] - 2026-12-09
+
+### Full-App Vertical Layout & Scroll Fix + Permanent 6-Tab Anti-Collapse Regression Gate
+- **Fixed Models Cache (`EnvModelsTab`) Giant Header & Unscrollable Table Bug (`vc_eval/gui/tab_env.py`)**:
+  - Root cause: `lbl_repo` used `QSizePolicy.Ignored` + `setWordWrap(True)` with `stretch=0` beside `addStretch(1)` inside an `QHBoxLayout`, collapsing `lbl_repo` to `0px` wide × `255px` tall and crushing the 18-model table down to `58px` (half a row, unscrollable).
+  - Fixed `top_hdr` with single-line right-aligned `stretch=1`, locked `hw_card` to `QSizePolicy.Maximum` height, gave the 18-model table `minHeight=280` (`~290px+` visible at `1280×720`), and wrapped the page in a smooth `QScrollArea`.
+- **Fixed Vertical Squeeze & Scroll Safety Across `BatchTab`, `BlindCalibrationTab`, `CompareTab` (`tab_batch.py`, `tab_blind.py`, `tab_compare.py`)**:
+  - Wrapped `BatchTab` (`minH` previously `695px > 622px` viewport) and `BlindCalibrationTab` in `QScrollArea(widgetResizable=True)`, dynamically sized `BlindCalibrationTab.aud_stack` (`96px` in A/B vs `245px` in MUSHRA — eliminating `120px` of dead whitespace and growing `tbl_trials` from `78px → 300px`), and lifted `CompareTab.tbl_rank` to `minHeight=124`.
+- **Global Anti-Wheel-Hijack Guard (`vc_eval/gui/styles.py`)**:
+  - Updated `ModernComboBoxFilter` so mouse wheel events over a closed `QComboBox` are ignored and pass smoothly to parent `QScrollArea` without accidentally mutating dropdown selections.
+- **Permanent 6-Tab × 4-Language Layout & Scroll Gate (`tests/test_core.py`)**:
+  - Added `test_v0370_all_tabs_vertical_scroll_and_no_crushed_widgets` enforcing zero `Ignored+wordWrap` collapse bombs, minimum visible table heights, `minH <= 600` / `QScrollArea` safety at both `1280×720` and `1080×660`, and closed-combo wheel pass-through across all 6 tabs and all 4 UI languages.
+
+---
+
 ## [v0.36.0] - 2026-12-09
 
 ### Per-Sample Cross-Version Trend Selector, 4-Language Chart Localization & Interactive Hover Callout

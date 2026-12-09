@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
@@ -326,32 +327,45 @@ class EnvModelsTab(QWidget):
         self.refresh()
 
     def _build_ui(self) -> None:
-        lay = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self._page_scroll = QScrollArea()
+        self._page_scroll.setWidgetResizable(True)
+        self._page_scroll.setFrameShape(QFrame.NoFrame)
+        self._page_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.addWidget(self._page_scroll, 1)
+
+        page_host = QWidget()
+        lay = QVBoxLayout(page_host)
         lay.setContentsMargins(16, 12, 16, 12)
         lay.setSpacing(10)
 
         # Top Environment, Mirror & Repo Update Card (compacted for 720p viewports)
         hw_card = QFrame()
         hw_card.setObjectName("SubtleCard")
+        hw_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         hl = QVBoxLayout(hw_card)
         hl.setContentsMargins(14, 10, 14, 10)
         hl.setSpacing(6)
 
         top_hdr = QHBoxLayout()
+        top_hdr.setSpacing(8)
         t = QLabel(tr("env.card_title"))
         t.setObjectName("SectionTitle")
         self.lbl_repo = QLabel(tr("env.repo_idle"))
         self.lbl_repo.setObjectName("SubHint")
-        self.lbl_repo.setWordWrap(True)
-        self.lbl_repo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_repo.setWordWrap(False)
+        self.lbl_repo.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.lbl_repo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.btn_pull_repo = QPushButton(tr("env.btn_pull"))
         self.btn_pull_repo.setObjectName("TonalBtn")
         self.btn_pull_repo.setVisible(False)
         self.btn_pull_repo.clicked.connect(self._pull_repo)
         self.btn_guide = HoverGuideButton("models")
         top_hdr.addWidget(t)
-        top_hdr.addStretch(1)
-        top_hdr.addWidget(self.lbl_repo)
+        top_hdr.addWidget(self.lbl_repo, 1)
         top_hdr.addWidget(self.btn_pull_repo)
         top_hdr.addWidget(self.btn_guide)
 
@@ -490,10 +504,12 @@ class EnvModelsTab(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setAlternatingRowColors(True)
+        self.table.setMinimumHeight(280)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
         for c, w in [(0, 156), (1, 148), (2, 232), (3, 76), (4, 118), (5, 148), (6, 102)]:
             self.table.setColumnWidth(c, w)
         lay.addWidget(self.table, 1)
+        self._page_scroll.setWidget(page_host)
 
     def refresh(self) -> None:
         invalidate_models_status_cache()

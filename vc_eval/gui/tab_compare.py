@@ -570,6 +570,7 @@ class CompareTab(QWidget):
         self.tbl_rank.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_rank.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tbl_rank.setIconSize(QSize(14, 14))
+        self.tbl_rank.setMinimumHeight(124)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         for col, w in [(0, 64), (2, 58), (3, 78), (4, 74), (5, 72), (6, 74), (7, 72), (8, 120)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
@@ -593,7 +594,7 @@ class CompareTab(QWidget):
         radar_card.setObjectName("SubtleCard")
         radar_card.setMinimumWidth(270)
         radar_card.setMaximumWidth(355)
-        radar_card.setMinimumHeight(255)
+        radar_card.setMinimumHeight(225)
         rc_lay = QVBoxLayout(radar_card)
         rc_lay.setContentsMargins(6, 6, 6, 6)
         self.radar = RadarChartWidget()
@@ -601,7 +602,7 @@ class CompareTab(QWidget):
 
         self.insights_card = QFrame()
         self.insights_card.setObjectName("SubtleCard")
-        self.insights_card.setMinimumHeight(275)
+        self.insights_card.setMinimumHeight(225)
         ic_lay = QVBoxLayout(self.insights_card)
         ic_lay.setContentsMargins(12, 10, 12, 10)
         ic_lay.setSpacing(6)
