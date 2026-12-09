@@ -717,8 +717,13 @@ class LiveEvalStageWidget(QWidget):
                     self._build_chips(engines)
             dev = str(ev.get("device", "cpu"))
             par = bool(ev.get("parallel", False))
-            if dev.startswith("cuda") and par:
+            accel_badge = str(ev.get("accel_badge") or "").strip()
+            if accel_badge:
+                self.lbl_hw_pill.setText(f"⚡ {accel_badge}")
+            elif dev.startswith("cuda") and par:
                 self.lbl_hw_pill.setText(tr("stage.hw_cuda_par"))
+            elif dev == "mps" and par:
+                self.lbl_hw_pill.setText(tr("stage.hw_mps_par"))
             elif dev.startswith("cuda"):
                 self.lbl_hw_pill.setText(tr("stage.hw_cuda"))
             else:

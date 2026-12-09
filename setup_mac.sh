@@ -75,7 +75,7 @@ VENV_PIP="$ROOT_DIR/.venv/bin/pip"
 "$VENV_PY" -m pip install --upgrade pip setuptools wheel "${PIP_ARGS[@]}"
 
 echo ""
-echo "=== 4. 安装 PyTorch（Apple Silicon 自动支持 MPS 加速）与 11 引擎依赖 ==="
+echo "=== 4. 安装 PyTorch（Apple Silicon 自动开启 MPS GPU + CoreML ANE NPU 加速）与 18 引擎依赖 ==="
 "$VENV_PIP" install torch torchaudio torchvision "${PIP_ARGS[@]}"
 "$VENV_PIP" install -r requirements.txt "${PIP_ARGS[@]}"
 
@@ -116,7 +116,7 @@ xattr -cr "$ROOT_DIR/VoiceEvalLab.app" 2>/dev/null || true
 
 echo ""
 echo "=== 7. 自检环境与核心单元测试 ==="
-"$VENV_PY" -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, audiobox_aesthetics, transformers; print('OK! torch:', torch.__version__, 'mps:', hasattr(torch.backends, 'mps') and torch.backends.mps.is_available())"
+"$VENV_PY" -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, audiobox_aesthetics, transformers; from vc_eval.accelerator import detect_accelerators; acc = detect_accelerators(); print('OK! torch:', torch.__version__, 'accel:', acc['summary_badge'], 'providers:', acc['ort_providers'])"
 if [ -f "tests/test_core.py" ]; then
   "$VENV_PY" -m unittest discover -s tests -q
 fi

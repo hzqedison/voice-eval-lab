@@ -53,16 +53,19 @@ class Emotion2VecPlugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_emotion import Emotion2VecMetric
         from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
         dev = ctx.effective_device(self.spec)
+        pm = get_precision_mode_from_ctx(ctx)
         m, retained = get_or_load_model(
-            f"emotion|{dev}",
-            lambda: Emotion2VecMetric(device=dev),
+            f"emotion|{dev}|{pm}",
+            lambda: Emotion2VecMetric(device=dev, precision_mode=pm),
             est_mb=550,
             on_gpu=dev.startswith("cuda"),
             mode=get_cache_mode_from_ctx(ctx),
+            gpu_device=dev,
         )
         try:
             src_emb_cache: Dict[str, Optional[np.ndarray]] = {}

@@ -15,7 +15,9 @@ matplotlib
 seaborn
 rich
 tabulate
-onnxruntime
+# Windows ONNX DirectML (NVIDIA/AMD/Intel GPU & NPU) vs macOS CoreML ANE NPU / Linux CPU
+onnxruntime-directml; sys_platform == "win32"
+onnxruntime; sys_platform != "win32"
 jiwer
 requests
 Pillow

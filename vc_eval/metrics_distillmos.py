@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 import torch
 
+from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
 from .audio_io import chunk_active_ratio
 
 
@@ -38,13 +39,22 @@ def _extract_windows(wav: np.ndarray, sr: int = 16000) -> List[Tuple[float, floa
 
 
 class DistillMOSMetric:
-    """Microsoft Distill-MOS v7 SQA predictor running deterministically over active speech windows."""
+    """Microsoft Distill-MOS v7 SQA predictor running deterministically over batched active windows."""
 
-    def __init__(self, device: str = "cpu") -> None:
+    def __init__(self, device: str = "cpu", precision_mode: str = PRECISION_FAST) -> None:
         import distillmos
 
-        self.device = device if (str(device).startswith("cuda") and torch.cuda.is_available()) else "cpu"
+        self.device = resolve_torch_device(device, allow_mps=True)
+        self.precision_mode = precision_mode
         self.model = distillmos.ConvTransformerSQAModel().to(self.device).eval()
+
+    def move_to_device(self, target_device: str) -> bool:
+        try:
+            self.model = self.model.to(target_device)
+            self.device = target_device
+            return True
+        except Exception:
+            return False
 
     def evaluate(self, waveform_16k: np.ndarray, sr: int = 16000) -> Dict[str, Any]:
         wav = np.asarray(waveform_16k, dtype=np.float32).reshape(-1)
@@ -52,13 +62,30 @@ class DistillMOSMetric:
         scores: List[float] = []
         timeline: List[Dict[str, float]] = []
 
-        with torch.no_grad():
-            for st, ed, chunk in wins:
-                x = torch.from_numpy(np.asarray(chunk, dtype=np.float32)).unsqueeze(0).to(self.device)
-                val = float(self.model(x).squeeze().item())
-                val = float(np.clip(val, 1.0, 5.0))
-                scores.append(val)
-                timeline.append({"start": st, "end": ed, "score": round(val, 4)})
+        # Batch equal-length windows together in one GPU/MPS forward pass
+        same_len = len(wins) > 1 and len({len(c) for _, _, c in wins}) == 1
+        with torch.no_grad(), amp_autocast(self.device, self.precision_mode):
+            if same_len:
+                try:
+                    batch = torch.from_numpy(
+                        np.stack([np.asarray(c, dtype=np.float32) for _, _, c in wins], axis=0)
+                    ).to(self.device)
+                    vals = self.model(batch).detach().float().cpu().numpy().reshape(-1)
+                    if len(vals) == len(wins):
+                        for (st, ed, _), raw_v in zip(wins, vals):
+                            val = float(np.clip(float(raw_v), 1.0, 5.0))
+                            scores.append(val)
+                            timeline.append({"start": st, "end": ed, "score": round(val, 4)})
+                except Exception:
+                    scores.clear()
+                    timeline.clear()
+            if not scores:
+                for st, ed, chunk in wins:
+                    x = torch.from_numpy(np.asarray(chunk, dtype=np.float32)).unsqueeze(0).to(self.device)
+                    val = float(self.model(x).detach().float().squeeze().item())
+                    val = float(np.clip(val, 1.0, 5.0))
+                    scores.append(val)
+                    timeline.append({"start": st, "end": ed, "score": round(val, 4)})
 
         arr = np.asarray(scores, dtype=np.float64)
         k_tail = max(1, int(np.ceil(0.20 * len(arr))))

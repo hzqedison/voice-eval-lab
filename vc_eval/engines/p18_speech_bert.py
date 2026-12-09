@@ -43,7 +43,7 @@ class SpeechBERTPlugin(BaseEnginePlugin):
         ),
         presets=("flagship",),
         supports_cuda=True,
-        supports_mps=False,
+        supports_mps=True,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
@@ -56,16 +56,19 @@ class SpeechBERTPlugin(BaseEnginePlugin):
         if not src_paths:
             return
 
+        from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_speech_bert import SpeechBERTScoreMetric
         from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
         dev = ctx.effective_device(self.spec)
+        pm = get_precision_mode_from_ctx(ctx)
         m, retained = get_or_load_model(
-            f"speech_bert|{dev}",
-            lambda: SpeechBERTScoreMetric(device=dev),
+            f"speech_bert|{dev}|{pm}",
+            lambda: SpeechBERTScoreMetric(device=dev, precision_mode=pm),
             est_mb=460,
-            on_gpu=dev.startswith("cuda"),
+            on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
+            gpu_device=dev,
         )
         try:
             src_feats_cache: Dict[str, Optional[np.ndarray]] = {}

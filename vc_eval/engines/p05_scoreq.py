@@ -41,12 +41,14 @@ class SCOREQPlugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_scoreq import SCOREQMetric
         from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
+        pm = get_precision_mode_from_ctx(ctx)
         m, retained = get_or_load_model(
-            "scoreq|cpu",
-            lambda: SCOREQMetric(),
+            f"scoreq|onnx|{pm}",
+            lambda: SCOREQMetric(precision_mode=pm),
             est_mb=240,
             on_gpu=False,
             mode=get_cache_mode_from_ctx(ctx),

@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..accelerator import PRECISION_FAST, PRECISION_STRICT, enable_fast_math_backends, get_precision_mode
 from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
 from ..i18n import resolve_speech_language, tr, tr_engine_meta
@@ -395,6 +396,22 @@ class EnvModelsTab(QWidget):
         m_row.addWidget(self.cmb_mirror, 1)
         m_row.addWidget(btn_apply_m)
 
+        prec_row = QHBoxLayout()
+        prec_row.setSpacing(8)
+        prec_row.addWidget(QLabel(tr("env.precision_label")))
+        self.cmb_precision = QComboBox()
+        self.cmb_precision.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_precision.setMinimumContentsLength(12)
+        self.cmb_precision.addItem(tr("env.prec_fast"), PRECISION_FAST)
+        self.cmb_precision.addItem(tr("env.prec_strict"), PRECISION_STRICT)
+        cur_pm = get_precision_mode(self.cfg)
+        for i in range(self.cmb_precision.count()):
+            if self.cmb_precision.itemData(i) == cur_pm:
+                self.cmb_precision.setCurrentIndex(i)
+                break
+        self.cmb_precision.currentIndexChanged.connect(self._on_precision_changed)
+        prec_row.addWidget(self.cmb_precision, 1)
+
         turbo_row = QHBoxLayout()
         turbo_row.setSpacing(8)
         lbl_t = QLabel(tr("env.turbo_lbl"))
@@ -434,6 +451,7 @@ class EnvModelsTab(QWidget):
         hl.addLayout(top_hdr)
         hl.addWidget(self.lbl_hw)
         hl.addLayout(m_row)
+        hl.addLayout(prec_row)
         hl.addLayout(turbo_row)
         hl.addLayout(util_row)
         lay.addWidget(hw_card)
@@ -624,6 +642,16 @@ class EnvModelsTab(QWidget):
 
     def _open_cache_dir(self) -> None:
         open_in_file_manager(MODELS_CACHE_DIR)
+
+    def _on_precision_changed(self) -> None:
+        pm = str(self.cmb_precision.currentData() or PRECISION_FAST)
+        self.cfg.setdefault("runtime", {})["precision_mode"] = pm
+        enable_fast_math_backends(pm)
+        try:
+            with open(ROOT_DIR / "config.yaml", "w", encoding="utf-8") as f:
+                yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
+        except Exception:
+            pass
 
     def _save_mirror(self) -> None:
         mode = str(self.cmb_mirror.currentData())

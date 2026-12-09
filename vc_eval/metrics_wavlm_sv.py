@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import torch
 
+from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
 from .net_env import configure_local_model_cache, get_optimal_inference_profile
 
 WAVLM_SV_REPO_ID = "microsoft/wavlm-base-plus-sv"
@@ -50,12 +51,18 @@ def _l2_norm(vec: np.ndarray) -> Optional[np.ndarray]:
 class WavLMSpeakerMetric:
     """Global x-vector speaker verification & timbre consistency via Microsoft WavLM-Base-Plus-SV."""
 
-    def __init__(self, device: str = "cpu", repo_id: str = WAVLM_SV_REPO_ID) -> None:
+    def __init__(
+        self,
+        device: str = "cpu",
+        repo_id: str = WAVLM_SV_REPO_ID,
+        precision_mode: str = PRECISION_FAST,
+    ) -> None:
         configure_local_model_cache()
         from transformers import AutoFeatureExtractor, AutoModelForAudioXVector
 
-        self.device = _resolve_device(device)
+        self.device = resolve_torch_device(device, allow_mps=True)
         self.repo_id = repo_id
+        self.precision_mode = precision_mode
         try:
             self.feature_extractor = AutoFeatureExtractor.from_pretrained(repo_id, local_files_only=True)
             self.model = AutoModelForAudioXVector.from_pretrained(repo_id, local_files_only=True)
@@ -66,14 +73,22 @@ class WavLMSpeakerMetric:
         self.model = self.model.to(self.device).eval()
         self.batch_size = int(get_optimal_inference_profile(self.device).get("hf_batch_size", 8))
 
+    def move_to_device(self, target_device: str) -> bool:
+        try:
+            self.model = self.model.to(target_device)
+            self.device = target_device
+            return True
+        except Exception:
+            return False
+
     def _encode_segment(self, seg: np.ndarray, sr: int = 16000) -> Optional[np.ndarray]:
         arr = np.asarray(seg, dtype=np.float32).reshape(-1)
         if len(arr) < int(0.3 * sr):
             return None
         inputs = self.feature_extractor(arr, sampling_rate=sr, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
-        with torch.no_grad():
-            emb = self.model(**inputs).embeddings[0].detach().cpu().numpy()
+        with torch.no_grad(), amp_autocast(self.device, self.precision_mode):
+            emb = self.model(**inputs).embeddings[0].detach().float().cpu().numpy()
         return _l2_norm(emb)
 
     def _encode_equal_segments_batch(self, segs: List[np.ndarray], sr: int = 16000) -> List[Optional[np.ndarray]]:
@@ -84,8 +99,8 @@ class WavLMSpeakerMetric:
         arrs = [np.asarray(s, dtype=np.float32).reshape(-1) for s in segs]
         inputs = self.feature_extractor(arrs, sampling_rate=sr, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
-        with torch.no_grad():
-            embs = self.model(**inputs).embeddings.detach().cpu().numpy()
+        with torch.no_grad(), amp_autocast(self.device, self.precision_mode):
+            embs = self.model(**inputs).embeddings.detach().float().cpu().numpy()
         return [_l2_norm(embs[i]) for i in range(len(arrs))]
 
     def extract_embedding(self, waveform_16k: np.ndarray, sr: int = 16000) -> Optional[np.ndarray]:

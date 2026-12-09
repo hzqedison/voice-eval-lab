@@ -609,21 +609,40 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
 def get_hardware_summary() -> Dict[str, Any]:
     import torch
 
-    cuda_ok = torch.cuda.is_available()
-    mps_ok = hasattr(torch.backends, "mps") and torch.backends.mps.is_available()
+    from .accelerator import detect_accelerators
+
+    acc = detect_accelerators()
+    cuda_ok = bool(acc["cuda_available"])
+    mps_ok = bool(acc["mps_available"])
+    vram_gb = float(acc["vram_gb"])
+    onnx_lbl = str(acc.get("onnx_label") or "")
+    npu_lbl = str(acc.get("npu_label") or "")
 
     if cuda_ok:
-        gpu = torch.cuda.get_device_name(0)
-        vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024 ** 3), 1)
-        accel = f"{gpu} ({vram_gb} GB CUDA)"
+        gpu = str(acc["cuda_name"])
+        extras = [f"{vram_gb} GB CUDA"]
+        if acc.get("cuda_fp16_ok"):
+            extras.append("FP16")
+        if onnx_lbl and acc.get("onnx_accelerator") != "cpu":
+            extras.append(f"ONNX: {onnx_lbl}")
+        if npu_lbl:
+            extras.append(f"NPU: {npu_lbl}")
+        accel = f"{gpu} ({' · '.join(extras)})"
     elif mps_ok:
-        gpu = f"Apple Silicon ({platform.machine()}) · MPS"
-        vram_gb = 0.0
-        accel = gpu
+        ram_gb = float(acc.get("ram_gb") or 0.0)
+        extras = [f"MPS {ram_gb:.0f} GB Unified"]
+        if onnx_lbl and acc.get("onnx_accelerator") != "cpu":
+            extras.append(f"NPU: {onnx_lbl}")
+        elif npu_lbl:
+            extras.append(f"NPU: {npu_lbl}")
+        gpu = f"Apple Silicon ({platform.machine()})"
+        accel = f"{gpu} ({' · '.join(extras)})"
     else:
-        gpu = "CPU 推理（未检测到 CUDA/MPS 加速）"
-        vram_gb = 0.0
-        accel = gpu
+        gpu = f"CPU ({os.cpu_count() or 4}T)"
+        if onnx_lbl and acc.get("onnx_accelerator") != "cpu":
+            accel = f"{gpu} + ONNX: {onnx_lbl}"
+        else:
+            accel = "CPU 推理（未检测到 CUDA/MPS/NPU 加速）"
 
     os_label = f"macOS {platform.mac_ver()[0]}" if sys.platform == "darwin" else f"{platform.system()} {platform.release()}"
     ep_label = os.environ.get("HF_ENDPOINT", "https://huggingface.co (default)")
@@ -635,6 +654,11 @@ def get_hardware_summary() -> Dict[str, Any]:
         "torch": torch.__version__,
         "cuda_available": cuda_ok,
         "mps_available": mps_ok,
+        "has_npu": bool(acc.get("has_npu")),
+        "npu_label": npu_lbl,
+        "onnx_accelerator": str(acc.get("onnx_accelerator") or "cpu"),
+        "onnx_label": onnx_lbl,
+        "summary_badge": str(acc.get("summary_badge") or accel),
         "gpu": gpu,
         "accel_label": accel,
         "vram_gb": vram_gb,

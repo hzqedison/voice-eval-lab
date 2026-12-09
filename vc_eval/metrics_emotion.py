@@ -5,7 +5,7 @@ inside `<project_root>/models_cache/modelscope/`.
 - Mode 1 (Source vs VC): measures semantic emotion preservation via 768-dim cosine similarity
   between source speech and converted speech (`emotion_src_sim`).
 - Mode 1 & Mode 2: measures segment-level emotional coherence (`emotion_consistency`) across
-  4-second sliding windows and detects primary emotion label (`emotion_label`).
+  4-second sliding windows using batched in-memory GPU inference (no per-segment disk WAV I/O).
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import soundfile as sf
 
+from .accelerator import PRECISION_FAST, amp_autocast
 from .audio_io import chunk_active_ratio
 from .net_env import configure_local_model_cache, resolve_local_modelscope_dir
 
@@ -31,13 +32,29 @@ def _cos_sim(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.clip(np.dot(a, b) / (na * nb), -1.0, 1.0))
 
 
+def _parse_emo_item(r0: Dict[str, Any]) -> Dict[str, Any]:
+    feats = r0.get("feats")
+    emb = np.asarray(feats, dtype=np.float32).reshape(-1) if feats is not None else None
+    labels = r0.get("labels") or []
+    scores = [float(x) for x in (r0.get("scores") or [])]
+    top_lbl = "unknown"
+    top_conf = 0.0
+    if labels and scores:
+        best_i = int(np.argmax(scores))
+        top_lbl = str(labels[best_i])
+        top_conf = round(scores[best_i], 4)
+    return {"emb": emb, "label": top_lbl, "confidence": top_conf}
+
+
 class Emotion2VecMetric:
-    def __init__(self, device: str = "cuda:0") -> None:
+    def __init__(self, device: str = "cuda:0", precision_mode: str = PRECISION_FAST) -> None:
         configure_local_model_cache()
         from funasr import AutoModel
 
         # FunASR AutoModel accepts "cuda:0" / "cpu" (MPS falls back to cpu safely on macOS)
         dev = device if str(device).startswith("cuda") else "cpu"
+        self.device = dev
+        self.precision_mode = precision_mode
         local_dir = resolve_local_modelscope_dir(EMOTION_MODEL_ID, "model.pt")
         self.model = AutoModel(
             model=local_dir or EMOTION_MODEL_ID,
@@ -48,22 +65,63 @@ class Emotion2VecMetric:
             disable_log=True,
         )
 
+    def move_to_device(self, target_device: str) -> bool:
+        try:
+            inner = getattr(self.model, "model", None)
+            if inner is not None and hasattr(inner, "to"):
+                inner.to(target_device)
+            if hasattr(self.model, "kwargs") and isinstance(self.model.kwargs, dict):
+                self.model.kwargs["device"] = target_device
+            self.device = target_device
+            return True
+        except Exception:
+            return False
+
     def extract(self, wav16k_path: str) -> Dict[str, Any]:
-        res = self.model.generate(wav16k_path, granularity="utterance", extract_embedding=True)
+        with amp_autocast(self.device, self.precision_mode):
+            res = self.model.generate(wav16k_path, granularity="utterance", extract_embedding=True)
         if not res:
             return {"emb": None, "label": "unknown", "confidence": 0.0}
-        r0 = res[0]
-        feats = r0.get("feats")
-        emb = np.asarray(feats, dtype=np.float32).reshape(-1) if feats is not None else None
-        labels = r0.get("labels") or []
-        scores = [float(x) for x in (r0.get("scores") or [])]
-        top_lbl = "unknown"
-        top_conf = 0.0
-        if labels and scores:
-            best_i = int(np.argmax(scores))
-            top_lbl = str(labels[best_i])
-            top_conf = round(scores[best_i], 4)
-        return {"emb": emb, "label": top_lbl, "confidence": top_conf}
+        return _parse_emo_item(res[0])
+
+    def extract_batch_waveforms(self, waveforms: List[np.ndarray], sr: int = 16000) -> List[Dict[str, Any]]:
+        """Run batched in-memory emotion2vec+ inference (eliminates temp WAV disk I/O & loop overhead)."""
+        if not waveforms:
+            return []
+        try:
+            clean_wavs = [np.ascontiguousarray(w, dtype=np.float32).reshape(-1) for w in waveforms]
+            with amp_autocast(self.device, self.precision_mode):
+                res = self.model.generate(
+                    clean_wavs,
+                    granularity="utterance",
+                    extract_embedding=True,
+                    batch_size=min(12, len(clean_wavs)),
+                )
+            if isinstance(res, list) and len(res) == len(clean_wavs):
+                return [_parse_emo_item(r) for r in res]
+        except Exception:
+            pass
+
+        # Safe fallback using temp WAV batch
+        with tempfile.TemporaryDirectory(prefix="vc_emo_seg_") as td:
+            paths: List[str] = []
+            for idx, seg in enumerate(waveforms):
+                seg_p = os.path.join(td, f"seg_{idx}.wav")
+                sf.write(seg_p, np.asarray(seg, dtype=np.float32), sr, subtype="PCM_16")
+                paths.append(seg_p)
+            try:
+                with amp_autocast(self.device, self.precision_mode):
+                    res = self.model.generate(
+                        paths,
+                        granularity="utterance",
+                        extract_embedding=True,
+                        batch_size=min(12, len(paths)),
+                    )
+                if isinstance(res, list) and len(res) == len(paths):
+                    return [_parse_emo_item(r) for r in res]
+            except Exception:
+                pass
+            return [self.extract(p) for p in paths]
 
     def evaluate(
         self,
@@ -92,19 +150,21 @@ class Emotion2VecMetric:
             out["emotion_consistency"] = 1.0
             return out
 
-        sims: List[float] = []
         starts = list(range(0, max(1, len(waveform_16k) - win + 1), hop))
         if len(starts) > 12:
             idxs = np.linspace(0, len(starts) - 1, 12, dtype=int)
             starts = [starts[i] for i in idxs]
-        with tempfile.TemporaryDirectory(prefix="vc_emo_seg_") as td:
-            for idx, s in enumerate(starts):
-                seg = waveform_16k[s : s + win]
-                if chunk_active_ratio(seg, sr=sr) < 0.30:
-                    continue
-                seg_p = os.path.join(td, f"seg_{idx}.wav")
-                sf.write(seg_p, seg, sr, subtype="PCM_16")
-                seg_res = self.extract(seg_p)
+
+        active_segs: List[np.ndarray] = []
+        for s in starts:
+            seg = waveform_16k[s : s + win]
+            if chunk_active_ratio(seg, sr=sr) >= 0.30:
+                active_segs.append(seg)
+
+        sims: List[float] = []
+        if active_segs:
+            seg_outs = self.extract_batch_waveforms(active_segs, sr=sr)
+            for seg_res in seg_outs:
                 if seg_res["emb"] is not None:
                     sims.append(_cos_sim(seg_res["emb"], emb))
 

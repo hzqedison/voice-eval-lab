@@ -41,40 +41,70 @@ class FunASRZhPlugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
-        from ..metrics_asr import FunASRMetric
+        from ..accelerator import get_precision_mode_from_ctx
+        from ..metrics_asr import FunASRMetric, compute_cer_and_diff
         from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
         dev = ctx.effective_device(self.spec)
+        pm = get_precision_mode_from_ctx(ctx)
         m, retained = get_or_load_model(
-            f"asr|{dev}",
-            lambda: FunASRMetric(device=dev),
+            f"asr|{dev}|{pm}",
+            lambda: FunASRMetric(device=dev, precision_mode=pm),
             est_mb=1200,
             on_gpu=dev.startswith("cuda"),
             mode=get_cache_mode_from_ctx(ctx),
+            gpu_device=dev,
         )
         try:
-            auto_src_ref: Optional[str] = None
-            for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
-                ctx.check_cancel()
-                manual_ref = (it.get("ref_text") or "").strip() or None
-                eff_ref = manual_ref or (
-                    auto_src_ref
-                    or ((it.get("_auto_src_ref") or "").strip() or None)
-                    if not r.is_source
-                    else None
-                )
-                asr_out = m.evaluate(
-                    a.wav16k_path,
-                    ref_text=eff_ref,
-                    hotwords=it.get("hotwords"),
-                )
-                r.asr_text = str(asr_out.get("asr_text") or "")
-                r.asr_diff = list(asr_out.get("asr_diff") or [])
-                r.raw_metrics["asr_cer"] = asr_out.get("asr_cer")
-                if r.is_source and r.asr_text.strip():
-                    auto_src_ref = r.asr_text.strip()
-                if not manual_ref and eff_ref:
-                    r.raw_metrics["asr_ref_mode"] = "source_asr"
+            ctx.check_cancel()
+            hw_set = {(it.get("hotwords") or "").strip() for it in ctx.eval_items}
+            if len(ctx.audios) > 1 and len(hw_set) == 1 and hasattr(m, "transcribe_batch"):
+                shared_hw = next(iter(hw_set)) or None
+                hyps = m.transcribe_batch([a.wav16k_path for a in ctx.audios], hotwords=shared_hw)
+                auto_src_ref: Optional[str] = None
+                for it, r, hyp in zip(ctx.eval_items, ctx.results, hyps):
+                    manual_ref = (it.get("ref_text") or "").strip() or None
+                    eff_ref = manual_ref or (
+                        auto_src_ref
+                        or ((it.get("_auto_src_ref") or "").strip() or None)
+                        if not r.is_source
+                        else None
+                    )
+                    r.asr_text = hyp
+                    if eff_ref:
+                        cer, diffs = compute_cer_and_diff(eff_ref, hyp)
+                        r.raw_metrics["asr_cer"] = cer
+                        r.asr_diff = list(diffs)
+                    else:
+                        r.raw_metrics["asr_cer"] = None
+                        r.asr_diff = []
+                    if r.is_source and r.asr_text.strip():
+                        auto_src_ref = r.asr_text.strip()
+                    if not manual_ref and eff_ref:
+                        r.raw_metrics["asr_ref_mode"] = "source_asr"
+            else:
+                auto_src_ref = None
+                for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
+                    ctx.check_cancel()
+                    manual_ref = (it.get("ref_text") or "").strip() or None
+                    eff_ref = manual_ref or (
+                        auto_src_ref
+                        or ((it.get("_auto_src_ref") or "").strip() or None)
+                        if not r.is_source
+                        else None
+                    )
+                    asr_out = m.evaluate(
+                        a.wav16k_path,
+                        ref_text=eff_ref,
+                        hotwords=it.get("hotwords"),
+                    )
+                    r.asr_text = str(asr_out.get("asr_text") or "")
+                    r.asr_diff = list(asr_out.get("asr_diff") or [])
+                    r.raw_metrics["asr_cer"] = asr_out.get("asr_cer")
+                    if r.is_source and r.asr_text.strip():
+                        auto_src_ref = r.asr_text.strip()
+                    if not manual_ref and eff_ref:
+                        r.raw_metrics["asr_ref_mode"] = "source_asr"
         finally:
             if not retained:
                 del m

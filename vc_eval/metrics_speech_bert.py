@@ -11,6 +11,7 @@ from typing import Dict, Optional
 import numpy as np
 import torch
 
+from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
 from .net_env import configure_local_model_cache
 
 SPEECH_BERT_REPO_ID = "microsoft/wavlm-base-plus-sv"
@@ -19,12 +20,19 @@ SPEECH_BERT_REPO_ID = "microsoft/wavlm-base-plus-sv"
 class SpeechBERTScoreMetric:
     """Computes WavLM layer-8 BERTScore (Precision, Recall, F1) between converted & source speech."""
 
-    def __init__(self, device: str = "cpu", repo_id: str = SPEECH_BERT_REPO_ID, layer: int = 8) -> None:
+    def __init__(
+        self,
+        device: str = "cpu",
+        repo_id: str = SPEECH_BERT_REPO_ID,
+        layer: int = 8,
+        precision_mode: str = PRECISION_FAST,
+    ) -> None:
         configure_local_model_cache()
         from transformers import AutoFeatureExtractor, AutoModelForAudioXVector
 
-        self.device = device if (str(device).startswith("cuda") and torch.cuda.is_available()) else "cpu"
+        self.device = resolve_torch_device(device, allow_mps=True)
         self.layer = int(layer)
+        self.precision_mode = precision_mode
         try:
             self.extractor = AutoFeatureExtractor.from_pretrained(repo_id, local_files_only=True)
             full_model = AutoModelForAudioXVector.from_pretrained(repo_id, local_files_only=True)
@@ -33,6 +41,14 @@ class SpeechBERTScoreMetric:
             full_model = AutoModelForAudioXVector.from_pretrained(repo_id)
         # Access underlying WavLM encoder backbone so zero extra weights are downloaded
         self.backbone = getattr(full_model, "wavlm", full_model).to(self.device).eval()
+
+    def move_to_device(self, target_device: str) -> bool:
+        try:
+            self.backbone = self.backbone.to(target_device)
+            self.device = target_device
+            return True
+        except Exception:
+            return False
 
     def extract_frame_features(self, waveform_16k: np.ndarray, sr: int = 16000) -> Optional[np.ndarray]:
         wav = np.asarray(waveform_16k, dtype=np.float32).reshape(-1)
@@ -44,13 +60,13 @@ class SpeechBERTScoreMetric:
             wav = wav[:max_len]
         inputs = self.extractor(wav, sampling_rate=sr, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
-        with torch.no_grad():
+        with torch.no_grad(), amp_autocast(self.device, self.precision_mode):
             out = self.backbone(**inputs, output_hidden_states=True)
             hs = getattr(out, "hidden_states", None)
             if hs and 0 <= self.layer < len(hs):
-                feats = hs[self.layer][0].detach().cpu().numpy()
+                feats = hs[self.layer][0].detach().float().cpu().numpy()
             else:
-                feats = out.last_hidden_state[0].detach().cpu().numpy()
+                feats = out.last_hidden_state[0].detach().float().cpu().numpy()
         norms = np.linalg.norm(feats, axis=1, keepdims=True) + 1e-8
         return (feats / norms).astype(np.float32)
 

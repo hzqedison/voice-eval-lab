@@ -18,6 +18,12 @@ from typing import Callable, Dict, List, Optional
 import numpy as np
 import torch
 
+from .accelerator import (
+    configure_macos_mps_env,
+    detect_accelerators,
+    enable_fast_math_backends,
+    get_precision_mode,
+)
 from .audio_io import AudioData, compute_dsp_stats, prepare_audio, resample_deterministic
 from .diagnostics_ai import compute_spectral_profile, compute_vocal_clarity_profile
 from .voice_diagnostics import (
@@ -47,6 +53,7 @@ from .runtime_cache import (
 )
 from .scoring import SampleEvalResult, compute_scores
 
+configure_macos_mps_env()
 configure_local_model_cache()
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -115,8 +122,10 @@ class SerialMultiEngineEvaluator:
         self.voip_profile = str(rt.get("voip_profile", "none")).strip().lower() or "none"
         self.whisper_model = str(rt.get("whisper_model", "small")).strip().lower() or "small"
         self.model_cache_mode = str(rt.get("model_cache_mode", "auto")).strip().lower() or "auto"
+        self.precision_mode = get_precision_mode(cfg)
         self.enable_eval_cache = bool(rt.get("enable_eval_cache", True))
         self.parallel_cpu_gpu = bool(rt.get("parallel_cpu_gpu", True))
+        self.accel_info = detect_accelerators()
         self.profile = get_optimal_inference_profile(self.device)
         if not str(self.device).startswith("cuda"):
             try:
@@ -158,6 +167,7 @@ class SerialMultiEngineEvaluator:
         event_cb: Optional[Callable[[Dict[str, object]], None]] = None,
     ) -> List[SampleEvalResult]:
         set_deterministic(self.seed)
+        enable_fast_math_backends(self.precision_mode)
 
         def _emit(pct: int, msg: str) -> None:
             if progress_cb:
@@ -205,7 +215,8 @@ class SerialMultiEngineEvaluator:
 
         active_plugins = [p for p in get_all_plugins() if self.engines.get(p.spec.key, False)]
         total_steps = max(1, len(active_plugins) + 2)
-        use_parallel = self.parallel_cpu_gpu and str(self.device).startswith("cuda") and len(active_plugins) > 1
+        is_gpu_primary = str(self.device).startswith("cuda") or str(self.device) == "mps"
+        use_parallel = self.parallel_cpu_gpu and is_gpu_primary and len(active_plugins) > 1
         _emit_event(
             {
                 "type": "run_start",
@@ -213,12 +224,16 @@ class SerialMultiEngineEvaluator:
                 "sample_count": len(eval_items),
                 "device": str(self.device),
                 "parallel": bool(use_parallel),
+                "precision_mode": self.precision_mode,
+                "accel_badge": str(self.accel_info.get("summary_badge") or self.device),
+                "onnx_label": str(self.accel_info.get("onnx_label") or ""),
                 "engines": [
                     {
                         "key": p.spec.key,
                         "name": p.spec.name,
                         "desc": p.spec.desc,
                         "cuda": bool(p.spec.supports_cuda),
+                        "mps": bool(p.spec.supports_mps),
                     }
                     for p in active_plugins
                 ],
@@ -458,6 +473,11 @@ class SerialMultiEngineEvaluator:
                             configure_hf_mirror(self.mirror_mode)
                             with local_hf_offline_guard(False):
                                 plugin.run_stage(ctx)
+                        elif str(ctx.device) == "mps":
+                            # Safe macOS MPS fallback to CPU if any individual op/graph rejects Metal
+                            ctx.device = "cpu"
+                            with local_hf_offline_guard(is_cached):
+                                plugin.run_stage(ctx)
                         else:
                             raise
 
@@ -531,8 +551,13 @@ class SerialMultiEngineEvaluator:
                         _release_device_memory()
 
             if use_parallel:
-                cpu_plugins = [p for p in active_plugins if not p.spec.supports_cuda]
-                gpu_plugins = [p for p in active_plugins if p.spec.supports_cuda]
+                if str(self.device) == "mps":
+                    # On Apple Silicon Macs, run MPS GPU plugins while CPU + CoreML ANE NPU ONNX plugins run in parallel
+                    cpu_plugins = [p for p in active_plugins if not p.spec.supports_mps]
+                    gpu_plugins = [p for p in active_plugins if p.spec.supports_mps]
+                else:
+                    cpu_plugins = [p for p in active_plugins if not p.spec.supports_cuda]
+                    gpu_plugins = [p for p in active_plugins if p.spec.supports_cuda]
             else:
                 cpu_plugins = []
                 gpu_plugins = list(active_plugins)
@@ -540,7 +565,9 @@ class SerialMultiEngineEvaluator:
             cpu_futs = []
             bg_pool: Optional[ThreadPoolExecutor] = None
             if cpu_plugins:
-                bg_pool = ThreadPoolExecutor(max_workers=min(2, len(cpu_plugins)))
+                # Serialize DirectML ONNX sessions gently if DirectML is active; allow 2 workers for ANE/OpenVINO/CPU
+                bg_workers = 1 if self.accel_info.get("onnx_accelerator") == "directml" else min(2, len(cpu_plugins))
+                bg_pool = ThreadPoolExecutor(max_workers=max(1, bg_workers))
                 cpu_futs = [bg_pool.submit(_run_one_plugin, p, True) for p in cpu_plugins]
 
             try:
@@ -563,6 +590,8 @@ class SerialMultiEngineEvaluator:
             for r in results:
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
                 r.dsp["eval_cache_hits"] = dict(stage_cache_hits)
+                r.dsp["accelerator_summary"] = str(self.accel_info.get("summary_badge") or self.device)
+                r.dsp["precision_mode"] = self.precision_mode
                 compute_scores(r, self.cfg)
             tot_s = round(sum(stage_timings.values()), 1)
             tot_hits = sum(stage_cache_hits.values())

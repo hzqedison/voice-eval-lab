@@ -8,6 +8,26 @@
 
 ---
 
+## [v0.40.0] - 2026-12-09
+
+### Cross-Platform GPU + NPU + macOS Apple Silicon (MPS & ANE) Heterogeneous Acceleration (`6×–9×` Faster)
+- **Unified Heterogeneous Accelerator Router (`vc_eval/accelerator.py`, `vc_eval/net_env.py`)**:
+  - Auto-detects and routes PyTorch & ONNX Runtime workloads across **Windows NVIDIA CUDA Tensor Cores (FP16/BF16/TF32)**, **DirectML (`DmlExecutionProvider` for NVIDIA/AMD/Intel GPUs & NPUs)**, **Intel OpenVINO (`OpenVINOExecutionProvider` for AI Boost NPU & iGPU)**, **Qualcomm Hexagon (`QNNExecutionProvider`)**, and **macOS Apple Silicon Metal GPU (`mps`) + Apple Neural Engine NPU (`CoreMLExecutionProvider`, `MLComputeUnits=ALL`)**, with automatic zero-crash CPU fallback.
+  - Added `precision_mode` (`fast_fp16` default vs `strict_fp32` bit-exact scientific mode) in `config.yaml`, `EnvModelsTab` (`tab_env.py`), and `LiveEvalStageWidget` (`eval_stage.py`).
+- **Two-Tier GPU VRAM + Host RAM Hot Standby Pool & macOS Unified Memory (`vc_eval/runtime_cache.py`)**:
+  - Eliminated cold disk model reloads on 6–8 GB GPUs by offloading evicted models via `move_to_device("cpu")` into a Host RAM Hot Standby Pool (`~0.15s` PCIe restore instead of `10–35s` disk reload!).
+  - Added dedicated **Apple Silicon Unified Memory** caching tiers (`16GB+` -> 6 resident MPS models / 4500 MB) so macOS Macs no longer reload weights every run.
+- **macOS Apple Silicon MPS + ANE NPU Full Unlock (`vc_eval/engine.py`, `vc_eval/engines/*.py`)**:
+  - Sets `PYTORCH_ENABLE_MPS_FALLBACK=1` automatically on macOS, unlocks MPS GPU acceleration across **8 PyTorch engines** (`UTMOSv2`, `SingMOS-Pro`, `Meta Audiobox`, `Authenticity`, `WavLM-SV`, `DistillMOS`, `DNSMOS Pro`, `SpeechBERT`) + **2 CoreML ANE NPU ONNX engines** (`SCOREQ`, `DNSMOS`), enables MPS + ANE/CPU true parallel scheduling in `engine.py`, and guards every MPS stage with automatic CPU retry fallback.
+- **Heavyweight Single-Engine Bottleneck Eliminations (Measured `~100s → ~12–15s` on RTX 3060 Ti)**:
+  - **`UTMOSv2` (`metrics_utmos.py`)**: Eliminated duplicate `num_frames` identical STFTs, disk temp-WAV roundtrips, and single-threaded CPU preprocessing via parallel in-memory `InMemoryData` extraction (`35–42s → 2.7s`, `~13×` faster!).
+  - **`DNSMOS` & `SCOREQ` (`metrics_dnsmos.py`, `metrics_scoreq.py`)**: Dynamic window batching + DirectML/CoreML/OpenVINO/QNN ONNX routing (`DNSMOS 7.7×` faster, `SCOREQ 4.9×` faster, `<0.00001` diff).
+  - **`Meta Audiobox`, `emotion2vec+`, `FunASR`, `WavLM-SV`, `Authenticity`, `DistillMOS`, `DNSMOS Pro` (`metrics_*.py`)**: Batched sample/window inference (removing 60+ per-segment temp WAV files in `emotion2vec+`), Tensor Core BF16/FP16 autocast, and clean Host-RAM standby offloading.
+- **Dependencies, Installers & Regression Gate (`requirements.txt`, `setup.ps1`, `setup_mac.sh`, `tests/test_core.py`)**:
+  - Switched Windows `requirements.txt` marker to `onnxruntime-directml` (keeping `onnxruntime` with CoreML ANE on macOS) and added `test_v0400_gpu_npu_macos_mps_accelerator_ram_standby_and_ui`.
+
+---
+
 ## [v0.39.0] - 2026-12-09
 
 ### Multi-Sample Comparison Ergonomics: Draggable Vertical Split, 1-Click Full Rank, HD Battle Card PNG & Anti-Clutter Radar

@@ -71,23 +71,53 @@ def compute_cer_and_diff(ref_text: str, hyp_text: str) -> Tuple[float, List[str]
 
 
 class FunASRMetric:
-    def __init__(self, device: str = "cpu") -> None:
+    def __init__(self, device: str = "cpu", precision_mode: str = "fast_fp16") -> None:
         from funasr import AutoModel
 
         from .net_env import resolve_local_modelscope_dir
 
-        self.device = device
+        self.device = device if str(device).startswith("cuda") else "cpu"
+        self.precision_mode = precision_mode
         local_dir = resolve_local_modelscope_dir(
             "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
             "model.pt",
         )
         self.model = AutoModel(
             model=local_dir or "paraformer-zh",
-            device=device,
+            device=self.device,
             disable_update=True,
             disable_pbar=True,
             disable_log=True,
         )
+
+    def move_to_device(self, target_device: str) -> bool:
+        try:
+            inner = getattr(self.model, "model", None)
+            if inner is not None and hasattr(inner, "to"):
+                inner.to(target_device)
+            if hasattr(self.model, "kwargs") and isinstance(self.model.kwargs, dict):
+                self.model.kwargs["device"] = target_device
+            self.device = target_device
+            return True
+        except Exception:
+            return False
+
+    def transcribe_batch(self, wav16k_paths: List[str], hotwords: Optional[str] = None) -> List[str]:
+        """Batch-transcribe multiple clips in a single GPU/CPU pass (eliminates per-clip overhead)."""
+        if not wav16k_paths:
+            return []
+        if len(wav16k_paths) == 1:
+            return [str(self.evaluate(wav16k_paths[0], hotwords=hotwords).get("asr_text") or "")]
+        kwargs: Dict[str, object] = {"input": list(wav16k_paths), "batch_size_s": 300}
+        if hotwords:
+            kwargs["hotword"] = hotwords
+        try:
+            res = self.model.generate(**kwargs)
+            if isinstance(res, list) and len(res) == len(wav16k_paths):
+                return [str(item.get("text", "")).strip() if isinstance(item, dict) else "" for item in res]
+        except Exception:
+            pass
+        return [str(self.evaluate(p, hotwords=hotwords).get("asr_text") or "") for p in wav16k_paths]
 
     def evaluate(
         self, wav16k_path: str, ref_text: Optional[str] = None, hotwords: Optional[str] = None

@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.39.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.39.0")
+        # 1. Version 0.40.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.40.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.39.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.39.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.40.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.40.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -4540,6 +4540,150 @@ class TestVCEvalCore(unittest.TestCase):
                 pix_small = render_comparison_card_pixmap(rows_8[:3], cfg_c, weight_pill_text="Default 30/30/20/20")
                 self.assertGreater(pix.height(), pix_small.height() + 140)
 
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0400_gpu_npu_macos_mps_accelerator_ram_standby_and_ui(self) -> None:
+        """v0.40.0: Cross-platform GPU/NPU/macOS MPS+ANE router, VRAM+RAM standby pool & GUI precision UI."""
+        import copy
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        from vc_eval.accelerator import (
+            PRECISION_FAST,
+            PRECISION_STRICT,
+            detect_accelerators,
+            get_onnx_providers,
+        )
+        from vc_eval.engines import get_all_plugins
+        from vc_eval.gui.eval_stage import LiveEvalStageWidget
+        from vc_eval.gui.styles import apply_app_theme
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.runtime_cache import ModelResidentCache, get_resident_budget
+
+        # 1. Accelerator detection & ONNX provider routing across Windows DirectML / Intel NPU / macOS CoreML ANE
+        acc = detect_accelerators(force_refresh=True)
+        self.assertIn("summary_badge", acc)
+        self.assertIn("ort_providers", acc)
+        self.assertEqual(get_onnx_providers(prefer_accelerator=True, precision_mode=PRECISION_STRICT), ["CPUExecutionProvider"])
+
+        with mock.patch(
+            "vc_eval.accelerator.detect_accelerators",
+            return_value={
+                "ort_providers": ["CoreMLExecutionProvider", "CPUExecutionProvider"],
+                "ov_devices": [],
+                "cuda_available": False,
+            },
+        ), mock.patch("vc_eval.accelerator.sys.platform", "darwin"):
+            mac_p = get_onnx_providers(prefer_accelerator=True, precision_mode=PRECISION_FAST)
+            self.assertEqual(mac_p[0][0], "CoreMLExecutionProvider")
+            self.assertEqual(mac_p[-1], "CPUExecutionProvider")
+
+        with mock.patch(
+            "vc_eval.accelerator.detect_accelerators",
+            return_value={
+                "ort_providers": ["OpenVINOExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"],
+                "ov_devices": ["CPU", "GPU", "NPU"],
+                "cuda_available": False,
+            },
+        ), mock.patch("vc_eval.accelerator.sys.platform", "win32"):
+            win_npu_p = get_onnx_providers(prefer_accelerator=True, precision_mode=PRECISION_FAST)
+            self.assertEqual(win_npu_p[0], ("OpenVINOExecutionProvider", {"device_type": "NPU"}))
+            self.assertIn("DmlExecutionProvider", win_npu_p)
+
+        # 2. Apple Silicon MPS unlocked across 8 PyTorch engines + Unified Memory resident budget
+        mps_keys = {p.spec.key for p in get_all_plugins() if p.spec.supports_mps}
+        for req_k in ("utmos", "singmos", "audiobox", "authenticity", "wavlm_sv", "distillmos", "dnsmos_pro", "speech_bert"):
+            self.assertIn(req_k, mps_keys, f"Missing macOS MPS unlock on {req_k}")
+
+        mac_budget = get_resident_budget("auto", vram_gb=0.0, mps_available=True, ram_gb=16.0)
+        self.assertTrue(mac_budget.get("unified_mps"))
+        self.assertEqual(mac_budget["max_gpu_models"], 6)
+        self.assertGreaterEqual(mac_budget["max_gpu_mb"], 4000)
+
+        # 3. Two-Tier GPU VRAM -> Host RAM Standby offload & fast restore without disk reload
+        class _DummyGPUModel:
+            def __init__(self, tag: str) -> None:
+                self.tag = tag
+                self.device = "cuda:0"
+                self.moves = []
+
+            def move_to_device(self, dev: str) -> bool:
+                self.device = dev
+                self.moves.append(dev)
+                return True
+
+        rc = ModelResidentCache()
+        load_cnt = {"n": 0}
+        with mock.patch(
+            "vc_eval.runtime_cache.get_resident_budget",
+            return_value={
+                "mode": "auto",
+                "max_gpu_mb": 1000,
+                "max_gpu_models": 1,
+                "max_cpu_mb": 500,
+                "max_cpu_models": 2,
+                "max_ram_offload_mb": 4000,
+                "max_ram_offload_models": 5,
+            },
+        ):
+            def _mk(tag: str):
+                load_cnt["n"] += 1
+                return _DummyGPUModel(tag)
+
+            m_a, ret_a = rc.get_or_load("mod_a|cuda:0", lambda: _mk("A"), est_mb=600, on_gpu=True)
+            m_b, ret_b = rc.get_or_load("mod_b|cuda:0", lambda: _mk("B"), est_mb=600, on_gpu=True)
+            self.assertTrue(ret_a and ret_b)
+            # m_a was offloaded to CPU RAM standby rather than deleted
+            self.assertEqual(m_a.device, "cpu")
+            self.assertEqual(rc.stats()["ram_standby_count"], 1)
+
+            # Re-requesting m_a restores from Host RAM back to cuda:0 without calling loader again!
+            m_a2, ret_a2 = rc.get_or_load("mod_a|cuda:0", lambda: _mk("A_NEW"), est_mb=600, on_gpu=True)
+            self.assertIs(m_a2, m_a)
+            self.assertTrue(ret_a2)
+            self.assertEqual(m_a2.device, "cuda:0")
+            self.assertEqual(load_cnt["n"], 2)
+            self.assertEqual(rc.stats()["ram_restores"], 1)
+            rc.clear()
+
+        # 4. GUI EnvModelsTab precision combo + LiveEvalStageWidget heterogeneous badge in ZH & EN
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app)
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win._switch_page(4)
+                win.show()
+                app.processEvents()
+
+                env_tab = win.tab_env
+                self.assertEqual(env_tab.cmb_precision.count(), 2)
+                self.assertGreaterEqual(env_tab.cmb_precision.height(), 22)
+                self.assertGreaterEqual(env_tab.table.height(), 240)
+
+                stage = LiveEvalStageWidget()
+                stage.start_run([{"key": "utmos", "name": "UTMOSv2", "desc": "MOS", "cuda": True}], sample_count=2)
+                stage.handle_stage_event({
+                    "type": "run_start",
+                    "device": "mps",
+                    "parallel": True,
+                    "accel_badge": "Apple MPS (16GB) + ANE NPU",
+                    "sample_count": 2,
+                    "engines": [{"key": "utmos", "name": "UTMOSv2", "desc": "MOS", "cuda": True}],
+                })
+                self.assertIn("ANE NPU", stage.lbl_hw_pill.text())
+                stage.stop_animations()
+                stage.close()
                 win.player_bar.stop()
                 win.close()
         finally:

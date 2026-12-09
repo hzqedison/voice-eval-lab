@@ -45,21 +45,30 @@ class AudioboxPlugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_audiobox import AudioboxAestheticsMetric
         from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
         dev = ctx.effective_device(self.spec)
+        pm = get_precision_mode_from_ctx(ctx)
         m, retained = get_or_load_model(
-            f"audiobox|{dev}",
-            lambda: AudioboxAestheticsMetric(device=dev),
+            f"audiobox|{dev}|{pm}",
+            lambda: AudioboxAestheticsMetric(device=dev, precision_mode=pm),
             est_mb=650,
-            on_gpu=dev.startswith("cuda"),
+            on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
+            gpu_device=dev,
         )
         try:
-            for a, r in zip(ctx.audios, ctx.results):
-                ctx.check_cancel()
-                r.raw_metrics.update(m.evaluate(a.waveform_16k))
+            ctx.check_cancel()
+            if hasattr(m, "evaluate_batch"):
+                batch_outs = m.evaluate_batch([a.waveform_16k for a in ctx.audios])
+                for r, out in zip(ctx.results, batch_outs):
+                    r.raw_metrics.update(out)
+            else:
+                for a, r in zip(ctx.audios, ctx.results):
+                    ctx.check_cancel()
+                    r.raw_metrics.update(m.evaluate(a.waveform_16k))
         finally:
             if not retained:
                 del m

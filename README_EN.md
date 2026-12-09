@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.39.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.40.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-built-in-open-source-evaluation-engines)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
@@ -42,7 +42,8 @@
   - 1-click **🗣️ Speech VC / 🎤 Singing VC** domain routing activating **SingMOS-Pro** and **65–1100 Hz octave-aligned intonation & crack tracking**.
 - **4-Level Speed Architecture & AI Aurora Acoustic-Wave Console**:
   - **`< 0.5s` lazy startup** + lightweight **AI Aurora cold-start splash** driven by real initialization milestones;
-  - **VRAM-Aware Resident LRU Model Pool (`2x+` faster warm runs, `0.0000` drift)** + **SHA-256 Content-Hash Eval Cache (`0.0s` instant hit on unchanged clips)** + **CUDA/CPU parallel overlap** + calibrated **`Fast 5 (~4s)`** screening preset (`SRCC +0.95` vs full suite);
+  - **Cross-Platform GPU + NPU + macOS Apple Silicon Acceleration (`6×–9×` Faster, `~100s → ~12–15s` warm across 14 engines)**: Windows auto-routes **CUDA Tensor Cores (FP16/BF16/TF32) + DirectML / OpenVINO Intel AI Boost NPU / Qualcomm QNN NPU** in parallel; macOS Apple Silicon (M1–M4) unlocks **8 PyTorch MPS GPU engines + CoreML Apple Neural Engine (ANE NPU) + Unified Memory caching**;
+  - **Two-Tier GPU VRAM + Host RAM Hot Standby Pool (`~0.15s` PCIe restore on 8 GB GPUs)** + **SHA-256 Content-Hash Eval Cache (`0.0s` instant hit)** + calibrated **`Fast 5 (~4s)`** screening preset (`SRCC +0.95` vs full suite);
   - Live **AI Aurora Acoustic-Wave Eval Stage** renders 30fps multi-layer sine waves, a real-time 18-engine pipeline wall (`⚡ 0.0s` cached / `✓` done / `◉` parallel running), smart ETA, and human-friendly explanations of what each engine is inspecting right now.
 - **DAW-Grade Diagnostics, 4-Step Beginner Wizard & Real Opus VoIP Simulation**:
   - 4-track `sharex` coaxial timeline (UTMOSv2 / 0.5s Clarity / Speaker Stability / **1:1 Waveform Scrub Bar**) with **10ms energy cross-correlation onset sync**, in-chart red-`×` hover diagnosis cards, `[` / `]` anomaly jumps, A-B looping, and `1–9` / `Tab` in-place switching;

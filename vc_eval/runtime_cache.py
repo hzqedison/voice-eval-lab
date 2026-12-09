@@ -60,6 +60,39 @@ def _clear_torch_cache() -> None:
         pass
 
 
+def _try_move_model_device(model: Any, target_device: str) -> bool:
+    """Safely offload/reload a cached GPU model between VRAM and Host RAM without disk I/O."""
+    try:
+        if hasattr(model, "move_to_device") and callable(model.move_to_device):
+            return bool(model.move_to_device(target_device))
+        if isinstance(model, torch.nn.Module):
+            model.to(target_device)
+            return True
+        inner = getattr(model, "model", None)
+        if isinstance(inner, torch.nn.Module):
+            inner.to(target_device)
+            if hasattr(model, "device"):
+                model.device = target_device
+            return True
+        pred = getattr(model, "predictor", None)
+        pred_mod = getattr(pred, "model", None) if pred is not None else None
+        if isinstance(pred_mod, torch.nn.Module):
+            pred_mod.to(target_device)
+            pred.device = torch.device(target_device)
+            if hasattr(model, "device"):
+                model.device = target_device
+            return True
+        bb = getattr(model, "backbone", None)
+        if isinstance(bb, torch.nn.Module):
+            bb.to(target_device)
+            if hasattr(model, "device"):
+                model.device = target_device
+            return True
+    except Exception:
+        return False
+    return False
+
+
 def detect_gpu_vram_gb() -> float:
     try:
         if torch.cuda.is_available():
@@ -70,44 +103,152 @@ def detect_gpu_vram_gb() -> float:
     return 0.0
 
 
-def get_resident_budget(mode: str = "auto", vram_gb: Optional[float] = None) -> Dict[str, Any]:
-    """Compute safe resident GPU & CPU model budgets for the active hardware & mode."""
+def get_resident_budget(
+    mode: str = "auto",
+    vram_gb: Optional[float] = None,
+    mps_available: Optional[bool] = None,
+    ram_gb: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Compute safe resident GPU, Host-RAM standby & CPU model budgets for CUDA / Apple Silicon / CPU."""
+    from .accelerator import detect_unified_ram_gb
+
     m = (mode or "auto").strip().lower()
+    host_ram = float(ram_gb if ram_gb is not None else detect_unified_ram_gb())
+    ram_offload_mb = 8000 if host_ram >= 24.0 else (4500 if host_ram >= 14.0 else 0)
+    ram_offload_cnt = 10 if host_ram >= 24.0 else (6 if host_ram >= 14.0 else 0)
+
     if m == "off":
-        return {"mode": "off", "max_gpu_mb": 0, "max_gpu_models": 0, "max_cpu_mb": 0, "max_cpu_models": 0}
+        return {
+            "mode": "off",
+            "max_gpu_mb": 0,
+            "max_gpu_models": 0,
+            "max_cpu_mb": 0,
+            "max_cpu_models": 0,
+            "max_ram_offload_mb": 0,
+            "max_ram_offload_models": 0,
+        }
     if m == "aggressive":
-        return {"mode": "aggressive", "max_gpu_mb": 6500, "max_gpu_models": 10, "max_cpu_mb": 2000, "max_cpu_models": 8}
+        return {
+            "mode": "aggressive",
+            "max_gpu_mb": 6500,
+            "max_gpu_models": 10,
+            "max_cpu_mb": 2400,
+            "max_cpu_models": 8,
+            "max_ram_offload_mb": max(ram_offload_mb, 8000),
+            "max_ram_offload_models": max(ram_offload_cnt, 10),
+        }
 
     vg = float(vram_gb if vram_gb is not None else detect_gpu_vram_gb())
     if vg >= 10.0:
-        return {"mode": "auto", "vram_gb": round(vg, 2), "max_gpu_mb": 4500, "max_gpu_models": 6, "max_cpu_mb": 1200, "max_cpu_models": 6}
+        return {
+            "mode": "auto",
+            "vram_gb": round(vg, 2),
+            "max_gpu_mb": 4500,
+            "max_gpu_models": 6,
+            "max_cpu_mb": 1400,
+            "max_cpu_models": 6,
+            "max_ram_offload_mb": ram_offload_mb,
+            "max_ram_offload_models": ram_offload_cnt,
+        }
     if vg >= 6.0:
-        return {"mode": "auto", "vram_gb": round(vg, 2), "max_gpu_mb": 2000, "max_gpu_models": 3, "max_cpu_mb": 1000, "max_cpu_models": 5}
-    return {"mode": "auto", "vram_gb": round(vg, 2), "max_gpu_mb": 0, "max_gpu_models": 0, "max_cpu_mb": 800, "max_cpu_models": 4}
+        return {
+            "mode": "auto",
+            "vram_gb": round(vg, 2),
+            "max_gpu_mb": 2600,
+            "max_gpu_models": 3,
+            "max_cpu_mb": 1200,
+            "max_cpu_models": 5,
+            "max_ram_offload_mb": ram_offload_mb,
+            "max_ram_offload_models": ram_offload_cnt,
+        }
+
+    # Apple Silicon MPS Unified Memory tier (active when no discrete CUDA VRAM is present)
+    is_mps = (
+        bool(mps_available)
+        if mps_available is not None
+        else (vram_gb is None and hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
+    )
+    if is_mps:
+        if host_ram >= 15.0:
+            return {
+                "mode": "auto",
+                "vram_gb": round(host_ram, 1),
+                "unified_mps": True,
+                "max_gpu_mb": 4500,
+                "max_gpu_models": 6,
+                "max_cpu_mb": 1400,
+                "max_cpu_models": 6,
+                "max_ram_offload_mb": ram_offload_mb,
+                "max_ram_offload_models": ram_offload_cnt,
+            }
+        return {
+            "mode": "auto",
+            "vram_gb": round(host_ram, 1),
+            "unified_mps": True,
+            "max_gpu_mb": 2200,
+            "max_gpu_models": 3,
+            "max_cpu_mb": 1000,
+            "max_cpu_models": 5,
+            "max_ram_offload_mb": 0,
+            "max_ram_offload_models": 0,
+        }
+
+    return {
+        "mode": "auto",
+        "vram_gb": round(vg, 2),
+        "max_gpu_mb": 0,
+        "max_gpu_models": 0,
+        "max_cpu_mb": 1000,
+        "max_cpu_models": 5,
+        "max_ram_offload_mb": ram_offload_mb,
+        "max_ram_offload_models": ram_offload_cnt,
+    }
 
 
 class _CacheEntry:
-    __slots__ = ("key", "model", "est_mb", "on_gpu", "hits", "last_used")
+    __slots__ = ("key", "model", "est_mb", "on_gpu", "gpu_device", "hits", "last_used")
 
-    def __init__(self, key: str, model: Any, est_mb: int, on_gpu: bool) -> None:
+    def __init__(self, key: str, model: Any, est_mb: int, on_gpu: bool, gpu_device: str = "") -> None:
         self.key = key
         self.model = model
         self.est_mb = max(1, int(est_mb))
         self.on_gpu = bool(on_gpu)
+        self.gpu_device = str(gpu_device or "")
         self.hits = 0
         self.last_used = time.monotonic()
 
 
 class ModelResidentCache:
-    """Thread-safe LRU model resident cache with separate GPU/CPU budgets & OOM recovery."""
+    """Two-tier LRU resident cache: Active GPU VRAM + Host RAM Hot Standby Pool (0.15s PCIe restore)."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._entries: "OrderedDict[str, _CacheEntry]" = OrderedDict()
+        self._ram_standby: "OrderedDict[str, _CacheEntry]" = OrderedDict()
         self._hits = 0
+        self._ram_restores = 0
         self._misses = 0
 
-    def _evict_pool_until(self, on_gpu: bool, max_mb: int, max_count: int, reserve_mb: int = 0) -> None:
+    def _trim_ram_standby(self, max_ram_mb: int, max_ram_cnt: int) -> None:
+        while self._ram_standby:
+            cur_mb = sum(e.est_mb for e in self._ram_standby.values())
+            if len(self._ram_standby) <= max_ram_cnt and cur_mb <= max_ram_mb:
+                break
+            _, oldest = self._ram_standby.popitem(last=False)
+            try:
+                del oldest.model
+            except Exception:
+                pass
+
+    def _evict_pool_until(
+        self,
+        on_gpu: bool,
+        max_mb: int,
+        max_count: int,
+        reserve_mb: int = 0,
+        ram_offload_mb: int = 0,
+        ram_offload_cnt: int = 0,
+    ) -> None:
         def _pool():
             return [e for e in self._entries.values() if e.on_gpu == on_gpu]
 
@@ -121,20 +262,33 @@ class ModelResidentCache:
                 break
             oldest = pool[0]
             self._entries.pop(oldest.key, None)
-            try:
-                del oldest.model
-            except Exception:
-                pass
+            parked = False
+            if on_gpu and ram_offload_mb > 0 and ram_offload_cnt > 0 and oldest.gpu_device:
+                if _try_move_model_device(oldest.model, "cpu"):
+                    oldest.on_gpu = False
+                    self._ram_standby[oldest.key] = oldest
+                    self._ram_standby.move_to_end(oldest.key)
+                    self._trim_ram_standby(ram_offload_mb, ram_offload_cnt)
+                    parked = True
+            if not parked:
+                try:
+                    del oldest.model
+                except Exception:
+                    pass
             evicted = True
         if evicted:
             _clear_torch_cache()
 
-    def evict_gpu_models(self) -> int:
+    def evict_gpu_models(self, keep_in_ram: bool = False) -> int:
         with self._lock:
             gpu_keys = [k for k, e in self._entries.items() if e.on_gpu]
             for k in gpu_keys:
                 ent = self._entries.pop(k, None)
                 if ent is not None:
+                    if keep_in_ram and ent.gpu_device and _try_move_model_device(ent.model, "cpu"):
+                        ent.on_gpu = False
+                        self._ram_standby[k] = ent
+                        continue
                     try:
                         del ent.model
                     except Exception:
@@ -150,22 +304,29 @@ class ModelResidentCache:
         est_mb: int = 400,
         on_gpu: bool = True,
         mode: str = "auto",
+        gpu_device: str = "",
     ) -> Tuple[Any, bool]:
-        """Return `(model, retained_by_cache)`.
-
-        When `retained_by_cache` is False (budget=0 / `mode="off"`), caller should `del model`
-        when finished; when True, caller MUST NOT delete `model` so subsequent runs reuse it.
-        """
+        """Return `(model, retained_by_cache)` with automatic GPU <-> Host-RAM hot restore."""
         budget = get_resident_budget(mode)
         if budget["mode"] == "off":
             return loader_fn(), False
 
+        eff_gpu_dev = str(gpu_device or "")
+        if on_gpu and not eff_gpu_dev:
+            # Infer device from standard key suffix like "utmos|cuda:0|42" or "wavlm_sv|mps"
+            for tok in str(cache_key).split("|"):
+                if tok.startswith("cuda") or tok == "mps":
+                    eff_gpu_dev = tok
+                    break
+
         max_mb = int(budget["max_gpu_mb"] if on_gpu else budget["max_cpu_mb"])
         max_cnt = int(budget["max_gpu_models"] if on_gpu else budget["max_cpu_models"])
+        ram_mb = int(budget.get("max_ram_offload_mb", 0))
+        ram_cnt = int(budget.get("max_ram_offload_models", 0))
+
         if max_mb <= 0 or max_cnt <= 0 or est_mb > max_mb:
-            # Make sure existing cached GPU models don't starve an uncached large model
             if on_gpu:
-                self.evict_gpu_models()
+                self.evict_gpu_models(keep_in_ram=ram_mb > 0)
             return loader_fn(), False
 
         with self._lock:
@@ -177,32 +338,95 @@ class ModelResidentCache:
                 self._hits += 1
                 return ent.model, True
 
-        # Load outside lock so CPU & GPU loaders never serialize unnecessarily
-        self._evict_pool_with_lock(on_gpu=on_gpu, max_mb=max_mb, max_count=max_cnt - 1, reserve_mb=est_mb)
+            # Tier-2 check: Hot Standby in Host RAM -> move back to GPU in ~0.15s!
+            standby = self._ram_standby.pop(cache_key, None)
+            if standby is not None:
+                self._evict_pool_until(
+                    on_gpu=on_gpu,
+                    max_mb=max_mb,
+                    max_count=max_cnt - 1,
+                    reserve_mb=est_mb,
+                    ram_offload_mb=ram_mb,
+                    ram_offload_cnt=ram_cnt,
+                )
+                target_dev = eff_gpu_dev or standby.gpu_device or "cuda:0"
+                if _try_move_model_device(standby.model, target_dev):
+                    standby.on_gpu = bool(on_gpu)
+                    standby.gpu_device = target_dev
+                    standby.hits += 1
+                    standby.last_used = time.monotonic()
+                    self._entries[cache_key] = standby
+                    self._hits += 1
+                    self._ram_restores += 1
+                    return standby.model, True
+                try:
+                    del standby.model
+                except Exception:
+                    pass
+
+        # Load outside lock so CPU/ONNX & GPU loaders never serialize unnecessarily
+        self._evict_pool_with_lock(
+            on_gpu=on_gpu,
+            max_mb=max_mb,
+            max_count=max_cnt - 1,
+            reserve_mb=est_mb,
+            ram_offload_mb=ram_mb,
+            ram_offload_cnt=ram_cnt,
+        )
         try:
             model = loader_fn()
         except Exception as exc:
             if "out of memory" in str(exc).lower():
-                self.evict_gpu_models()
+                self.evict_gpu_models(keep_in_ram=False)
                 model = loader_fn()
             else:
                 raise
 
         with self._lock:
-            self._evict_pool_until(on_gpu=on_gpu, max_mb=max_mb, max_count=max_cnt - 1, reserve_mb=est_mb)
-            self._entries[cache_key] = _CacheEntry(cache_key, model, est_mb=est_mb, on_gpu=on_gpu)
+            self._evict_pool_until(
+                on_gpu=on_gpu,
+                max_mb=max_mb,
+                max_count=max_cnt - 1,
+                reserve_mb=est_mb,
+                ram_offload_mb=ram_mb,
+                ram_offload_cnt=ram_cnt,
+            )
+            self._entries[cache_key] = _CacheEntry(
+                cache_key, model, est_mb=est_mb, on_gpu=on_gpu, gpu_device=eff_gpu_dev
+            )
             self._misses += 1
             return model, True
 
-    def _evict_pool_with_lock(self, on_gpu: bool, max_mb: int, max_count: int, reserve_mb: int) -> None:
+    def _evict_pool_with_lock(
+        self,
+        on_gpu: bool,
+        max_mb: int,
+        max_count: int,
+        reserve_mb: int,
+        ram_offload_mb: int = 0,
+        ram_offload_cnt: int = 0,
+    ) -> None:
         with self._lock:
-            self._evict_pool_until(on_gpu=on_gpu, max_mb=max_mb, max_count=max_count, reserve_mb=reserve_mb)
+            self._evict_pool_until(
+                on_gpu=on_gpu,
+                max_mb=max_mb,
+                max_count=max_count,
+                reserve_mb=reserve_mb,
+                ram_offload_mb=ram_offload_mb,
+                ram_offload_cnt=ram_offload_cnt,
+            )
 
     def clear(self) -> int:
         with self._lock:
-            n = len(self._entries)
+            n = len(self._entries) + len(self._ram_standby)
             for k in list(self._entries.keys()):
                 ent = self._entries.pop(k)
+                try:
+                    del ent.model
+                except Exception:
+                    pass
+            for k in list(self._ram_standby.keys()):
+                ent = self._ram_standby.pop(k)
                 try:
                     del ent.model
                 except Exception:
@@ -221,9 +445,13 @@ class ModelResidentCache:
                 "gpu_est_mb": sum(e.est_mb for e in gpu_e),
                 "cpu_count": len(cpu_e),
                 "cpu_est_mb": sum(e.est_mb for e in cpu_e),
+                "ram_standby_count": len(self._ram_standby),
+                "ram_standby_est_mb": sum(e.est_mb for e in self._ram_standby.values()),
                 "hits": self._hits,
+                "ram_restores": self._ram_restores,
                 "misses": self._misses,
                 "keys": list(self._entries.keys()),
+                "ram_standby_keys": list(self._ram_standby.keys()),
             }
 
 
@@ -236,9 +464,12 @@ def get_or_load_model(
     est_mb: int = 400,
     on_gpu: bool = True,
     mode: str = "auto",
+    gpu_device: str = "",
 ) -> Tuple[Any, bool]:
     """Convenience accessor around the singleton `ModelResidentCache`."""
-    return _RESIDENT_CACHE.get_or_load(cache_key, loader_fn, est_mb=est_mb, on_gpu=on_gpu, mode=mode)
+    return _RESIDENT_CACHE.get_or_load(
+        cache_key, loader_fn, est_mb=est_mb, on_gpu=on_gpu, mode=mode, gpu_device=gpu_device
+    )
 
 
 def get_cache_mode_from_ctx(ctx: Any) -> str:

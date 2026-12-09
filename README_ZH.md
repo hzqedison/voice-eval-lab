@@ -9,7 +9,7 @@
 
 **简体中文** | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.39.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.40.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#四内置-18-大开源评测引擎全景)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
@@ -42,7 +42,8 @@
   - 支持 **🗣️ 说话评测 / 🎤 唱歌评测** 双领域路由（唱歌模式自动启用 `SingMOS-Pro` + 65–1100 Hz 跨八度音准与高音破音检测）。
 - **四级极速引擎架构 + AI 极光声波实时控制台**：
   - **懒加载启动 `< 0.5s`** + 轻量 **AI 极光声波冷启动屏**（实时映射缓存 → PyTorch/CUDA → 工作台进度）；
-  - **显存感知 LRU 常驻模型池（二次复跑提速 2x+，精度误差严格 `0.0000`）** + **SHA-256 跨轮内容哈希缓存（未改样本 `0.0s` 秒过）** + **CUDA/CPU 异步并行推理** + **`Fast 5 (~4s)` 极速研发初筛预设（与全量人耳相关性 SRCC `+0.95`）**；
+  - **GPU + NPU + macOS Apple Silicon 异构全速加速（实测 14 引擎热运行提速 `6×–9×`，`~100s → ~12–15s`）**：Windows 自动启用 **CUDA Tensor Core (FP16/BF16/TF32) + DirectML / OpenVINO Intel NPU / QNN 骁龙 NPU** 异构双跑；macOS Apple Silicon（M1–M4）自动解锁 **8 大 PyTorch MPS 引擎 + CoreML Apple Neural Engine (ANE NPU) + 统一内存常驻缓存**；
+  - **两级 VRAM + 主机 RAM 权重热池（`~0.15s` PCIe 瞬间恢复，告别 8GB 显卡反复冷加载）** + **SHA-256 跨轮内容哈希缓存（未改样本 `0.0s` 秒过）** + **`Fast 5 (~4s)` 极速初筛预设（与全量人耳相关性 SRCC `+0.95`）**；
   - 首页评测自动切换 **AI 极光声波实时评测控制台**：30fps 多层流动声波 + 18 引擎实时点亮流水线芯片墙（`⚡ 0.0s` 缓存秒过 / `✓` 完成 / `◉` 并行推理）+「AI 听审专家正在检查什么」实时减焦虑解说。
 - **DAW 级毫秒排障 + 傻瓜式 4 步多麦同录向导 + 真实 VoIP 链路压测**：
   - 4 轨像素级 `sharex` 同轴排障时间轴（UTMOSv2 / 0.5s 清脆度 / 音色一致性 / **1:1 同轴音频波形进度轨**），支持 **10ms 互相关自动开口对齐**、曲线红 `×` 悬浮原位诊断卡、`[`/`]` 跳卡点、鼠标拖选 A-B 循环、`1–9`/`Tab` 同毫秒盲切对比；

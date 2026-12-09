@@ -11,9 +11,10 @@ runtime:
   whisper_model: small    # small (fast default) | large-v3-turbo (high-accuracy multilingual)
   hf_mirror: auto         # auto（直连不通自动切国内 hf-mirror）| mirror | official
   serial_vram_safe: true  # 串行跑完每个开源引擎后立即释放 GPU/MPS 内存（当关闭驻留缓存时生效）
-  model_cache_mode: auto  # auto（按显存自适应 LRU 驻留热缓存）| aggressive | off（每次销毁，最低显存占用）
+  model_cache_mode: auto  # auto（GPU VRAM + 主机 RAM 两级热驻留 / Apple 统一内存常驻）| aggressive | off
+  precision_mode: fast_fp16 # fast_fp16（GPU FP16/BF16 + DirectML/CoreML ANE/OpenVINO NPU 异构加速）| strict_fp32（纯 FP32 科研复现）
   enable_eval_cache: true # 样本内容 SHA-256 评测结果缓存（跨轮对比 0ms 跳过重复计算）
-  parallel_cpu_gpu: true  # 开启 CUDA 时，纯 CPU/ONNX 引擎与 GPU 引擎后台并行重叠执行
+  parallel_cpu_gpu: true  # 开启 CUDA 或 macOS Apple Silicon MPS 时，ONNX(DirectML/ANE/OpenVINO)/CPU 引擎后台并发重叠执行
   engines:
     utmos: true           # 1. UTMOSv2（东大 VoiceMOS 自然度 · 多语英中日强）
     nisqa: true           # 2. NISQA v2（多维声学：去闷/连贯/底噪/响度 · 全球通用）

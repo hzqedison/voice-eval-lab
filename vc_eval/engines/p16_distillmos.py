@@ -37,20 +37,23 @@ class DistillMOSPlugin(BaseEnginePlugin):
         ),
         presets=("all", "standard", "fast", "flagship"),
         supports_cuda=True,
-        supports_mps=False,
+        supports_mps=True,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_distillmos import DistillMOSMetric
         from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
         dev = ctx.effective_device(self.spec)
+        pm = get_precision_mode_from_ctx(ctx)
         m, retained = get_or_load_model(
-            f"distillmos|{dev}",
-            lambda: DistillMOSMetric(device=dev),
+            f"distillmos|{dev}|{pm}",
+            lambda: DistillMOSMetric(device=dev, precision_mode=pm),
             est_mb=320,
-            on_gpu=dev.startswith("cuda"),
+            on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
+            gpu_device=dev,
         )
         try:
             for a, r in zip(ctx.audios, ctx.results):

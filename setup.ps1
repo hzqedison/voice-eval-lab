@@ -94,7 +94,7 @@ if ($hasGpu) {
     & $venvPip install torch torchaudio torchvision @pipMirrorArgs
 }
 
-Write-Host "`n=== 5. 安装 8 引擎与 PySide6 桌面依赖 ===" -ForegroundColor Cyan
+Write-Host "`n=== 5. 安装 18 引擎（含 Windows DirectML GPU/NPU ONNX 加速）与 PySide6 桌面依赖 ===" -ForegroundColor Cyan
 & $venvPip install -r requirements.txt @pipMirrorArgs
 
 Write-Host "`n=== 6. 拉取 NISQA v2 与微软 DNSMOS P.835 权重（统一存入 models_cache/） ===" -ForegroundColor Cyan

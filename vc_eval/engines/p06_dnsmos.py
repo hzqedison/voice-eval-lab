@@ -51,13 +51,15 @@ class DNSMOSPlugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_dnsmos import DNSMOSMetric
         from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
         wp = str(get_dnsmos_weight_path())
+        pm = get_precision_mode_from_ctx(ctx)
         m, retained = get_or_load_model(
-            f"dnsmos|{wp}",
-            lambda: DNSMOSMetric(wp),
+            f"dnsmos|{wp}|{pm}",
+            lambda: DNSMOSMetric(wp, precision_mode=pm),
             est_mb=60,
             on_gpu=False,
             mode=get_cache_mode_from_ctx(ctx),

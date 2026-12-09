@@ -58,16 +58,19 @@ class WavLMSVPlugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_wavlm_sv import WavLMSpeakerMetric
         from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
 
         dev = ctx.effective_device(self.spec)
+        pm = get_precision_mode_from_ctx(ctx)
         m, retained = get_or_load_model(
-            f"wavlm_sv|{dev}",
-            lambda: WavLMSpeakerMetric(device=dev),
+            f"wavlm_sv|{dev}|{pm}",
+            lambda: WavLMSpeakerMetric(device=dev, precision_mode=pm),
             est_mb=460,
-            on_gpu=dev.startswith("cuda"),
+            on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
+            gpu_device=dev,
         )
         try:
             emb_cache: Dict[str, Optional[np.ndarray]] = {}

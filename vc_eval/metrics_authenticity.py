@@ -13,6 +13,7 @@ from typing import Any, Dict, List
 import numpy as np
 import torch
 
+from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
 from .net_env import configure_local_model_cache, get_optimal_inference_profile
 
 AUTHENTICITY_REPO_ID = "MelodyMachine/Deepfake-audio-detection-V2"
@@ -53,12 +54,18 @@ def _resolve_real_label_index(id2label: Any) -> int:
 class AuthenticityMetric:
     """Sliding-window human naturalness / anti-spoofing detector via Wav2Vec2 classifier."""
 
-    def __init__(self, device: str = "cpu", repo_id: str = AUTHENTICITY_REPO_ID) -> None:
+    def __init__(
+        self,
+        device: str = "cpu",
+        repo_id: str = AUTHENTICITY_REPO_ID,
+        precision_mode: str = PRECISION_FAST,
+    ) -> None:
         configure_local_model_cache()
         from transformers import AutoFeatureExtractor, AutoModelForAudioClassification
 
-        self.device = _resolve_device(device)
+        self.device = resolve_torch_device(device, allow_mps=True)
         self.repo_id = repo_id
+        self.precision_mode = precision_mode
         try:
             self.feature_extractor = AutoFeatureExtractor.from_pretrained(repo_id, local_files_only=True)
             self.model = AutoModelForAudioClassification.from_pretrained(repo_id, local_files_only=True)
@@ -70,6 +77,14 @@ class AuthenticityMetric:
         self.real_idx = _resolve_real_label_index(getattr(self.model.config, "id2label", None))
         self.batch_size = int(get_optimal_inference_profile(self.device).get("hf_batch_size", 8))
 
+    def move_to_device(self, target_device: str) -> bool:
+        try:
+            self.model = self.model.to(target_device)
+            self.device = target_device
+            return True
+        except Exception:
+            return False
+
     def _predict_chunk_real_prob(self, chunk: np.ndarray, sr: int = 16000) -> float:
         inputs = self.feature_extractor(
             np.asarray(chunk, dtype=np.float32),
@@ -77,8 +92,8 @@ class AuthenticityMetric:
             return_tensors="pt",
         )
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
-        with torch.no_grad():
-            logits = self.model(**inputs).logits
+        with torch.no_grad(), amp_autocast(self.device, self.precision_mode):
+            logits = self.model(**inputs).logits.float()
             probs = torch.softmax(logits, dim=-1)
         idx = min(max(0, self.real_idx), probs.shape[-1] - 1)
         return float(probs[0, idx].item())
@@ -91,8 +106,8 @@ class AuthenticityMetric:
         arrs = [np.asarray(c, dtype=np.float32) for c in chunks]
         inputs = self.feature_extractor(arrs, sampling_rate=sr, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
-        with torch.no_grad():
-            logits = self.model(**inputs).logits
+        with torch.no_grad(), amp_autocast(self.device, self.precision_mode):
+            logits = self.model(**inputs).logits.float()
             probs = torch.softmax(logits, dim=-1)
         idx = min(max(0, self.real_idx), probs.shape[-1] - 1)
         return [float(p) for p in probs[:, idx].detach().cpu().tolist()]
