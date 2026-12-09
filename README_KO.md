@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | **한국어** | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.42.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-내장-18개-오픈소스-평가-엔진)
+[![Version](https://img.shields.io/badge/Version-v0.43.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#4-내장-18개-오픈소스-평가-엔진)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-왜-업계-최정상급-음성-평가-워크스테이션인가)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-왜-업계-최정상급-음성-평가-워크스테이션인가)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-빠른-시작-windows--macos)
@@ -28,7 +28,7 @@
 
 ## 1. 왜 업계 최정상급 음성 평가 워크스테이션인가
 
-- **12개 연구 기관 · 18개 오픈소스 엔진 교차 검증**: 도쿄대(UTMOSv2), Microsoft Research(DistillMOS v7 / DNSMOS / WavLM-SV), 베를린공대(NISQA), Meta Research(Audiobox), KTH(Interspeech DNSMOS Pro), CMU VERSA(SpeechBERTScore), PyTorch(SQUIM), OpenAI(Whisper small / large-v3-turbo), 알리바바 DAMO(FunASR / CAM++ / emotion2vec+), Sony/Surrey(SCOREQ), South-Twilight(SingMOS-Pro), MelodyMachine(AI 진위 판별) 18개 엔진을 4개 축으로 통합합니다.
+- **15개 연구 기관 · 21개 오픈소스 엔진 교차 검증**: 도쿄대(UTMOSv2), Microsoft(DistillMOS / DNSMOS / WavLM-SV), 베를린공대(NISQA), Meta(Audiobox), KTH(DNSMOS Pro), CMU VERSA(SpeechBERTScore), **PalabraAI/WeSpeaker(2026 ReDimNet2-B6 ONNX)**, **Alibaba Qwen(2026 Qwen3-ASR 0.6B)**, **Lab260(2026 Spectra-AASIST3 ONNX)**, PyTorch(SQUIM), OpenAI(Whisper), 알리바바 DAMO(FunASR / CAM++ / emotion2vec+), Sony/Surrey(SCOREQ), South-Twilight(SingMOS-Pro), MelodyMachine 21개 엔진을 4개 축으로 통합합니다.
 - **인간 청감 자가 진화 루프(ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**:
   - 데스크톱 & 서버리스 웹 **ITU MUSHRA 0–100 다중 자극 블라인드 평가**(3.5 kHz 숨김 저음질 앵커 + 평가자 스크리닝) 및 **A/B 블라인드 보정** 내장;
   - 청감 투표가 영구 뱅크에 누적되어 엔진별 **Spearman SRCC / Kendall τ** 와 **교차 검증 승격 게이트(CV Gate)** 로 가중치가 스스로 진화합니다. **한·일 VTuber / 북미·유럽 게이밍 / 중국 보이스룸 / 동남아 VoIP** 글로벌 프리셋 원클릭 전환 지원.

@@ -1568,8 +1568,14 @@ class CompareTab(QWidget):
                 meta_items.append(tr("diag.meta_wavlm_src", v=float(m["wavlm_src_sim"])))
             if m.get("wavlm_tgt_sim") is not None:
                 meta_items.append(tr("diag.meta_wavlm_tgt", v=float(m["wavlm_tgt_sim"])))
+            if m.get("redimnet2_src_sim") is not None:
+                meta_items.append(tr("diag.meta_redimnet2_src", v=float(m["redimnet2_src_sim"])))
+            if m.get("redimnet2_tgt_sim") is not None:
+                meta_items.append(tr("diag.meta_redimnet2_tgt", v=float(m["redimnet2_tgt_sim"])))
             if m.get("auth_real_prob") is not None:
                 meta_items.append(tr("diag.meta_auth", v=float(m["auth_real_prob"]) * 100.0))
+            if m.get("aasist3_bonafide_prob") is not None:
+                meta_items.append(tr("diag.meta_aasist3", v=float(m["aasist3_bonafide_prob"]) * 100.0))
             if m.get("prosody_f0_corr") is not None:
                 meta_items.append(tr("diag.meta_f0corr", v=float(m["prosody_f0_corr"])))
             if m.get("emotion_label"):

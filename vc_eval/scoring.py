@@ -132,7 +132,7 @@ PERCEPTUAL_VETO_RULES: List[Dict[str, Any]] = [
     },
     {
         "key": "deid_gate",
-        "trigger": "CAM++ ≥ 0.58 / 0.72 or WavLM ≥ 0.78 / 0.86",
+        "trigger": "CAM++ ≥ 0.58/0.72 · WavLM ≥ 0.78/0.86 · ReDimNet2 ≥ 0.55/0.70",
         "groups": ("total",),
         "max_penalty": "Cap 3.30 (G1) / 2.60 (G2)",
     },
@@ -167,8 +167,9 @@ def compute_effective_weight_breakdown(
             "g1_nisqa_tts": 0.05,
             "g1_authenticity": 0.03,
             "g4_sing_pitch": 0.40,
-            "g4_campp": 0.25,
-            "g4_wavlm_sv": 0.20,
+            "g4_campp": 0.20,
+            "g4_wavlm_sv": 0.15,
+            "g4_redimnet2": 0.20,
             "g4_prosody": 0.10,
             "g4_emotion": 0.05,
         }
@@ -301,8 +302,9 @@ def compute_scores(
             "g1_nisqa_tts": 0.05,
             "g1_authenticity": 0.03,
             "g4_sing_pitch": 0.40,
-            "g4_campp": 0.25,
-            "g4_wavlm_sv": 0.20,
+            "g4_campp": 0.20,
+            "g4_wavlm_sv": 0.15,
+            "g4_redimnet2": 0.20,
             "g4_prosody": 0.10,
             "g4_emotion": 0.05,
         }
@@ -418,6 +420,7 @@ def compute_scores(
         and bool((result.asr_text or "").strip())
         and m.get("asr_cer") is None
         and m.get("whisper_err") is None
+        and m.get("qwen3_asr_err") is None
     ):
         asr_g3 = 5.0
 
@@ -433,8 +436,13 @@ def compute_scores(
 
     cer_val = m.get("asr_cer")
     werr_val = m.get("whisper_err")
+    qerr_val = m.get("qwen3_asr_err")
     asr_err_thresh = 0.15 if is_singing else 0.05
-    high_err = (cer_val is not None and float(cer_val) >= asr_err_thresh) or (werr_val is not None and float(werr_val) >= asr_err_thresh)
+    high_err = (
+        (cer_val is not None and float(cer_val) >= asr_err_thresh)
+        or (werr_val is not None and float(werr_val) >= asr_err_thresh)
+        or (qerr_val is not None and float(qerr_val) >= asr_err_thresh)
+    )
     if high_err and asr_g3 is not None and g3 is not None:
         g3 = round(min(float(g3), float(asr_g3) + (0.45 if is_singing else 0.25)), 4)
 
@@ -622,33 +630,40 @@ def compute_scores(
     campp_severe = float(dg.get("campp_severe", 0.72))
     wavlm_mild = float(dg.get("wavlm_mild", 0.78))
     wavlm_severe = float(dg.get("wavlm_severe", 0.86))
+    rdm_mild = float(dg.get("redimnet2_mild", 0.55))
+    rdm_severe = float(dg.get("redimnet2_severe", 0.70))
     mild_cap = float(dg.get("mild_cap", 3.30))
     severe_cap = float(dg.get("severe_cap", 2.60))
 
     cam_sim = m.get("src_speaker_sim")
     wlm_sim = m.get("wavlm_src_sim")
+    rdm_sim = m.get("redimnet2_src_sim")
     gate_status = "G_NA"
     applied_cap: Optional[float] = None
 
     if not result.is_source:
         if (not dg_enabled) or dg_mode == "mild_beautify":
             gate_status = "G_EXEMPT"
-        elif cam_sim is None and wlm_sim is None:
+        elif cam_sim is None and wlm_sim is None and rdm_sim is None:
             gate_status = "G_NA"
         else:
             is_severe = (
                 (cam_sim is not None and float(cam_sim) >= campp_severe)
                 or (wlm_sim is not None and float(wlm_sim) >= wavlm_severe)
+                or (rdm_sim is not None and float(rdm_sim) >= rdm_severe)
             )
             is_mild = (
                 (cam_sim is not None and float(cam_sim) >= campp_mild)
                 or (wlm_sim is not None and float(wlm_sim) >= wavlm_mild)
+                or (rdm_sim is not None and float(rdm_sim) >= rdm_mild)
             )
             sim_parts: List[str] = []
             if cam_sim is not None:
                 sim_parts.append(f"CAM++={float(cam_sim):.3f}")
             if wlm_sim is not None:
                 sim_parts.append(f"WavLM={float(wlm_sim):.3f}")
+            if rdm_sim is not None:
+                sim_parts.append(f"ReDimNet2={float(rdm_sim):.3f}")
             sim_str = ", ".join(sim_parts)
             if is_severe:
                 gate_status = "G2_SEVERE"
@@ -972,9 +987,19 @@ def build_actionable_recommendations(
     # 3. ASR intelligibility / swallowed words
     cer = m.get("asr_cer")
     werr = m.get("whisper_err")
-    if (cer is not None and float(cer) > 0.02) or (werr is not None and float(werr) > 0.03):
-        ref_note = "（已自动对齐原声 ASR 转写）" if (m.get("asr_ref_mode") == "source_asr" or m.get("whisper_ref_mode") == "source_asr") else ""
-        err_val = float(cer) * 100.0 if cer is not None else float(werr) * 100.0
+    qerr = m.get("qwen3_asr_err")
+    if (cer is not None and float(cer) > 0.02) or (werr is not None and float(werr) > 0.03) or (qerr is not None and float(qerr) > 0.03):
+        ref_note = (
+            "（已自动对齐原声 ASR 转写）"
+            if (
+                m.get("asr_ref_mode") == "source_asr"
+                or m.get("whisper_ref_mode") == "source_asr"
+                or m.get("qwen3_asr_ref_mode") == "source_asr"
+            )
+            else ""
+        )
+        err_candidates = [float(x) for x in (cer, werr, qerr) if x is not None]
+        err_val = max(err_candidates) * 100.0 if err_candidates else 0.0
         diffs = " ; ".join(target.asr_diff[:4]) if target.asr_diff else ""
         if is_zh:
             recs.append({
@@ -996,17 +1021,21 @@ def build_actionable_recommendations(
     # 4. De-identification source speaker leakage (including G1/G2 hard-gate cap)
     src_spk = m.get("src_speaker_sim")
     wlm_spk = m.get("wavlm_src_sim")
+    rdm_spk = m.get("redimnet2_src_sim")
     gate_st = str(dsp.get("deid_gate_status") or m.get("deid_gate_status") or "")
     if not target.is_source and (
         gate_st in ("G1_MILD", "G2_SEVERE")
         or (src_spk is not None and float(src_spk) >= 0.45)
         or (wlm_spk is not None and float(wlm_spk) >= 0.75)
+        or (rdm_spk is not None and float(rdm_spk) >= 0.50)
     ):
         ev_parts_d: List[str] = []
         if src_spk is not None:
             ev_parts_d.append(f"CAM++ {float(src_spk):.3f}")
         if wlm_spk is not None:
             ev_parts_d.append(f"WavLM {float(wlm_spk):.3f}")
+        if rdm_spk is not None:
+            ev_parts_d.append(f"ReDimNet2 {float(rdm_spk):.3f}")
         ev_deid = " · ".join(ev_parts_d)
         raw_tot = dsp.get("raw_total_score")
         cap_note_zh = (
@@ -1133,15 +1162,21 @@ def build_actionable_recommendations(
                 "action": "Tighten UV/V gating and breath suppression at phrase onsets.",
             })
 
-    # 8. AI synthetic / vocoder artifact warning (Deepfake-audio-detection-V2)
+    # 8. AI synthetic / vocoder artifact warning (Deepfake-V2 & Spectra-AASIST3)
     auth_prob = m.get("auth_real_prob")
     auth_min = m.get("auth_real_min")
+    aa_prob = m.get("aasist3_bonafide_prob")
+    aa_min = m.get("aasist3_bonafide_min")
     if not target.is_source and (
         (auth_prob is not None and float(auth_prob) < 0.45)
         or (auth_min is not None and float(auth_min) < 0.20)
+        or (aa_prob is not None and float(aa_prob) < 0.45)
+        or (aa_min is not None and float(aa_min) < 0.20)
     ):
-        ap_str = f"{float(auth_prob) * 100:.1f}%" if auth_prob is not None else "N/A"
-        am_str = f"{float(auth_min) * 100:.1f}%" if auth_min is not None else "N/A"
+        eff_p = min(x for x in (auth_prob, aa_prob) if x is not None) if (auth_prob is not None or aa_prob is not None) else None
+        eff_m = min(x for x in (auth_min, aa_min) if x is not None) if (auth_min is not None or aa_min is not None) else None
+        ap_str = f"{float(eff_p) * 100:.1f}%" if eff_p is not None else "N/A"
+        am_str = f"{float(eff_m) * 100:.1f}%" if eff_m is not None else "N/A"
         if is_zh:
             recs.append({
                 "severity": "medium",
@@ -1159,18 +1194,22 @@ def build_actionable_recommendations(
                 "action": "Inspect vocoder phase reconstruction & over-smoothing; preserve natural micro-breath texture.",
             })
 
-    # 9. Target speaker similarity mismatch (CAM++ / WavLM-SV)
+    # 9. Target speaker similarity mismatch (CAM++ / WavLM-SV / ReDimNet2)
     tgt_cam = m.get("tgt_speaker_sim")
     tgt_wavlm = m.get("wavlm_tgt_sim")
+    tgt_rdm = m.get("redimnet2_tgt_sim")
     if not target.is_source and (
         (tgt_cam is not None and float(tgt_cam) < 0.55)
         or (tgt_wavlm is not None and float(tgt_wavlm) < 0.70)
+        or (tgt_rdm is not None and float(tgt_rdm) < 0.42)
     ):
         sim_parts = []
         if tgt_cam is not None:
             sim_parts.append(f"CAM++ {float(tgt_cam):.3f}")
         if tgt_wavlm is not None:
             sim_parts.append(f"WavLM {float(tgt_wavlm):.3f}")
+        if tgt_rdm is not None:
+            sim_parts.append(f"ReDimNet2 {float(tgt_rdm):.3f}")
         ev_tgt = " · ".join(sim_parts)
         if is_zh:
             recs.append({

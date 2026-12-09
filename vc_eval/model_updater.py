@@ -440,14 +440,14 @@ def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Option
     from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
     hf_cache = str(MODELS_CACHE_DIR / "huggingface" / "hub")
-    if key in {"utmos", "scoreq"} and spec.get("key_file"):
+    if key in {"utmos", "scoreq", "redimnet2", "aasist3"} and spec.get("key_file"):
         hf_hub_download(
             repo_id=spec["repo_id"],
             filename=spec["key_file"],
             cache_dir=hf_cache,
             endpoint=endpoint,
         )
-    elif key == "whisper":
+    elif key in {"whisper", "qwen3_asr"}:
         snapshot_download(
             repo_id=spec["repo_id"],
             cache_dir=hf_cache,

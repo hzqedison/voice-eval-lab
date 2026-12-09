@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.42.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-built-in-open-source-evaluation-engines)
+[![Version](https://img.shields.io/badge/Version-v0.43.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#4-21-built-in-open-source-evaluation-engines)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-quick-start-windows--macos)
@@ -18,7 +18,7 @@
 [![Speech Languages](https://img.shields.io/badge/Global%20Speech-14%20Profiles%20%C2%B7%2099%2B%20Langs-F9AB00?style=flat-square)](#5-14-global-speech-profiles--real-voip-simulation)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
 
-[Why It Leads](#1-why-voice-eval-lab-sets-the-benchmark) · [Pitfalls & Architecture](#2-ending-high-machine-score-bad-human-ear) · [Visual Tour](#3-desktop-studio-visual-tour) · [18 Engines](#4-18-built-in-open-source-evaluation-engines) · [14 Languages & VoIP](#5-14-global-speech-profiles--real-voip-simulation) · [Quick Start](#6-quick-start-windows--macos) · [Plugins](#8-pluggable-n-engine-architecture) · [CLI & CI Gate](#9-ai-debugging-logs-cli--ci-release-gate)
+[Why It Leads](#1-why-voice-eval-lab-sets-the-benchmark) · [Pitfalls & Architecture](#2-ending-high-machine-score-bad-human-ear) · [Visual Tour](#3-desktop-studio-visual-tour) · [21 Engines](#4-21-built-in-open-source-evaluation-engines) · [14 Languages & VoIP](#5-14-global-speech-profiles--real-voip-simulation) · [Quick Start](#6-quick-start-windows--macos) · [Plugins](#8-pluggable-n-engine-architecture) · [CLI & CI Gate](#9-ai-debugging-logs-cli--ci-release-gate)
 
 <br />
 
@@ -32,7 +32,7 @@
 
 ## 1. Why Voice Eval Lab Sets the Benchmark
 
-- **18 Authoritative Open-Source Engines from 12 Research Organizations**: Cross-validates models from **UTokyo Sarulab, Microsoft Research (DistillMOS / DNSMOS / WavLM-SV), TU Berlin, Meta Research, KTH (Interspeech DNSMOS Pro), CMU VERSA (SpeechBERTScore), PyTorch, OpenAI, Alibaba DAMO, Sony/Surrey (NeurIPS), South-Twilight (SingMOS-Pro), and MelodyMachine** across 4 balanced capability groups — eliminating single-metric blind spots.
+- **21 Authoritative Open-Source Engines from 15 Research Organizations**: Cross-validates models from **UTokyo Sarulab, Microsoft Research (DistillMOS / DNSMOS / WavLM-SV), TU Berlin, Meta Research, KTH (DNSMOS Pro), CMU VERSA (SpeechBERTScore), PalabraAI/WeSpeaker (2026 ReDimNet2-B6 ONNX), Alibaba Qwen (2026 Qwen3-ASR 0.6B), Lab260 (2026 Spectra-AASIST3 ONNX), PyTorch, OpenAI, Alibaba DAMO, Sony/Surrey (NeurIPS), South-Twilight (SingMOS-Pro), and MelodyMachine** across 4 balanced capability groups — eliminating single-metric blind spots.
 - **Closed-Loop Human Alignment & Self-Evolution (ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**:
   - Native desktop & serverless HTML5 **ITU-R BS.1534 MUSHRA 0–100** multi-stimulus blind tests (auto-generated 3.5 kHz hidden low-pass anchor + ITU assessor screening) alongside **A/B blind calibration** and 1-click competitor pack import;
   - Every human vote accumulates in a persistent **Human Alignment Bank**, tracking per-engine **Spearman SRCC / Kendall τ** and promoting cross-validated weights automatically via a **CV Promotion Gate** — getting closer to your listeners' ears on every iteration;
@@ -100,14 +100,14 @@ Built with PySide6 in a crisp Google Material 3 aesthetic across **6 workspaces*
 
 ---
 
-## 4. 18 Built-In Open-Source Evaluation Engines
+## 4. 21 Built-In Open-Source Evaluation Engines
 
-| Group | Weight (Speech / Singing) | Built-In Open-Source Engines (12 Orgs · 18 Models) |
+| Group | Weight (Speech / Singing) | Built-In Open-Source Engines (15 Orgs · 21 Models) |
 | :--- | :---: | :--- |
-| **G1. Naturalness & Aesthetics** | **30% / 35%** | **UTMOSv2** (UTokyo) · **Microsoft DistillMOS v7** (High Human SRCC) · **SingMOS-Pro** (🎤 Singing) · **NISQA-TTS** (TU Berlin) · **Meta Audiobox** (PQ/CE) · **AI Authenticity** (MelodyMachine Wav2Vec2) · **SCOREQ ONNX** (Sony/Surrey) |
+| **G1. Naturalness & Aesthetics** | **30% / 35%** | **UTMOSv2** (UTokyo) · **Microsoft DistillMOS v7** (High Human SRCC) · **SingMOS-Pro** (🎤 Singing) · **NISQA-TTS** (TU Berlin) · **Meta Audiobox** (PQ/CE) · **AI Authenticity** (MelodyMachine Wav2Vec2) · **Spectra-AASIST3** (2026 ASVspoof 5 KAN-AASIST ONNX) · **SCOREQ ONNX** (Sony/Surrey) |
 | **G2. Acoustic & Denoise** | **30% / 25%** | **NISQA v2** (COL/DIS/NOI/MOS) · **Microsoft DNSMOS** (ITU-T P.835) · **DNSMOS Pro** (KTH Gaussian MOS + variance) · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
-| **G3. Clarity & ASR** | **20% / 10%** | **FunASR Paraformer-zh** (`zh` CER + hotwords) · **OpenAI Whisper** (`small` / `large-v3-turbo` 99-lang WER/CER) · **SpeechBERTScore** (CMU VERSA WavLM SSL F1) + **40% Acoustic Clarity Blend** |
-| **G4. Stability, Pitch & Emotion** | **20% / 30%** | **CAM++ & F0 Prosody** (timbre, De-ID & target match) · **Microsoft WavLM-SV** (global cross-lingual speaker match) · **emotion2vec+** (9-class emotion) · **Singing Pitch** (🎤 65–1100 Hz octave-aligned RPA/crack) |
+| **G3. Clarity & ASR** | **20% / 10%** | **FunASR Paraformer-zh** (`zh` CER + hotwords) · **OpenAI Whisper** (`small` / `large-v3-turbo` 99-lang) · **Qwen3-ASR 0.6B** (2026 Alibaba 30+ langs & 22 Chinese dialects) · **SpeechBERTScore** (CMU VERSA WavLM SSL F1) + **40% Acoustic Clarity Blend** |
+| **G4. Stability, Pitch & Emotion** | **20% / 30%** | **CAM++ & F0 Prosody** (timbre, De-ID & target match) · **Microsoft WavLM-SV** (cross-lingual speaker) · **ReDimNet2-B6** (2026 VoIP-robust speaker ONNX + De-ID Gate) · **emotion2vec+** (9-class emotion) · **Singing Pitch** (🎤 65–1100 Hz octave-aligned RPA/crack) |
 
 ---
 

@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.42.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.42.0")
+        # 1. Version 0.43.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.43.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.42.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.42.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.43.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.43.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -862,20 +862,20 @@ class TestVCEvalCore(unittest.TestCase):
             cfg_copy["runtime"].pop("engines", None)
             tab = CompareTab(cfg_copy)
 
-            # Chinese mode: 14/14 optimal (with promoted DistillMOS + DNSMOS Pro), FunASR enabled+checked, Whisper enabled+unchecked
-            self.assertIn("14/14", tab.sec_engines.btn_header.text())
+            # Chinese mode: 15/15 optimal (with ReDimNet2 + DistillMOS + DNSMOS Pro), FunASR enabled+checked, Whisper enabled+unchecked
+            self.assertIn("15/15", tab.sec_engines.btn_header.text())
             self.assertTrue(tab.engine_checks["asr"].isEnabled())
             self.assertTrue(tab.engine_checks["asr"].isChecked())
             self.assertTrue(tab.engine_checks["whisper"].isEnabled())
             self.assertFalse(tab.engine_checks["whisper"].isChecked())
 
-            # Switch Speech Lang to English -> 14/14 optimal, FunASR unchecked+disabled, Whisper enabled+checked
+            # Switch Speech Lang to English -> 15/15 optimal, FunASR unchecked+disabled, Whisper enabled+checked
             en_idx = tab.cmb_lang.findData("en")
             self.assertGreaterEqual(en_idx, 0)
             tab.cmb_lang.setCurrentIndex(en_idx)
             app.processEvents()
 
-            self.assertIn("14/14", tab.sec_engines.btn_header.text())
+            self.assertIn("15/15", tab.sec_engines.btn_header.text())
             self.assertFalse(tab.engine_checks["asr"].isEnabled())
             self.assertFalse(tab.engine_checks["asr"].isChecked())
             self.assertTrue(tab.engine_checks["whisper"].isEnabled())
@@ -3197,9 +3197,9 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.net_env import get_dnsmos_pro_weight_path, inspect_models_status
 
         plugins = get_all_plugins(force_reload=True)
-        self.assertEqual(len(plugins), 18)
+        self.assertEqual(len(plugins), 21)
         keys = {p.spec.key for p in plugins}
-        for k in ("distillmos", "dnsmos_pro", "speech_bert"):
+        for k in ("distillmos", "dnsmos_pro", "speech_bert", "redimnet2", "qwen3_asr", "aasist3"):
             self.assertIn(k, keys)
             self.assertIsNotNone(get_plugin(k))
 
@@ -3598,11 +3598,12 @@ class TestVCEvalCore(unittest.TestCase):
             get_resident_budget,
         )
 
-        # 1. Promoted default 14 speech engines + 5-engine fast screen preset
+        # 1. Promoted default 15 speech engines (incl. ReDimNet2) + 5-engine fast screen preset
         rec_zh = get_default_engines_for_language("zh", preset="all", content_type="speech")
-        self.assertEqual(sum(1 for v in rec_zh.values() if v), 14)
+        self.assertEqual(sum(1 for v in rec_zh.values() if v), 15)
         self.assertTrue(rec_zh["distillmos"])
         self.assertTrue(rec_zh["dnsmos_pro"])
+        self.assertTrue(rec_zh["redimnet2"])
 
         fast_zh = get_default_engines_for_language("zh", preset="fast", content_type="speech")
         enabled_fast = {k for k, v in fast_zh.items() if v}
@@ -3908,7 +3909,7 @@ class TestVCEvalCore(unittest.TestCase):
                 # Switching engines to Fast 5 refreshes tooltip active engine count immediately
                 win.tab_compare._select_preset("fast")
                 app.processEvents()
-                self.assertIn("5/18", win.btn_weight_pill.toolTip())
+                self.assertIn("5/21", win.btn_weight_pill.toolTip())
 
                 # 3-Tab ScoringRulesAndWeightsDialog live sync back into MainWindow TopBar pill
                 dlg = gui_mod.ScoringRulesAndWeightsDialog(
@@ -5200,6 +5201,176 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertIsNotNone(align_res["promotion_blocked_reason"])
         flagged_keys = {x["key"] for x in align_res["flagged_engines"]}
         self.assertIn("dnsmos", flagged_keys)
+
+    def test_v0430_redimnet2_qwen3_asr_and_spectra_aasist3(self) -> None:
+        """v0.43.0: 21-engine registry with ReDimNet2-B6 (ONNX + deid_gate), Qwen3-ASR 0.6B & Spectra-AASIST3."""
+        import copy
+        from unittest import mock
+
+        from vc_eval.engines import get_all_plugins, get_default_engines_for_language, get_plugin
+        from vc_eval.engines.p19_redimnet2 import ReDimNet2Plugin
+        from vc_eval.engines.p20_qwen3_asr import Qwen3ASRPlugin
+        from vc_eval.engines.p21_aasist3 import SpectraAASIST3Plugin
+        from vc_eval.i18n import get_ui_language, localize_diagnostic, set_ui_language, tr_engine_meta, tr_score_col
+        from vc_eval.metrics_aasist3 import (
+            AASIST3_WINDOW_SAMPLES,
+            SpectraAASIST3Metric,
+            apply_preemphasis,
+            logits_to_bonafide_probs,
+            pad_or_crop_aasist3,
+        )
+        from vc_eval.metrics_qwen3_asr import QWEN3_LANG_MAP, _clean_qwen3_transcript
+        from vc_eval.metrics_redimnet2 import REDIMNET2_INPUT_SAMPLES, ReDimNet2SpeakerMetric, _prepare_fixed_6s
+        from vc_eval.net_env import inspect_models_status
+        from vc_eval.scoring import compute_scores
+
+        # 1. Auto-discovery & presets (21 total engines)
+        plugins = get_all_plugins(force_reload=True)
+        self.assertEqual(len(plugins), 21)
+        for key in ("redimnet2", "qwen3_asr", "aasist3"):
+            self.assertIsNotNone(get_plugin(key))
+
+        std_zh = get_default_engines_for_language("zh", preset="all", content_type="speech")
+        flg_zh = get_default_engines_for_language("zh", preset="flagship", content_type="speech")
+        fast_zh = get_default_engines_for_language("zh", preset="fast", content_type="speech")
+        self.assertTrue(std_zh["redimnet2"])
+        self.assertFalse(std_zh["qwen3_asr"])
+        self.assertFalse(std_zh["aasist3"])
+        self.assertTrue(flg_zh["redimnet2"])
+        self.assertTrue(flg_zh["qwen3_asr"])
+        self.assertTrue(flg_zh["aasist3"])
+        self.assertFalse(fast_zh["qwen3_asr"])
+        self.assertFalse(fast_zh["aasist3"])
+
+        # 2. ReDimNet2-B6 preprocessing, deid_gate integration & live ONNX inference if cached
+        short_x = np.linspace(-0.2, 0.2, 16000, dtype=np.float32)
+        padded_6s = _prepare_fixed_6s(short_x)
+        self.assertEqual(padded_6s.shape, (REDIMNET2_INPUT_SAMPLES,))
+        long_x = np.arange(120000, dtype=np.float32)
+        cropped_6s = _prepare_fixed_6s(long_x)
+        self.assertEqual(cropped_6s.shape, (REDIMNET2_INPUT_SAMPLES,))
+        self.assertEqual(cropped_6s[0], float((120000 - REDIMNET2_INPUT_SAMPLES) // 2))
+
+        # ReDimNet2 alone triggers deid_gate G2_SEVERE & G1_MILD
+        vc_rdm_sev = _make_sample("ReDimLeakSevere", 4.5, 0.0, is_source=False)
+        vc_rdm_sev.raw_metrics["src_speaker_sim"] = None
+        vc_rdm_sev.raw_metrics["wavlm_src_sim"] = None
+        vc_rdm_sev.raw_metrics["redimnet2_src_sim"] = 0.76
+        vc_rdm_sev.raw_metrics["redimnet2_consistency_mean"] = 0.85
+        vc_rdm_sev.raw_metrics["redimnet2_consistency_min"] = 0.78
+        compute_scores(vc_rdm_sev, self.cfg)
+        self.assertEqual(vc_rdm_sev.dsp["deid_gate_status"], "G2_SEVERE")
+        self.assertLessEqual(vc_rdm_sev.total_score, 2.60)
+        self.assertTrue(any("ReDimNet2" in d for d in vc_rdm_sev.diagnostics))
+
+        vc_rdm_ok = _make_sample("ReDimClean", 4.4, 0.0, is_source=False)
+        vc_rdm_ok.raw_metrics["src_speaker_sim"] = None
+        vc_rdm_ok.raw_metrics["wavlm_src_sim"] = None
+        vc_rdm_ok.raw_metrics["redimnet2_src_sim"] = 0.12
+        vc_rdm_ok.raw_metrics["redimnet2_tgt_sim"] = 0.74
+        vc_rdm_ok.raw_metrics["redimnet2_consistency_mean"] = 0.88
+        vc_rdm_ok.raw_metrics["redimnet2_consistency_min"] = 0.80
+        compute_scores(vc_rdm_ok, self.cfg)
+        self.assertEqual(vc_rdm_ok.dsp["deid_gate_status"], "G0_PASS")
+        self.assertGreater(vc_rdm_ok.engine_scores["redimnet2"], 4.2)
+
+        # If ReDimNet2 ONNX is cached locally, verify real deterministic ONNX execution + DirectML==CPU parity!
+        statuses = {x["key"]: x for x in inspect_models_status(force_refresh=True)}
+        if statuses.get("redimnet2", {}).get("ready"):
+            rm = ReDimNet2SpeakerMetric(prefer_accelerator=True)
+            rm_cpu = ReDimNet2SpeakerMetric(prefer_accelerator=False)
+            sr = 16000
+            tt = np.arange(sr * 3, dtype=np.float32) / float(sr)
+            sig = (0.22 * np.sin(2.0 * np.pi * 175.0 * tt) + 0.08 * np.sin(2.0 * np.pi * 350.0 * tt)).astype(np.float32)
+            emb_a = rm.extract_embedding(sig)
+            emb_b = rm.extract_embedding(sig)
+            emb_cpu = rm_cpu.extract_embedding(sig)
+            self.assertIsNotNone(emb_a)
+            self.assertEqual(emb_a.shape, (192,))
+            self.assertAlmostEqual(float(np.linalg.norm(emb_a)), 1.0, places=3)
+            self.assertTrue(np.allclose(emb_a, emb_b, atol=1e-5))
+            self.assertGreater(float(np.dot(emb_a, emb_cpu)), 0.9999)
+            ev = rm.evaluate(sig, src_emb=emb_a)
+            self.assertAlmostEqual(ev["redimnet2_src_sim"], 1.0, places=3)
+
+        # 3. Qwen3-ASR 0.6B parsing, language coverage, score normalization & diagnostics
+        from vc_eval.runtime_cache import REFERENCE_FREE_PLUGINS
+
+        self.assertEqual(Qwen3ASRPlugin.spec.repo_id, "Qwen/Qwen3-ASR-0.6B-hf")
+        self.assertIn("aasist3", REFERENCE_FREE_PLUGINS)
+        self.assertIn("zh", QWEN3_LANG_MAP)
+        self.assertIn("en", QWEN3_LANG_MAP)
+        self.assertIsNone(QWEN3_LANG_MAP["global"])
+        self.assertEqual(_clean_qwen3_transcript("language Chinese<asr_text>你好世界"), "你好世界")
+        self.assertEqual(_clean_qwen3_transcript("hello world"), "hello world")
+
+        r_q = _make_sample("QwenASRTest", 4.1, 0.0, is_source=False)
+        r_q.raw_metrics["asr_cer"] = None
+        r_q.raw_metrics["qwen3_asr_err"] = 0.08
+        r_q.raw_metrics["qwen3_asr_metric_kind"] = "WER"
+        r_q.asr_diff = ["Omit[hello]"]
+        q_score = Qwen3ASRPlugin().normalize_scores(r_q, self.cfg)["qwen3_asr"]
+        self.assertIsNotNone(q_score)
+        self.assertAlmostEqual(q_score, 3.4, places=3)
+        self.assertTrue(Qwen3ASRPlugin().check_diagnostics(r_q))
+
+        # 4. Spectra-AASIST3 preemphasis, fixed windowing, bonafide softmax & score normalization
+        x_pre = np.array([1.0, 2.0, 4.0, 8.0], dtype=np.float32)
+        y_pre = apply_preemphasis(x_pre, 0.97)
+        self.assertAlmostEqual(float(y_pre[0]), 1.0, places=5)
+        self.assertTrue(np.allclose(y_pre[1:], x_pre[1:] - 0.97 * x_pre[:-1]))
+
+        w_pad = pad_or_crop_aasist3(np.ones(1000, dtype=np.float32))
+        self.assertEqual(w_pad.shape, (AASIST3_WINDOW_SAMPLES,))
+
+        # index 0 = spoof, index 1 = bonafide
+        probs = logits_to_bonafide_probs(np.array([[-4.0, 4.0], [4.0, -4.0], [0.0, 0.0]], dtype=np.float32))
+        self.assertGreater(probs[0], 0.999)
+        self.assertLess(probs[1], 0.001)
+        self.assertAlmostEqual(float(probs[2]), 0.5, places=5)
+
+        # Mocked ONNX session end-to-end deterministic run on SpectraAASIST3Metric
+        fake_m = SpectraAASIST3Metric.__new__(SpectraAASIST3Metric)
+        fake_sess = mock.MagicMock()
+        fake_sess.run.side_effect = lambda _outs, feed: [
+            np.tile(np.array([[-2.0, 2.0]], dtype=np.float32), (feed["x"].shape[0], 1))
+        ]
+        fake_m.session = fake_sess
+        fake_m.input_name = "x"
+        fake_m.output_name = "logits"
+        t_s = np.arange(16000 * 6, dtype=np.float32) / 16000.0
+        sig6 = (0.2 * np.sin(2.0 * np.pi * 200.0 * t_s)).astype(np.float32)
+        aa_out = fake_m.evaluate(sig6, sr=16000)
+        self.assertGreater(aa_out["aasist3_bonafide_prob"], 0.95)
+        self.assertGreaterEqual(len(aa_out["_timeline"]), 2)
+
+        r_aa = _make_sample("AASIST3Spoof", 4.0, 0.0, is_source=False)
+        r_aa.raw_metrics.update({"aasist3_bonafide_prob": 0.15, "aasist3_bonafide_p20": 0.08, "aasist3_bonafide_min": 0.05})
+        self.assertLess(SpectraAASIST3Plugin().normalize_scores(r_aa, self.cfg)["aasist3"], 2.0)
+        self.assertTrue(SpectraAASIST3Plugin().check_diagnostics(r_aa))
+
+        # 5. 4-language engine metadata, score columns & diagnostic localization (zero Chinese leaks in EN)
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("en", "ja", "ko"):
+                set_ui_language(lang)
+                for k in ("redimnet2", "qwen3_asr", "aasist3"):
+                    nm, bg, src = tr_engine_meta(k, k, "", "")
+                    hdr, tip = tr_score_col(k, k, "")
+                    self.assertTrue(bool(nm and hdr and tip))
+                    if lang == "en":
+                        for txt in (nm, bg, src, hdr, tip):
+                            self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in txt), f"CJK leak in EN for {k}: {txt}")
+                for d_msg in (
+                    ReDimNet2Plugin().check_diagnostics(vc_rdm_sev)[0],
+                    Qwen3ASRPlugin().check_diagnostics(r_q)[0],
+                    SpectraAASIST3Plugin().check_diagnostics(r_aa)[0],
+                ):
+                    loc = localize_diagnostic(d_msg)
+                    if lang == "en":
+                        self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in loc), f"CJK leak in EN diag: {loc}")
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

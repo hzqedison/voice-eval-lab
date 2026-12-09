@@ -8,6 +8,26 @@
 
 ---
 
+## [v0.43.0] - 2026-12-10
+
+### Next-Gen 2026 Engine Trio (18 → 21 Engines): ReDimNet2-B6, Qwen3-ASR 0.6B & Spectra-AASIST3
+- **Engine #19 — `ReDimNet2-B6` Next-Gen Speaker Verification (`vc_eval/metrics_redimnet2.py`, `vc_eval/engines/p19_redimnet2.py`, `config.yaml`, `vc_eval/scoring.py`)**:
+  - Integrated the MIT-licensed ONNX export (`soniqo/ReDimNet2-B6-ONNX-FP32`, 48.9 MB, cosine `1.0000` parity with PalabraAI/ReDimNet2 B6 `vb2+vox2_v0-lm.pt`) running via accelerated ONNX Runtime (`DirectML` GPU/NPU, macOS `CoreML` ANE, `OpenVINO` NPU, `QNN`, or CPU) with **zero extra pip dependencies**.
+  - Enabled by default (`all` / `standard` presets) inside G4 (`stability`) and directly wired into **`deid_gate`** (`redimnet2_mild: 0.55`, `redimnet2_severe: 0.70`) alongside `CAM++` and `WavLM-SV` for channel/VoIP-robust de-identification protection & target speaker matching.
+- **Engine #20 — `Qwen3-ASR 0.6B` Multilingual & 22-Dialect ASR (`vc_eval/metrics_qwen3_asr.py`, `vc_eval/engines/p20_qwen3_asr.py`)**:
+  - Integrated Alibaba's 2026 flagship lightweight ASR (`Qwen/Qwen3-ASR-0.6B-hf`, Apache-2.0) natively via installed `transformers` (`Qwen3ASRForConditionalGeneration` + `Qwen3ASRProcessor`), supporting **30+ global languages, 22 Chinese dialects, hotword prompting, CUDA/MPS acceleration, and Host-RAM hot standby**.
+  - Available in 1 click or via `Flagship` preset inside G3 (`intelligibility`), wired into high-ASR-error caps, diff chips, and R&D swallowed-syllable diagnostics.
+- **Engine #21 — `Spectra-AASIST3` Next-Gen Neural Vocoder Artifact Detector (`vc_eval/metrics_aasist3.py`, `vc_eval/engines/p21_aasist3.py`)**:
+  - Integrated the Apache-2.0 official upgraded successor to AASIST3 (`lab260/Spectra-AASIST3`, self-contained `spectra-aasist3.onnx`, XLS-R-300M + KAN-AASIST graph attention) with exact upstream preprocessing (`0.97` preemphasis + deterministic `64,600`-sample active windows + DirectML/CoreML/CPU ONNX Runtime).
+  - Available in 1 click or via `Flagship` preset inside G1 (`naturalness`) to detect modern Flow-Matching / Diffusion / HiFi-GAN neural vocoder artifacts.
+- **DirectML Numerical Parity Guard & Single-GPU Scheduling (`vc_eval/accelerator.py`, `vc_eval/engine.py`, `vc_eval/runtime_cache.py`)**:
+  - Added per-model `graph_opt` control to `create_onnx_session()` (`ORT_DISABLE_ALL` for opset-18 `ReDimNet2-B6` -> `cos_vs_cpu = 1.000000`, `ORT_ENABLE_BASIC` for XLS-R+KAN `Spectra-AASIST3` -> `max_diff_vs_cpu = 0.000000`), preventing silent DirectML graph-fusion drift while preserving 2.5×–12× GPU speedup.
+  - Scheduled heavy DirectML ONNX workloads (`redimnet2`, `aasist3`) sequentially in the GPU lane on single-GPU Windows CUDA hosts to eliminate WDDM VRAM thrashing (while keeping true hardware-parallel NPU execution on Apple CoreML ANE / Intel OpenVINO NPU), added `"aasist3"` to `REFERENCE_FREE_PLUGINS`, and wired `_auto_src_ref` cache propagation for `qwen3_asr`.
+- **Model Updater, 4-Language Parity & Regression Gate (`vc_eval/model_updater.py`, `vc_eval/gui/tab_env.py`, `vc_eval/i18n.py`, `tests/test_core.py`)**:
+  - Added single-file minimal HF downloads for `redimnet2` and `aasist3` (saving `> 1.3 GB` duplicate blobs), added full `en / zh / ja / ko` translations & diagnostics for all 3 engines, updated UI filters (`16 Core + 5 Flagship & Singing = 21`) & 8 multilingual READMEs (`18 → 21` engines), and added `test_v0430_redimnet2_qwen3_asr_and_spectra_aasist3`.
+
+---
+
 ## [v0.42.0] - 2026-12-10
 
 ### Complete Loop Closure: S8 Speech-Score Isolation, CI Regression Gates, Mixed-Codec Fairness & Alignment Diagnostics

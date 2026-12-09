@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | **Español**
 
-[![Version](https://img.shields.io/badge/Version-v0.42.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-motores-open-source-integrados)
+[![Version](https://img.shields.io/badge/Version-v0.43.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#4-18-motores-open-source-integrados)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-por-qué-lidera-la-evaluación-de-voz)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-por-qué-lidera-la-evaluación-de-voz)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-inicio-rápido-windows--macos)
@@ -28,7 +28,7 @@
 
 ## 1. Por qué lidera la evaluación de voz
 
-- **18 Motores Open-Source de 12 Organizaciones**: UTokyo Sarulab (UTMOSv2), Microsoft Research (DistillMOS v7 / DNSMOS / WavLM-SV), TU Berlin (NISQA), Meta Research (Audiobox), KTH (DNSMOS Pro), CMU VERSA (SpeechBERTScore), PyTorch (SQUIM), OpenAI (Whisper small / large-v3-turbo), Alibaba DAMO (FunASR / CAM++ / emotion2vec+), Sony/Surrey (SCOREQ), South-Twilight (SingMOS-Pro) y MelodyMachine (AI Anti-Spoof).
+- **21 Motores Open-Source de 15 Organizaciones**: UTokyo (UTMOSv2), Microsoft (DistillMOS / DNSMOS / WavLM-SV), TU Berlin (NISQA), Meta (Audiobox), KTH (DNSMOS Pro), CMU VERSA (SpeechBERTScore), **PalabraAI/WeSpeaker (2026 ReDimNet2-B6 ONNX)**, **Alibaba Qwen (2026 Qwen3-ASR 0.6B)**, **Lab260 (2026 Spectra-AASIST3 ONNX)**, PyTorch (SQUIM), OpenAI (Whisper), Alibaba DAMO, Sony/Surrey (SCOREQ), South-Twilight (SingMOS-Pro) y MelodyMachine.
 - **Autoevolución Alineada al Oído Humano (ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**: pruebas ciegas **MUSHRA 0–100** de escritorio y web sin servidor (ancla oculta 3.5 kHz + filtrado ITU), banco persistente de votos, correlación **SRCC / Kendall τ** y promoción automática por **CV Gate** + 4 plantillas globales (Gaming US/EU, VTuber JP/KR, Voice Room CN, Mobile VoIP SEA).
 - **10 Guardas Psicoacústicas de Veto + Puerta Anti-Fuga De-ID + Equidad de Entrada**: tope duro contra fuga de voz original (`G1 3.30 / G2 2.60`, modo `mild_beautify`), timbre metálico, zumbido de vocoder, saltos F0, formantes cruzados, clics 2 ms, corte de agudos, MidHNR, aire turbio, caídas `p20`, topes de penalización configurables, alerta de bitrate/SR desigual, estrés `S8_noise_only` y **Wilcoxon pareado + Fleiss' Kappa**.
 - **Arquitectura de Velocidad en 4 Niveles & Consola AI Aurora**: arranque `< 0.5 s`, caché VRAM LRU (`2x+`, deriva `0.0000`), caché SHA-256 (`0.0 s` al instante), paralelismo CUDA/CPU, preset **`Fast 5 (~4 s)`** y panel animado **AI Aurora** con los 18 motores en vivo.

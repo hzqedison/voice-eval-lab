@@ -247,7 +247,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.th_desc": "Meaning",
         "guide.deid_hint": "<b>De-ID Reference (Mode 1):</b> Source similarity <code>&lt; 0.25</code> full de-ID; <code>0.25–0.50</code> good; <code>&gt; 0.55</code> source leakage risk.",
         "guide.debug_hint": "<b>R&amp;D Debugging:</b> Click any dip on [Timeline Curves] to audition that second, or click [Copy AI Debug Log] for LLM root-cause analysis.",
-        "guide.engines_hdr": "4 Capability Groups & 18 Open-Source Engines",
+        "guide.engines_hdr": "4 Capability Groups & 21 Open-Source Engines",
         "btn.close": "Close",
         "err.launch_title": "Voice Eval Lab Launch Failed",
         "err.launch_body": "An error occurred at startup (log saved to {log}):\n\n{err}",
@@ -329,7 +329,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.btn_run": "Run Evaluation",
         "cmp.btn_stop": "Stop",
         "cmp.kpi_idle_title": "Drop audio files on the left and click [Run Evaluation]",
-        "cmp.kpi_idle_sub": "Supports [Source vs VC] and [Direct VC PK] with 18 open-source engines & 0.0000 deterministic reproducibility.",
+        "cmp.kpi_idle_sub": "Supports [Source vs VC] and [Direct VC PK] with 21 open-source engines & 0.0000 deterministic reproducibility.",
         "cmp.btn_copy_ai": "Copy AI Debug Log",
         "cmp.btn_export": "Export Report",
         "cmp.btn_open_dir": "Reports Folder",
@@ -349,7 +349,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.btn_card_copied": "✓ Card Copied",
         "cmp.card_copied_status": "Copied HD comparison card ({n} samples) to clipboard · saved results/{path}",
         "cmp.card_takeaways_hdr": "Priority R&D Tuning Insights",
-        "cmp.card_footer": "Voice Eval Lab v{ver}  ·  {n} samples evaluated  ·  Open-Source 18-Engine Perceptual Benchmark",
+        "cmp.card_footer": "Voice Eval Lab v{ver}  ·  {n} samples evaluated  ·  Open-Source 21-Engine Perceptual Benchmark",
         "cmp.rank_source": "Source",
         "cmp.delta_base_src": "Base (100%)",
         "cmp.delta_base_top": "#1 Base",
@@ -385,7 +385,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.w_src_blind": "Source: Blind Calibrated (Unsaved to config.yaml)",
         "cmp.w_src_saved": "Source: Saved in config.yaml",
         "cmp.w_blind_title": "Don't know how to pull sliders? Fit weights automatically with Double-Blind Listening",
-        "cmp.w_blind_desc": "Hides filenames for unbiased A/B voting and discovers which of the 18 engines best matches your ears (only adjusts these 4 weight ratios, never alters engine or sub-dimension scores).",
+        "cmp.w_blind_desc": "Hides filenames for unbiased A/B voting and discovers which of the 21 engines best matches your ears (only adjusts these 4 weight ratios, never alters engine or sub-dimension scores).",
         "cmp.w_blind_ready_n": "Ready on the left: {n} samples ({pairs} A/B blind pairs). Click to jump & auto-import.",
         "cmp.w_blind_need_more": "Drop ≥2 samples on the left (or match two product folders on the Blind Calib tab).",
         "cmp.w_blind_btn_import": "Import Left Samples && Go to Blind Calib →",
@@ -505,6 +505,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.meta_tgtsim": "Target CAM++ <b>{v:.3f}</b>",
         "diag.meta_wavlm_src": "WavLM Src <b>{v:.3f}</b>",
         "diag.meta_wavlm_tgt": "Target WavLM <b>{v:.3f}</b>",
+        "diag.meta_redimnet2_src": "Src ReDimNet2 <b>{v:.3f}</b>",
+        "diag.meta_redimnet2_tgt": "Target ReDimNet2 <b>{v:.3f}</b>",
+        "diag.meta_aasist3": "AASIST3 Bonafide <b>{v:.1f}%</b>",
         "diag.meta_auth": "Human Auth <b>{v:.1f}%</b>",
         "diag.meta_f0corr": "F0 Prosody <b>{v:.3f}</b>",
         "diag.meta_emo": "Emotion <b>{v}</b>",
@@ -656,7 +659,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "blind.res_h3": "3. Fitted 4-Group Weights",
         "blind.res_acc": "Overall Agreement: <b>{before:.1f}%</b> → <b style='color:#137333;'>{after:.1f}%</b>",
         "blind.res_h4": "4. Before vs After Score &amp; Rank Preview",
-        "blind.res_h4_note": "Note: Only 4-group weight ratios change here (18-engine sub-scores remain fixed). Click [Apply Calibrated Weights] above if satisfied.",
+        "blind.res_h4_note": "Note: Only 4-group weight ratios change here (21-engine sub-scores remain fixed). Click [Apply Calibrated Weights] above if satisfied.",
         "blind.prev_col_sample": "Sample",
         "blind.prev_col_before": "Before (Rank)",
         "blind.prev_col_after": "After Preview (Rank)",
@@ -852,7 +855,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wiz.s3_clip_lbl": "Take:",
         "wiz.s3_play_src": "▶ Source Ref",
         "wiz.s3_card_cmp_title": "🎯 Instant Side-by-Side Comparison (Recommended)",
-        "wiz.s3_card_cmp_desc": "Send the selected take (Source Ref + each product) directly into [Compare] for 18-engine radar, timeline dips & instant Tab A/B flip.",
+        "wiz.s3_card_cmp_desc": "Send the selected take (Source Ref + each product) directly into [Compare] for 21-engine radar, timeline dips & instant Tab A/B flip.",
         "wiz.s3_btn_go_compare": "🚀 Send to [Compare] Now",
         "wiz.s3_card_batch_title": "📊 Multi-Clip Batch Benchmark",
         "wiz.s3_card_batch_desc": "Send all captured folders into [Batch Bench] to aggregate mean/worst scores across all recorded takes.",
@@ -1004,7 +1007,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.dlg_title": "Global Scoring Weights, Rules && Engine Shares",
         "guide.tab_weights": "Weights && Engine Shares",
         "guide.tab_rules": "Grades && Veto Rules",
-        "guide.tab_engines": "18 Engines && Evolution",
+        "guide.tab_engines": "21 Engines && Evolution",
         "guide.active_state_line": "Active Profile: <b>{src}</b> &nbsp;·&nbsp; Domain: <b>{ctype}</b> &nbsp;·&nbsp; Active Engines: <b>{en}/{tot}</b>",
         "guide.quick_presets_lbl": "Quick Switch Weight Preset (applies globally in real time):",
         "guide.tbl_eff_hdrs": "Dimension|Engine Metric|Status|In-Group %|Total Share %",
@@ -1080,6 +1083,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "stage.tip_wavlm_sv": "Microsoft WavLM-SV is verifying fine-grained speaker timbre consistency and target match...",
         "stage.tip_emotion": "emotion2vec+ is checking whether vocal emotion, energy, and expressiveness survive conversion...",
         "stage.tip_sing_pitch": "Singing Pitch Tracker is measuring wide-range F0 accuracy, semitone drift, and vibrato stability...",
+        "stage.tip_redimnet2": "ReDimNet2-B6 (ONNX) is extracting channel/VoIP-robust speaker embeddings for de-ID & target match...",
+        "stage.tip_qwen3_asr": "Qwen3-ASR 0.6B is transcribing across 30+ languages & 22 Chinese dialects to catch subtle omissions...",
+        "stage.tip_aasist3": "Spectra-AASIST3 (KAN-AASIST ONNX) is scanning for next-gen neural vocoder & diffusion artifacts...",
         # Summary / Scoring
         "sum.tie": "Tie: {a} ({sa:.3f}) vs {b} ({sb:.3f}) within tolerance",
         "sum.win": "Best Overall: {a} ({sa:.3f}), ahead of #2 {b} by +{diff:.3f}",
@@ -1111,10 +1117,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "grp.intelligibility": "Clarity & ASR",
         "grp.stability": "Stability · De-ID · Emotion",
         "grp.total": "Total Score",
-        "grp_desc.naturalness": "UTMOSv2 + SingMOS-Pro + NISQA-TTS + Meta Audiobox + AI Authenticity + SCOREQ",
-        "grp_desc.acoustic": "NISQA v2 + Microsoft DNSMOS + TorchAudio SQUIM",
-        "grp_desc.intelligibility": "FunASR (zh) / OpenAI Whisper (99 langs) + SIG/STOI",
-        "grp_desc.stability": "Singing Pitch + CAM++ + WavLM-SV Timbre/De-ID + F0 Prosody + emotion2vec+",
+        "grp_desc.naturalness": "UTMOSv2 + SingMOS-Pro + DistillMOS + NISQA-TTS + Meta Audiobox + AI Authenticity + Spectra-AASIST3 + SCOREQ",
+        "grp_desc.acoustic": "NISQA v2 + Microsoft DNSMOS + DNSMOS Pro + TorchAudio SQUIM",
+        "grp_desc.intelligibility": "FunASR (zh) / OpenAI Whisper / Qwen3-ASR 0.6B + SpeechBERT + SIG/STOI",
+        "grp_desc.stability": "Singing Pitch + CAM++ + WavLM-SV + ReDimNet2-B6 De-ID/Target + F0 Prosody + emotion2vec+",
         # Grades
         "grade.S": "Near-Human Naturalness",
         "grade.A": "Production Ready",
@@ -1149,7 +1155,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.th_desc": "参考含义",
         "guide.deid_hint": "<b>去原声参考（模式一）：</b>原声相似度 <code>&lt; 0.25</code> 彻底去原声；<code>0.25 ~ 0.50</code> 较彻底；<code>&gt; 0.55</code> 存在漏原声风险。",
         "guide.debug_hint": "<b>研发排障：</b>使用【秒级排障曲线】点低谷跳秒复听，或点【复制 AI 排障日志】粘贴给 AI 编程助手定位问题。",
-        "guide.engines_hdr": "4 大能力组与 18 个开源引擎说明",
+        "guide.engines_hdr": "4 大能力组与 21 个开源引擎说明",
         "btn.close": "关闭",
         "err.launch_title": "Voice Eval Lab 启动失败",
         "err.launch_body": "启动遇到错误（日志已保存至 {log}）：\n\n{err}",
@@ -1228,7 +1234,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.btn_run": "开始对比评测",
         "cmp.btn_stop": "停止",
         "cmp.kpi_idle_title": "拖入音频并点击左侧【开始对比评测】",
-        "cmp.kpi_idle_sub": "支持【原声 vs 变声】与【变声直接 PK】，18 引擎确定性零漂移评分。",
+        "cmp.kpi_idle_sub": "支持【原声 vs 变声】与【变声直接 PK】，21 引擎确定性零漂移评分。",
         "cmp.btn_copy_ai": "复制 AI 排障日志",
         "cmp.btn_export": "导出报告",
         "cmp.btn_open_dir": "报告目录",
@@ -1248,7 +1254,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.btn_card_copied": "✓ 已复制长图",
         "cmp.card_copied_status": "已复制高清全榜对比长图（共 {n} 个样本）到剪贴板 · 已保存 results/{path}",
         "cmp.card_takeaways_hdr": "优先调优建议",
-        "cmp.card_footer": "Voice Eval Lab v{ver}  ·  共评测 {n} 个样本  ·  18 引擎全维度变声感知评测实验室",
+        "cmp.card_footer": "Voice Eval Lab v{ver}  ·  共评测 {n} 个样本  ·  21 引擎全维度变声感知评测实验室",
         "cmp.rank_source": "原声",
         "cmp.delta_base_src": "基准 (100%)",
         "cmp.delta_base_top": "领跑基准",
@@ -1284,7 +1290,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.w_src_blind": "来源：双盲校准（仅本次生效，未改 config.yaml）",
         "cmp.w_src_saved": "来源：已保存到 config.yaml",
         "cmp.w_blind_title": "不确定滑块怎么调？用【人耳双盲校准】自动反推最优比重",
-        "cmp.w_blind_desc": "隐藏真实文件名随机盲听 A/B 投票，反推与你听感最一致的开源引擎并自动拟合 4 组权重（只调整权重比例，不改动 18 引擎或 4 维度单科分）。",
+        "cmp.w_blind_desc": "隐藏真实文件名随机盲听 A/B 投票，反推与你听感最一致的开源引擎并自动拟合 4 组权重（只调整权重比例，不改动 21 引擎或 4 维度单科分）。",
         "cmp.w_blind_ready_n": "左侧已就绪 {n} 个待测样本，可一键生成 {pairs} 题 A/B 盲听题单。",
         "cmp.w_blind_need_more": "提示：先在左侧拖入 ≥ 2 个样本（或进入双盲页选择两个产品目录同名配对）。",
         "cmp.w_blind_btn_import": "一键导入当前样本去双盲校准 →",
@@ -1401,6 +1407,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.meta_tgtsim": "目标音色(CAM++) <b>{v:.3f}</b>",
         "diag.meta_wavlm_src": "WavLM原声 <b>{v:.3f}</b>",
         "diag.meta_wavlm_tgt": "目标音色(WavLM) <b>{v:.3f}</b>",
+        "diag.meta_redimnet2_src": "原声(ReDimNet2) <b>{v:.3f}</b>",
+        "diag.meta_redimnet2_tgt": "目标音色(ReDimNet2) <b>{v:.3f}</b>",
+        "diag.meta_aasist3": "AASIST3 真人度 <b>{v:.1f}%</b>",
         "diag.meta_auth": "AI拟真度 <b>{v:.1f}%</b>",
         "diag.meta_f0corr": "F0 韵律 <b>{v:.3f}</b>",
         "diag.meta_emo": "情感 <b>{v}</b>",
@@ -1530,7 +1539,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "2. <b>全部已启用开源引擎各自与人工双盲的一致率排行</b><br>"
             "3. 自动拟合的最优 4 组权重建议<br>"
             "4. <b>应用前 vs 应用后</b> 样本总分与排名变化实时预览</p>"
-            "<p style='color:#137333;font-size:12px;margin:0;'>✓ 仅调整 4 组加权比例，不改动 18 引擎或 4 维度单科分，也不会覆盖默认 config.yaml。</p>"
+            "<p style='color:#137333;font-size:12px;margin:0;'>✓ 仅调整 4 组加权比例，不改动 21 引擎或 4 维度单科分，也不会覆盖默认 config.yaml。</p>"
             "<p style='font-size:11.5px;color:#1A73E8;margin-top:4px;'>提示：建议开启底部【等响度试听】避免音量差异干扰盲听判断。</p>"
         ),
         "blind.msg_need2_title": "样本不足",
@@ -1549,7 +1558,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "blind.res_h3": "3. 权重自动拟合建议",
         "blind.res_acc": "综合一致率：<b>{before:.1f}%</b> → <b style='color:#137333;'>{after:.1f}%</b>",
         "blind.res_h4": "4. 应用前 vs 应用后 · 总分与排名变化预览",
-        "blind.res_h4_note": "注：以下预览仅变化 4 组加权汇总比例（18 引擎及 4 维度单科分保持不变），确认满意再点上方【应用校准权重】。",
+        "blind.res_h4_note": "注：以下预览仅变化 4 组加权汇总比例（21 引擎及 4 维度单科分保持不变），确认满意再点上方【应用校准权重】。",
         "blind.prev_col_sample": "样本",
         "blind.prev_col_before": "校准前 (排名)",
         "blind.prev_col_after": "校准后预览 (排名)",
@@ -1743,7 +1752,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wiz.s3_clip_lbl": "对比句：",
         "wiz.s3_play_src": "▶ 原声基准",
         "wiz.s3_card_cmp_title": "🎯 单句精细对比（小白首选推荐）",
-        "wiz.s3_card_cmp_desc": "把当前选定句的「原声 + 各产品变声」一键送入【对比评测】，立刻看 18 引擎雷达图、秒级排障曲线和 Tab 盲切！",
+        "wiz.s3_card_cmp_desc": "把当前选定句的「原声 + 各产品变声」一键送入【对比评测】，立刻看 21 引擎雷达图、秒级排障曲线和 Tab 盲切！",
         "wiz.s3_btn_go_compare": "🚀 一键送入【对比评测】",
         "wiz.s3_card_batch_title": "📊 多句批量大报告",
         "wiz.s3_card_batch_desc": "把录好的全部目录送入【批量对标】，统计每款产品在多句话上的均分、最差 20% 与延迟报告。",
@@ -1893,11 +1902,11 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.dlg_title": "全局评分权重、规则与引擎真实占比看板",
         "guide.tab_weights": "当前权重与真实占比",
         "guide.tab_rules": "评级与一票否决红线",
-        "guide.tab_engines": "18 引擎百科与自进化",
+        "guide.tab_engines": "21 引擎百科与自进化",
         "guide.active_state_line": "当前权重来源：<b>{src}</b> &nbsp;·&nbsp; 评测领域：<b>{ctype}</b> &nbsp;·&nbsp; 已开引擎：<b>{en}/{tot}</b>",
         "guide.quick_presets_lbl": "一键切换场景/区域权重预设（实时全局生效并重算分数）：",
         "guide.tbl_eff_hdrs": "能力维度|评测引擎指标|当前状态|组内占比|占总分真实比例",
-        "guide.eff_note": "说明：「占总分真实比例」会随你实际勾选的引擎（如推荐 14 项 vs Fast 5 vs 旗舰 15）实时重新归一化；其中清晰度组 (G3) 由 ASR (60%) 与声学人声清晰度 SIG/STOI/MidHNR (40%) 构成（声学清晰度当前占总分 {g3_dsp:.1f}%）。",
+        "guide.eff_note": "说明：「占总分真实比例」会随你实际勾选的引擎（如推荐 15 项 vs Fast 5 vs 旗舰 18）实时重新归一化；其中清晰度组 (G3) 由 ASR (60%) 与声学人声清晰度 SIG/STOI/MidHNR (40%) 构成（声学清晰度当前占总分 {g3_dsp:.1f}%）。",
         "guide.status_on": "已开启",
         "guide.status_off": "未开启",
         "guide.btn_go_sliders": "去细调滑块 ↗",
@@ -1969,6 +1978,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "stage.tip_wavlm_sv": "微软 WavLM-SV 正在校验跨句细粒度说话人音色一致性与目标匹配度...",
         "stage.tip_emotion": "emotion2vec+ 正在检测变声后情绪起伏、爆发力与语气细节是否被抹平...",
         "stage.tip_sing_pitch": "歌声宽域音准追踪正在检测半音偏差、高音漂移与颤音稳定度...",
+        "stage.tip_redimnet2": "ReDimNet2-B6 (ONNX) 正在提取抗压缩/跨语种声纹，校验去原声彻底度与目标音色还原...",
+        "stage.tip_qwen3_asr": "Qwen3-ASR 0.6B 正在执行 30 语种 + 22 方言高精度转写，排查混读与细微吞字...",
+        "stage.tip_aasist3": "Spectra-AASIST3 (KAN-AASIST ONNX) 正在深扫新一代神经声码器与扩散合成伪影...",
         "sum.tie": "综合打平：{a}（{sa:.3f}）与 {b}（{sb:.3f}）难分高下",
         "sum.win": "综合最佳：{a}（{sa:.3f} 分），领先第 2 名 {b} +{diff:.3f} 分",
         "sum.single": "单样本评测：{a} 综合得分 {sa:.3f} / 5.0",
@@ -1998,10 +2010,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "grp.intelligibility": "清晰度与不吞字",
         "grp.stability": "稳定·去原声·情感",
         "grp.total": "综合总分",
-        "grp_desc.naturalness": "UTMOSv2 + SingMOS-Pro + NISQA-TTS + Meta Audiobox + AI拟真 + SCOREQ",
-        "grp_desc.acoustic": "NISQA v2 + 微软 DNSMOS + TorchAudio SQUIM",
-        "grp_desc.intelligibility": "中文 Paraformer / 海外 Whisper / SIG+STOI",
-        "grp_desc.stability": "歌声宽域音准 + CAM++ + WavLM-SV 声纹/目标匹配 + F0 韵律 + emotion2vec+",
+        "grp_desc.naturalness": "UTMOSv2 + SingMOS-Pro + DistillMOS + NISQA-TTS + Meta Audiobox + AI拟真 + Spectra-AASIST3 + SCOREQ",
+        "grp_desc.acoustic": "NISQA v2 + 微软 DNSMOS + DNSMOS Pro + TorchAudio SQUIM",
+        "grp_desc.intelligibility": "中文 Paraformer / 海外 Whisper / Qwen3-ASR 0.6B + SpeechBERT + SIG+STOI",
+        "grp_desc.stability": "歌声宽域音准 + CAM++ + WavLM-SV + ReDimNet2 声纹/去原声 + F0 韵律 + emotion2vec+",
         "grade.S": "接近真人自然度",
         "grade.A": "商用优秀水准",
         "grade.B": "基本可用，有可听瑕疵",
@@ -2034,7 +2046,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.th_desc": "目安",
         "guide.deid_hint": "<b>脱話者基準（モード1）：</b>原音類似度 <code>&lt; 0.25</code> 完全変換；<code>0.25–0.50</code> 良好；<code>&gt; 0.55</code> 原音残りリスク。",
         "guide.debug_hint": "<b>R&amp;D デバッグ：</b>【時系列グラフ】の赤×をクリックして試聴、または【AI デバッグログをコピー】で原因分析。",
-        "guide.engines_hdr": "4 評価軸・18 オープンソースエンジン解説",
+        "guide.engines_hdr": "4 評価軸・21 オープンソースエンジン解説",
         "btn.close": "閉じる",
         "err.launch_title": "Voice Eval Lab 起動エラー",
         "err.launch_body": "起動時にエラーが発生しました（ログ保存先 {log}）：\n\n{err}",
@@ -2113,7 +2125,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.btn_run": "評価を実行",
         "cmp.btn_stop": "停止",
         "cmp.kpi_idle_title": "音声ファイルをドロップして【評価を実行】をクリック",
-        "cmp.kpi_idle_sub": "18個のオープンソースエンジンで決定論的（誤差 0.0000）な音声品質評価を実行します。",
+        "cmp.kpi_idle_sub": "21個のオープンソースエンジンで決定論的（誤差 0.0000）な音声品質評価を実行します。",
         "cmp.btn_copy_ai": "AI デバッグログをコピー",
         "cmp.btn_export": "レポート出力",
         "cmp.btn_open_dir": "出力フォルダ",
@@ -2133,7 +2145,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.btn_card_copied": "✓ コピー済み",
         "cmp.card_copied_status": "全 {n} サンプルの比較画像をクリップボードへコピーしました · 保存先 results/{path}",
         "cmp.card_takeaways_hdr": "優先チューニング提案",
-        "cmp.card_footer": "Voice Eval Lab v{ver}  ·  計 {n} サンプル評価  ·  18 エンジン多軸音声変換ベンチマーク",
+        "cmp.card_footer": "Voice Eval Lab v{ver}  ·  計 {n} サンプル評価  ·  21 エンジン多軸音声変換ベンチマーク",
         "cmp.rank_source": "原音",
         "cmp.delta_base_src": "基準 (100%)",
         "cmp.delta_base_top": "1位基準",
@@ -2286,6 +2298,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.meta_tgtsim": "目標 CAM++ <b>{v:.3f}</b>",
         "diag.meta_wavlm_src": "WavLM原音 <b>{v:.3f}</b>",
         "diag.meta_wavlm_tgt": "目標 WavLM <b>{v:.3f}</b>",
+        "diag.meta_redimnet2_src": "原音 ReDimNet2 <b>{v:.3f}</b>",
+        "diag.meta_redimnet2_tgt": "目標 ReDimNet2 <b>{v:.3f}</b>",
+        "diag.meta_aasist3": "AASIST3 肉声度 <b>{v:.1f}%</b>",
         "diag.meta_auth": "肉声自然率 <b>{v:.1f}%</b>",
         "diag.meta_f0corr": "F0 韻律相関 <b>{v:.3f}</b>",
         "diag.meta_emo": "感情 <b>{v}</b>",
@@ -2774,7 +2789,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.dlg_title": "グローバル重み・評価ルール・エンジン寄与率",
         "guide.tab_weights": "重みと実効寄与率",
         "guide.tab_rules": "等級・減点ルール",
-        "guide.tab_engines": "18 エンジン・自己進化",
+        "guide.tab_engines": "21 エンジン・自己進化",
         "guide.active_state_line": "適用状態：<b>{src}</b> &nbsp;·&nbsp; 領域：<b>{ctype}</b> &nbsp;·&nbsp; 有効エンジン：<b>{en}/{tot}</b>",
         "guide.quick_presets_lbl": "プリセットを即時切替（全画面へ即反映）：",
         "guide.tbl_eff_hdrs": "次元|エンジン指標|状態|群内比率|総合寄与率",
@@ -2850,6 +2865,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "stage.tip_wavlm_sv": "Microsoft WavLM-SV が細粒度な話者声質の一貫性を検証中...",
         "stage.tip_emotion": "emotion2vec+ が感情の起伏と表現力が保たれているか検査中...",
         "stage.tip_sing_pitch": "歌唱ピッチ追跡が広音域 F0 精度・半音ズレ・ビブラート安定度を計測中...",
+        "stage.tip_redimnet2": "ReDimNet2-B6 (ONNX) が耐圧縮・多言語話者埋め込みで脱話者と目標一致を検証中...",
+        "stage.tip_qwen3_asr": "Qwen3-ASR 0.6B が 30言語＋22方言で高精度文字起こしと語落ちを検証中...",
+        "stage.tip_aasist3": "Spectra-AASIST3 (KAN-AASIST ONNX) が最新ニューラルボコーダの合成痕跡を解析中...",
         "sum.tie": "引き分け：{a}（{sa:.3f}）と {b}（{sb:.3f}）は僅差",
         "sum.win": "総合1位：{a}（{sa:.3f}）、2位 {b} に +{diff:.3f} リード",
         "sum.single": "単独評価：{a} 総合スコア {sa:.3f} / 5.0",
@@ -2879,10 +2897,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "grp.intelligibility": "明瞭度・ASR",
         "grp.stability": "音色安定・感情",
         "grp.total": "総合スコア",
-        "grp_desc.naturalness": "UTMOSv2 + SingMOS-Pro + NISQA-TTS + Meta Audiobox + AI 自然度 + SCOREQ",
-        "grp_desc.acoustic": "NISQA v2 + Microsoft DNSMOS + TorchAudio SQUIM",
-        "grp_desc.intelligibility": "FunASR (中国語) / OpenAI Whisper (99言語) + SIG/STOI",
-        "grp_desc.stability": "歌唱音程 + CAM++ + WavLM-SV 声紋/目標一致 + F0 韻律 + emotion2vec+",
+        "grp_desc.naturalness": "UTMOSv2 + SingMOS-Pro + DistillMOS + NISQA-TTS + Meta Audiobox + AI 自然度 + Spectra-AASIST3 + SCOREQ",
+        "grp_desc.acoustic": "NISQA v2 + Microsoft DNSMOS + DNSMOS Pro + TorchAudio SQUIM",
+        "grp_desc.intelligibility": "FunASR (中国語) / OpenAI Whisper / Qwen3-ASR 0.6B + SpeechBERT + SIG/STOI",
+        "grp_desc.stability": "歌唱音程 + CAM++ + WavLM-SV + ReDimNet2 声紋/目標一致 + F0 韻律 + emotion2vec+",
         "grade.S": "肉声に匹敵する自然さ",
         "grade.A": "商用リリース水準",
         "grade.B": "実用可能（軽微な瑕疵あり）",
@@ -2915,7 +2933,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.th_desc": "의미",
         "guide.deid_hint": "<b>원본 분리(모드 1):</b> 원본 유사도 <code>&lt; 0.25</code> 완전 분리; <code>0.25–0.50</code> 양호; <code>&gt; 0.55</code> 원본 잔류 위험.",
         "guide.debug_hint": "<b>R&amp;D 디버깅:</b> [시간축 곡선]의 빨간 ×를 클릭해 즉시 청취하거나 [AI 디버그 로그 복사]로 원인 분석.",
-        "guide.engines_hdr": "4대 평가 영역 및 18개 오픈소스 엔진",
+        "guide.engines_hdr": "4대 평가 영역 및 21개 오픈소스 엔진",
         "btn.close": "닫기",
         "err.launch_title": "Voice Eval Lab 실행 오류",
         "err.launch_body": "시작 중 오류가 발생했습니다 (로그 저장 위치 {log}):\n\n{err}",
@@ -2994,7 +3012,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.btn_run": "평가 실행",
         "cmp.btn_stop": "중지",
         "cmp.kpi_idle_title": "오디오를 추가하고 [평가 실행]을 클릭하세요",
-        "cmp.kpi_idle_sub": "18개 오픈소스 엔진으로 결정론적(오차 0.0000) 음성 품질 비교를 수행합니다.",
+        "cmp.kpi_idle_sub": "21개 오픈소스 엔진으로 결정론적(오차 0.0000) 음성 품질 비교를 수행합니다.",
         "cmp.btn_copy_ai": "AI 디버그 로그 복사",
         "cmp.btn_export": "리포트 내보내기",
         "cmp.btn_open_dir": "리포트 폴더",
@@ -3014,7 +3032,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.btn_card_copied": "✓ 이미지 복사됨",
         "cmp.card_copied_status": "전체 {n}개 샘플 비교 카드를 클립보드에 복사했습니다 · 저장됨 results/{path}",
         "cmp.card_takeaways_hdr": "우선 튜닝 권장사항",
-        "cmp.card_footer": "Voice Eval Lab v{ver}  ·  총 {n}개 샘플 평가  ·  18엔진 다차원 음성변조 벤치마크",
+        "cmp.card_footer": "Voice Eval Lab v{ver}  ·  총 {n}개 샘플 평가  ·  21엔진 다차원 음성변조 벤치마크",
         "cmp.rank_source": "원본",
         "cmp.delta_base_src": "기준 (100%)",
         "cmp.delta_base_top": "1위 기준",
@@ -3167,6 +3185,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.meta_tgtsim": "목표 CAM++ <b>{v:.3f}</b>",
         "diag.meta_wavlm_src": "WavLM 원본 <b>{v:.3f}</b>",
         "diag.meta_wavlm_tgt": "목표 WavLM <b>{v:.3f}</b>",
+        "diag.meta_redimnet2_src": "원본 ReDimNet2 <b>{v:.3f}</b>",
+        "diag.meta_redimnet2_tgt": "목표 ReDimNet2 <b>{v:.3f}</b>",
+        "diag.meta_aasist3": "AASIST3 육성도 <b>{v:.1f}%</b>",
         "diag.meta_auth": "육성 자연도 <b>{v:.1f}%</b>",
         "diag.meta_f0corr": "F0 운율 상관 <b>{v:.3f}</b>",
         "diag.meta_emo": "감정 <b>{v}</b>",
@@ -3655,7 +3676,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.dlg_title": "전역 평가 가중치 · 감점 규칙 · 엔진 실제 비중",
         "guide.tab_weights": "가중치 및 실제 비중",
         "guide.tab_rules": "등급 및 감점 레드라인",
-        "guide.tab_engines": "18 엔진 및 자가 진화",
+        "guide.tab_engines": "21 엔진 및 자가 진화",
         "guide.active_state_line": "현재 적용: <b>{src}</b> &nbsp;·&nbsp; 영역: <b>{ctype}</b> &nbsp;·&nbsp; 활성 엔진: <b>{en}/{tot}</b>",
         "guide.quick_presets_lbl": "가중치 프리셋 빠른 전환 (전역 즉시 반영):",
         "guide.tbl_eff_hdrs": "차원|엔진 지표|상태|그룹 내 %|총점 비중 %",
@@ -3731,6 +3752,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "stage.tip_wavlm_sv": "Microsoft WavLM-SV가 세밀한 화자 음색 일관성과 타깃 일치도를 검증 중...",
         "stage.tip_emotion": "emotion2vec+가 변조 후 감정 기복과 표현력이 유지되는지 점검 중...",
         "stage.tip_sing_pitch": "가창 피치 추적이 광음역 F0 정확도, 반음 이탈, 비브라토 안정성을 측정 중...",
+        "stage.tip_redimnet2": "ReDimNet2-B6 (ONNX)가 압축·소음 강인 화자 성문으로 원본 제거 및 목표 일치를 검증 중...",
+        "stage.tip_qwen3_asr": "Qwen3-ASR 0.6B가 30개 언어와 22개 방언을 고정밀 전사해 발음 누락을 검출 중...",
+        "stage.tip_aasist3": "Spectra-AASIST3 (KAN-AASIST ONNX)가 최신 뉴럴 보코더 합성 아티팩트를 스캔 중...",
         "sum.tie": "무승부: {a} ({sa:.3f}) vs {b} ({sb:.3f}) 오차 범위 내",
         "sum.win": "종합 1위: {a} ({sa:.3f}점), 2위 {b} 대비 +{diff:.3f}점 앞섬",
         "sum.single": "단일 샘플 평가: {a} 종합 점수 {sa:.3f} / 5.0",
@@ -3760,10 +3784,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "grp.intelligibility": "명료도·ASR",
         "grp.stability": "음색안정·감정",
         "grp.total": "종합 점수",
-        "grp_desc.naturalness": "UTMOSv2 + SingMOS-Pro + NISQA-TTS + Meta Audiobox + AI 자연도 + SCOREQ",
-        "grp_desc.acoustic": "NISQA v2 + Microsoft DNSMOS + TorchAudio SQUIM",
-        "grp_desc.intelligibility": "FunASR (중국어) / OpenAI Whisper (99개 언어) + SIG/STOI",
-        "grp_desc.stability": "가창 음정 + CAM++ + WavLM-SV 성문/목표 일치 + F0 운율 + emotion2vec+",
+        "grp_desc.naturalness": "UTMOSv2 + SingMOS-Pro + DistillMOS + NISQA-TTS + Meta Audiobox + AI 자연도 + Spectra-AASIST3 + SCOREQ",
+        "grp_desc.acoustic": "NISQA v2 + Microsoft DNSMOS + DNSMOS Pro + TorchAudio SQUIM",
+        "grp_desc.intelligibility": "FunASR (중국어) / OpenAI Whisper / Qwen3-ASR 0.6B + SpeechBERT + SIG/STOI",
+        "grp_desc.stability": "가창 음정 + CAM++ + WavLM-SV + ReDimNet2 성문/목표 일치 + F0 운율 + emotion2vec+",
         "grade.S": "원음에 가까운 자연스러움",
         "grade.A": "상용 서비스 적합 수준",
         "grade.B": "사용 가능 (경미한 결함)",
@@ -3794,6 +3818,9 @@ ENGINE_EN_META: Dict[str, Tuple[str, str, str]] = {
     "distillmos": ("DistillMOS", "Flagship · Multi", "Microsoft Research · XLS-R Distilled MOS"),
     "dnsmos_pro": ("DNSMOS Pro", "Flagship · Artifact", "KTH / Interspeech · Gaussian MOS & Variance"),
     "speech_bert": ("SpeechBERT", "Flagship · SSL", "CMU VERSA · WavLM Layer-8 Semantic F1"),
+    "redimnet2": ("ReDimNet2-B6", "Global · 2026", "PalabraAI / WeSpeaker · VoIP-Robust Speaker ONNX"),
+    "qwen3_asr": ("Qwen3-ASR 0.6B", "Flagship · 30+ Langs", "Alibaba Qwen · 30+ Langs & 22 Dialects ASR"),
+    "aasist3": ("Spectra-AASIST3", "Flagship · ASVspoof5", "Lab260 · XLS-R + KAN-AASIST Vocoder Artifact ONNX"),
 }
 
 ENGINE_JA_META: Dict[str, Tuple[str, str, str]] = {
@@ -3815,6 +3842,9 @@ ENGINE_JA_META: Dict[str, Tuple[str, str, str]] = {
     "distillmos": ("Microsoft DistillMOS", "最高精度・多言語", "Microsoft · XLS-R 蒸留 MOS"),
     "dnsmos_pro": ("DNSMOS Pro", "最高精度・歪み", "KTH / Interspeech · 確率的 MOS・分散"),
     "speech_bert": ("SpeechBERTScore", "最高精度・構造", "CMU VERSA · WavLM 意味構音 F1"),
+    "redimnet2": ("ReDimNet2-B6", "全言語・2026", "PalabraAI / WeSpeaker · 耐圧縮話者声紋 ONNX"),
+    "qwen3_asr": ("Qwen3-ASR 0.6B", "最高精度・30+言語", "Alibaba Qwen · 30言語＋22方言 ASR"),
+    "aasist3": ("Spectra-AASIST3", "最高精度・ASVspoof5", "Lab260 · XLS-R + KAN-AASIST ボコーダ真贋 ONNX"),
 }
 
 ENGINE_KO_META: Dict[str, Tuple[str, str, str]] = {
@@ -3836,6 +3866,9 @@ ENGINE_KO_META: Dict[str, Tuple[str, str, str]] = {
     "distillmos": ("Microsoft DistillMOS", "플래그십·다국어", "Microsoft · XLS-R 증류 MOS"),
     "dnsmos_pro": ("DNSMOS Pro", "플래그십·왜곡", "KTH / Interspeech · 확률적 MOS 및 분산"),
     "speech_bert": ("SpeechBERTScore", "플래그십·SSL", "CMU VERSA · WavLM 은닉층 의미 F1"),
+    "redimnet2": ("ReDimNet2-B6", "글로벌·2026", "PalabraAI / WeSpeaker · 압축 강인 성문 ONNX"),
+    "qwen3_asr": ("Qwen3-ASR 0.6B", "플래그십·30+언어", "Alibaba Qwen · 30언어+22방언 ASR"),
+    "aasist3": ("Spectra-AASIST3", "플래그십·ASVspoof5", "Lab260 · XLS-R + KAN-AASIST 보코더 진위 ONNX"),
 }
 
 
@@ -3860,6 +3893,9 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "distillmos": ("DistillMOS", "Microsoft XLS-R distilled multilingual MOS aligned with human subjective ratings."),
         "dnsmos_pro": ("DNSMOS Pro", "Interspeech Gaussian MOS + uncertainty variance sensitive to vocoder artifacts."),
         "speech_bert": ("SpeechBERT", "CMU VERSA WavLM layer-8 BERTScore F1 measuring articulation vs source."),
+        "redimnet2": ("ReDimNet2", "PalabraAI / WeSpeaker ReDimNet2-B6 ONNX: VoIP/noise-robust timbre stability, de-ID & target speaker match."),
+        "qwen3_asr": ("Qwen3-ASR", "Alibaba Qwen3-ASR 0.6B: 30+ global languages & 22 Chinese dialects WER/CER clarity score."),
+        "aasist3": ("AASIST3", "Lab260 Spectra-AASIST3 (ASVspoof 5 KAN-AASIST ONNX): next-gen neural vocoder / diffusion artifact detector."),
     },
     "ja": {
         "utmos": ("UTMOSv2", "VoiceMOS 自然さスコア（4秒窓平均）。低いほど電子音・合成感が強い。"),
@@ -3881,6 +3917,9 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "distillmos": ("DistillMOS", "Microsoft XLS-R 蒸留の多言語 MOS（非英語の聴感相関が高い）。"),
         "dnsmos_pro": ("DNSMOS Pro", "Interspeech 確率的 MOS 平均と不確実性分散。"),
         "speech_bert": ("SpeechBERT", "VERSA WavLM 第8層に基づく意味・構音一致 F1（テキスト不要）。"),
+        "redimnet2": ("ReDimNet2", "ReDimNet2-B6 (ONNX)：VoIP圧縮や雑音に強い次世代話者安定性・原音除去・目標声質一致。"),
+        "qwen3_asr": ("Qwen3-ASR", "Alibaba Qwen3-ASR 0.6B：30+言語・22方言の統合高精度明瞭度スコア（WER/CER）。"),
+        "aasist3": ("AASIST3", "Spectra-AASIST3 (ONNX)：ASVspoof 5 世代のニューラルボコーダ/拡散合成偽影検出。"),
     },
     "ko": {
         "utmos": ("UTMOSv2", "VoiceMOS 자연스러움 점수(4초 창 평균). 낮을수록 기계음/합성감이 강함."),
@@ -3902,6 +3941,9 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "distillmos": ("DistillMOS", "Microsoft XLS-R 증류 기반 다국어 지각 MOS."),
         "dnsmos_pro": ("DNSMOS Pro", "Interspeech 확률적 MOS 평균 및 불확실성 분산."),
         "speech_bert": ("SpeechBERT", "VERSA WavLM 은닉층 기반 조음·의미 충실도 F1."),
+        "redimnet2": ("ReDimNet2", "ReDimNet2-B6 (ONNX): VoIP 압축·소음 강인 차세대 화자 안정성·원본 분리·목표 음색 일치."),
+        "qwen3_asr": ("Qwen3-ASR", "Alibaba Qwen3-ASR 0.6B: 30개 이상 언어 및 22개 방언 통합 명료도 점수(WER/CER)."),
+        "aasist3": ("AASIST3", "Spectra-AASIST3 (ONNX): ASVspoof 5 세대 뉴럴 보코더/디퓨전 합성 아티팩트 판별."),
     },
 }
 
@@ -4102,13 +4144,42 @@ def _translate_diag_single(msg: str, lang: str) -> str:
         (r"基频动态仅\s*([\d.]+)\s*半音", "Flat/robotic pitch cadence (F0 std only {v} st)", "単調・棒読み傾向 (F0 変動幅 {v} st)", "기계적 단조로운 억양 (F0 표준편차 {v} st)"),
         (r"WavLM 原声相似度=([\d.]+)", "Cross-lingual source leakage trace (WavLM src sim={v})", "多言語声紋に原音成分の残留 (WavLM={v})", "다국어 성문 원본 잔류 흔적 (WavLM={v})"),
         (r"WavLM 目标相似度=([\d.]+)", "Low Target Voice match (WavLM target sim={v})", "目標話者との乖離 (WavLM={v})", "목표 화자 음색 매칭 저하 (WavLM={v})"),
+        (r"ReDimNet2 检出原声声纹漏底\s*\(原声相似度=([\d.]+)\)", "Source voice leakage detected (ReDimNet2 src sim={v})", "原音漏れを検出 (ReDimNet2 原音類似度={v})", "원본 성문 누출 감지 (ReDimNet2 원본 유사도={v})"),
+        (r"ReDimNet2 检出与目标参考音色贴合度偏低\s*\(目标相似度=([\d.]+)\)", "Low Target Voice match (ReDimNet2 target sim={v})", "目標話者との乖離 (ReDimNet2={v})", "목표 화자 음색 매칭 저하 (ReDimNet2={v})"),
     ):
         mt = re.search(pat, msg)
         if mt:
             tmpl = s_ja if lang == "ja" else (s_ko if lang == "ko" else s_en)
             return tmpl.format(v=mt.group(1))
 
-    # 9. Authenticity
+    mt = re.search(r"Qwen3-ASR 检出咬字/吞字偏差\s*\((WER|CER)=([\d.]+)%\):\s*(.+)$", msg)
+    if mt:
+        k, pct, df = mt.group(1), mt.group(2), mt.group(3)
+        if lang == "ja":
+            return f"Qwen3-ASR 発音欠落・誤認識 ({k}={pct}%): {df}"
+        if lang == "ko":
+            return f"Qwen3-ASR 발음 누락/오인식 ({k}={pct}%): {df}"
+        return f"Qwen3-ASR articulation omissions/errors ({k}={pct}%): {df}"
+
+    # 9. Authenticity / Spectra-AASIST3
+    mt = re.search(r"Spectra-AASIST3 检出明显神经声码器合成伪影\s*\(真人概率=([\d.]+)%\)", msg)
+    if mt:
+        v = mt.group(1)
+        if lang == "ja":
+            return f"Spectra-AASIST3 がニューラルボコーダ合成痕跡を検出 (肉声確率={v}%)"
+        if lang == "ko":
+            return f"Spectra-AASIST3 뉴럴 보코더 합성 아티팩트 감지 (육성 확률={v}%)"
+        return f"Spectra-AASIST3 detected neural vocoder synthetic artifacts (Bonafide={v}%)"
+
+    mt = re.search(r"Spectra-AASIST3 检出局部合成伪影/相位异常段落\s*\(最低真人概率=([\d.]+)%\)", msg)
+    if mt:
+        v = mt.group(1)
+        if lang == "ja":
+            return f"Spectra-AASIST3 が局所的な合成/位相歪みを検出 (最低肉声確率={v}%)"
+        if lang == "ko":
+            return f"Spectra-AASIST3 국소 구간 합성/위상 왜곡 감지 (최저 육성 확률={v}%)"
+        return f"Spectra-AASIST3 localized vocoder/phase artifact segment (min Bonafide={v}%)"
+
     mt = re.search(r"真人拟真度=([\d.]+)%", msg)
     if mt:
         v = mt.group(1)

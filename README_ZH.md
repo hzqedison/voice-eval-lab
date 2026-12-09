@@ -9,8 +9,8 @@
 
 **简体中文** | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.42.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#四内置-18-大开源评测引擎全景)
+[![Version](https://img.shields.io/badge/Version-v0.43.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#四内置-21-大开源评测引擎全景)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#六开箱即用windows--macos-双平台)
@@ -18,7 +18,7 @@
 [![Languages](https://img.shields.io/badge/Global%20Speech-14%20Profiles%20%C2%B7%2099%2B%20Langs-F9AB00?style=flat-square)](#五全球-14-语种档案与真实-voip-链路评测)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
 
-[行业标杆能力](#一为什么它是行业标杆级语音评测工作站) · [痛点与架构](#二彻底终结机器分高人耳难听) · [界面全景导览](#三桌面端全景界面导览) · [18 引擎矩阵](#四内置-18-大开源评测引擎全景) · [14 语种与 VoIP](#五全球-14-语种档案与真实-voip-链路评测) · [开箱即用](#六开箱即用windows--macos-双平台) · [插件扩展](#八插件化扩展1-个文件接入第-19-引擎) · [AI 排障与 CI 门禁](#九研发-ai-排障命令行与-ci-发布门禁)
+[行业标杆能力](#一为什么它是行业标杆级语音评测工作站) · [痛点与架构](#二彻底终结机器分高人耳难听) · [界面全景导览](#三桌面端全景界面导览) · [21 引擎矩阵](#四内置-21-大开源评测引擎全景) · [14 语种与 VoIP](#五全球-14-语种档案与真实-voip-链路评测) · [开箱即用](#六开箱即用windows--macos-双平台) · [插件扩展](#八插件化扩展1-个文件接入第-22-引擎) · [AI 排障与 CI 门禁](#九研发-ai-排障命令行与-ci-发布门禁)
 
 <br />
 
@@ -32,7 +32,7 @@
 
 ## 一、为什么它是行业标杆级语音评测工作站？
 
-- **18 大顶会/大厂开源引擎联合交叉印证**：汇聚 **东京大学、微软研究院（DistillMOS / DNSMOS / WavLM-SV）、德国柏林工大（TUB）、Meta Research、KTH（Interspeech DNSMOS Pro）、CMU VERSA（SpeechBERTScore）、PyTorch、OpenAI、阿里达摩院、Sony/Surrey（NeurIPS）、South-Twilight（SingMOS-Pro）与 MelodyMachine** 共 **12 家机构** 的 18 套引擎，从「自然度与真人拟真、声学重建抗噪、咬字清晰度、音色稳定 · 唱功 · 情感」四大维度全面覆盖，彻底封死单一模型刷分漏洞。
+- **21 大顶会/大厂开源引擎联合交叉印证**：汇聚 **东京大学、微软研究院（DistillMOS / DNSMOS / WavLM-SV）、德国柏林工大（TUB）、Meta Research、KTH（Interspeech DNSMOS Pro）、CMU VERSA（SpeechBERTScore）、PalabraAI/WeSpeaker（2026 ReDimNet2-B6）、阿里通义（2026 Qwen3-ASR 0.6B）、Lab260（2026 Spectra-AASIST3）、PyTorch、OpenAI、阿里达摩院、Sony/Surrey（NeurIPS）、South-Twilight（SingMOS-Pro）与 MelodyMachine** 共 **15 家机构** 的 21 套引擎，从「自然度与真人拟真、声学重建抗噪、咬字清晰度、音色稳定 · 唱功 · 情感」四大维度全面覆盖，彻底封死单一模型刷分漏洞。
 - **人耳听感闭环自进化系统（ITU-R BS.1534 MUSHRA + Bradley-Terry Elo）**：
   - 内置桌面端与零后端网页版 **ITU-R BS.1534 MUSHRA 0–100 多刺激同屏盲测**（自动生成 3.5 kHz 隐藏低质锚点 + 质检筛刷子）及 **双盲 A/B 校准**；
   - 每次盲听或导入竞品评测包都会沉淀到**持久化人耳票仓**，自动计算各引擎相对人耳的 **Spearman SRCC / Kendall τ**，通过交叉验证门禁（CV Gate）自动拟合进化最优权重——**越用越懂你的耳朵**；
@@ -72,9 +72,9 @@ flowchart LR
     B --> C{"14 语种 & 说话/唱歌路由\nSHA-256 缓存 0.0s · CPU/GPU 并行"}
     C --> G1["G1 自然度与拟真 (30%/35%)\nUTMOSv2 · DistillMOS · SingMOS-Pro\nNISQA-TTS · Audiobox · AI拟真 · SCOREQ"]
     C --> G2["G2 声学与抗噪 (30%/25%)\nNISQA v2 · DNSMOS P.835\nDNSMOS Pro · TorchAudio SQUIM"]
-    C --> G3["G3 清晰度不吞字 (20%/10%)\nFunASR 中文 CER · Whisper-v3-turbo\nSpeechBERTScore · 声学清晰度 40%"]
-    C --> G4["G4 音色·唱功·情感 (20%/30%)\nCAM++ & F0 · WavLM-SV\nemotion2vec+ · 歌声宽域音准"]
-    G1 & G2 & G3 & G4 --> D["9 条感知一票否决防线 + p20 尾部融合\n0.0000 确定性评分 · 全局权重胶囊"]
+    C --> G3["G3 清晰度不吞字 (20%/10%)\nFunASR 中文 CER · Whisper-v3-turbo\nQwen3-ASR 0.6B · SpeechBERT · 声学清晰度 40%"]
+    C --> G4["G4 音色·唱功·情感 (20%/30%)\nCAM++ & F0 · WavLM-SV · ReDimNet2-B6\nemotion2vec+ · 歌声宽域音准"]
+    G1 & G2 & G3 & G4 --> D["10 条感知一票否决与去原声硬门控 + p20\n0.0000 确定性评分 · 全局权重胶囊"]
     H["人耳盲测 / ITU MUSHRA\nBradley-Terry Elo & CV 门禁"] -. 自进化权重 .-> D
     D --> E["全栈交付\nS/A/B/C · 相对基准Δ · 雷达 · DAW 曲线\n坏例切片 · HTML 战报 · 趋势图 · CI 门禁"]
 ```
@@ -114,17 +114,17 @@ flowchart LR
 
 ---
 
-## 四、内置 18 大开源评测引擎全景
+## 四、内置 21 大开源评测引擎全景
 
-| 能力维度 | 默认权重 (说话 / 唱歌) | 内置开源引擎（12 家权威机构 · 18 套模型） |
+| 能力维度 | 默认权重 (说话 / 唱歌) | 内置开源引擎（15 家权威机构 · 21 套模型） |
 | :--- | :---: | :--- |
-| **G1. 自然度与听感质感** | **30% / 35%** | **UTMOSv2**（东大 VoiceMOS 冠军 + `p20`）· **微软 DistillMOS v7**（全球多语高人耳相关）· **SingMOS-Pro**（🎤 歌声专项 MOS）· **NISQA-TTS**（德国 TUB）· **Meta Audiobox**（美学 PQ/CE）· **AI 拟真检测**（MelodyMachine Wav2Vec2 鉴伪）· **SCOREQ**（NeurIPS ONNX + `p20`） |
+| **G1. 自然度与听感质感** | **30% / 35%** | **UTMOSv2**（东大 VoiceMOS 冠军 + `p20`）· **微软 DistillMOS v7**（全球多语高人耳相关）· **SingMOS-Pro**（🎤 歌声专项 MOS）· **NISQA-TTS**（德国 TUB）· **Meta Audiobox**（美学 PQ/CE）· **AI 拟真检测**（MelodyMachine Wav2Vec2）· **Spectra-AASIST3**（2026 ASVspoof 5 新一代声码器伪影 ONNX）· **SCOREQ**（NeurIPS ONNX + `p20`） |
 | **G2. 声学重建与抗噪洁净** | **30% / 25%** | **NISQA v2**（去闷/连贯/底噪/响度）· **微软 DNSMOS P.835**（SIG/BAK）· **DNSMOS Pro**（KTH Interspeech 高斯 MOS + 稳定性方差）· **TorchAudio SQUIM**（PESQ/STOI/SI-SDR） |
-| **G3. 清晰度与不吞字** | **20% / 10%** | **FunASR Paraformer-zh**（中文高精度 CER + 热词）· **OpenAI Whisper**（`small` / 可选 `large-v3-turbo` 99 语种 WER/CER）· **SpeechBERTScore**（CMU VERSA WavLM 免文案发音保真）+ **40% 声学清晰度融合** |
-| **G4. 音色稳定 · 唱功 · 情感** | **20% / 30%** | **CAM++ & F0 韵律**（段内音色稳定 + 去原声 + 目标匹配 + F0 相关性）· **微软 WavLM-SV**（全球跨语声纹一致性 & 目标匹配）· **emotion2vec+**（跨语种 9 类情感保真）· **歌声宽域音准**（🎤 65–1100 Hz 跨八度音准 & 高音破音检测） |
+| **G3. 清晰度与不吞字** | **20% / 10%** | **FunASR Paraformer-zh**（中文高精度 CER + 热词）· **OpenAI Whisper**（`small` / 可选 `large-v3-turbo` 99 语种）· **Qwen3-ASR 0.6B**（2026 阿里 30+ 语种 & 22 种中文方言高精 ASR）· **SpeechBERTScore**（CMU VERSA WavLM 免文案发音保真）+ **40% 声学清晰度融合** |
+| **G4. 音色稳定 · 唱功 · 情感** | **20% / 30%** | **CAM++ & F0 韵律**（段内音色稳定 + 去原声 + 目标匹配 + F0 相关性）· **微软 WavLM-SV**（跨语声纹）· **ReDimNet2-B6**（2026 新一代抗压缩/VoIP 声纹 ONNX + 去原声硬门控联动）· **emotion2vec+**（跨语种 9 类情感保真）· **歌声宽域音准**（🎤 65–1100 Hz 跨八度音准 & 高音破音检测） |
 
 > 综合技术分分档（满分 5.0）：**`S 级` ≥ 4.30（接近真人自然度）** ｜ **`A 级` ≥ 3.85（商用优秀水准）** ｜ **`B 级` ≥ 3.30（基本可用，有可听瑕疵）** ｜ **`C 级` < 3.30（存在明显问题，需重点优化）**。  
-> 速度预设一览：**`极速 5 (~4s)`**（研发快筛，SRCC `+0.95`）｜ **`标准 8 (~12s)`** ｜ **`推荐 14 (默认黄金平衡)`** ｜ **`旗舰 15 (含 SpeechBERT)`** ｜ **`唱歌专项`**。
+> 速度预设一览：**`极速 5 (~4s)`**（研发快筛，SRCC `+0.95`）｜ **`标准 9 (~12s)`** ｜ **`推荐 15 (默认黄金平衡，含 ReDimNet2)`** ｜ **`旗舰 18 (含 Qwen3-ASR + Spectra-AASIST3 + SpeechBERT)`** ｜ **`唱歌专项`**。
 
 ---
 

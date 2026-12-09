@@ -209,7 +209,9 @@ def build_markdown_report(
     for r in src_rows + vc_ranked:
         m = r.raw_metrics
         dsp = r.dsp or {}
-        err = m.get("asr_cer") if m.get("asr_cer") is not None else m.get("whisper_err")
+        err = m.get("asr_cer") if m.get("asr_cer") is not None else (
+            m.get("whisper_err") if m.get("whisper_err") is not None else m.get("qwen3_asr_err")
+        )
         err_s = f"{float(err)*100:.2f}%" if err is not None else "N/A"
         lines.append(
             f"| {r.name} | {dsp.get('duration_sec', 'N/A')} | {_fmt(m.get('utmosv2_mos'),3)} | "

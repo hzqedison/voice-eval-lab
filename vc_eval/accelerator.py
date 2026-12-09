@@ -269,16 +269,29 @@ def create_onnx_session(
     precision_mode: str = PRECISION_FAST,
     intra_threads: Optional[int] = None,
     probe_input: Optional[Dict[str, Any]] = None,
+    graph_opt: Optional[str] = None,
 ) -> Tuple[Any, str]:
-    """Create an optimized ONNX Runtime session with hardware acceleration and safe CPU fallback."""
+    """Create an optimized ONNX Runtime session with hardware acceleration and safe CPU fallback.
+
+    `graph_opt` optionally caps the graph optimization level when running on an accelerated EP
+    (`"disable"`, `"basic"`, `"extended"`, `"all"`), protecting sensitive opset-18/KAN/STFT graphs
+    against DirectML fusion precision drift while preserving full optimization on CPU.
+    """
     import onnxruntime as ort
 
     mpath = str(model_path)
     threads = int(intra_threads or min(8, os.cpu_count() or 4))
+    opt_map = {
+        "disable": ort.GraphOptimizationLevel.ORT_DISABLE_ALL,
+        "basic": ort.GraphOptimizationLevel.ORT_ENABLE_BASIC,
+        "extended": ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED,
+        "all": ort.GraphOptimizationLevel.ORT_ENABLE_ALL,
+    }
+    accel_opt = opt_map.get(str(graph_opt or "all").strip().lower(), ort.GraphOptimizationLevel.ORT_ENABLE_ALL)
 
     def _build_opts(use_accel: bool) -> ort.SessionOptions:
         opts = ort.SessionOptions()
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.graph_optimization_level = accel_opt if use_accel else ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         opts.intra_op_num_threads = threads
         opts.inter_op_num_threads = 1
         if use_accel:

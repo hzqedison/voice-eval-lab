@@ -66,7 +66,7 @@ def get_default_engines_for_language(
     for p in get_all_plugins():
         k = p.spec.key
         if is_singing:
-            in_preset = k not in {"nisqa_tts", "authenticity", "distillmos", "dnsmos_pro", "speech_bert"}
+            in_preset = k not in {"nisqa_tts", "authenticity", "aasist3", "distillmos", "dnsmos_pro", "speech_bert", "qwen3_asr"}
         elif preset == "flagship":
             in_preset = p.spec.presets != ("singing",)
         elif preset == "fast":
@@ -89,7 +89,7 @@ def get_default_engines_for_language(
         else:
             lang_ok = p.spec.supports_language(lang)
         # Fast screen preset skips slow ASR models to guarantee ~3-5s turnaround
-        if preset == "fast" and k in {"asr", "whisper"}:
+        if preset == "fast" and k in {"asr", "whisper", "qwen3_asr"}:
             in_preset = False
         out[k] = bool(in_preset and lang_ok)
     return out

@@ -36,6 +36,7 @@ REFERENCE_FREE_PLUGINS = frozenset({
     "nisqa_tts",
     "audiobox",
     "authenticity",
+    "aasist3",
     "scoreq",
     "dnsmos",
     "dnsmos_pro",

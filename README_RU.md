@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | **Русский** | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.42.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-встроенных-open-source-моделей-оценки)
+[![Version](https://img.shields.io/badge/Version-v0.43.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#4-18-встроенных-open-source-моделей-оценки)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-почему-это-эталонная-станция-оценки-голоса)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-почему-это-эталонная-станция-оценки-голоса)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-быстрый-старт-windows--macos)
@@ -28,7 +28,7 @@
 
 ## 1. Почему это эталонная станция оценки голоса
 
-- **18 open-source движков от 12 исследовательских организаций**: UTokyo Sarulab (UTMOSv2), Microsoft Research (DistillMOS v7 / DNSMOS / WavLM-SV), TU Berlin (NISQA), Meta Research (Audiobox), KTH (DNSMOS Pro), CMU VERSA (SpeechBERTScore), PyTorch (SQUIM), OpenAI (Whisper small / large-v3-turbo), Alibaba DAMO (FunASR / CAM++ / emotion2vec+), Sony/Surrey (SCOREQ), South-Twilight (SingMOS-Pro) и MelodyMachine (AI Anti-Spoof).
+- **21 open-source движок от 15 исследовательских организаций**: UTokyo (UTMOSv2), Microsoft (DistillMOS / DNSMOS / WavLM-SV), TU Berlin (NISQA), Meta (Audiobox), KTH (DNSMOS Pro), CMU VERSA (SpeechBERTScore), **PalabraAI/WeSpeaker (2026 ReDimNet2-B6 ONNX)**, **Alibaba Qwen (2026 Qwen3-ASR 0.6B)**, **Lab260 (2026 Spectra-AASIST3 ONNX)**, PyTorch (SQUIM), OpenAI (Whisper), Alibaba DAMO, Sony/Surrey (SCOREQ), South-Twilight (SingMOS-Pro) и MelodyMachine.
 - **Самоэволюция под живой слух (ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**: встроенные десктоп- и веб-тесты **MUSHRA 0–100** (скрытый якорь 3.5 кГц + отсев небрежных оценщиков), постоянный банк голосов, расчёт **Spearman SRCC / Kendall τ** и автоматическое продвижение весов через **CV Gate**.
 - **10 психоакустических «вето-барьеров» + жёсткий порог De-ID + проверка справедливости входа**: защита от утечки исходного голоса (`G1 3.30 / G2 2.60`, режим `mild_beautify`), металлический звон, гул вокодера, скачки F0, сбой формант, 2 мс клики, обрез ВЧ, MidHNR, хрипы, `p20`, потолок штрафов, предупреждение о разном битрейте/SR, стресс-тест `S8_noise_only` и **парный тест Уилкоксона + Fleiss' Kappa**.
 - **4-уровневое ускорение и живая консоль AI Aurora**: ленивый старт `< 0.5 с`, резидентный LRU-кэш VRAM (`2x+` быстрее, дрейф `0.0000`), хэш-кэш SHA-256 (`0.0 с` на неизменённых файлах), параллелизм CUDA+CPU, пресет **`Fast 5 (~4 с)`** и анимированная стена прогресса 18 движков.

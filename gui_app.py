@@ -202,7 +202,7 @@ def _weight_source_pill_meta(source: str, content_type: str = "speech") -> tuple
 
 
 class ScoringRulesAndWeightsDialog(QDialog):
-    """3-Tab transparent global dashboard: Active Weights & Real Engine Shares, Veto Rules, 18 Engines & Evolution."""
+    """3-Tab transparent global dashboard: Active Weights & Real Engine Shares, Veto Rules, 21 Engines & Evolution."""
 
     def __init__(
         self,
@@ -943,7 +943,7 @@ class VCEvalMainWindow(QMainWindow):
         lbl_src, obj_name = _weight_source_pill_meta(st["source"], st["content_type"])
         sel = st.get("selected_engines") or {}
         en_cnt = sum(1 for v in sel.values() if v)
-        tot_cnt = len(sel) if sel else 18
+        tot_cnt = len(sel) if sel else 21
 
         self.btn_weight_pill.setText(f"⚖ {lbl_src} {n_p}/{a_p}/{i_p}/{s_p}")
         if self.btn_weight_pill.objectName() != obj_name:

@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | [English](README_EN.md) | **日本語** | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.42.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-内蔵-18-オープンソース評価エンジン)
+[![Version](https://img.shields.io/badge/Version-v0.43.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#4-内蔵-18-オープンソース評価エンジン)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-なぜ業界最高峰の音声評価ワークステーションなのか)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-なぜ業界最高峰の音声評価ワークステーションなのか)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-クイックスタートwindows--macos)
@@ -28,7 +28,7 @@
 
 ## 1. なぜ業界最高峰の音声評価ワークステーションなのか
 
-- **12 研究機関 · 18 オープンソース評価エンジンの多角クロス検証**：UTokyo Sarulab（UTMOSv2）・Microsoft Research（DistillMOS v7 / DNSMOS / WavLM-SV）・TU Berlin（NISQA）・Meta Research（Audiobox）・KTH（Interspeech DNSMOS Pro）・CMU VERSA（SpeechBERTScore）・PyTorch（SQUIM）・OpenAI（Whisper small / large-v3-turbo）・Alibaba DAMO（FunASR / CAM++ / emotion2vec+）・Sony/Surrey（SCOREQ）・South-Twilight（SingMOS-Pro）・MelodyMachine（AI真偽判定）を 4 軸で統合。
+- **15 研究機関 · 21 オープンソース評価エンジンの多角クロス検証**：UTokyo Sarulab（UTMOSv2）・Microsoft（DistillMOS / DNSMOS / WavLM-SV）・TU Berlin（NISQA）・Meta（Audiobox）・KTH（DNSMOS Pro）・CMU VERSA（SpeechBERTScore）・**PalabraAI/WeSpeaker（2026 ReDimNet2-B6 ONNX）**・**Alibaba Qwen（2026 Qwen3-ASR 0.6B）**・**Lab260（2026 Spectra-AASIST3 ONNX）**・PyTorch（SQUIM）・OpenAI（Whisper）・Alibaba DAMO（FunASR / CAM++ / emotion2vec+）・Sony/Surrey（SCOREQ）・South-Twilight（SingMOS-Pro）・MelodyMachine を 4 軸で統合。
 - **人間の聴覚に自己進化するクローズドループ（ITU-R BS.1534 MUSHRA + Bradley-Terry Elo）**：
   - デスクトップ & サーバレス Web 版の **ITU MUSHRA 0–100 国際盲聴評価**（3.5 kHz 隠しアンカー自動生成 + 評価者スクリーニング）および **A/B ブラインド較正** を内蔵；
   - 投票データを永続バンクに蓄積し、各エンジンの人耳相関（**Spearman SRCC / Kendall τ**）と **CV 昇格ゲート** で最適重みを自己進化。**日韓 VTuber / 欧米ゲーム / 中国ボイスルーム / 東南アジア VoIP** の地域プリセットもワンクリック切替。

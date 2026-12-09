@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from ..accelerator import PRECISION_FAST, PRECISION_STRICT, enable_fast_math_backends, get_precision_mode
 from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
-from ..i18n import resolve_speech_language, tr, tr_engine_meta
+from ..i18n import get_ui_language, resolve_speech_language, tr, tr_engine_meta
 from .widgets import HoverGuideButton
 from ..model_updater import (
     _build_registry,
@@ -561,7 +561,7 @@ class EnvModelsTab(QWidget):
 
         for i, it in enumerate(items):
             key = it["key"]
-            is_flg = key in {"speech_bert", "singmos", "sing_pitch"}
+            is_flg = key in {"speech_bert", "singmos", "sing_pitch", "qwen3_asr", "aasist3"}
             if it["ready"]:
                 ready_cnt += 1
             else:
@@ -573,6 +573,10 @@ class EnvModelsTab(QWidget):
             self._model_row_meta.append((key, is_flg, bool(it["ready"])))
             st_txt = tr("env.st_ready") if it["ready"] else tr("env.st_missing")
             loc_ver = manifest.get(key, {}).get("local_version", "-")
+            if loc_ver == "内置确定性引擎" and get_ui_language() != "zh":
+                loc_ver = {"en": "Built-in (Deterministic)", "ja": "内蔵決定論", "ko": "내장 결정론"}.get(
+                    get_ui_language(), "Built-in"
+                )
             e_name, lang_badge, e_source = tr_engine_meta(key, it["name"], it.get("language_badge", "全球通用"), it["source"])
 
             chk = checked_eng.get(key)

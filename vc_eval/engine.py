@@ -423,7 +423,7 @@ class SerialMultiEngineEvaluator:
 
                 # Always build isolated per-stage result shadows on misses so we know exact delta keys & stay thread-safe
                 sub_items = [dict(eval_items[i]) for i in miss_indices]
-                if pkey in {"asr", "whisper"}:
+                if pkey in {"asr", "whisper", "qwen3_asr"}:
                     cached_src_txt = next(
                         (
                             str(results[idx_s].asr_text).strip()
@@ -558,8 +558,11 @@ class SerialMultiEngineEvaluator:
                     cpu_plugins = [p for p in active_plugins if not p.spec.supports_mps]
                     gpu_plugins = [p for p in active_plugins if p.spec.supports_mps]
                 else:
-                    cpu_plugins = [p for p in active_plugins if not p.spec.supports_cuda]
-                    gpu_plugins = [p for p in active_plugins if p.spec.supports_cuda]
+                    # Heavy DirectML ONNX engines share the same physical WDDM GPU as CUDA;
+                    # schedule them sequentially in the GPU lane to avoid WDDM VRAM thrashing.
+                    dml_heavy = {"aasist3", "redimnet2"} if self.accel_info.get("onnx_accelerator") == "directml" else set()
+                    cpu_plugins = [p for p in active_plugins if not p.spec.supports_cuda and p.spec.key not in dml_heavy]
+                    gpu_plugins = [p for p in active_plugins if p.spec.supports_cuda or p.spec.key in dml_heavy]
             else:
                 cpu_plugins = []
                 gpu_plugins = list(active_plugins)

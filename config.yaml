@@ -34,6 +34,9 @@ runtime:
     distillmos: true      # 16. 微软 DistillMOS（XLS-R 蒸馏跨语种 MOS · v0.33 默认推荐晋升，0.2s/SRCC +0.983）
     dnsmos_pro: true      # 17. DNSMOS Pro（概率高斯 MOS + 失真方差 · v0.33 默认推荐晋升，0.2s/SRCC +0.900）
     speech_bert: false    # 18. SpeechBERTScore（VERSA WavLM 隐层语义咬字 F1 · 切【旗舰全开】启用）
+    redimnet2: true       # 19. ReDimNet2-B6（2026 新一代抗压缩/跨语声纹与去原声门控 · ONNX GPU/NPU 加速）
+    qwen3_asr: false      # 20. Qwen3-ASR 0.6B（2026 阿里多语+22种中文方言高精 ASR · 切【旗舰全开】或按需勾选）
+    aasist3: false        # 21. Spectra-AASIST3（2026 ASVspoof 5 新一代神经声码器伪影鉴伪 ONNX · 切【旗舰全开】启用）
 
 # 4 大能力组综合权重（合计 1.00，避免同质化模型重复计票）
 weights:
@@ -50,6 +53,7 @@ sub_weights:
   g1_nisqa_tts: 0.19
   g1_audiobox: 0.19
   g1_authenticity: 0.06
+  g1_aasist3: 0.08
   g1_distillmos: 0.14
   g1_singmos: 0.42
   # G2 声学与抗噪组（3 方语言无关交叉印证）
@@ -57,16 +61,18 @@ sub_weights:
   g2_dnsmos: 0.35
   g2_squim: 0.25
   g2_dnsmos_pro: 0.22
-  # G3 清晰度组（中文 CER / 海外 WER 惩罚系数 / 隐层 SpeechBERTScore）
+  # G3 清晰度组（中文 CER / 海外 WER / Qwen3-ASR 多语方言 / 隐层 SpeechBERTScore）
   g3_asr: 1.0
   g3_whisper: 1.0
+  g3_qwen3_asr: 1.0
   g3_speech_bert: 0.35
   cer_penalty_scale: 4.0
   # G4 稳定、去原声/目标匹配、韵律与情感保真
-  g4_campp: 0.35
-  g4_wavlm_sv: 0.25
-  g4_emotion: 0.20
-  g4_prosody: 0.20
+  g4_campp: 0.30
+  g4_wavlm_sv: 0.20
+  g4_redimnet2: 0.25
+  g4_emotion: 0.15
+  g4_prosody: 0.15
   g4_sing_pitch: 0.40
 
 # A/B 胜负判定平局容差
@@ -82,6 +88,8 @@ deid_gate:
   campp_severe: 0.72      # G2 严重漏原声阈值
   wavlm_mild: 0.78        # WavLM-SV G1 轻度漏底阈值
   wavlm_severe: 0.86      # WavLM-SV G2 严重漏原声阈值
+  redimnet2_mild: 0.55    # ReDimNet2-B6 G1 轻度漏底阈值
+  redimnet2_severe: 0.70  # ReDimNet2-B6 G2 严重漏原声阈值
   mild_cap: 3.30          # G1 总分封顶
   severe_cap: 2.60        # G2 总分封顶
 
