@@ -4,99 +4,78 @@
 
 # Voice Eval Lab
 
-**プラグイン型マルチエンジン · クロスリンガル音声品質客観評価ラボ**  
-*リアルタイムボイスチェンジャー（VC）・TTS・グローバル音声製品向けに、客観スコアを人間の耳に近づける統合スタジオ*
+**世界最強クラスの「人間の耳と一致し、自己進化する」プラグイン型マルチエンジン音声品質評価ラボ**  
+*リアルタイムボイスチェンジャー（VC）・TTS・グローバル音声製品のために、「機械スコアは高いのに聴くと不自然」を終わらせる統合スタジオ*
 
 [简体中文](README.md) | [English](README_EN.md) | **日本語** | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
 [![Version](https://img.shields.io/badge/Version-v0.38.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-内蔵-13-オープンソース評価エンジン)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-内蔵-18-オープンソース評価エンジン)
+[![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-なぜ業界最高峰の音声評価ワークステーションなのか)
+[![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-なぜ業界最高峰の音声評価ワークステーションなのか)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-クイックスタートwindows--macos)
-[![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#2-なぜ-voice-eval-lab-が必要か)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
 
 <br />
 
 <img src="docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab 比較ワークスペース" />
 
-<sub>▲ Google Material 3 デスクトップワークベンチ：English / 简体中文 / 日本語 / 한국어 のリアルタイム UI 切替、原音基準の相対差 Δ 表示、優先チューニング提案カード、4 軸レーダーチャート、等ラウドネス試聴、AI デバッグログ出力を搭載</sub>
+<sub>▲ Google Material 3 デスクトップワークベンチ：右上に常駐する「グローバル重み＆ルールカプセル」、18/18 モデル準備バッジ、日本語 / English / 简体中文 / 한국어 のリアルタイム切替、原音基準の Δ 表示、優先チューニング提案、4 軸レーダー、等ラウドネス試聴を搭載</sub>
 
 </div>
 
 ---
 
-## 1. 主な特長
+## 1. なぜ業界最高峰の音声評価ワークステーションなのか
 
-- **9 研究機関 · 13 種のオープンソース評価エンジンによる多角評価**：UTokyo Sarulab・TU Berlin・Meta・Microsoft（DNSMOS & WavLM-SV）・PyTorch・OpenAI・Alibaba DAMO・Sony/Surrey・MelodyMachine（AI真偽判定）の 13 モデルを 4 つの評価軸（自然さ / 音響再現 / 明瞭度 / 音色安定・目標一致・感情）で統合し、単一モデルの偏りを排除します。
-- **人間の聴覚（心理音響）に密着した計測**：
-  - **発話区間フレームゲーティング**：25 ms 単位の有音判定で冒頭・末尾の無音による誤スコア低下を防止。
-  - **最悪 20% テールペナルティ（`p20`）**：`UTMOSv2` / `SCOREQ` に `0.78×平均 + 0.22×下位20%` を導入し、瞬間的な音割れやボコーダーノイズを見逃しません。
-  - **実効帯域・F0 抑揚・0.5 秒明瞭度（`MidHNR`）**：98% 実効帯域幅、`0.7–3.5 kHz` 中域 HNR、湿り・息こもり（`Smear`）を検出し、時系列グラフ上に赤い `×` でマーキング。
-  - **DAW グレードのミリ秒同期 & 同位置 A/B 切替**：再生バー（`MM:SS.mmm`、MP3/M4A 等の VBR 音源も PCM キャッシュでズレゼロ）と 3 トラック曲線を 1:1 同期。**異常点クイックジャンプ（`[`/`]`）**、**ドラッグで A-B ループ**、**`1–9` / `Tab` での同位置リアルタイムモデル切替**に対応。
-  - **「基準差 Δ」＆ ターゲット話者参照スロット＆優先チューニング提案**：基準原音に対する Δ 値表示と劣化項目（`Δ ≤ -0.35`）の赤色強調に加え、任意の**ターゲット話者参照音声スロット**（CAM++ / WavLM-SV 一致度）と AI 合成感・低域こもり・帯域不足などの改善策を自動生成。原音 ASR を使った自動 CER/WER 参照比較にも対応。
-- **高速 3 レーン並列モデル同期 ＆ オフラインパック**：実測スループットに基づくミラー自動選択（`hf_xet` のミラー回避抑止）、脱敏ダウンロード診断ログ出力、`models_cache.zip` によるオフライン配布に対応。
+- **12 研究機関 · 18 オープンソース評価エンジンの多角クロス検証**：UTokyo Sarulab（UTMOSv2）・Microsoft Research（DistillMOS v7 / DNSMOS / WavLM-SV）・TU Berlin（NISQA）・Meta Research（Audiobox）・KTH（Interspeech DNSMOS Pro）・CMU VERSA（SpeechBERTScore）・PyTorch（SQUIM）・OpenAI（Whisper small / large-v3-turbo）・Alibaba DAMO（FunASR / CAM++ / emotion2vec+）・Sony/Surrey（SCOREQ）・South-Twilight（SingMOS-Pro）・MelodyMachine（AI真偽判定）を 4 軸で統合。
+- **人間の聴覚に自己進化するクローズドループ（ITU-R BS.1534 MUSHRA + Bradley-Terry Elo）**：
+  - デスクトップ & サーバレス Web 版の **ITU MUSHRA 0–100 国際盲聴評価**（3.5 kHz 隠しアンカー自動生成 + 評価者スクリーニング）および **A/B ブラインド較正** を内蔵；
+  - 投票データを永続バンクに蓄積し、各エンジンの人耳相関（**Spearman SRCC / Kendall τ**）と **CV 昇格ゲート** で最適重みを自己進化。**日韓 VTuber / 欧米ゲーム / 中国ボイスルーム / 東南アジア VoIP** の地域プリセットもワンクリック切替。
+- **9 種の心理音響「一票否決」過大評価ガード**：金属音/コムフィルタ刺さり・ボコーダバズ・F0 オクターブ跳び・性別間フォルマント不整合・2ms ストリーミングクリック・高域帯域カット・中域 HNR こもり・湿り気息・下位 20% テール低下（`p20`）を検知。**話し声 / 歌唱モード**（`SingMOS-Pro` + 65–1100 Hz 音程解析）もワンクリック切替。
+- **4 段階高速化アーキテクチャ & AI Aurora リアルタイム波形コンソール**：
+  - `< 0.5s` 遅延起動 + **AI Aurora コールドスタート画面** + **VRAM 常駐 LRU キャッシュ（2倍以上高速・誤差 `0.0000`）** + **SHA-256 ハッシュキャッシュ（未変更音声 `0.0s` 秒過）** + **CUDA/CPU 並列実行** + **`Fast 5 (~4s)` 高速スクリーニング**；
+  - 評価実行中は **AI Aurora 音響波形 & 18 エンジンパイプラインウォール** が並列進捗とキャッシュヒットをリアルタイム表示。
+- **DAW 級 4 トラック同軸波形・4 ステップ初心者ウィザード・実 Opus VoIP 再現**：10ms 開口自動揃え、赤い `×` ホバー診断、複数マイク同時録音、**14 言語プロファイル + S1–S7 ストレステスト**、**PyAV `libopus` VoIP 圧縮再現**（Discord 32k/64k・ゲーム 24k・配信 48k）、**単一サンプル別バージョン推移グラフ**、**CI リグレッションゲート**を完備。
 
 ---
 
 ## 2. なぜ Voice Eval Lab が必要か？
 
-| 従来の評価課題 | 従来スクリプトの限界 | Voice Eval Lab の解決策 |
+| 従来の評価課題 | 従来スクリプトの限界 | Voice Eval Lab の決定打 |
 | :--- | :--- | :--- |
-| **単一モデルのスコア偏り** | 過度なノイズ除去でこもった音ほど高得点になる | **4 グループ 13 エンジンのクロス検証（AI真偽 & WavLM-SV 含む）** |
-| **無音区間での誤判定** | 録音前後の無音を含めて低スコア化する | **25 ms 有音フレームゲート** で発話部のみ評価 |
-| **瞬間ノイズの埋没** | 30 秒全体平均では一瞬の音割れが消える | **`p20` テール加重 + 異常点ジャンプ・A-B ループ** |
-| **ラウドネスバイアス** | 音量が大きい候補がブラインドテストで有利になる | **等ラウドネス試聴（`-22 dBFS` 自動揃い）** |
-| **誤った言語の ASR 適用** | 海外音声に中国語 ASR を掛けて誤認識する | **言語プロファイル自動ルーティング** |
-
-```mermaid
-flowchart LR
-    A["音声入力\n原音 / 候補 VC / バッチフォルダ"] --> B["標準デコード & DSP\n有音RMS · ノイズ床 · 98%帯域 · F0動態"]
-    B --> C{"言語プロファイル\nzh / en / ja / ko / ru / pt / es / global"}
-    C --> G1["G1 自然さ (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · AI真偽 · SCOREQ"]
-    C --> G2["G2 音響・ノイズ (30%)\nNISQA v2 · DNSMOS · SQUIM"]
-    C --> G3["G3 明瞭度・ASR (20%)\nFunASR (zh) · Whisper (99言語)"]
-    C --> G4["G4 安定・目標·感情 (20%)\nCAM++ · WavLM-SV · F0韻律 · emotion2vec+"]
-    G1 & G2 & G3 & G4 --> D["心理音響 p20 融合\n誤差 0.0000 決定論スコア & 改善提案"]
-    D --> E["出力\nS/A/B/C · 基準差Δ · レーダー · DAW時系列 · Excel"]
-```
+| **単一モデルのスコア偏り** | 過度なノイズ除去で金属音・こもりが出ても高得点になる | **18 エンジン多角検証 + 9 種の一票否決ガード** |
+| **人間の耳との乖離** | 固定重みでは配信者・VTuber・ゲーム用途の好みに合わない | **ITU MUSHRA + Elo 自己進化重み + 地域プリセット** |
+| **無音低下 & 瞬間ノイズ埋没** | 無音区間でスコア急落、瞬間音割れは平均に埋没 | **25ms 発話ゲート + `p20` テール加重 + DAW A-B ループ** |
+| **重たい実行 & 待ち時間の不安** | 18 モデル直列実行が遅く進捗が止まって見える | **VRAM 常駐 + `0.0s` キャッシュ + CPU/GPU 並列 + AI Aurora コンソール** |
 
 ---
 
 ## 3. デスクトップ画面ガイド
 
+<img src="docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora リアルタイム評価コンソール" />
 <img src="docs/images/en/02_timeline_debug.png" width="100%" alt="時系列デバッグ曲線" />
-
 <img src="docs/images/en/03_mel_spectrogram.png" width="100%" alt="メルスペクトログラム比較" />
-
 <img src="docs/images/en/04_diagnostics_asr.png" width="100%" alt="診断およびASR差分" />
-
-<img src="docs/images/en/05_model_cache.png" width="100%" alt="モデルキャッシュ管理" />
+<img src="docs/images/en/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 0-100 盲聴較正" />
+<img src="docs/images/en/05_model_cache.png" width="100%" alt="18 エンジンモデルキャッシュ管理" />
 
 ---
 
-## 4. 内蔵 13 オープンソース評価エンジン
+## 4. 内蔵 18 オープンソース評価エンジン
 
-| グループ | 重み | 内蔵エンジン |
+| グループ | 重み (話 / 歌) | 内蔵エンジン（12 機関 · 18 モデル） |
 | :--- | :---: | :--- |
-| **G1. 自然さ** | **30%** | **UTMOSv2** (東京大学) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **AI 擬真検出** (MelodyMachine) · **SCOREQ ONNX** (Sony/Surrey) |
-| **G2. 音響再現** | **30%** | **NISQA v2** · **Microsoft DNSMOS P.835** · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
-| **G3. 明瞭度** | **20%** | **FunASR Paraformer-zh** (`zh` CER) · **OpenAI Whisper-small** (99 言語 WER/CER) |
-| **G4. 安定・目標・感情** | **20%** | **CAM++ & F0 韻律** (3D-Speaker) · **Microsoft WavLM-SV** (多言語話者検証) · **emotion2vec+** (9 クラス感情) |
+| **G1. 自然さ・美観** | **30% / 35%** | **UTMOSv2** · **Microsoft DistillMOS v7** · **SingMOS-Pro** (🎤) · **NISQA-TTS** · **Meta Audiobox** · **AI 真偽判定** · **SCOREQ ONNX** |
+| **G2. 音響・抗ノイズ** | **30% / 25%** | **NISQA v2** · **Microsoft DNSMOS P.835** · **DNSMOS Pro** (KTH) · **TorchAudio SQUIM** |
+| **G3. 明瞭度・ASR** | **20% / 10%** | **FunASR Paraformer-zh** · **OpenAI Whisper** (`small` / `large-v3-turbo`) · **SpeechBERTScore** (CMU VERSA) + 40% 音響明瞭度 |
+| **G4. 音色・音程・感情** | **20% / 30%** | **CAM++ & F0** · **Microsoft WavLM-SV** · **emotion2vec+** · **歌唱広音域ピッチ** (🎤 65–1100 Hz) |
 
 ---
 
-## 5. 対応言語プロファイル
+## 5. 14 言語プロファイル & 実 VoIP 圧縮再現
 
-| 言語 | コード | 有効 ASR | 指標 | 用途 |
-| :--- | :---: | :--- | :---: | :--- |
-| **中国語** | `zh` | FunASR Paraformer-zh | **CER** | 中国語 VC・配信・TTS |
-| **英語** | `en` | OpenAI Whisper-small | **WER** | 英語 VC・吹替・音声対話 |
-| **ロシア語** | `ru` | OpenAI Whisper-small | **WER** | ロシア語ゲーム VC |
-| **ポルトガル語** | `pt` | OpenAI Whisper-small | **WER** | ブラジル向け VC |
-| **スペイン語** | `es` | OpenAI Whisper-small | **WER** | スペイン語圏 VC・TTS |
-| **日本語** | `ja` | OpenAI Whisper-small | **CER** | 日本語 VC・VTuber 音声 |
-| **韓国語** | `ko` | OpenAI Whisper-small | **CER** | 韓国語 VC・TTS |
-| **グローバル** | `global` | OpenAI Whisper-small | **WER / CER** | 多言語混在音声（99 言語） |
+`zh / en / ja / ko / ru / pt / es / fr / de / id / vi / th / ar / global` の **14 プロファイル** と **S1–S7 ストレス台本**、さらに PyAV `libopus` による Discord 32k/64k・ゲーム 24k・配信 48k 再現に対応。
 
 ---
 
@@ -107,18 +86,13 @@ git clone https://github.com/hzqedison/voice-eval-lab.git
 cd voice-eval-lab
 ```
 
-- **Windows**: [`VoiceEvalLab.exe`](VoiceEvalLab.exe) または 4 ステップ導入ウィザード [`VoiceTestWizard.exe`](VoiceTestWizard.exe) をダブルクリック（初回は自動で [`setup.ps1`](setup.ps1) を案内）。
-- **macOS (M1–M4 / Intel)**: [`VoiceEvalLab.app`](VoiceEvalLab.app) をダブルクリック、または `bash setup_mac.sh && open VoiceEvalLab.app`。
-
----
-
-## 7. ローカルキャッシュ・拡張・CLI
-
-すべての重みはプロジェクト配下の `models_cache/` に隔離保存され、GUI から `models_cache.zip` として共有できます。新しいエンジンは [`vc_eval/engines/`](vc_eval/engines/) に 1 ファイル追加するだけで自動認識されます。
+- **Windows**: [`VoiceEvalLab.exe`](VoiceEvalLab.exe)（メインスタジオ）または [`VoiceTestWizard.exe`](VoiceTestWizard.exe)（4 ステップウィザード）をダブルクリック。
+- **macOS (M1–M4 / Intel)**: [`VoiceEvalLab.app`](VoiceEvalLab.app) を起動（または `bash setup_mac.sh && open VoiceEvalLab.app`）。
 
 ```bash
-.venv/bin/python eval_vc.py --lang ja compare cand.wav base.wav --source src.wav --names Cand Base
+.venv/bin/python eval_vc.py --lang ja --voip discord_32k compare ours.mp3 comp.mp3 --source src.wav --names 自社 競合
+.venv/bin/python eval_vc.py ci-gate --baseline results/history/run_old.json --current results/history/run_new.json --max-drop 0.05
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-ライセンス: **[MIT License](LICENSE)** · 謝辞: **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)** · コントリビュート: **[CONTRIBUTING.md](CONTRIBUTING.md)**
+ライセンス: **[MIT License](LICENSE)** ｜ サードパーティ一覧: **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)**

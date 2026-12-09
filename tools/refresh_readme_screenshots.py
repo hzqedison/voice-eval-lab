@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import gui_app as gui_mod  # noqa: E402
 from vc_eval.audio_io import AudioData  # noqa: E402
-from vc_eval.engines import get_all_plugins  # noqa: E402
+from vc_eval.engines import get_all_plugins, get_default_engines_for_language  # noqa: E402
 from vc_eval.gui import tab_env as tab_env_mod  # noqa: E402
 from vc_eval.gui.styles import apply_app_theme  # noqa: E402
 from vc_eval.i18n import set_ui_language  # noqa: E402
@@ -109,27 +109,34 @@ def _sanitized_hw_summary() -> Dict[str, str]:
 def _sanitized_model_statuses() -> List[Dict[str, Any]]:
     sizes = {
         "utmos": 1561.2,
+        "singmos": 1211.2,
         "nisqa": 1.0,
+        "distillmos": 0.0,
         "nisqa_tts": 1.2,
         "audiobox": 792.5,
         "authenticity": 360.8,
         "scoreq": 720.9,
         "dnsmos": 1.1,
+        "dnsmos_pro": 26.8,
         "squim": 28.2,
         "asr": 952.7,
         "whisper": 1852.7,
+        "speech_bert": 378.4,
         "speaker": 27.5,
         "wavlm_sv": 378.4,
         "emotion": 1069.3,
+        "sing_pitch": 0.0,
     }
     raw = _real_inspect()
     out: List[Dict[str, Any]] = []
     for item in raw:
         key = item["key"]
         p = str(item.get("path") or "")
-        if key == "authenticity":
+        if key in ("distillmos", "sing_pitch"):
+            clean_p = "built-in deterministic engine"
+        elif key == "authenticity":
             clean_p = r"<VoiceEvalLab>\models_cache\huggingface\hub\models--MelodyMachine--Deepfake-audio-detection-V2"
-        elif key == "wavlm_sv":
+        elif key in ("wavlm_sv", "speech_bert"):
             clean_p = r"<VoiceEvalLab>\models_cache\huggingface\hub\models--microsoft--wavlm-base-plus-sv"
         elif "models_cache" in p:
             rel = p.split("models_cache", 1)[1].lstrip("\\/")
@@ -148,18 +155,23 @@ def _sanitized_model_statuses() -> List[Dict[str, Any]]:
 def _sanitized_manifest() -> Dict[str, Dict[str, Any]]:
     vers = {
         "utmos": "506474f2",
+        "singmos": "e890d305",
         "nisqa": "b1f74030",
+        "distillmos": "distillmos v7",
         "nisqa_tts": "b1f74030",
         "audiobox": "9b1dd8e5",
         "authenticity": "de3cde5a",
         "scoreq": "8e1e8458",
         "dnsmos": "82f1b17e",
+        "dnsmos_pro": "sha:04b280a2",
         "squim": "torchaudio 2.6.0",
         "asr": "v2.0.9",
         "whisper": "973afd24",
+        "speech_bert": "feb593a6",
         "speaker": "v2.0.2",
         "wavlm_sv": "feb593a6",
         "emotion": "master",
+        "sing_pitch": "built-in DSP",
     }
     out: Dict[str, Dict[str, Any]] = {}
     for p in get_all_plugins():
@@ -202,17 +214,19 @@ def _build_showcase_results(audio_paths: Dict[str, Path], cfg: dict, ui_lang: st
         },
         raw_metrics={
             "utmosv2_mos": 4.46, "utmosv2_p20": 4.35, "utmosv2_min": 4.21,
+            "distillmos_mos": 4.52, "distillmos_p20": 4.41, "distillmos_min": 4.28,
             "nisqa_mos": 4.62, "nisqa_tts_mos": 4.55,
             "aes_pq": 7.6, "aes_ce": 7.1,
             "scoreq_mos": 4.42, "scoreq_p20": 4.30,
             "auth_real_prob": 0.96, "auth_real_p20": 0.93, "auth_real_min": 0.89,
-            "dnsmos_sig": 4.02, "dnsmos_bak": 4.24,
+            "dnsmos_sig": 4.02, "dnsmos_bak": 4.24, "dnsmos_pro_mos": 4.48,
             "squim_pesq": 3.92, "squim_stoi": 0.97, "squim_sisdr": 21.5,
+            "speech_bert_f1": 0.98,
             "timbre_consistency_mean": 0.93, "timbre_consistency_min": 0.89,
             "wavlm_consistency_mean": 0.96, "wavlm_consistency_min": 0.93,
             "emotion_label": "愉悦/happy", "emotion_consistency": 0.91,
         },
-        asr_text="欢迎使用十三引擎语音评测实验室，支持 AI 拟真检测与目标音色参考。" if is_zh else "Welcome to Voice Eval Lab thirteen-engine studio with anti-spoof and target voice matching.",
+        asr_text="欢迎使用十八引擎自进化语音评测实验室，全面对齐人耳真实听感。" if is_zh else "Welcome to Voice Eval Lab eighteen-engine self-evolving studio aligned with human ears.",
         timelines={
             "utmos": [{"start": 0.0, "end": 4.0, "score": 4.48}, {"start": 4.0, "end": 8.0, "score": 4.52}, {"start": 8.0, "end": 12.0, "score": 4.41}, {"start": 12.0, "end": 16.0, "score": 4.43}],
             "clarity": [{"start": float(k) * 0.5, "end": float(k + 1) * 0.5, "score": 4.35, "mid_hnr": 3.2, "smear_pct": 0.0} for k in range(32)],
@@ -240,12 +254,14 @@ def _build_showcase_results(audio_paths: Dict[str, Path], cfg: dict, ui_lang: st
         },
         raw_metrics={
             "utmosv2_mos": 4.24, "utmosv2_p20": 4.10, "utmosv2_min": 3.96,
+            "distillmos_mos": 4.31, "distillmos_p20": 4.18, "distillmos_min": 4.02,
             "nisqa_mos": 4.42, "nisqa_tts_mos": 4.34,
             "aes_pq": 7.1, "aes_ce": 6.6,
             "scoreq_mos": 4.18, "scoreq_p20": 4.02,
             "auth_real_prob": 0.89, "auth_real_p20": 0.82, "auth_real_min": 0.76,
-            "dnsmos_sig": 3.88, "dnsmos_bak": 4.16,
+            "dnsmos_sig": 3.88, "dnsmos_bak": 4.16, "dnsmos_pro_mos": 4.26,
             "squim_pesq": 3.74, "squim_stoi": 0.95, "squim_sisdr": 18.6,
+            "speech_bert_f1": 0.92,
             "asr_cer": 0.0,
             "timbre_consistency_mean": 0.90, "timbre_consistency_min": 0.86,
             "src_speaker_sim": 0.184, "tgt_speaker_sim": 0.79,
@@ -254,7 +270,7 @@ def _build_showcase_results(audio_paths: Dict[str, Path], cfg: dict, ui_lang: st
             "prosody_f0_corr": 0.876, "prosody_energy_corr": 0.84,
             "emotion_label": "愉悦/happy", "emotion_src_sim": 0.892,
         },
-        asr_text="欢迎使用十三引擎语音评测实验室，支持 AI 拟真检测与目标音色参考。" if is_zh else "Welcome to Voice Eval Lab thirteen-engine studio with anti-spoof and target voice matching.",
+        asr_text="欢迎使用十八引擎自进化语音评测实验室，全面对齐人耳真实听感。" if is_zh else "Welcome to Voice Eval Lab eighteen-engine self-evolving studio aligned with human ears.",
         timelines={
             "utmos": [{"start": 0.0, "end": 4.0, "score": 4.22}, {"start": 4.0, "end": 8.0, "score": 4.31}, {"start": 8.0, "end": 12.0, "score": 4.18}, {"start": 12.0, "end": 16.0, "score": 4.25}],
             "clarity": [{"start": float(k) * 0.5, "end": float(k + 1) * 0.5, "score": 4.1, "mid_hnr": 2.3, "smear_pct": 0.0} for k in range(32)],
@@ -293,12 +309,14 @@ def _build_showcase_results(audio_paths: Dict[str, Path], cfg: dict, ui_lang: st
         },
         raw_metrics={
             "utmosv2_mos": 3.12, "utmosv2_p20": 2.05, "utmosv2_min": 1.82,
+            "distillmos_mos": 3.04, "distillmos_p20": 2.18, "distillmos_min": 1.90,
             "nisqa_mos": 3.68, "nisqa_tts_mos": 3.42,
             "aes_pq": 5.6, "aes_ce": 5.1,
             "scoreq_mos": 3.24, "scoreq_p20": 2.48,
             "auth_real_prob": 0.34, "auth_real_p20": 0.19, "auth_real_min": 0.14,
-            "dnsmos_sig": 3.44, "dnsmos_bak": 3.92,
+            "dnsmos_sig": 3.44, "dnsmos_bak": 3.92, "dnsmos_pro_mos": 3.22,
             "squim_pesq": 2.95, "squim_stoi": 0.87, "squim_sisdr": 13.2,
+            "speech_bert_f1": 0.79,
             "asr_cer": 0.068, "asr_ref_mode": "source_asr",
             "timbre_consistency_mean": 0.78, "timbre_consistency_min": 0.64,
             "src_speaker_sim": 0.362, "tgt_speaker_sim": 0.44,
@@ -307,7 +325,7 @@ def _build_showcase_results(audio_paths: Dict[str, Path], cfg: dict, ui_lang: st
             "prosody_f0_corr": 0.424, "prosody_energy_corr": 0.56,
             "emotion_label": "中立/neutral", "emotion_src_sim": 0.418,
         },
-        asr_text="欢迎使用十三引擎语音评实验室，支持 AI 拟真测与目标声参考。" if is_zh else "Welcome Voice Eval Lab thirteen studio with anti-spoof and voice matching.",
+        asr_text="欢迎使用十八引擎自进化语音评实验室，全面对齐人耳听感。" if is_zh else "Welcome Voice Eval Lab eighteen studio aligned human ears.",
         asr_diff=(["吞字[测]", "错音[检→测]", "吞字[音]"] if is_zh else ["Del[to]", "Del[engine]", "Del[target]"]),
         diagnostics=(
             [
@@ -410,18 +428,73 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
     app.processEvents()
     _grab("04_diagnostics_asr.png", 260)
 
-    # 5. Model Cache & 13-Engine Version Control Center (taller so all 13 rows fit cleanly)
+    # 5. Model Cache & 18-Engine Version Control Center
     win.resize(1460, 960)
     win._switch_page(4)
     win.tab_env.refresh()
     app.processEvents()
     _grab("05_model_cache.png", 320)
 
+    # 6. AI Aurora Acoustic-Wave Live Eval Stage Console (14 active engines, cache hits + CUDA/CPU parallel)
+    win.resize(1380, 820)
+    win._switch_page(0)
+    sel_map = get_default_engines_for_language("zh" if ui_lang == "zh" else "en", preset="all")
+    specs = [
+        {"key": p.spec.key, "name": p.spec.name, "desc": p.spec.desc, "cuda": bool(p.spec.supports_cuda)}
+        for p in get_all_plugins()
+        if sel_map.get(p.spec.key)
+    ]
+    tab._eval_running = True
+    tab.progress.set_state("running")
+    tab.progress.setValue(58)
+    tab.eval_stage.start_run(specs, sample_count=3, has_prev_results=True)
+    tab.right_stack.setCurrentIndex(1)
+    tab._on_stage_event({"type": "run_start", "total_engines": len(specs), "sample_count": 3, "device": "cuda", "parallel": True, "engines": specs})
+    for i_c, sp in enumerate(specs[:3]):
+        tab._on_stage_event({"type": "engine_done", "key": sp["key"], "status": "cached", "elapsed_sec": 0.0, "completed": i_c + 1, "total": len(specs), "pct": 12 + i_c * 7})
+    for i_d, sp in enumerate(specs[3:7]):
+        tab._on_stage_event({"type": "engine_done", "key": sp["key"], "status": "done", "elapsed_sec": 0.3 + i_d * 0.4, "completed": i_d + 4, "total": len(specs), "pct": 32 + i_d * 7})
+    for sp in specs[7:9]:
+        tab._on_stage_event({"type": "engine_start", "key": sp["key"], "pct": 58})
+    msg_live = "运行引擎 微软 DistillMOS（多语种自然度感知 MOS）..." if ui_lang == "zh" else "Running Microsoft DistillMOS (Multilingual Perceptual MOS)..."
+    tab._on_progress(58, msg_live)
+    tab.eval_stage.lbl_warmup_hint.setVisible(True)
+    for _ in range(24):
+        tab.progress._on_tick()
+        tab.eval_stage.stage_bar._on_tick()
+        tab.eval_stage.wave_canvas._tick()
+    app.processEvents()
+    _grab("06_aurora_live_stage.png", 260)
+    tab.stop_animations()
+    tab.right_stack.setCurrentIndex(0)
+
+    # 7. ITU-R BS.1534 MUSHRA 0-100 & Human Self-Evolution Calibration
+    win._switch_page(2)
+    win.tab_blind.mushra_trials = [{
+        "trial_id": "M01",
+        "rated": True,
+        "reference_path": str(audio_paths["source"]),
+        "stimuli": [
+            {"id": "s1", "blind_label": "S1", "system": "Hidden Ref", "path": str(audio_paths["source"]), "is_anchor": False, "is_reference": True},
+            {"id": "s2", "blind_label": "S2", "system": "Candidate v2.4", "path": str(audio_paths["cand"]), "is_anchor": False, "is_reference": False},
+            {"id": "s3", "blind_label": "S3", "system": "Competitor A", "path": str(audio_paths["base"]), "is_anchor": False, "is_reference": False},
+            {"id": "s4", "blind_label": "S4", "system": "Baseline v2.1", "path": str(audio_paths["base"]), "is_anchor": False, "is_reference": False},
+            {"id": "s5", "blind_label": "S5", "system": "Anchor 3.5kHz", "path": str(audio_paths["base"]), "is_anchor": True, "is_reference": False},
+        ],
+        "scores": {"s1": 96.0, "s2": 86.0, "s3": 68.0, "s4": 54.0, "s5": 18.0},
+    }]
+    win.tab_blind.cur_idx = 0
+    win.tab_blind.set_eval_mode("mushra")
+    win.tab_blind._render_current_mushra_sliders()
+    win.tab_blind._refresh_mushra_table(revealed=False)
+    app.processEvents()
+    _grab("07_mushra_blind.png", 280)
+
     win.player_bar.stop()
     win.player_bar.player.setSource(QUrl())
     win.close()
     app.processEvents()
-    print(f"[{ui_lang}] refreshed 5 screenshots -> {out_dir}")
+    print(f"[{ui_lang}] refreshed 7 screenshots -> {out_dir}")
 
 
 def main() -> None:

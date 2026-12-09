@@ -4,99 +4,73 @@
 
 # Voice Eval Lab
 
-**Estudio Modular Multimotor y Multilingüe de Evaluación Objetiva de Voz**  
-*Diseñado para Voice Conversion (VC) en tiempo real, TTS y productos globales — alineando las métricas objetivas con el oído humano*
+**La Estación Definitiva, Alineada con el Oído Humano y Autoevolutiva para Evaluación de Voz Open-Source**  
+*Reúne los mejores benchmarks perceptivos del mundo para Voice Conversion (VC), TTS y productos globales — terminando con "nota alta en máquina, mal sonido al oído"*
 
 [简体中文](README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | **Español**
 
 [![Version](https://img.shields.io/badge/Version-v0.38.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-13%20Models%20%C2%B7%209%20Orgs-1A73E8?style=flat-square)](#4-13-motores-open-source-integrados)
+[![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-motores-open-source-integrados)
+[![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-por-qué-lidera-la-evaluación-de-voz)
+[![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-por-qué-lidera-la-evaluación-de-voz)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-inicio-rápido-windows--macos)
-[![Determinism](https://img.shields.io/badge/Reproducibility-0.0000%20Zero%20Drift-0F9D58?style=flat-square)](#2-por-qué-usar-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
 
 <br />
 
 <img src="docs/images/en/01_compare_overview.png" width="100%" alt="Vista General de Voice Eval Lab" />
 
-<sub>▲ Estación de escritorio Google Material 3: selector de idioma UI en vivo (简体中文 / English / 日本語 / 한국어), columna Δ relativa a la voz original, tarjetas con recomendaciones de ajuste, radar de 4 ejes y reproductor Equal Loudness</sub>
+<sub>▲ Estación desktop Google Material 3: cápsula global de pesos y reglas arriba a la derecha, 18/18 modelos listos, 4 idiomas de interfaz, delta Δ, recomendaciones I+D, radar de 4 ejes y Equal Loudness</sub>
 
 </div>
 
 ---
 
-## 1. Puntos Clave
+## 1. Por qué lidera la evaluación de voz
 
-- **13 Motores Open-Source de 9 Organizaciones**: integra modelos de UTokyo Sarulab, TU Berlin, Meta Research, Microsoft Research (DNSMOS & WavLM-SV), PyTorch, OpenAI, Alibaba DAMO, Sony/Surrey y MelodyMachine (Anti-Spoof) en 4 dimensiones equilibradas (Naturalidad, Acústica, Claridad y Estabilidad/Objetivo/Emoción).
-- **Alineación Psicoacústica con el Oído Humano**:
-  - **Compuerta de Voz Activa (25 ms)**: omite pausas iniciales y finales para evitar falsas caídas de MOS.
-  - **Penalización del Peor 20% (`p20`)**: combina `0.78×media + 0.22×p20` en `UTMOSv2` y `SCOREQ` para detectar fallos metálicos breves.
-  - **Ancho de Banda Real (98%) y Claridad `MidHNR`**: descubre "falsos 48 kHz" cortados sobre 3.7 kHz, entonación monótona (F0) y aire/soplo turbio en rejilla de 0.5 s.
-  - **Línea Temporal DAW en Milisegundos (`MM:SS.mmm`) y Bucle A-B**: reproducción PCM exacta para MP3/M4A VBR sin desfase, **salto rápido entre anomalías (`[` / `]`)**, **bucle A-B por arrastre** y **cambio instantáneo de modelo sin perder el milisegundo actual (`1–9` / `Tab`)**.
-  - **Columna `vs Ref Δ`, Ranura de Voz Objetivo y Diagnóstico Accionable**: añade una ranura opcional de **Voz de Referencia Objetivo** (evaluada por CAM++ y WavLM-SV), resalta regresiones (`Δ ≤ -0.35`), propone ajustes (trazas sintéticas AI, graves 60–300 Hz, F0 plano, agudos) y usa el ASR del audio original automáticamente si no se introduce texto manual.
-- **Descarga Paralela en 3 Carriles & Paquete Offline**: selección de espejo por velocidad real (bloqueando bypass `hf_xet`), bypass automático de proxies caídos, log diagnóstico anonimizado y exportación/importación con `models_cache.zip`.
+- **18 Motores Open-Source de 12 Organizaciones**: UTokyo Sarulab (UTMOSv2), Microsoft Research (DistillMOS v7 / DNSMOS / WavLM-SV), TU Berlin (NISQA), Meta Research (Audiobox), KTH (DNSMOS Pro), CMU VERSA (SpeechBERTScore), PyTorch (SQUIM), OpenAI (Whisper small / large-v3-turbo), Alibaba DAMO (FunASR / CAM++ / emotion2vec+), Sony/Surrey (SCOREQ), South-Twilight (SingMOS-Pro) y MelodyMachine (AI Anti-Spoof).
+- **Autoevolución Alineada al Oído Humano (ITU-R BS.1534 MUSHRA + Bradley-Terry Elo)**: pruebas ciegas **MUSHRA 0–100** de escritorio y web sin servidor (ancla oculta 3.5 kHz + filtrado ITU), banco persistente de votos, correlación **SRCC / Kendall τ** y promoción automática por **CV Gate** + 4 plantillas globales (Gaming US/EU, VTuber JP/KR, Voice Room CN, Mobile VoIP SEA).
+- **9 Guardas Psicoacústicas de Veto Anti-Inflación**: detecta timbre metálico, zumbido de vocoder, saltos de octava F0, formantes cruzados, clics de streaming 2 ms, corte de agudos, MidHNR opaco, aire turbio y caídas `p20`; modo dedicado para **Canto** (`SingMOS-Pro` + afinación 65–1100 Hz).
+- **Arquitectura de Velocidad en 4 Niveles & Consola AI Aurora**: arranque `< 0.5 s`, caché VRAM LRU (`2x+`, deriva `0.0000`), caché SHA-256 (`0.0 s` al instante), paralelismo CUDA/CPU, preset **`Fast 5 (~4 s)`** y panel animado **AI Aurora** con los 18 motores en vivo.
+- **Timeline DAW, Asistente en 4 Pasos, VoIP Opus Real & CI Gate**: 14 perfiles de idioma + guiones de estrés **S1–S7**, simulación real `libopus` (Discord 32k/64k, Game VoIP 24k, Live 48k), tendencias por muestra y compuerta de regresión para CI.
 
 ---
 
 ## 2. ¿Por qué usar Voice Eval Lab?
 
-| Problema Común | Limitación de Scripts Clásicos | Solución de Voice Eval Lab |
+| Problema | Limitación Tradicional | Solución Voice Eval Lab |
 | :--- | :--- | :--- |
-| **Sesgo de un solo modelo** | Supresión de ruido agresiva suena sintética pero sube DNSMOS | **Validación cruzada de 13 motores en 4 grupos (incl. AI Auth & WavLM-SV)** |
-| **Caídas por silencios** | Los silencios iniciales hunden la ventana mínima | **Compuerta de voz activa de 25 ms** |
-| **Fallos ocultos en promedios** | Un fallo de 2 s desaparece en una media de 30 s | **Ponderación `p20` + salto a anomalías y bucle A-B** |
-| **Sesgo de volumen** | El sistema con más dB parece mejor en pruebas ciegas | **Equal Loudness (`-22 dBFS`)** integrado + aviso `≥ 5 dB` |
-| **ASR en idioma erróneo** | Usar ASR chino en audio español o inglés arruina el score | **Enrutamiento automático** (`FunASR` zh / `Whisper` 99 idiomas) |
-
-```mermaid
-flowchart LR
-    A["Entrada de Audio\nOriginal / Candidatos VC / Lotes"] --> B["Decodificación & DSP Completo\nRMS Activo · Ruido · Banda 98% · F0"]
-    B --> C{"Enrutador de Idioma\nzh / en / ru / pt / es / ja / ko / global"}
-    C --> G1["G1 Naturalidad (30%)\nUTMOSv2 · NISQA-TTS · Audiobox · AI Auth · SCOREQ"]
-    C --> G2["G2 Acústica (30%)\nNISQA v2 · DNSMOS · SQUIM"]
-    C --> G3["G3 Claridad ASR (20%)\nFunASR (zh) · Whisper (99 Idiomas)"]
-    C --> G4["G4 Estabilidad y Objetivo (20%)\nCAM++ · WavLM-SV · Prosodia F0 · emotion2vec+"]
-    G1 & G2 & G3 & G4 --> D["Fusión Psicoacústica p20\nReproducibilidad 0.0000 y Acciones I+D"]
-    D --> E["Resultados\nNotas S/A/B/C · Δ · Radar · Timeline DAW · Excel"]
-```
+| **Sesgo de un solo modelo** | Supresión agresiva suena robótica pero sube el puntaje | **18 motores + 9 reglas perceptivas de veto** |
+| **Desfase con oyentes reales** | Pesos fijos ignoran gustos regionales o de gaming/VTuber | **ITU MUSHRA + Elo autoevolutivo + 4 perfiles globales** |
+| **Ejecución lenta y ansiedad** | 18 modelos en serie tardan y parecen congelados | **Caché VRAM + Hash `0.0 s` + Paralelo CPU/GPU + AI Aurora** |
 
 ---
 
 ## 3. Recorrido Visual
 
-<img src="docs/images/en/02_timeline_debug.png" width="100%" alt="Curvas Temporales" />
-
-<img src="docs/images/en/03_mel_spectrogram.png" width="100%" alt="Comparación Mel-Espectrograma" />
-
+<img src="docs/images/en/06_aurora_live_stage.png" width="100%" alt="Consola AI Aurora en Vivo" />
+<img src="docs/images/en/02_timeline_debug.png" width="100%" alt="Curvas Temporales DAW" />
+<img src="docs/images/en/03_mel_spectrogram.png" width="100%" alt="Mel-Espectrograma" />
 <img src="docs/images/en/04_diagnostics_asr.png" width="100%" alt="Diagnóstico y ASR" />
-
-<img src="docs/images/en/05_model_cache.png" width="100%" alt="Caché de Modelos" />
+<img src="docs/images/en/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 0-100" />
+<img src="docs/images/en/05_model_cache.png" width="100%" alt="Caché de 18 Modelos" />
 
 ---
 
-## 4. 13 Motores Open-Source Integrados
+## 4. 18 Motores Open-Source Integrados
 
-| Grupo | Peso | Motores |
+| Grupo | Peso (Habla / Canto) | Motores (12 Organizaciones · 18 Modelos) |
 | :--- | :---: | :--- |
-| **G1. Naturalidad** | **30%** | **UTMOSv2** (UTokyo) · **NISQA-TTS** (TUB) · **Meta Audiobox** (PQ/CE) · **AI Authenticity** (MelodyMachine) · **SCOREQ ONNX** (Sony/Surrey) |
-| **G2. Acústica** | **30%** | **NISQA v2** · **Microsoft DNSMOS P.835** · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
-| **G3. Claridad / ASR** | **20%** | **FunASR Paraformer-zh** (`zh` CER) · **OpenAI Whisper-small** (99 idiomas WER/CER) |
-| **G4. Estabilidad y Objetivo** | **20%** | **CAM++ & Prosodia F0** (3D-Speaker) · **Microsoft WavLM-SV** (verificación multilingüe) · **emotion2vec+** (9 emociones universales) |
+| **G1. Naturalidad** | **30% / 35%** | **UTMOSv2** · **Microsoft DistillMOS v7** · **SingMOS-Pro** (🎤) · **NISQA-TTS** · **Meta Audiobox** · **AI Anti-Spoof** · **SCOREQ ONNX** |
+| **G2. Acústica** | **30% / 25%** | **NISQA v2** · **Microsoft DNSMOS P.835** · **DNSMOS Pro** (KTH) · **TorchAudio SQUIM** |
+| **G3. Claridad ASR** | **20% / 10%** | **FunASR Paraformer-zh** · **OpenAI Whisper** (`small` / `large-v3-turbo`) · **SpeechBERTScore** (CMU VERSA) + 40% claridad acústica |
+| **G4. Estabilidad y Emoción** | **20% / 30%** | **CAM++ & F0** · **Microsoft WavLM-SV** · **emotion2vec+** · **Pitch de Canto** (🎤 65–1100 Hz) |
 
 ---
 
-## 5. Perfiles de Idioma Soportados
+## 5. 14 Idiomas Globales & Simulación VoIP Opus
 
-| Perfil | Código | Motor ASR Activo | Métrica | Caso de Uso |
-| :--- | :---: | :--- | :---: | :--- |
-| **Chino** | `zh` | FunASR Paraformer-zh | **CER** | VC chino, streaming, TTS |
-| **Inglés** | `en` | OpenAI Whisper-small | **WER** | VC global, doblaje y agentes |
-| **Ruso** | `ru` | OpenAI Whisper-small | **WER** (`ё/е`) | Gaming VC en ruso/CIS |
-| **Portugués (Brasil)** | `pt` | OpenAI Whisper-small | **WER** (NFC) | Gaming VC Brasil, GTA RP |
-| **Español** | `es` | OpenAI Whisper-small | **WER** (NFC) | Gaming VC y TTS en español/LATAM |
-| **Japonés** | `ja` | OpenAI Whisper-small | **CER** | VC japonés y VTubers |
-| **Coreano** | `ko` | OpenAI Whisper-small | **CER** | VC coreano y TTS |
-| **Global** | `global` | OpenAI Whisper-small | **WER / CER** | Clips multilingües (99 idiomas) |
+Perfiles nativos `zh / en / ja / ko / ru / pt / es / fr / de / id / vi / th / ar / global`, pruebas de estrés **S1–S7** y simulación real **PyAV `libopus`** (Discord / Game VoIP / Live).
 
 ---
 
@@ -107,18 +81,13 @@ git clone https://github.com/hzqedison/voice-eval-lab.git
 cd voice-eval-lab
 ```
 
-- **Windows**: doble clic en [`VoiceEvalLab.exe`](VoiceEvalLab.exe) o [`VoiceTestWizard.exe`](VoiceTestWizard.exe) (instala `.venv` automáticamente vía [`setup.ps1`](setup.ps1)).
+- **Windows**: doble clic en [`VoiceEvalLab.exe`](VoiceEvalLab.exe) o [`VoiceTestWizard.exe`](VoiceTestWizard.exe).
 - **macOS (M1–M4 / Intel)**: abre [`VoiceEvalLab.app`](VoiceEvalLab.app) o ejecuta `bash setup_mac.sh && open VoiceEvalLab.app`.
 
----
-
-## 7. Caché Local, Plugins y CLI
-
-Todos los pesos permanecen aislados en `models_cache/` y pueden compartirse mediante `models_cache.zip`. Añadir otro motor solo requiere 1 archivo en [`vc_eval/engines/`](vc_eval/engines/).
-
 ```bash
-.venv/bin/python eval_vc.py --lang es compare cand.wav base.wav --source src.wav --names Cand Base
+.venv/bin/python eval_vc.py --lang es --voip discord_32k compare ours.mp3 comp.mp3 --source src.wav --names Nuestro Rival
+.venv/bin/python eval_vc.py ci-gate --baseline results/history/run_old.json --current results/history/run_new.json --max-drop 0.05
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Licencia: **[MIT License](LICENSE)** · Créditos: **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)** · Contribuir: **[CONTRIBUTING.md](CONTRIBUTING.md)**
+Licencia: **[MIT License](LICENSE)** ｜ Licencias de terceros: **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)**
