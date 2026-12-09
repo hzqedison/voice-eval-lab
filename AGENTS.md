@@ -27,3 +27,22 @@ GitHub `README` pages and screenshots are the public storefront of the project. 
    - Keep all Git-tracked filenames **100% pure ASCII** (`test_i18n_and_ascii_repo_structure` & `test_v0170_multilingual_github_readmes`).
    - Keep unit tests 100% offline/deterministic and never commit local audio samples, user home paths, or private logs.
    - Run `.venv\Scripts\python.exe -m unittest discover -s tests -v` before tagging (`git tag -a vX.Y.Z`) and pushing (`git push origin main --tags`).
+
+## 3. Mandatory GUI Layout Guardrails & Visual Verification Gate (Zero UI Regression Policy!)
+Every change touching `gui_app.py` or `vc_eval/gui/*.py` MUST obey all 5 guardrails below before committing or pushing:
+
+1. **4 Hard Qt / Matplotlib Coding Redlines**:
+   - **Never combine `QSizePolicy.Ignored` + `setWordWrap(True)` with `stretch=0`** inside an `QHBoxLayout` (especially beside `addStretch(1)` — Qt squeezes it to `0px` wide and wraps 1 char per line into a `250px+` invisible pillar that crushes tables below). Always pass `stretch=1` or use single-line `setWordWrap(False)` with `QSizePolicy.Fixed` height.
+   - **Always wrap multi-section / table / form pages in `QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame)`** with `QSizePolicy.Maximum` on top header cards and explicit `setMinimumHeight(...)` on primary `QTableWidget` / `QTextBrowser` areas. Never hard-code tight `setMaximumHeight(...)` caps on a `QStackedWidget` page holding dynamic or multi-part content (set `16777215` for tall/dynamic modes instead).
+   - **Always detach dynamic widgets synchronously before rebuilding**: call `w.hide(); w.setParent(None); w.deleteLater()` (never bare `deleteLater()`), and set explicit `setFixedHeight(...)` on dynamically created rows/chips/buttons so layouts never squish or ghost-overlap.
+   - **Matplotlib CJK & Symbol Safety**: declare the CJK-safe `matplotlib.rcParams["font.sans-serif"]` list and `axes.unicode_minus = False` in every chart module, and **never** use Emoji / warning glyphs (`⚠`, etc.) inside Matplotlib titles, legends, or annotations (use clean plain ASCII/localized brackets like `[Config changed]`).
+   - **Wheel-Scroll Safety**: keep global `ModernComboBoxFilter` wheel pass-through active for closed `QComboBox` and unfocused `QSlider` widgets so scrolling over controls never traps page scroll or mutates selections.
+2. **Test Populated Real-Data States (Never Empty-State Only)**:
+   - Whenever modifying any tab, sub-tab, dialog, or wizard step, verify it populated with realistic multi-item data (e.g., 3+ Compare samples, 14+ engine chips, 6 MUSHRA sliders, 18 cached models, multi-run history snapshots), not just empty default widgets.
+3. **Check Sibling States Inside Shared Containers**:
+   - Editing any page inside a `QStackedWidget` (e.g., `Blind` `A/B` ↔ `MUSHRA`, `Compare` `Results` ↔ `LiveEvalStage`) or `QTabWidget` requires verifying **all sibling pages** in the same container.
+4. **Mandatory `1280×720` Visual Screenshot Inspection Before Push**:
+   - For every GUI change, render real `1280×720` screenshots (into conversation scratch space, never committed to repo unless refreshing `docs/images/`) of every touched view + populated state and visually inspect them to verify zero overlap, zero clipped text/rows, zero missing glyphs, and crisp spacing.
+5. **Mandatory Automated UI Integrity Gate**:
+   - Run and pass `test_v0370_all_tabs_vertical_scroll_and_no_crushed_widgets` and `test_v0380_deep_subtabs_mushra_wizard_dialogs_ui_integrity` (covering all 6 tabs, all Compare sub-tabs, 6-slider MUSHRA, all 4 Wizard steps, EnginePickerDialog, and 3-tab Rules Dialog across `zh / en / ja / ko` at `1280×720` & `1080×660`) alongside the full `unittest` suite before pushing. Whenever adding a new GUI view or mode, extend these gates to cover it.
+
