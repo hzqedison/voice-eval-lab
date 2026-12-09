@@ -77,21 +77,27 @@ sub_weights:
   g4_prosody: 0.15
   g4_sing_pitch: 0.40
 
-# 歌声/翻唱领域显式子权重（替代硬编码哨兵触发，补充 g1_distillmos 与 g4_redimnet2）
+# 歌声/翻唱领域显式子权重（突出 SingMOS-Pro 与宽域音准主导权，抑制纯说话模型与低方差项稀释）
 sub_weights_singing:
-  g1_singmos: 0.42
-  g1_audiobox: 0.28
-  g1_utmos: 0.12
-  g1_scoreq: 0.10
-  g1_nisqa_tts: 0.05
-  g1_authenticity: 0.03
-  g1_distillmos: 0.05
-  g4_sing_pitch: 0.40
-  g4_campp: 0.20
-  g4_wavlm_sv: 0.15
+  g1_singmos: 0.62
+  g1_audiobox: 0.14
+  g1_scoreq: 0.12
+  g1_utmos: 0.08
+  g1_distillmos: 0.04
+  g1_nisqa_tts: 0.00
+  g1_authenticity: 0.00
+  g4_sing_pitch: 0.48
   g4_redimnet2: 0.20
-  g4_prosody: 0.10
+  g4_campp: 0.16
+  g4_wavlm_sv: 0.06
+  g4_prosody: 0.05
   g4_emotion: 0.05
+
+# 歌声/翻唱评测专用参数
+singing:
+  pitch_align_mode: auto  # auto（自动识别整首移调升/降 Key，同时严格检出局部跑调）| octave_only | semitone
+  bgm_warning: true       # 自动检测是否混入伴奏(BGM)/强混响并提示先做人声干声分离
+  deid_headroom: 0.06     # 歌声同旋律引起的声纹相似度自然偏高补偿余量
 
 # A/B 胜负判定平局容差
 pairwise:

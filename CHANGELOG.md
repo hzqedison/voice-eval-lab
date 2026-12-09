@@ -8,6 +8,24 @@
 
 ---
 
+## [v0.45.0] - 2026-12-10
+
+### Singing Evaluation Overhaul: Key Transposition, Speech-Penalty Isolation, Mode-2 Musicality & BGM Pre-Check
+- **Singing Weight Rebalancing & Speech-Bias Isolation (`config.yaml`, `vc_eval/scoring.py`)**:
+  - Elevated `SingMOS-Pro` to the true primary naturalness driver (`g1_singmos: 0.62`, cutting low-variance `Audiobox: 0.14` and speech-biased `UTMOSv2: 0.08`) and elevated wide-range singing pitch (`g4_sing_pitch: 0.48`, lowering inflated `WavLM-SV: 0.06` and speech `prosody: 0.05`) inside `sub_weights_singing`.
+  - Rebalanced G3 clarity in singing mode to **65% acoustic vocal clarity (SIG/STOI/MidHNR) + 35% ASR** (vs 40%/60% in speech) with relaxed `0.25` ASR cap threshold so vibrato and sustained vowels no longer collapse clarity scores, mirrored identically in `compute_effective_weight_breakdown()`.
+- **Eliminated False Speech Diagnostics & Penalties in Singing Mode (`vc_eval/scoring.py`)**:
+  - Suppressed speech-only diagnostic false alarms when `content_type == "singing"` (`utmosv2_min < 2.0`, 650Hz-capped `pitch_glitch`, speech-register `formant_issue`), relaxed singing thresholds for `mud_pen` (`-1.0 dB`), `bak_pen` (`3.10` / cap `0.18`, zeroed when accompaniment is detected), `peak_pen` (`-0.15 dBFS` protecting mastered vocals), and `metal_pen` (`65/50` @ `0.6×` protecting Singer's Formant harmonics).
+  - Added configurable `singing.deid_headroom` (`+0.06`) to `deid_gate` thresholds in singing mode (preventing melody-correlated cover vocals or `WavLM-SV` alone from falsely triggering `G2` caps) with an actionable `mild_beautify` hint.
+- **Smart Auto Key-Transposition, Mode-2 12-TET Musicality & BGM/Reverb Pre-Check (`vc_eval/metrics_sing_pitch.py`, `vc_eval/engines/p15_sing_pitch.py`, `vc_eval/i18n.py`)**:
+  - Wired `singing.pitch_align_mode: auto` into `SingingPitchPlugin`: automatically locks onto clean full-song non-octave key transpositions (e.g., `+5` semitones up when `>=78%` of frames lock within `±0.65 st` & median `<=0.40 st`) while strictly catching partial or wobbly off-key singing.
+  - Added tuning-offset-invariant **12-TET equal-temperament deviation (`sing_scale_dev_cents`)** and **flatline melody detection (`sing_melody_flat_flag`)** so Mode-2 (no-reference) no longer hands `4.8` to flatlined pitch-locked vocoder outputs.
+  - Added deterministic `detect_singing_accompaniment_or_reverb()` and wired `kind="singing_bgm"` warnings into `check_input_fairness()` (surfacing automatically in CompareTab amber banner, Battle Card PNG, CLI, Markdown & HTML reports across `en / zh / ja / ko`).
+- **4-Language Parity & Regression Gate (`vc_eval/i18n.py`, `tests/test_core.py`)**:
+  - Added 4-language translations for `fair.singing_bgm`, `fair.singing_bgm_advice`, singing BGM/flatline diagnostics, and `[De-ID Gate G1/G2]` diagnostics, plus `test_v0450_singing_overhaul_key_align_mode2_bgm_and_speech_exemptions`.
+
+---
+
 ## [v0.44.0] - 2026-12-10
 
 ### Multi-Model Diagnostic Audit Overhaul: Determinism, Acoustic Physics, Psychometric Rigor & VoIP Simulation

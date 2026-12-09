@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.44.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.44.0")
+        # 1. Version 0.45.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.45.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.44.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.44.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.45.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.45.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -5612,6 +5612,166 @@ class TestVCEvalCore(unittest.TestCase):
                 dummy_tab._weight_source = pk
                 pill_txt = dummy_tab._get_weight_pill_summary()
                 self.assertNotIn("Custom", pill_txt, f"Preset key fallback to manual for {pk}: {pill_txt}")
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0450_singing_overhaul_key_align_mode2_bgm_and_speech_exemptions(self) -> None:
+        """v0.45.0: Auto key transposition, Mode-2 anti-flatline/12-TET, BGM pre-check & singing speech-penalty isolation."""
+        import copy
+
+        from vc_eval.engines import get_default_engines_for_language
+        from vc_eval.engines.p15_sing_pitch import SingingPitchPlugin
+        from vc_eval.i18n import get_ui_language, localize_diagnostic, set_ui_language, tr
+        from vc_eval.metrics_sing_pitch import (
+            compute_singing_pitch_metrics,
+            detect_singing_accompaniment_or_reverb,
+        )
+        from vc_eval.scoring import (
+            check_input_fairness,
+            compute_effective_weight_breakdown,
+            compute_scores,
+        )
+
+        sr = 16000
+        dur = 3.2
+        t = np.linspace(0.0, dur, int(sr * dur), endpoint=False, dtype=np.float32)
+
+        # Build a clean 4-note expressive vocal melody (C4 -> E4 -> G4 -> A4 with gentle vibrato & 0.3s pauses)
+        notes_hz = np.where(t < 0.7, 261.63, np.where(t < 1.5, 329.63, np.where(t < 2.3, 392.00, 440.00)))
+        env = np.where(((t > 0.62) & (t < 0.72)) | ((t > 1.42) & (t < 1.52)) | ((t > 2.22) & (t < 2.32)), 0.0, 1.0)
+        f_src = notes_hz * np.exp(0.010 * np.sin(2.0 * np.pi * 5.2 * t))
+        src_wav = (0.28 * env * np.sin(2.0 * np.pi * np.cumsum(f_src) / sr)).astype(np.float32)
+
+        # 1a. Full-song +5 semitone clean key transposition (non-octave) -> auto mode aligns cleanly!
+        f_key5 = f_src * (2.0 ** (5.0 / 12.0))
+        key5_wav = (0.28 * env * np.sin(2.0 * np.pi * np.cumsum(f_key5) / sr)).astype(np.float32)
+        p_key5 = compute_singing_pitch_metrics(key5_wav, src_wav_16k=src_wav, pitch_align_mode="auto")
+        self.assertEqual(p_key5["sing_octave_shift_st"], 5.0)
+        self.assertTrue(p_key5["sing_transposed_non_octave"])
+        self.assertGreater(p_key5["sing_rpa_50c"], 90.0)
+        self.assertLess(p_key5["sing_f0_rmse_st"], 0.35)
+        self.assertFalse(p_key5["singing_bgm_suspected"])
+
+        # 1b. Partial off-key drift (+3.5 st on middle 1.0s only) -> auto mode stays octave-aligned & catches off-key!
+        f_partial_bad = np.where((t > 1.0) & (t < 2.1), f_src * (2.0 ** (3.5 / 12.0)), f_src)
+        bad_wav = (0.28 * env * np.sin(2.0 * np.pi * np.cumsum(f_partial_bad) / sr)).astype(np.float32)
+        p_bad = compute_singing_pitch_metrics(bad_wav, src_wav_16k=src_wav, pitch_align_mode="auto")
+        self.assertEqual(p_bad["sing_octave_shift_st"], 0.0)
+        self.assertFalse(p_bad["sing_transposed_non_octave"])
+        self.assertLess(p_bad["sing_rpa_50c"], 72.0)
+        self.assertGreater(p_bad["sing_f0_rmse_st"], 1.1)
+
+        # 2. Mode 2 (no reference): expressive in-tune melody beats robotic flatlined single-pitch output!
+        flat_wav = (0.28 * np.sin(2.0 * np.pi * 261.63 * t)).astype(np.float32)
+        m2_good = compute_singing_pitch_metrics(src_wav, src_wav_16k=None, pitch_align_mode="auto")
+        m2_flat = compute_singing_pitch_metrics(flat_wav, src_wav_16k=None, pitch_align_mode="auto")
+        self.assertFalse(m2_good["sing_melody_flat_flag"])
+        self.assertTrue(m2_flat["sing_melody_flat_flag"])
+
+        sp_plug = SingingPitchPlugin()
+        r_m2_good = _make_sample("M2Expressive", 4.1, 0.0)
+        r_m2_good.raw_metrics.update(m2_good)
+        r_m2_flat = _make_sample("M2FlatRobot", 4.1, 0.0)
+        r_m2_flat.raw_metrics.update(m2_flat)
+        sc_good = sp_plug.normalize_scores(r_m2_good, self.cfg)["sing_pitch"]
+        sc_flat = sp_plug.normalize_scores(r_m2_flat, self.cfg)["sing_pitch"]
+        self.assertGreater(sc_good, 4.3)
+        self.assertLess(sc_flat, 3.6)
+        self.assertTrue(any("音域过窄" in d for d in sp_plug.check_diagnostics(r_m2_flat)))
+
+        # 3. Accompaniment (BGM) pre-check: dry vocal -> False; vocal + 55Hz sub-bass/noise backing -> True + fairness alert
+        rng = np.random.default_rng(42)
+        bgm = (0.14 * np.sin(2.0 * np.pi * 55.0 * t) + 0.06 * rng.standard_normal(len(t))).astype(np.float32)
+        mixed_wav = np.clip(src_wav + bgm, -1.0, 1.0).astype(np.float32)
+        bgm_dry = detect_singing_accompaniment_or_reverb(src_wav)
+        bgm_wet = detect_singing_accompaniment_or_reverb(mixed_wav)
+        self.assertFalse(bgm_dry["singing_bgm_suspected"])
+        self.assertTrue(bgm_wet["singing_bgm_suspected"])
+
+        r_bgm = _make_sample("CoverWithBGM", 4.0, 0.0)
+        r_bgm.raw_metrics.update(bgm_wet)
+        r_bgm.raw_metrics["dns_bak"] = 2.4
+        sing_cfg = copy.deepcopy(self.cfg)
+        sing_cfg.setdefault("runtime", {})["content_type"] = "singing"
+        compute_scores(r_bgm, sing_cfg)
+        self.assertEqual(r_bgm.dsp["penalty_breakdown"]["bak_pen"], 0.0)
+        fair_bgm = check_input_fairness([r_bgm])
+        self.assertTrue(any(a["kind"] == "singing_bgm" for a in fair_bgm))
+        self.assertTrue(any("伴奏" in d for d in sp_plug.check_diagnostics(r_bgm)))
+
+        # 4. Speech-only penalties & false diagnostics are cleanly exempted in singing mode (still fire in speech!)
+        def _build_bright_vocal(name: str):
+            r = _make_sample(name, 4.2, 0.0, is_source=False)
+            r.dsp.update({
+                "peak_db": -0.30,
+                "mid_hnr_db": -0.40,
+                "metallic_harshness_index": 56.0,
+                "vocoder_buzz_index": 42.0,
+                "pitch_glitch_count": 4,
+                "pitch_glitch_pct": 3.8,
+                "formant_issue": "pitch_only_shift",
+                "f0_median_hz": 360.0,
+                "formant_f0_mismatch": -0.18,
+            })
+            r.raw_metrics.update({
+                "utmosv2_min": 1.60,
+                "dns_bak": 3.45,
+                "singmos_mos": 4.35,
+                "singmos_p20": 4.15,
+                "singmos_min": 3.85,
+                "src_speaker_sim": None,
+                "wavlm_src_sim": 0.89,
+                "redimnet2_src_sim": 0.58,  # speech mild (>=0.55), singing clean (<0.61)
+            })
+            return r
+
+        r_sing = _build_bright_vocal("BrightSoprano_Sing")
+        r_spch = _build_bright_vocal("BrightSoprano_Speech")
+        spch_cfg = copy.deepcopy(self.cfg)
+        spch_cfg.setdefault("runtime", {})["content_type"] = "speech"
+        compute_scores(r_sing, sing_cfg)
+        compute_scores(r_spch, spch_cfg)
+
+        pb_s = r_sing.dsp["penalty_breakdown"]
+        pb_p = r_spch.dsp["penalty_breakdown"]
+        for pk in ("mud_pen", "bak_pen", "peak_pen", "metal_pen", "pitch_break_pen", "formant_pen"):
+            self.assertEqual(pb_s[pk], 0.0, f"Singing mode unexpectedly triggered {pk}={pb_s[pk]}")
+            self.assertGreater(pb_p[pk], 0.0, f"Speech mode failed to trigger {pk}")
+        self.assertEqual(r_sing.dsp["deid_gate_status"], "G0_PASS")
+        self.assertIn(r_spch.dsp["deid_gate_status"], ("G1_MILD", "G2_SEVERE"))
+        for bad_tok in ("UTMOSv2 最低窗", "八度跳变", "共振峰", "峰值逼近", "金属指数"):
+            self.assertFalse(any(bad_tok in d for d in r_sing.diagnostics), f"False speech diag in singing: {bad_tok}")
+
+        from vc_eval.scoring import build_actionable_recommendations
+
+        recs_sing = build_actionable_recommendations(r_sing)
+        self.assertFalse(any(rc.get("severity") == "high" for rc in recs_sing), f"False high-prio speech rec on clean singing: {recs_sing}")
+        recs_bgm = build_actionable_recommendations(r_bgm)
+        self.assertTrue(any("伴奏" in rc.get("title", "") or "BGM" in rc.get("title", "") for rc in recs_bgm))
+
+        # 5. Singing effective weight math: SingMOS dominates G1 (>55%) and G3 uses 65% acoustic clarity
+        sel_sg = get_default_engines_for_language("zh", preset="singing", content_type="singing")
+        bd_sg = compute_effective_weight_breakdown(self.cfg, selected_engines=sel_sg, content_type="singing")
+        sm_row = next(r for r in bd_sg["rows"] if r["col_key"] == "singmos")
+        self.assertGreater(sm_row["group_share_pct"], 55.0)
+        self.assertAlmostEqual(bd_sg["g3_acoustic_clarity_total_pct"], 6.5, delta=0.1)
+
+        # 6. 4-language localization zero-CJK-leak check
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("en", "ja", "ko"):
+                set_ui_language(lang)
+                f_msg = tr("fair.singing_bgm", items="DemoCover")
+                f_adv = tr("fair.singing_bgm_advice")
+                self.assertTrue(bool(f_msg and f_adv))
+                d_bgm = localize_diagnostic(sp_plug.check_diagnostics(r_bgm)[0])
+                d_flt = localize_diagnostic(sp_plug.check_diagnostics(r_m2_flat)[0])
+                d_gate = localize_diagnostic(
+                    "[去原声硬门控 G2] 严重原声漏底 (ReDimNet2=0.810)，总分硬封顶 2.60（封顶前 4.210）（如测同声线美化翻唱，可在右上角规则弹窗切至「同声线微美化」豁免）"
+                )
+                if lang == "en":
+                    for txt in (f_msg, f_adv, d_bgm, d_flt, d_gate):
+                        self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in txt), f"CJK leak in EN: {txt}")
         finally:
             set_ui_language(prev_ui)
 

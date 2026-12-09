@@ -1104,6 +1104,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "fair.bitrate_ratio": "Input fairness warning — lossy bitrate gap {ratio:.1f}x ({hi_name} {hi_br:.0f} kbps vs {lo_name} {lo_br:.0f} kbps)",
         "fair.sr_mismatch": "Input fairness warning — mismatched sample rates: {items}",
         "fair.mixed_lossless_lossy": "Input fairness notice — mixing lossless [{lossless}] with lossy [{lossy}]",
+        "fair.singing_bgm": "Singing accompaniment / heavy reverb suspected: {items}",
+        "fair.singing_bgm_advice": "SingMOS-Pro & pitch engines are trained on clean dry vocals — separate acapella vocals (e.g. UVR/Demucs) first for accurate scoring",
         "fair.loudness_mismatch": "Loudness notice — active RMS differs by {spread:.1f} dB ({hi_name} {hi_rms:.1f} dBFS vs {lo_name} {lo_rms:.1f} dBFS)",
         "fair.bullet_fmt": "{msg} ({advice})",
         "cmp.deid_badge_g1": "G1 Cap",
@@ -1998,6 +2000,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "fair.bitrate_ratio": "输入公平性告警 — 样本有损码率相差 {ratio:.1f} 倍（{hi_name} {hi_br:.0f} kbps vs {lo_name} {lo_br:.0f} kbps）",
         "fair.sr_mismatch": "输入公平性告警 — 样本采样率不一致：{items}",
         "fair.mixed_lossless_lossy": "输入公平性提示 — 无损样本 [{lossless}] 与有损压缩 [{lossy}] 混测",
+        "fair.singing_bgm": "歌声疑似含伴奏 (BGM) 或强混响：{items}",
+        "fair.singing_bgm_advice": "SingMOS-Pro 与音准引擎均基于无伴奏干声训练，建议先人声分离提取纯干声再评，避免伴奏干扰自然度与音准",
         "fair.loudness_mismatch": "响度差异提示 — 有效响度相差 {spread:.1f} dB（{hi_name} {hi_rms:.1f} dBFS vs {lo_name} {lo_rms:.1f} dBFS）",
         "fair.bullet_fmt": "{msg}（{advice}）",
         "cmp.deid_badge_g1": "G1 封顶",
@@ -2885,6 +2889,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "fair.bitrate_ratio": "入力公平性警告 — 非可逆ビットレート差 {ratio:.1f}倍（{hi_name} {hi_br:.0f} kbps vs {lo_name} {lo_br:.0f} kbps）",
         "fair.sr_mismatch": "入力公平性警告 — サンプルレート不一致：{items}",
         "fair.mixed_lossless_lossy": "入力公平性通知 — 無損失 [{lossless}] と非可逆圧縮 [{lossy}] の混在比較",
+        "fair.singing_bgm": "伴奏 (BGM) または強い残響の混入を検出：{items}",
+        "fair.singing_bgm_advice": "SingMOS-Pro と音程エンジンはドライボーカル前提のため、先にボーカル分離（UVR/Demucs 等）して再評価することを推奨します",
         "fair.loudness_mismatch": "音量差通知 — 有効RMS差 {spread:.1f} dB（{hi_name} {hi_rms:.1f} dBFS vs {lo_name} {lo_rms:.1f} dBFS）",
         "fair.bullet_fmt": "{msg}（{advice}）",
         "cmp.deid_badge_g1": "G1 上限",
@@ -3772,6 +3778,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "fair.bitrate_ratio": "입력 공정성 경고 — 손실 비트레이트 {ratio:.1f}배 차이 ({hi_name} {hi_br:.0f} kbps vs {lo_name} {lo_br:.0f} kbps)",
         "fair.sr_mismatch": "입력 공정성 경고 — 샘플레이트 불일치: {items}",
         "fair.mixed_lossless_lossy": "입력 공정성 알림 — 무손실 [{lossless}] 및 손실 압축 [{lossy}] 혼합 비교",
+        "fair.singing_bgm": "반주(BGM) 또는 강한 잔향 혼입 의심: {items}",
+        "fair.singing_bgm_advice": "SingMOS-Pro와 음정 엔진은 무반주 드라이 보컬 기준이므로 UVR/Demucs 등으로 보컬 분리 후 재평가하는 것을 권장합니다",
         "fair.loudness_mismatch": "음량 차이 알림 — 유효 RMS {spread:.1f} dB 차이 ({hi_name} {hi_rms:.1f} dBFS vs {lo_name} {lo_rms:.1f} dBFS)",
         "fair.bullet_fmt": "{msg} ({advice})",
         "cmp.deid_badge_g1": "G1 상한",
@@ -4216,6 +4224,35 @@ def _translate_diag_single(msg: str, lang: str) -> str:
         if lang == "ko":
             return f"고음/클라이맥스 구간 가창 품질 급락 (SingMOS 최저 창 {v})"
         return f"Sudden singing quality dip on chorus/high notes (SingMOS min window {v})"
+
+    mt = re.search(r"\[去原声硬门控\s*(G[12])\]\s*(?:严重|轻度)原声漏底\s*\(([^)]+)\)，总分(?:硬)?封顶\s*([\d.]+)（封顶前\s*([\d.]+)）", msg)
+    if mt:
+        code, sims, cap_s, raw_s = mt.group(1), mt.group(2), mt.group(3), mt.group(4)
+        is_sev = code == "G2"
+        if lang == "ja":
+            lbl = "重度の原音漏れ" if is_sev else "軽度の原音漏れ"
+            return f"[去原音ゲート {code}] {lbl} ({sims}) — 総合スコア上限 {cap_s}（上限前 {raw_s}）"
+        if lang == "ko":
+            lbl = "심각한 원본 성문 누출" if is_sev else "경미한 원본 성문 누출"
+            return f"[원본 제거 게이트 {code}] {lbl} ({sims}) — 총점 상한 {cap_s} (상한 전 {raw_s})"
+        lbl = "Severe source-voice leakage" if is_sev else "Mild source-voice leakage"
+        return f"[De-ID Gate {code}] {lbl} ({sims}) — Total capped at {cap_s} (raw {raw_s})"
+
+    if "歌声疑似混入伴奏 (BGM)" in msg:
+        if lang == "ja":
+            return "伴奏 (BGM) または強い残響の混入疑い：ドライボーカル分離後の再評価を推奨します"
+        if lang == "ko":
+            return "반주(BGM) 또는 강한 잔향 혼입 의심: 정확한 가창 평가를 위해 보컬 분리 후 재측정을 권장합니다"
+        return "Backing accompaniment (BGM) or heavy reverb suspected; separate dry vocals first for reliable SingMOS/pitch scoring"
+
+    mt = re.search(r"无原声歌声旋律音域过窄/疑似电音锁死单音\s*\(音域仅\s*([\d.]+)\s*半音\)", msg)
+    if mt:
+        rng_v = mt.group(1)
+        if lang == "ja":
+            return f"参照なし歌唱のメロディ音域が極端に狭い / 単音ロック疑い (音域 {rng_v} 半音)"
+        if lang == "ko":
+            return f"무참조 가창 멜로디 음역 과소 / 단음 고정 의심 (음역 {rng_v} 반음)"
+        return f"Unreferenced singing melody range collapsed / flatlined pitch suspected (range only {rng_v} st)"
 
     mt = re.search(r"歌声存在明显跑调偏移\s*\(RMSE\s*([\d.]+)\s*半音\s*·\s*±50音分命中\s*([\d.]+)%\)", msg)
     if mt:

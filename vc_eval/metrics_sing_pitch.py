@@ -66,7 +66,73 @@ def _extract_singing_frames(wav_16k: np.ndarray) -> Dict[str, np.ndarray]:
 
     log_rms = np.log(rms + 1e-6)
     z_rms = (log_rms - float(np.mean(log_rms))) / (float(np.std(log_rms)) + 1e-6)
-    return {"rms": rms, "midi": midi, "voiced": voiced, "z_rms": z_rms, "z_midi": z_midi}
+    return {"rms": rms, "nacf": nacf, "midi": midi, "voiced": voiced, "z_rms": z_rms, "z_midi": z_midi}
+
+
+def detect_singing_accompaniment_or_reverb(
+    wav_16k: np.ndarray,
+    sr: int = 16000,
+    frames: Optional[Dict[str, np.ndarray]] = None,
+) -> Dict[str, Any]:
+    """Deterministic DSP pre-check detecting backing accompaniment (BGM) or heavy reverb in singing audio."""
+    wav = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
+    if len(wav) < 2048:
+        return {
+            "sing_pause_contrast_db": 40.0,
+            "sing_subbass_pct": 0.0,
+            "sing_bgm_unvoiced_ratio": 0.0,
+            "singing_bgm_suspected": False,
+            "singing_heavy_reverb": False,
+        }
+
+    fr = frames if frames is not None else _extract_singing_frames(wav)
+    rms = fr["rms"]
+    nacf = fr.get("nacf", np.ones_like(rms))
+    if len(rms) < 12:
+        return {
+            "sing_pause_contrast_db": 40.0,
+            "sing_subbass_pct": 0.0,
+            "sing_bgm_unvoiced_ratio": 0.0,
+            "singing_bgm_suspected": False,
+            "singing_heavy_reverb": False,
+        }
+
+    p90 = float(np.percentile(rms, 90))
+    p10 = float(np.percentile(rms, 10))
+    pause_contrast_db = float(20.0 * np.log10((p90 + 1e-8) / (p10 + 1e-8)))
+
+    S = np.abs(librosa.stft(wav, n_fft=1024, hop_length=320)) ** 2
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=1024)
+    sub_mask = (freqs >= 20.0) & (freqs < 85.0)
+    tot_mask = (freqs >= 20.0) & (freqs <= 7500.0)
+    subbass_pct = float(np.sum(S[sub_mask, :]) / (float(np.sum(S[tot_mask, :])) + 1e-12) * 100.0)
+
+    low_per = nacf < 0.30
+    if int(np.sum(low_per)) >= 8 and p90 > 1e-4:
+        bgm_unvoiced_ratio = float(np.mean(rms[low_per] > p90 * 0.14))
+    else:
+        bgm_unvoiced_ratio = 0.0
+
+    bgm_suspected = bool(
+        (subbass_pct >= 8.0 and pause_contrast_db < 22.0)
+        or (bgm_unvoiced_ratio >= 0.45 and pause_contrast_db < 18.0 and int(np.sum(low_per)) >= 8)
+    )
+    heavy_reverb = bool(
+        (not bgm_suspected)
+        and pause_contrast_db < 14.0
+        and p90 > 1e-3
+        and float(np.mean(rms > p90 * 0.12)) > 0.90
+        and int(np.sum(low_per)) >= 8
+        and bgm_unvoiced_ratio >= 0.30
+    )
+
+    return {
+        "sing_pause_contrast_db": round(pause_contrast_db, 1),
+        "sing_subbass_pct": round(subbass_pct, 2),
+        "sing_bgm_unvoiced_ratio": round(bgm_unvoiced_ratio, 3),
+        "singing_bgm_suspected": bgm_suspected,
+        "singing_heavy_reverb": heavy_reverb,
+    }
 
 
 def _safe_pearson(a: np.ndarray, b: np.ndarray) -> float:
@@ -80,14 +146,16 @@ def compute_singing_pitch_metrics(
     vc_wav_16k: np.ndarray,
     src_wav_16k: Optional[np.ndarray] = None,
     allow_semitone_transpose: bool = False,
+    pitch_align_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Evaluate singing pitch stability, octave-aligned intonation (RMSE & RPA +-50c), and vocal break slices."""
+    """Evaluate singing pitch stability, octave/key-aligned intonation (RMSE & RPA +-50c), 12-TET stability & BGM pre-check."""
     vc = _extract_singing_frames(vc_wav_16k)
+    bgm_info = detect_singing_accompaniment_or_reverb(vc_wav_16k, frames=vc)
     voiced = vc["voiced"]
     midi = vc["midi"]
     n_frames = len(voiced)
     if n_frames < 8 or int(np.sum(voiced)) < 5:
-        return {
+        out_empty: Dict[str, Any] = {
             "sing_break_pct": None,
             "sing_pitch_jitter_st": None,
             "sing_range_st": None,
@@ -96,12 +164,18 @@ def compute_singing_pitch_metrics(
             "sing_rpa_50c": None,
             "sing_f0_corr": None,
             "sing_octave_shift_st": None,
+            "sing_transposed_non_octave": False,
+            "sing_scale_dev_cents": None,
+            "sing_melody_flat_flag": False,
             "_timeline": [],
         }
+        out_empty.update(bgm_info)
+        return out_empty
 
     voiced_pct = float(np.mean(voiced) * 100.0)
     vm = midi[voiced]
     range_st = float(np.percentile(vm, 95) - np.percentile(vm, 5))
+    melody_flat_flag = bool(range_st < 1.5 and n_frames >= 40)
 
     # Adjacent voiced frame jumps > 3.5 semitones per 20ms indicate vocal breaks / octave cracks
     adj_both = voiced[:-1] & voiced[1:]
@@ -111,20 +185,37 @@ def compute_singing_pitch_metrics(
     else:
         break_pct = 0.0
 
-    # Local 3-frame smoothness error on contiguous non-break voiced triplets
+    # Local 3-frame smoothness error & steady-note 12-TET semitone-grid deviation (tuning-offset invariant)
     jitters: List[float] = []
+    steady_midi: List[float] = []
     for i in range(1, n_frames - 1):
         if voiced[i - 1] and voiced[i] and voiced[i + 1]:
-            if abs(midi[i] - midi[i - 1]) <= 3.5 and abs(midi[i + 1] - midi[i]) <= 3.5:
+            d_prev = abs(midi[i] - midi[i - 1])
+            d_next = abs(midi[i + 1] - midi[i])
+            if d_prev <= 3.5 and d_next <= 3.5:
                 jitters.append(float(abs(midi[i] - 0.5 * (midi[i - 1] + midi[i + 1]))))
+            if d_prev <= 0.35 and d_next <= 0.35:
+                steady_midi.append(float(midi[i]))
     jitter_st = float(np.median(jitters)) if jitters else 0.0
+
+    scale_dev_cents: Optional[float] = None
+    if len(steady_midi) >= 8:
+        sm = np.asarray(steady_midi, dtype=np.float64)
+        res = ((sm + 0.5) % 1.0) - 0.5  # [-0.5, +0.5] semitones
+        # Remove global concert-pitch offset (e.g. A=432Hz vs A=440Hz) via circular mean
+        theta = float(np.angle(np.mean(np.exp(1j * 2.0 * np.pi * res))) / (2.0 * np.pi))
+        centered = np.abs(((res - theta + 0.5) % 1.0) - 0.5) * 100.0
+        scale_dev_cents = round(float(np.median(centered)), 1)
 
     # Reference comparison (Mode 1)
     rmse_st: Optional[float] = None
     rpa_50c: Optional[float] = None
     f0_corr: Optional[float] = None
     best_shift: Optional[float] = None
+    transposed_non_octave = False
     frame_err = np.full(n_frames, np.nan, dtype=np.float64)
+
+    eff_mode = "semitone" if allow_semitone_transpose else str(pitch_align_mode or "octave_only").strip().lower()
 
     if src_wav_16k is not None:
         src = _extract_singing_frames(src_wav_16k)
@@ -148,7 +239,17 @@ def compute_singing_pitch_metrics(
                 src_co = src["midi"][idx_src[co]]
                 f0_corr = round(_safe_pearson(vc_co, src_co), 4)
 
-                if allow_semitone_transpose:
+                # Best exact octave shift k*12 (k in -2..2)
+                best_k = 0
+                best_oct_med = float("inf")
+                for k in (-2, -1, 0, 1, 2):
+                    med = float(np.median(np.abs((vc_co - k * 12.0) - src_co)))
+                    if med < best_oct_med:
+                        best_oct_med = med
+                        best_k = k
+                best_oct = float(best_k * 12)
+
+                if eff_mode == "semitone":
                     diffs_st = vc_co - src_co
                     best_shift_s = float(round(float(np.median(diffs_st))))
                     best_med = float("inf")
@@ -158,16 +259,31 @@ def compute_singing_pitch_metrics(
                             best_med = med
                             best_shift_s = float(cand_s)
                     shift = best_shift_s
+                    transposed_non_octave = abs(shift - best_oct) >= 2.0
+                elif eff_mode == "auto":
+                    # Auto clean-key transposition: adopt non-octave integer key shift ONLY when
+                    # >=78% of the song locks cleanly (<=0.40 st median) to a shifted key,
+                    # while partial/wobbly off-key singing stays octave-aligned and gets caught!
+                    best_semi = best_oct
+                    best_semi_med = best_oct_med
+                    for cand_s in range(-18, 19):
+                        med = float(np.median(np.abs((vc_co - float(cand_s)) - src_co)))
+                        if med < best_semi_med:
+                            best_semi_med = med
+                            best_semi = float(cand_s)
+                    semi_hit = float(np.mean(np.abs((vc_co - best_semi) - src_co) <= 0.65))
+                    if (
+                        abs(best_semi - best_oct) >= 2.0
+                        and best_oct_med >= 1.50
+                        and best_semi_med <= 0.40
+                        and semi_hit >= 0.78
+                    ):
+                        shift = best_semi
+                        transposed_non_octave = True
+                    else:
+                        shift = best_oct
                 else:
-                    # Pick exact octave shift k*12 (k in -2..2) minimizing median absolute semitone error
-                    best_k = 0
-                    best_med = float("inf")
-                    for k in (-2, -1, 0, 1, 2):
-                        med = float(np.median(np.abs((vc_co - k * 12.0) - src_co)))
-                        if med < best_med:
-                            best_med = med
-                            best_k = k
-                    shift = float(best_k * 12)
+                    shift = best_oct
                 best_shift = shift
 
                 errs = np.abs((vc_co - shift) - src_co)
@@ -218,7 +334,7 @@ def compute_singing_pitch_metrics(
             break
         pos += hop_f
 
-    return {
+    out_res: Dict[str, Any] = {
         "sing_break_pct": round(break_pct, 2),
         "sing_pitch_jitter_st": round(jitter_st, 3),
         "sing_range_st": round(range_st, 2),
@@ -227,5 +343,10 @@ def compute_singing_pitch_metrics(
         "sing_rpa_50c": rpa_50c,
         "sing_f0_corr": f0_corr,
         "sing_octave_shift_st": best_shift,
+        "sing_transposed_non_octave": transposed_non_octave,
+        "sing_scale_dev_cents": scale_dev_cents,
+        "sing_melody_flat_flag": melody_flat_flag,
         "_timeline": timeline,
     }
+    out_res.update(bgm_info)
+    return out_res

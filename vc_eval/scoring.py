@@ -162,22 +162,22 @@ def compute_effective_weight_breakdown(
         sing_sw = dict(cfg.get("sub_weights_singing") or {})
         if not sing_sw:
             sing_sw = {
-                "g1_singmos": 0.42,
-                "g1_audiobox": 0.28,
-                "g1_utmos": 0.12,
-                "g1_scoreq": 0.10,
-                "g1_nisqa_tts": 0.05,
-                "g1_authenticity": 0.03,
-                "g1_distillmos": 0.05,
-                "g4_sing_pitch": 0.40,
-                "g4_campp": 0.20,
-                "g4_wavlm_sv": 0.15,
+                "g1_singmos": 0.62,
+                "g1_audiobox": 0.14,
+                "g1_scoreq": 0.12,
+                "g1_utmos": 0.08,
+                "g1_distillmos": 0.04,
+                "g1_nisqa_tts": 0.00,
+                "g1_authenticity": 0.00,
+                "g4_sing_pitch": 0.48,
                 "g4_redimnet2": 0.20,
-                "g4_prosody": 0.10,
+                "g4_campp": 0.16,
+                "g4_wavlm_sv": 0.06,
+                "g4_prosody": 0.05,
                 "g4_emotion": 0.05,
             }
         else:
-            sing_sw.setdefault("g1_distillmos", 0.05)
+            sing_sw.setdefault("g1_distillmos", 0.04)
             sing_sw.setdefault("g4_redimnet2", 0.20)
         sw.update(sing_sw)
 
@@ -233,13 +233,15 @@ def compute_effective_weight_breakdown(
         for g in groups_order
     }
 
+    g3_asr_share = 0.35 if is_singing else 0.60
+    g3_dsp_share = 1.0 - g3_asr_share
     for r in rows:
         g = r["group"]
         if not r["enabled"] or group_sub_sums.get(g, 0.0) <= 0.0:
             continue
         in_grp = r["raw_sub_weight"] / group_sub_sums[g]
-        # Inside G3 (intelligibility), ASR/SpeechBERT accounts for 60% and acoustic clarity (SIG/STOI/MidHNR) 40%
-        g_factor = 0.60 if g == "intelligibility" else 1.0
+        # Inside G3 (intelligibility), ASR accounts for 60% in speech (35% in singing) and acoustic clarity 40% (65% in singing)
+        g_factor = g3_asr_share if g == "intelligibility" else 1.0
         r["group_share_pct"] = round(in_grp * g_factor * 100.0, 1)
         r["total_share_pct"] = round(in_grp * g_factor * effective_group_weights.get(g, 0.0) * 100.0, 2)
 
@@ -255,7 +257,7 @@ def compute_effective_weight_breakdown(
         "total_engine_count": len(plugins),
         "g3_has_asr": group_sub_sums["intelligibility"] > 0.0,
         "g3_acoustic_clarity_total_pct": round(
-            effective_group_weights["intelligibility"] * (0.40 if group_sub_sums["intelligibility"] > 0.0 else 1.0) * 100.0,
+            effective_group_weights["intelligibility"] * (g3_dsp_share if group_sub_sums["intelligibility"] > 0.0 else 1.0) * 100.0,
             2,
         ),
         "rows": rows,
@@ -296,26 +298,26 @@ def compute_scores(
     content_type = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
     is_singing = content_type == "singing"
     if is_singing:
-        # Singing domain emphasizes SingMOS-Pro & Audiobox Aesthetics inside G1, and Singing Pitch inside G4
+        # Singing domain emphasizes SingMOS-Pro inside G1 and Singing Pitch + ReDimNet2 inside G4
         sing_sw = dict(cfg.get("sub_weights_singing") or {})
         if not sing_sw:
             sing_sw = {
-                "g1_singmos": 0.42,
-                "g1_audiobox": 0.28,
-                "g1_utmos": 0.12,
-                "g1_scoreq": 0.10,
-                "g1_nisqa_tts": 0.05,
-                "g1_authenticity": 0.03,
-                "g1_distillmos": 0.05,
-                "g4_sing_pitch": 0.40,
-                "g4_campp": 0.20,
-                "g4_wavlm_sv": 0.15,
+                "g1_singmos": 0.62,
+                "g1_audiobox": 0.14,
+                "g1_scoreq": 0.12,
+                "g1_utmos": 0.08,
+                "g1_distillmos": 0.04,
+                "g1_nisqa_tts": 0.00,
+                "g1_authenticity": 0.00,
+                "g4_sing_pitch": 0.48,
                 "g4_redimnet2": 0.20,
-                "g4_prosody": 0.10,
+                "g4_campp": 0.16,
+                "g4_wavlm_sv": 0.06,
+                "g4_prosody": 0.05,
                 "g4_emotion": 0.05,
             }
         else:
-            sing_sw.setdefault("g1_distillmos", 0.05)
+            sing_sw.setdefault("g1_distillmos", 0.04)
             sing_sw.setdefault("g4_redimnet2", 0.20)
         sw.update(sing_sw)
 
@@ -357,38 +359,41 @@ def compute_scores(
             f"句首/换气处存在湿糊气声/痰音涂抹 ({float(wet_sec):.2f}s · 占发声 {float(wet_pct):.1f}%，建议收紧 UV/V 门控与吸气抑制)"
         )
 
-    if m.get("utmosv2_min") is not None and float(m["utmosv2_min"]) < 2.0:
+    if (not is_singing) and m.get("utmosv2_min") is not None and float(m["utmosv2_min"]) < 2.0:
         diags.append(
             f"局部自然度严重崩坏 (UTMOSv2 最低窗 {float(m['utmosv2_min']):.2f}，存在明显电音或咬字含糊段落)"
         )
     peak_chk = result.dsp.get("peak_db")
-    if not result.is_source and peak_chk is not None and float(peak_chk) > -0.5:
+    peak_diag_thr = -0.15 if is_singing else -0.5
+    if not result.is_source and peak_chk is not None and float(peak_chk) > peak_diag_thr:
         diags.append("峰值逼近 0 dBFS 硬限幅临界，易产生毛刺与削波听感")
 
     metal_idx = result.dsp.get("metallic_harshness_index")
     buzz_idx = result.dsp.get("vocoder_buzz_index")
-    if not result.is_source and ((metal_idx is not None and float(metal_idx) >= 48.0) or (buzz_idx is not None and float(buzz_idx) >= 38.0)):
+    metal_thr = 65.0 if is_singing else 48.0
+    buzz_thr = 50.0 if is_singing else 38.0
+    if not result.is_source and ((metal_idx is not None and float(metal_idx) >= metal_thr) or (buzz_idx is not None and float(buzz_idx) >= buzz_thr)):
         diags.append(
             f"检测到机械金属感/电音嗡鸣 (金属指数 {float(metal_idx or 0):.1f} · 嗡鸣 {float(buzz_idx or 0):.1f}/100)"
         )
 
     pg_cnt = result.dsp.get("pitch_glitch_count")
     pg_pct = result.dsp.get("pitch_glitch_pct")
-    if not result.is_source and ((pg_pct is not None and float(pg_pct) >= 2.5) or (pg_cnt is not None and int(pg_cnt) >= 3)):
+    if (not is_singing) and (not result.is_source) and ((pg_pct is not None and float(pg_pct) >= 2.5) or (pg_cnt is not None and int(pg_cnt) >= 3)):
         diags.append(
             f"检测到明显基频八度跳变/破音 (共 {int(pg_cnt or 0)} 处 · 占发声帧 {float(pg_pct or 0):.1f}%)"
         )
 
     f_issue = result.dsp.get("formant_issue")
-    if not result.is_source and f_issue == "pitch_only_shift":
+    if (not is_singing) and (not result.is_source) and f_issue == "pitch_only_shift":
         diags.append(
             f"跨性别变声共振峰未跟随基频上移 (F0 {float(result.dsp.get('f0_median_hz') or 0):.0f} Hz, 失配 {float(result.dsp.get('formant_f0_mismatch') or 0):+.2f}，易呈花栗鼠或掐嗓感)"
         )
-    elif not result.is_source and f_issue == "formant_over_shifted":
+    elif (not is_singing) and (not result.is_source) and f_issue == "formant_over_shifted":
         diags.append(
             f"共振峰过度上拉导致尖锐失真 (失配 {float(result.dsp.get('formant_f0_mismatch') or 0):+.2f})"
         )
-    elif not result.is_source and f_issue == "male_chest_leak":
+    elif (not is_singing) and (not result.is_source) and f_issue == "male_chest_leak":
         diags.append(
             f"高音女声下残留男声胸腔低频底噪 (80–170 Hz 占 {float(result.dsp.get('chest_leak_pct') or 0):.1f}%)"
         )
@@ -435,21 +440,22 @@ def compute_scores(
     midhnr_5 = _scale_to_5(float(mid_hnr), -3.0, 4.0) if mid_hnr is not None else None
     ac_clarity = _weighted_avg([(0.40, sig_5), (0.35, stoi_5), (0.25, midhnr_5)])
     if asr_g3 is not None and ac_clarity is not None:
-        g3 = _weighted_avg([(0.60, asr_g3), (0.40, ac_clarity)])
+        g3_asr_w = 0.35 if is_singing else 0.60
+        g3 = _weighted_avg([(g3_asr_w, asr_g3), (1.0 - g3_asr_w, ac_clarity)])
     else:
         g3 = asr_g3 if asr_g3 is not None else ac_clarity
 
     cer_val = m.get("asr_cer")
     werr_val = m.get("whisper_err")
     qerr_val = m.get("qwen3_asr_err")
-    asr_err_thresh = 0.15 if is_singing else 0.05
+    asr_err_thresh = 0.25 if is_singing else 0.05
     high_err = (
         (cer_val is not None and float(cer_val) >= asr_err_thresh)
         or (werr_val is not None and float(werr_val) >= asr_err_thresh)
         or (qerr_val is not None and float(qerr_val) >= asr_err_thresh)
     )
     if high_err and asr_g3 is not None and g3 is not None:
-        g3 = round(min(float(g3), float(asr_g3) + (0.45 if is_singing else 0.25)), 4)
+        g3 = round(min(float(g3), float(asr_g3) + (0.55 if is_singing else 0.25)), 4)
 
     # G4 stability: combine campp + wavlm_sv + prosody + emotion (+ sing_pitch when singing) dynamically
     g4 = _weighted_avg(group_parts["stability"])
@@ -476,9 +482,10 @@ def compute_scores(
         if (bw98 is not None and 0 < float(bw98) < 5200.0)
         else 0.0
     )
+    mud_thresh = -1.0 if is_singing else 0.5
     mud_pen = (
-        min(0.45, (0.5 - float(mid_hnr)) * 0.14)
-        if (mid_hnr is not None and float(mid_hnr) < 0.5)
+        min(0.45, (mud_thresh - float(mid_hnr)) * 0.14)
+        if (mid_hnr is not None and float(mid_hnr) < mud_thresh)
         else 0.0
     )
     wet_thresh = 35.0 if is_singing else 20.0
@@ -522,9 +529,19 @@ def compute_scores(
         if (source_ref is not None and not result.is_source)
         else None
     )
+    sing_bgm_flag = bool(m.get("singing_bgm_suspected") or result.dsp.get("singing_bgm_suspected"))
     if not result.is_source and dns_bak is not None:
         dv = float(dns_bak)
-        if src_dns_bak is not None and float(src_dns_bak) > 0.0:
+        if is_singing and sing_bgm_flag:
+            # Do not double-penalize accompaniment/BGM as microphone background noise (pre-check banner warns user)
+            bak_pen = 0.0
+        elif is_singing:
+            if src_dns_bak is not None and float(src_dns_bak) > 0.0:
+                deg = float(src_dns_bak) - dv
+                bak_pen = min(0.18, max((deg - 0.45) * 0.65 if deg > 0.45 else 0.0, (3.10 - dv) * 0.55 if dv < 3.10 else 0.0))
+            else:
+                bak_pen = min(0.18, (3.10 - dv) * 0.55) if dv < 3.10 else 0.0
+        elif src_dns_bak is not None and float(src_dns_bak) > 0.0:
             deg = float(src_dns_bak) - dv
             bak_pen = min(0.35, max((deg - 0.25) * 1.1 if deg > 0.25 else 0.0, (3.45 - dv) * 1.1 if dv < 3.45 else 0.0))
         else:
@@ -532,9 +549,10 @@ def compute_scores(
     else:
         bak_pen = 0.0
     peak_db = result.dsp.get("peak_db")
+    peak_pen_thr = -0.15 if is_singing else -0.8
     peak_pen = (
-        min(0.18, (float(peak_db) - (-0.8)) * 0.25)
-        if (not result.is_source and peak_db is not None and float(peak_db) > -0.8)
+        min(0.18, (float(peak_db) - peak_pen_thr) * 0.25)
+        if (not result.is_source and peak_db is not None and float(peak_db) > peak_pen_thr)
         else 0.0
     )
     u_min = m.get("utmosv2_min")
@@ -560,13 +578,14 @@ def compute_scores(
         if s_mos_min is not None and float(s_mos_min) < 2.0:
             sing_pen += min(0.35, (2.0 - float(s_mos_min)) * 0.35)
 
-    # Perceptual veto penalty for #1 human-veto artifacts (metallic ringing, vocoder buzz, pitch breaks, formant mismatch, chunk clicks)
+    # Perceptual veto penalty for #1 human-veto artifacts (relaxed in singing to protect Singer's Formant harmonics)
     metal_pen = 0.0
     if not result.is_source:
-        if metal_idx is not None and float(metal_idx) >= 48.0:
-            metal_pen += min(0.50, (float(metal_idx) - 48.0) / 52.0 * 0.50)
-        if buzz_idx is not None and float(buzz_idx) >= 38.0:
-            metal_pen += min(0.60, (float(buzz_idx) - 38.0) / 62.0 * 0.60)
+        m_scale = 0.60 if is_singing else 1.0
+        if metal_idx is not None and float(metal_idx) >= metal_thr:
+            metal_pen += min(0.50 * m_scale, (float(metal_idx) - metal_thr) / max(1.0, 100.0 - metal_thr) * 0.50 * m_scale)
+        if buzz_idx is not None and float(buzz_idx) >= buzz_thr:
+            metal_pen += min(0.60 * m_scale, (float(buzz_idx) - buzz_thr) / max(1.0, 100.0 - buzz_thr) * 0.60 * m_scale)
     # Match diagnostic contract (pg_pct > 2.5 or pg_cnt >= 3); exempt 650Hz-capped speech YIN breaks in singing mode
     pg_pct_pen = (float(pg_pct) - 2.5) * 0.06 if (pg_pct is not None and float(pg_pct) > 2.5) else 0.0
     pg_cnt_pen = max(0, int(pg_cnt) - 2) * 0.05 if (pg_cnt is not None and int(pg_cnt) >= 3) else 0.0
@@ -661,15 +680,17 @@ def compute_scores(
     # 4. De-identification leakage hard-cap gate (prevents minimal-VC / near-passthrough gaming 4.3+ S)
     # Uses collaborative CAM++ + WavLM-SV confirmation when both exist to prevent same-gender false positives.
     dg = cfg.get("deid_gate", {}) if isinstance(cfg, dict) else {}
+    sing_cfg = cfg.get("singing", {}) if isinstance(cfg, dict) else {}
+    dg_headroom = float(sing_cfg.get("deid_headroom", 0.06)) if is_singing else 0.0
     dg_enabled = bool(dg.get("enabled", True))
     dg_mode = str(dg.get("mode", "standard") or "standard").strip().lower()
-    campp_mild = float(dg.get("campp_mild", 0.58))
-    campp_severe = float(dg.get("campp_severe", 0.72))
-    campp_joint_min = float(dg.get("campp_joint_min", 0.48))
-    wavlm_mild = float(dg.get("wavlm_mild", 0.78))
-    wavlm_severe = float(dg.get("wavlm_severe", 0.86))
-    rdm_mild = float(dg.get("redimnet2_mild", 0.55))
-    rdm_severe = float(dg.get("redimnet2_severe", 0.70))
+    campp_mild = min(0.95, float(dg.get("campp_mild", 0.58)) + dg_headroom)
+    campp_severe = min(0.97, float(dg.get("campp_severe", 0.72)) + dg_headroom)
+    campp_joint_min = min(0.92, float(dg.get("campp_joint_min", 0.48)) + dg_headroom)
+    wavlm_mild = min(0.97, float(dg.get("wavlm_mild", 0.78)) + dg_headroom)
+    wavlm_severe = min(0.985, float(dg.get("wavlm_severe", 0.86)) + dg_headroom)
+    rdm_mild = min(0.95, float(dg.get("redimnet2_mild", 0.55)) + dg_headroom)
+    rdm_severe = min(0.97, float(dg.get("redimnet2_severe", 0.70)) + dg_headroom)
     mild_cap = float(dg.get("mild_cap", 3.30))
     severe_cap = float(dg.get("severe_cap", 2.60))
 
@@ -709,8 +730,13 @@ def compute_scores(
                 cw_mild = c_val >= campp_mild
             elif wlm_sim is not None:
                 w_val = float(wlm_sim)
-                cw_severe = w_val >= wavlm_severe
-                cw_mild = w_val >= wavlm_mild
+                # In singing mode, never let WavLM-SV alone trigger G2 if ReDimNet2 is present and clean
+                if is_singing and rdm_sim is not None and float(rdm_sim) < rdm_mild:
+                    cw_severe = False
+                    cw_mild = False
+                else:
+                    cw_severe = w_val >= wavlm_severe
+                    cw_mild = w_val >= wavlm_mild
             else:
                 cw_severe = False
                 cw_mild = False
@@ -727,13 +753,14 @@ def compute_scores(
             if rdm_sim is not None:
                 sim_parts.append(f"ReDimNet2={float(rdm_sim):.3f}")
             sim_str = ", ".join(sim_parts)
+            sing_hint = "（如测同声线美化翻唱，可在右上角规则弹窗切至「同声线微美化」豁免）" if is_singing else ""
             if is_severe:
                 gate_status = "G2_SEVERE"
                 applied_cap = severe_cap
                 result.total_score = round(min(raw_total, severe_cap), 4)
                 diags.insert(
                     0,
-                    f"[去原声硬门控 G2] 严重原声漏底 ({sim_str})，总分硬封顶 {severe_cap:.2f}（封顶前 {raw_total:.3f}）",
+                    f"[去原声硬门控 G2] 严重原声漏底 ({sim_str})，总分硬封顶 {severe_cap:.2f}（封顶前 {raw_total:.3f}）{sing_hint}",
                 )
             elif is_mild:
                 gate_status = "G1_MILD"
@@ -741,7 +768,7 @@ def compute_scores(
                 result.total_score = round(min(raw_total, mild_cap), 4)
                 diags.insert(
                     0,
-                    f"[去原声硬门控 G1] 轻度原声漏底 ({sim_str})，总分封顶 {mild_cap:.2f}（封顶前 {raw_total:.3f}）",
+                    f"[去原声硬门控 G1] 轻度原声漏底 ({sim_str})，总分封顶 {mild_cap:.2f}（封顶前 {raw_total:.3f}）{sing_hint}",
                 )
             else:
                 gate_status = "G0_PASS"
@@ -912,6 +939,22 @@ def check_input_fairness(results: List[SampleEvalResult]) -> List[Dict[str, Any]
                 ),
             })
 
+    # 6. Singing accompaniment (BGM) / heavy reverb pre-check warning
+    bgm_hits = [
+        r.name
+        for r in results
+        if bool((r.raw_metrics or {}).get("singing_bgm_suspected") or (r.dsp or {}).get("singing_bgm_suspected"))
+    ]
+    if bgm_hits:
+        items_str = ", ".join(bgm_hits[:4]) + (f" (+{len(bgm_hits) - 4})" if len(bgm_hits) > 4 else "")
+        alerts.append({
+            "kind": "singing_bgm",
+            "severity": "warning",
+            "samples": [{"name": nm} for nm in bgm_hits],
+            "advice": tr("fair.singing_bgm_advice"),
+            "message": tr("fair.singing_bgm", items=items_str),
+        })
+
     return alerts
 
 
@@ -963,6 +1006,15 @@ def build_actionable_recommendations(
     dsp = target.dsp or {}
     src_m = (source.raw_metrics or {}) if source is not None else {}
     src_dsp = (source.dsp or {}) if source is not None else {}
+    eng_sc = target.engine_scores or {}
+    is_singing_rec = bool(
+        m.get("singmos_mos") is not None
+        or m.get("sing_break_pct") is not None
+        or m.get("singing_bgm_suspected") is not None
+        or dsp.get("singing_bgm_suspected") is not None
+        or eng_sc.get("singmos") is not None
+        or eng_sc.get("sing_pitch") is not None
+    )
 
     recs: List[Dict[str, Any]] = []
 
@@ -972,10 +1024,11 @@ def build_actionable_recommendations(
     src_low = float(src_dsp.get("band_low_60_300_pct") or 0.0)
     mid_hnr = dsp.get("mid_hnr_db")
     muddy_pct = float(dsp.get("muddy_voiced_pct") or 0.0)
+    rec_mid_hnr_thr = -1.0 if is_singing_rec else 0.0
     if (
         low_pct >= 58.0
         or (source is not None and src_low > 0 and (low_pct - src_low) >= 18.0)
-        or (mid_hnr is not None and float(mid_hnr) < 0.0)
+        or (mid_hnr is not None and float(mid_hnr) < rec_mid_hnr_thr)
         or muddy_pct >= 32.0
     ):
         vs_src = (
@@ -1007,7 +1060,7 @@ def build_actionable_recommendations(
     f0_corr = m.get("prosody_f0_corr")
     if (
         (emo_sim is not None and float(emo_sim) < 0.45)
-        or (f0_corr is not None and float(f0_corr) < 0.50)
+        or ((not is_singing_rec) and f0_corr is not None and float(f0_corr) < 0.50)
         or (not target.is_source and emo_cons is not None and float(emo_cons) < 0.55)
     ):
         parts = []
@@ -1050,7 +1103,9 @@ def build_actionable_recommendations(
     cer = m.get("asr_cer")
     werr = m.get("whisper_err")
     qerr = m.get("qwen3_asr_err")
-    if (cer is not None and float(cer) > 0.02) or (werr is not None and float(werr) > 0.03) or (qerr is not None and float(qerr) > 0.03):
+    asr_rec_thr = 0.25 if is_singing_rec else 0.02
+    asr_rec_thr_m = 0.25 if is_singing_rec else 0.03
+    if (cer is not None and float(cer) > asr_rec_thr) or (werr is not None and float(werr) > asr_rec_thr_m) or (qerr is not None and float(qerr) > asr_rec_thr_m):
         ref_note = (
             "（已自动对齐原声 ASR 转写）"
             if (
@@ -1085,12 +1140,14 @@ def build_actionable_recommendations(
     wlm_spk = m.get("wavlm_src_sim")
     rdm_spk = m.get("redimnet2_src_sim")
     gate_st = str(dsp.get("deid_gate_status") or m.get("deid_gate_status") or "")
-    if not target.is_source and (
+    deid_rec_h = 0.06 if is_singing_rec else 0.0
+    deid_leak_hit = (
         gate_st in ("G1_MILD", "G2_SEVERE")
-        or (src_spk is not None and float(src_spk) >= 0.45)
-        or (wlm_spk is not None and float(wlm_spk) >= 0.75)
-        or (rdm_spk is not None and float(rdm_spk) >= 0.50)
-    ):
+        or (src_spk is not None and float(src_spk) >= 0.45 + deid_rec_h)
+        or (rdm_spk is not None and float(rdm_spk) >= 0.50 + deid_rec_h)
+        or ((not is_singing_rec or gate_st != "G0_PASS") and wlm_spk is not None and float(wlm_spk) >= 0.75 + deid_rec_h)
+    )
+    if not target.is_source and deid_leak_hit and not (is_singing_rec and gate_st == "G0_PASS"):
         ev_parts_d: List[str] = []
         if src_spk is not None:
             ev_parts_d.append(f"CAM++ {float(src_spk):.3f}")
@@ -1131,9 +1188,12 @@ def build_actionable_recommendations(
     dns_bak_rec = m.get("dns_bak") if m.get("dns_bak") is not None else m.get("dnsmos_bak")
     peak_rec = dsp.get("peak_db")
     hf_g = dsp.get("hf_glitch_per_10s")
-    if not target.is_source and (
-        (dns_bak_rec is not None and float(dns_bak_rec) < 4.05)
-        or (peak_rec is not None and float(peak_rec) > -0.5)
+    rec_bgm_flag = bool(m.get("singing_bgm_suspected") or dsp.get("singing_bgm_suspected"))
+    rec_bak_thr = 3.10 if is_singing_rec else 4.05
+    rec_peak_thr = -0.15 if is_singing_rec else -0.5
+    if not target.is_source and not (is_singing_rec and rec_bgm_flag) and (
+        (dns_bak_rec is not None and float(dns_bak_rec) < rec_bak_thr)
+        or (peak_rec is not None and float(peak_rec) > rec_peak_thr)
     ):
         ev_parts = []
         if dns_bak_rec is not None:
@@ -1184,9 +1244,10 @@ def build_actionable_recommendations(
                 "action": "Check vocoder/resampler HF cutoff to recover 4.5–8kHz clarity and air.",
             })
 
-    # 6. Localized UTMOS dip windows
+    # 6. Localized quality dip windows (UTMOSv2 in speech; SingMOS-Pro in singing)
     ut_min = m.get("utmosv2_min")
-    if ut_min is not None and float(ut_min) < 2.1:
+    sg_min = m.get("singmos_min")
+    if (not is_singing_rec) and ut_min is not None and float(ut_min) < 2.1:
         if is_zh:
             recs.append({
                 "severity": "medium",
@@ -1203,10 +1264,28 @@ def build_actionable_recommendations(
                 "evidence": f"UTMOSv2 min window dropped to {float(ut_min):.2f}",
                 "action": "Open Timeline Curves and use [Next Dip] + A-B Loop to isolate metallic/glitchy frames.",
             })
+    elif is_singing_rec and sg_min is not None and float(sg_min) < 2.1:
+        if is_zh:
+            recs.append({
+                "severity": "medium",
+                "tag": "建议优化",
+                "title": "排查副歌/高音局部歌声骤降段",
+                "evidence": f"SingMOS-Pro 均分 {float(m.get('singmos_mos') or 0):.2f}，局部最低窗仅 {float(sg_min):.2f}",
+                "action": "点击右上角【去秒级排障定位 ↗】，定位高音换声区或声码器断层片段。",
+            })
+        else:
+            recs.append({
+                "severity": "medium",
+                "tag": "OPTIMIZE",
+                "title": "Inspect Localized Singing Quality Dip",
+                "evidence": f"SingMOS-Pro min window dropped to {float(sg_min):.2f}",
+                "action": "Open Timeline Curves to inspect high-note passaggio or vocoder artifact segments.",
+            })
 
     # 7. Wet smear / breathy onset artifacts
     smear_pct = float(dsp.get("wet_smear_pct") or 0.0)
-    if smear_pct >= 12.0:
+    smear_rec_thr = 35.0 if is_singing_rec else 12.0
+    if smear_pct >= smear_rec_thr:
         if is_zh:
             recs.append({
                 "severity": "medium",
@@ -1290,7 +1369,23 @@ def build_actionable_recommendations(
                 "action": "Increase target speaker embedding conditioning or refine voice conversion strength.",
             })
 
-    # 9b. Singing intonation & crack recommendations
+    # 9b. Singing accompaniment (BGM), intonation & crack recommendations
+    if is_singing_rec and rec_bgm_flag:
+        recs.insert(0, {
+            "severity": "high",
+            "tag": "干声提示" if is_zh else "DRY VOCAL TIP",
+            "title": "建议先分离人声伴奏 (BGM) 再做干声评测" if is_zh else "Separate Backing Music (BGM) Before Scoring",
+            "evidence": (
+                f"低频非人声占比 {float(m.get('sing_subbass_pct') or 0):.1f}% · 气口动态对比 {float(m.get('sing_pause_contrast_db') or 0):.1f} dB"
+                if is_zh
+                else f"Sub-bass {float(m.get('sing_subbass_pct') or 0):.1f}% · Pause contrast {float(m.get('sing_pause_contrast_db') or 0):.1f} dB"
+            ),
+            "action": (
+                "SingMOS-Pro 与音准/声学引擎基于无伴奏清唱训练，请先用 UVR5 / Demucs 提取纯干声人声轨后重测。"
+                if is_zh
+                else "SingMOS-Pro and pitch engines expect dry acapella vocals; extract clean vocal stems with UVR5/Demucs first."
+            ),
+        })
     s_rmse = m.get("sing_f0_rmse_st")
     s_rpa = m.get("sing_rpa_50c")
     s_brk = m.get("sing_break_pct")
@@ -1330,7 +1425,8 @@ def build_actionable_recommendations(
     # 9c. Metallic harshness, cross-gender formant, pitch glitch & chunk-click R&D actions
     metal_i = float(dsp.get("metallic_harshness_index") or 0.0)
     buzz_i = float(dsp.get("vocoder_buzz_index") or 0.0)
-    if not target.is_source and (metal_i >= 55.0 or buzz_i >= 55.0):
+    rec_metal_thr = 65.0 if is_singing_rec else 55.0
+    if not target.is_source and (metal_i >= rec_metal_thr or buzz_i >= 55.0):
         recs.append({
             "severity": "high",
             "tag": "高优必改" if is_zh else "HIGH PRIORITY",
@@ -1348,7 +1444,7 @@ def build_actionable_recommendations(
         })
 
     f_issue = str(dsp.get("formant_issue") or "none")
-    if not target.is_source and f_issue != "none":
+    if (not is_singing_rec) and (not target.is_source) and f_issue != "none":
         recs.append({
             "severity": "high",
             "tag": "高优必改" if is_zh else "HIGH PRIORITY",
@@ -1365,7 +1461,7 @@ def build_actionable_recommendations(
 
     pg_c = int(dsp.get("pitch_glitch_count") or 0)
     clk_c = int(dsp.get("chunk_click_count") or 0)
-    if not target.is_source and (pg_c >= 3 or clk_c >= 3):
+    if not target.is_source and (((not is_singing_rec) and pg_c >= 3) or clk_c >= 3):
         recs.append({
             "severity": "high",
             "tag": "高优必改" if is_zh else "HIGH PRIORITY",
