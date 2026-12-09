@@ -16,7 +16,7 @@ from vc_eval.net_env import configure_local_model_cache
 configure_local_model_cache()
 from vc_eval.audio_io import AUDIO_EXTS
 from vc_eval.badcase_miner import export_badcase_bundle
-from vc_eval.batch_analytics import build_batch_analytics, export_batch_analytics_files
+from vc_eval.batch_analytics import build_batch_analytics, export_batch_analytics_files, parse_sample_metadata
 from vc_eval.engine import SerialMultiEngineEvaluator
 from vc_eval.engines import LANGUAGE_PROFILES, get_default_engines_for_language
 from vc_eval.history import evaluate_regression_gate
@@ -176,6 +176,14 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
 
     df = pd.read_csv(out_files["csv"])
     vc_df = df[df["is_source"] == False] if "is_source" in df.columns else df
+    # Isolate S8 noise-only clips from speech quality group averages so clean-silence systems are never penalized
+    if len(vc_df) > 0 and "name" in vc_df.columns:
+        non_s8_mask = vc_df.apply(
+            lambda row: parse_sample_metadata(str(row.get("name", "")), str(row.get("path", "")))["condition"] != "S8",
+            axis=1,
+        )
+        if bool(non_s8_mask.any()):
+            vc_df = vc_df[non_s8_mask]
     grp_cols = [
         c
         for c in [
@@ -198,8 +206,19 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
         if c in vc_df.columns
     ]
     summary = vc_df.groupby("group")[grp_cols].mean().round(4).sort_values("total_score", ascending=False)
-    print("\n=== 各产品批量测试集均值汇总（100% 确定性） ===")
+    print("\n=== 各产品批量语音测试集均值汇总（100% 确定性 · 已隔离 S8 纯噪样本） ===")
     print(summary.to_string())
+
+    s8_sum = analytics.get("noise_hallucination_summary") or []
+    if s8_sum:
+        print("\n=== S8 纯噪防鬼畜误触发专项汇总 ===")
+        for row_s8 in s8_sum:
+            st = "PASS" if row_s8.get("pass_clean") else "TRIGGERED"
+            print(
+                f"  - {row_s8['system']:16s}: clips={row_s8['s8_count']} | "
+                f"voiced={row_s8['avg_hallucination_voiced_pct']:.2f}% | "
+                f"dur={row_s8['avg_false_trigger_sec']:.3f}s | peak={row_s8['max_false_trigger_peak_db']:.1f}dB | {st}"
+            )
 
     summary_csv = os.path.join(args.out_dir, f"{args.prefix}_summary.csv")
     summary.to_csv(summary_csv, encoding="utf-8-sig")

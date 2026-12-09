@@ -776,7 +776,28 @@ def check_input_fairness(results: List[SampleEvalResult]) -> List[Dict[str, Any]
                 ),
             })
 
-    # 3. Sample rate mismatch (e.g. 16 kHz vs 48 kHz)
+    # 3. Mixed lossless (WAV/FLAC) vs lossy (MP3/M4A/AAC/OGG) comparison warning
+    lossless_recs = [x for x in records if x["is_lossless"]]
+    lossy_recs = [x for x in records if not x["is_lossless"]]
+    if lossless_recs and lossy_recs:
+        has_sub_128 = any(
+            x["bit_rate_kbps"] is not None and x["bit_rate_kbps"] < 128.0 for x in lossy_recs
+        )
+        ll_str = ", ".join(f"{x['name']} ({x['codec']})" for x in lossless_recs[:3])
+        ls_str = ", ".join(
+            f"{x['name']} ({x['codec']}"
+            + (f" {x['bit_rate_kbps']:.0f} kbps)" if x["bit_rate_kbps"] is not None else ")")
+            for x in lossy_recs[:3]
+        )
+        alerts.append({
+            "kind": "mixed_lossless_lossy",
+            "severity": "warning" if has_sub_128 else "info",
+            "samples": lossless_recs + lossy_recs,
+            "advice": advice,
+            "message": tr("fair.mixed_lossless_lossy", lossless=ll_str, lossy=ls_str),
+        })
+
+    # 4. Sample rate mismatch (e.g. 16 kHz vs 48 kHz)
     with_sr = [x for x in records if x["orig_sr"] is not None]
     distinct_srs = sorted({x["orig_sr"] for x in with_sr})
     if len(distinct_srs) >= 2:

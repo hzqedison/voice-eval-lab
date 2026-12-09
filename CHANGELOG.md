@@ -8,6 +8,21 @@
 
 ---
 
+## [v0.42.0] - 2026-12-10
+
+### Complete Loop Closure: S8 Speech-Score Isolation, CI Regression Gates, Mixed-Codec Fairness & Alignment Diagnostics
+- **`S8_noise_only` Speech-Average Isolation (`vc_eval/batch_analytics.py`, `eval_vc.py`)**:
+  - Excluded `S8_noise_only` clips from speech `system_summary.total_score` / `dim_*` averages, `condition_matrix`, and `compute_pairwise_significance()` (`exclude_s8=True` by default), keeping pure-noise anti-hallucination strictly isolated in `noise_hallucination_summary` and CLI S8 summary so clean-silence models are never penalized by low silent MOS scores.
+  - Added `speech_count`, `s8_count`, `s8_hallucination_pct`, `s8_pass_clean`, `deid_g1_count`, and `deid_g2_count` fields to `system_summary`.
+- **CI Regression Gate Linked to S8 & De-ID Severe Leakage (`vc_eval/history.py`)**:
+  - Upgraded `_extract_gate_snapshot()` & `evaluate_regression_gate()` with `max_s8_hallucination_rise=3.0` and `fail_on_deid_severe=True` so CI fails automatically (`exit code 2`) whenever `S8` false-trigger regresses or new `G2_SEVERE` source-voice leakage appears.
+- **Mixed Lossless vs Lossy Codec Fairness Guard (`vc_eval/scoring.py`, `vc_eval/i18n.py`)**:
+  - Extended `check_input_fairness()` with `mixed_lossless_lossy` detection across `en / zh / ja / ko` (raises `warning` when any lossy sample is `< 128 kbps`, `info` otherwise).
+- **Human Aligner Flagged Engines & Low-Kappa Promotion Guard (`vc_eval/human_aligner.py`, `calibrate.py`)**:
+  - Added `flagged_engines` diagnostics (identifying negative-SRCC or `< 55%` agreement engines) and `inter_rater_kappa < 0.21` auto-promotion blocking (`--blind-analysis` CLI support) to prevent calibrating weights on severely split human ratings.
+
+---
+
 ## [v0.41.0] - 2026-12-09
 
 ### Evaluation Fairness Hardening, De-ID Hard Cap Gate, S8 Anti-Hallucination & Statistical Rigor

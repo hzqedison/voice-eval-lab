@@ -80,9 +80,14 @@ def compute_pairwise_significance(
     tie_margin: float = 0.04,
     n_bootstrap: int = 1000,
     seed: int = 42,
+    exclude_s8: bool = True,
 ) -> List[Dict[str, Any]]:
     """Compute paired Wilcoxon signed-rank p-value, deterministic 95% Bootstrap CI, and clip-level W/T/L."""
     vcs = [r for r in results if not r.is_source]
+    if exclude_s8:
+        speech_only = [r for r in vcs if parse_sample_metadata(r.name, r.path)["condition"] != "S8"]
+        if speech_only:
+            vcs = speech_only
     by_sys_clip: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
     for r in vcs:
         ck = _paired_clip_key(r)
@@ -205,7 +210,8 @@ def build_batch_analytics(
 ) -> Dict[str, Any]:
     """Aggregate batch results by System, Condition (S1-S8), Language, Gender, Conversion Bucket, S8 Hallucination, Paired Wilcoxon, and Pareto."""
     vcs = [r for r in results if not r.is_source]
-    by_sys: Dict[str, List[SampleEvalResult]] = defaultdict(list)
+    by_sys_all: Dict[str, List[SampleEvalResult]] = defaultdict(list)
+    by_sys_speech: Dict[str, List[SampleEvalResult]] = defaultdict(list)
     by_cond_sys: Dict[tuple, List[float]] = defaultdict(list)
     by_lang_sys: Dict[tuple, List[float]] = defaultdict(list)
     by_gen_sys: Dict[tuple, List[float]] = defaultdict(list)
@@ -213,14 +219,17 @@ def build_batch_analytics(
     s8_by_sys: Dict[str, List[SampleEvalResult]] = defaultdict(list)
 
     for r in vcs:
-        by_sys[r.group].append(r)
+        by_sys_all[r.group].append(r)
         meta = parse_sample_metadata(r.name, r.path)
+        if meta["condition"] == "S8":
+            # S8 noise-only clips expect silence; isolate them from speech MOS means & Wilcoxon tests
+            s8_by_sys[r.group].append(r)
+            continue
+        by_sys_speech[r.group].append(r)
         by_cond_sys[(meta["condition"], r.group)].append(r.total_score)
         by_lang_sys[(meta["language"], r.group)].append(r.total_score)
         by_gen_sys[(meta["gender"], r.group)].append(r.total_score)
         by_bucket_sys[(meta["bucket"], r.group)].append(r.total_score)
-        if meta["condition"] == "S8":
-            s8_by_sys[r.group].append(r)
 
     def _mean_dim(rows: List[SampleEvalResult], dim: str) -> Optional[float]:
         vals = [float(x.dim_scores[dim]) for x in rows if x.dim_scores.get(dim) is not None]
@@ -228,16 +237,33 @@ def build_batch_analytics(
 
     sys_dirs = system_dirs or {}
     summary: List[Dict[str, Any]] = []
-    for grp, rows in by_sys.items():
-        perf = load_system_capture_perf(sys_dirs[grp]) if grp in sys_dirs else load_system_capture_perf(Path(rows[0].path).parent)
-        mean_tot = round(float(np.mean([r.total_score for r in rows])), 4) if rows else 0.0
+    for grp, all_rows in by_sys_all.items():
+        speech_rows = by_sys_speech.get(grp) or all_rows
+        s8_rows = s8_by_sys.get(grp) or []
+        perf = load_system_capture_perf(sys_dirs[grp]) if grp in sys_dirs else load_system_capture_perf(Path(all_rows[0].path).parent)
+        mean_tot = round(float(np.mean([r.total_score for r in speech_rows])), 4) if speech_rows else 0.0
+        g2_cnt = sum(1 for r in speech_rows if str((r.dsp or {}).get("deid_gate_status") or "") == "G2_SEVERE")
+        g1_cnt = sum(1 for r in speech_rows if str((r.dsp or {}).get("deid_gate_status") or "") == "G1_MILD")
+        s8_vpct: Optional[float] = None
+        s8_pass: Optional[bool] = None
+        if s8_rows:
+            vpcts_s = [float((r.dsp or {}).get("hallucination_voiced_pct", 0.0)) for r in s8_rows]
+            fsecs_s = [float((r.dsp or {}).get("false_trigger_sec", 0.0)) for r in s8_rows]
+            s8_vpct = round(float(np.mean(vpcts_s)), 2)
+            s8_pass = bool(s8_vpct < 2.0 and float(np.mean(fsecs_s)) < 0.20)
         summary.append({
             "system": grp,
-            "count": len(rows),
-            "dim_naturalness": _mean_dim(rows, "naturalness"),
-            "dim_acoustic": _mean_dim(rows, "acoustic"),
-            "dim_intelligibility": _mean_dim(rows, "intelligibility"),
-            "dim_stability": _mean_dim(rows, "stability"),
+            "count": len(speech_rows),
+            "speech_count": len(by_sys_speech.get(grp) or []),
+            "s8_count": len(s8_rows),
+            "s8_hallucination_pct": s8_vpct,
+            "s8_pass_clean": s8_pass,
+            "deid_g1_count": g1_cnt,
+            "deid_g2_count": g2_cnt,
+            "dim_naturalness": _mean_dim(speech_rows, "naturalness"),
+            "dim_acoustic": _mean_dim(speech_rows, "acoustic"),
+            "dim_intelligibility": _mean_dim(speech_rows, "intelligibility"),
+            "dim_stability": _mean_dim(speech_rows, "stability"),
             "total_score": mean_tot,
             **perf,
         })
@@ -293,7 +319,7 @@ def build_batch_analytics(
 
     return {
         "system_summary": summary,
-        "condition_matrix": _pivot(by_cond_sys, ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "Other"]),
+        "condition_matrix": _pivot(by_cond_sys, ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "Other"]),
         "language_matrix": _pivot(by_lang_sys),
         "gender_matrix": _pivot(by_gen_sys, ["M", "F", "U"]),
         "bucket_matrix": _pivot(by_bucket_sys, ["M2M", "M2F", "F2M", "F2F", "SameGender", "CrossGender", "Unspecified"]),

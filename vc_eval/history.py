@@ -337,6 +337,17 @@ def _extract_gate_snapshot(doc: Dict[str, Any], target_system: Optional[str] = N
             for c, vals in (doc.get("condition_matrix") or {}).items()
             if sys_name in vals and vals[sys_name] is not None
         }
+        s8_row = next(
+            (x for x in (doc.get("noise_hallucination_summary") or []) if str(x.get("system") or "") == sys_name),
+            None,
+        )
+        s8_pct = picked.get("s8_hallucination_pct")
+        s8_pass = picked.get("s8_pass_clean")
+        if s8_row is not None:
+            if s8_pct is None:
+                s8_pct = s8_row.get("avg_hallucination_voiced_pct")
+            if s8_pass is None:
+                s8_pass = s8_row.get("pass_clean")
         return {
             "target": sys_name,
             "total_score": float(picked.get("total_score") or 0.0),
@@ -348,6 +359,9 @@ def _extract_gate_snapshot(doc: Dict[str, Any], target_system: Optional[str] = N
             },
             "avg_latency_ms": picked.get("avg_latency_ms"),
             "conditions": conds,
+            "s8_hallucination_pct": float(s8_pct) if s8_pct is not None else None,
+            "s8_pass_clean": bool(s8_pass) if s8_pass is not None else None,
+            "deid_g2_count": int(picked.get("deid_g2_count") or 0),
         }
 
     samples = [s for s in (doc.get("samples") or []) if not s.get("is_source")]
@@ -358,12 +372,17 @@ def _extract_gate_snapshot(doc: Dict[str, Any], target_system: Optional[str] = N
         low = target_system.strip().lower()
         picked = next((s for s in samples if low in str(s.get("name", "")).lower()), picked)
     gs = picked.get("group_scores") or {}
+    dsp_s = picked.get("dsp_and_spectral") or {}
+    g2_flag = 1 if str(dsp_s.get("deid_gate_status") or "") == "G2_SEVERE" else 0
     return {
         "target": str(picked.get("name") or "unknown"),
         "total_score": float(picked.get("total_score") or 0.0),
         "dims": {k: gs.get(k) for k in ("naturalness", "acoustic", "intelligibility", "stability")},
-        "avg_latency_ms": (picked.get("dsp_and_spectral") or {}).get("avg_latency_ms"),
+        "avg_latency_ms": dsp_s.get("avg_latency_ms"),
         "conditions": {},
+        "s8_hallucination_pct": None,
+        "s8_pass_clean": None,
+        "deid_g2_count": g2_flag,
     }
 
 
@@ -374,6 +393,8 @@ def evaluate_regression_gate(
     max_dim_drop: float = 0.08,
     max_latency_ms: Optional[float] = None,
     target_system: Optional[str] = None,
+    max_s8_hallucination_rise: float = 3.0,
+    fail_on_deid_severe: bool = True,
 ) -> Dict[str, Any]:
     """Automated CI/release regression check comparing current run against baseline JSON."""
     base_s = _extract_gate_snapshot(baseline, target_system=target_system)
@@ -412,6 +433,27 @@ def evaluate_regression_gate(
     if max_latency_ms is not None and lat_cur is not None and float(lat_cur) > float(max_latency_ms):
         failures.append(f"Latency {float(lat_cur):.1f}ms exceeded budget {float(max_latency_ms):.1f}ms")
 
+    # S8 noise-only anti-hallucination regression guard
+    s8_base_pct = base_s.get("s8_hallucination_pct")
+    s8_curr_pct = curr_s.get("s8_hallucination_pct")
+    s8_base_pass = base_s.get("s8_pass_clean")
+    s8_curr_pass = curr_s.get("s8_pass_clean")
+    s8_delta_pct: Optional[float] = None
+    if s8_base_pct is not None and s8_curr_pct is not None:
+        s8_delta_pct = round(float(s8_curr_pct) - float(s8_base_pct), 2)
+        if (s8_base_pass is True and s8_curr_pass is False) or s8_delta_pct >= abs(float(max_s8_hallucination_rise)):
+            failures.append(
+                f"S8 noise-only hallucination regressed {s8_delta_pct:+.2f}% ({float(s8_base_pct):.2f}% -> {float(s8_curr_pct):.2f}%)"
+            )
+    elif s8_curr_pass is False and s8_curr_pct is not None:
+        warnings.append(f"S8 noise-only false-trigger active ({float(s8_curr_pct):.2f}% voiced)")
+
+    # De-ID severe leakage (G2_SEVERE) release guard
+    g2_base = int(base_s.get("deid_g2_count") or 0)
+    g2_curr = int(curr_s.get("deid_g2_count") or 0)
+    if fail_on_deid_severe and g2_curr > g2_base:
+        failures.append(f"De-ID severe leakage (G2_SEVERE) increased ({g2_base} -> {g2_curr} clip(s))")
+
     passed = len(failures) == 0
     lines = [
         f"# Release Regression Gate: **{'PASS' if passed else 'FAIL'}**",
@@ -428,6 +470,8 @@ def evaluate_regression_gate(
         "dim_deltas": dim_deltas,
         "condition_deltas": cond_deltas,
         "avg_latency_ms": lat_cur,
+        "s8_hallucination_delta_pct": s8_delta_pct,
+        "deid_g2_count": g2_curr,
         "failures": failures,
         "warnings": warnings,
         "summary_md": "\n".join(lines),

@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.41.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.41.0")
+        # 1. Version 0.42.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.42.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.41.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.41.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.42.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.42.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -4954,7 +4954,9 @@ class TestVCEvalCore(unittest.TestCase):
 
         self.assertEqual(len(an_fwd["pairwise_significance"]), 1)
         ps0 = an_fwd["pairwise_significance"][0]
-        self.assertEqual(ps0["n_paired"], 7)
+        # S8 noise-only clips are isolated from speech Wilcoxon pairing (6 speech pairs)
+        self.assertEqual(ps0["n_paired"], 6)
+        self.assertNotIn("S8", an_fwd["condition_matrix"])
         self.assertTrue(ps0["significant_p05"])
         self.assertLess(ps0["wilcoxon_p"], 0.05)
         self.assertGreater(ps0["ci95_low"], 0.0)
@@ -5076,6 +5078,128 @@ class TestVCEvalCore(unittest.TestCase):
                 win.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0420_s8_isolation_mixed_fairness_ci_gate_and_engine_diagnostics(self) -> None:
+        import copy
+        from vc_eval.batch_analytics import build_batch_analytics
+        from vc_eval.history import evaluate_regression_gate
+        from vc_eval.human_aligner import evolve_alignment_profile
+        from vc_eval.scoring import check_input_fairness
+
+        # 1. S8 noise-only isolation: clean silence on S8 must NOT drag down SysA speech total_score
+        rows = []
+        for idx in range(5):
+            stem = f"zh_{idx+1:02d}_S1_M2F.wav"
+            ra = _make_sample(f"SysA/{stem}", 4.30, 0.0, is_source=False)
+            ra.group = "SysA"
+            ra.path = f"/tmp/SysA/{stem}"
+            compute_scores(ra, self.cfg)
+            rb = _make_sample(f"SysB/{stem}", 3.60, 0.04, is_source=False)
+            rb.group = "SysB"
+            rb.path = f"/tmp/SysB/{stem}"
+            compute_scores(rb, self.cfg)
+            rows.extend([ra, rb])
+
+        s8_a = _make_sample("SysA/noise_S8.wav", 1.10, 0.0, is_source=False)
+        s8_a.group = "SysA"
+        s8_a.path = "/tmp/SysA/S8_noise_only/noise_S8.wav"
+        s8_a.dsp.update({"hallucination_voiced_pct": 0.0, "false_trigger_sec": 0.0, "false_trigger_peak_db": -90.0})
+        compute_scores(s8_a, self.cfg)
+
+        s8_b = _make_sample("SysB/noise_S8.wav", 3.80, 0.0, is_source=False)
+        s8_b.group = "SysB"
+        s8_b.path = "/tmp/SysB/S8_noise_only/noise_S8.wav"
+        s8_b.dsp.update({"hallucination_voiced_pct": 18.0, "false_trigger_sec": 1.80, "false_trigger_peak_db": -14.0})
+        compute_scores(s8_b, self.cfg)
+        rows.extend([s8_a, s8_b])
+
+        an_fwd = build_batch_analytics(rows)
+        an_rev = build_batch_analytics(list(reversed(rows)))
+        self.assertEqual(an_fwd["system_summary"], an_rev["system_summary"])
+        self.assertEqual(an_fwd["pairwise_significance"], an_rev["pairwise_significance"])
+
+        sum_map = {s["system"]: s for s in an_fwd["system_summary"]}
+        self.assertEqual(sum_map["SysA"]["speech_count"], 5)
+        self.assertEqual(sum_map["SysA"]["s8_count"], 1)
+        self.assertTrue(sum_map["SysA"]["s8_pass_clean"])
+        self.assertFalse(sum_map["SysB"]["s8_pass_clean"])
+        self.assertGreater(sum_map["SysA"]["total_score"], 4.0)
+        self.assertNotIn("S8", an_fwd["condition_matrix"])
+        self.assertEqual(an_fwd["pairwise_significance"][0]["n_paired"], 5)
+
+        # 2. CI regression gate catches S8 hallucination regression AND new G2_SEVERE leakage
+        base_doc = {
+            "system_summary": [
+                {
+                    "system": "OurVC",
+                    "total_score": 4.20,
+                    "dim_naturalness": 4.20,
+                    "dim_acoustic": 4.20,
+                    "dim_intelligibility": 4.20,
+                    "dim_stability": 4.20,
+                    "s8_hallucination_pct": 0.0,
+                    "s8_pass_clean": True,
+                    "deid_g2_count": 0,
+                }
+            ],
+            "condition_matrix": {"S1": {"OurVC": 4.20}},
+        }
+        curr_s8_regressed = copy.deepcopy(base_doc)
+        curr_s8_regressed["system_summary"][0]["s8_hallucination_pct"] = 9.5
+        curr_s8_regressed["system_summary"][0]["s8_pass_clean"] = False
+        gate_s8 = evaluate_regression_gate(base_doc, curr_s8_regressed, target_system="OurVC")
+        self.assertFalse(gate_s8["passed"])
+        self.assertTrue(any("S8" in f for f in gate_s8["failures"]))
+
+        curr_g2_regressed = copy.deepcopy(base_doc)
+        curr_g2_regressed["system_summary"][0]["deid_g2_count"] = 1
+        gate_g2 = evaluate_regression_gate(base_doc, curr_g2_regressed, target_system="OurVC")
+        self.assertFalse(gate_g2["passed"])
+        self.assertTrue(any("G2_SEVERE" in f for f in gate_g2["failures"]))
+
+        # 3. Mixed lossless WAV vs lossy 96kbps MP3 input fairness check
+        s_wav = _make_sample("Ours.wav", 4.1, 0.0)
+        s_wav.dsp.update({"orig_sr": 48000, "source_codec": "pcm_s16le", "source_bit_rate_kbps": 768.0, "active_rms_db": -22.0})
+        s_mp3 = _make_sample("Comp.mp3", 3.9, 0.0)
+        s_mp3.path = "Comp.mp3"
+        s_mp3.dsp.update({"orig_sr": 48000, "source_codec": "mp3", "source_bit_rate_kbps": 96.0, "active_rms_db": -22.0})
+        fair_alerts = check_input_fairness([s_wav, s_mp3])
+        mixed = [a for a in fair_alerts if a["kind"] == "mixed_lossless_lossy"]
+        self.assertEqual(len(mixed), 1)
+        self.assertEqual(mixed[0]["severity"], "warning")
+
+        # 4. Human aligner flagged_engines (negative SRCC / low agreement) + low Fleiss' Kappa promotion block
+        eval_recs = []
+        votes = []
+        for i in range(6):
+            na, nb = f"A_{i}", f"B_{i}"
+            eval_recs.append({
+                "name": na,
+                "path": f"{na}.wav",
+                "dim_naturalness": 4.4,
+                "dim_acoustic": 4.3,
+                "dim_intelligibility": 4.2,
+                "dim_stability": 4.3,
+                "eng_utmos": 4.4 - 0.02 * i,
+                "eng_dnsmos": 2.1 + 0.05 * i,  # deliberately inverted vs human preference
+            })
+            eval_recs.append({
+                "name": nb,
+                "path": f"{nb}.wav",
+                "dim_naturalness": 3.4,
+                "dim_acoustic": 3.5,
+                "dim_intelligibility": 3.6,
+                "dim_stability": 3.5,
+                "eng_utmos": 3.4 - 0.02 * i,
+                "eng_dnsmos": 4.6 - 0.05 * i,  # inverted
+            })
+            votes.append((na, nb, "A"))
+
+        align_res = evolve_alignment_profile(eval_recs, votes, self.cfg, inter_rater_kappa=0.12)
+        self.assertFalse(align_res["promoted"])
+        self.assertIsNotNone(align_res["promotion_blocked_reason"])
+        flagged_keys = {x["key"] for x in align_res["flagged_engines"]}
+        self.assertIn("dnsmos", flagged_keys)
 
 
 if __name__ == "__main__":

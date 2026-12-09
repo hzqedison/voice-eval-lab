@@ -324,6 +324,7 @@ def evolve_alignment_profile(
     persist: bool = False,
     vote_bank_path: Optional[Path] = None,
     evolution_log_path: Optional[Path] = None,
+    inter_rater_kappa: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Full self-evolving alignment fit: Bradley-Terry Elo + CV Gate + Engine Correlations."""
     lookup = _build_lookup(eval_records)
@@ -412,11 +413,38 @@ def evolve_alignment_profile(
                 "ktau": c_eng["ktau"],
             }
 
+    # Flag negatively correlated or low-agreement engines so teams know which models conflict with human ears
+    flagged_engines: List[Dict[str, Any]] = []
+    for label, acc_val in eng_accs.items():
+        corr_info = engine_correlations.get(label) or {}
+        sr_val = corr_info.get("srcc")
+        reasons: List[str] = []
+        if sr_val is not None and float(sr_val) < 0.0:
+            reasons.append(f"negative SRCC ({float(sr_val):+.3f})")
+        if acc_val is not None and float(acc_val) < 55.0:
+            reasons.append(f"low agreement ({float(acc_val):.1f}% < 55%)")
+        if reasons:
+            flagged_engines.append({
+                "engine": label,
+                "key": corr_info.get("key") or next((k for k, _c, l in engine_cols if l == label), label),
+                "agreement_pct": acc_val,
+                "srcc": sr_val,
+                "reason": "; ".join(reasons),
+            })
+    flagged_engines.sort(key=lambda x: (x["agreement_pct"] if x["agreement_pct"] is not None else 100.0, x["engine"]))
+
     # Strict self-evolution promotion gate: only promote weights when CV accuracy or CV SRCC strictly improves
+    # AND inter-rater panel agreement (if supplied) is not severely split (Fleiss' Kappa >= 0.21).
+    promotion_blocked_reason: Optional[str] = None
     promoted = bool(
         (cv_after_acc > cv_before_acc + 0.5)
         or (cv_after_acc >= cv_before_acc and corr_after["srcc"] > corr_before["srcc"] + 0.015)
     )
+    if inter_rater_kappa is not None and float(inter_rater_kappa) < 0.21:
+        promoted = False
+        promotion_blocked_reason = (
+            f"Inter-rater Fleiss' Kappa too low ({float(inter_rater_kappa):.3f} < 0.21, poor_split); auto-promotion blocked"
+        )
     old_weights = {k: float(v) for (k, _, _), v in zip(DIM_COLS, w0)}
     new_weights = {k: float(v) for (k, _, _), v in zip(DIM_COLS, w_opt)}
 
@@ -436,6 +464,9 @@ def evolve_alignment_profile(
         "dim_accs": dim_accs,
         "eng_accs": eng_accs,
         "engine_correlations": engine_correlations,
+        "flagged_engines": flagged_engines,
+        "inter_rater_kappa": round(float(inter_rater_kappa), 4) if inter_rater_kappa is not None else None,
+        "promotion_blocked_reason": promotion_blocked_reason,
         "elo_ranking": bt["elo_ranking"],
         "promoted": promoted,
         "old_weights": old_weights,

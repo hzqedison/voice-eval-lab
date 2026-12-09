@@ -21,6 +21,7 @@ def fit_weights_from_votes(
     cfg: dict,
     region: str = "global",
     persist: bool = False,
+    inter_rater_kappa: float | None = None,
 ) -> dict:
     """Pure-Python callable shared by CLI and PySide6 GUI blind-calibration tab."""
     return evolve_alignment_profile(
@@ -29,6 +30,7 @@ def fit_weights_from_votes(
         cfg=cfg,
         region=region,
         persist=persist,
+        inter_rater_kappa=inter_rater_kappa,
     )
 
 
@@ -41,12 +43,22 @@ def main() -> None:
     parser.add_argument("--config", default="config.yaml", help="原配置文件路径")
     parser.add_argument("--out", default="config_calibrated.yaml", help="校准后配置文件")
     parser.add_argument("--region", default="global", help="地区/市场标签 (global | us_eu | jp_kr | cn | sea)")
+    parser.add_argument("--blind-analysis", default=None, help="可选：blind_analysis.json 路径（读取 Fleiss' Kappa 防止分裂投票误晋升）")
     parser.add_argument("--persist-bank", action="store_true", help="将本批投票追加到持久化人耳票仓并记录自进化日志")
     args = parser.parse_args()
 
     eval_df = pd.read_csv(args.eval_csv)
     with open(args.config, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
+
+    kappa_val = None
+    if args.blind_analysis:
+        import json
+        from pathlib import Path
+
+        ba_obj = json.loads(Path(args.blind_analysis).read_text(encoding="utf-8"))
+        if ba_obj.get("fleiss_kappa") is not None:
+            kappa_val = float(ba_obj["fleiss_kappa"])
 
     votes: List[Tuple[str, str, str]] = []
     if args.blind_csv:
@@ -69,6 +81,7 @@ def main() -> None:
         cfg,
         region=args.region,
         persist=bool(args.persist_bank),
+        inter_rater_kappa=kappa_val,
     )
 
     print(f"成功匹配 {out['matched_pairs']} 组双盲样本对 (Region: {out['region']})\n")
@@ -77,6 +90,10 @@ def main() -> None:
         sr = (out.get("engine_correlations", {}).get(k) or {}).get("srcc")
         sr_s = f" | SRCC={sr:+.3f}" if sr is not None else ""
         print(f"  - {k:18s}: {v:5.1f}%{sr_s}")
+    if out.get("flagged_engines"):
+        print("\n=== [建议停用/降权] 与人耳偏差较大的引擎 ===")
+        for fe in out["flagged_engines"]:
+            print(f"  - {fe['engine']:18s} ({fe['key']}): {fe['reason']}")
     print("\n=== 4 大能力组一致率 ===")
     for k, v in out["dim_accs"].items():
         print(f"  - {k:22s}: {v:5.1f}%")
@@ -84,6 +101,8 @@ def main() -> None:
         f"\n原权重一致率: {out['before_acc']:.1f}% (CV {out['cv_before_acc']:.1f}%, SRCC {out['srcc_before']:+.3f})"
         f"  ->  校准后: {out['after_acc']:.1f}% (CV {out['cv_after_acc']:.1f}%, SRCC {out['srcc_after']:+.3f}) | 晋级门禁={'PASS' if out['promoted'] else 'HOLD'}"
     )
+    if out.get("promotion_blocked_reason"):
+        print(f"  [拦截原因] {out['promotion_blocked_reason']}")
     for k in out["new_weights"]:
         print(f"  - {k:16s}: {out['old_weights'][k]:.3f} -> {out['new_weights'][k]:.3f}")
         cfg["weights"][k] = out["new_weights"][k]
