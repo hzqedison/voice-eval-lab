@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.38.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.39.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#4-18-built-in-open-source-evaluation-engines)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
@@ -24,7 +24,7 @@
 
 <img src="docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab Compare Overview" />
 
-<sub>▲ Google Material 3 flagship desktop workstation: persistent top-right Global Scoring Weights & Rules Pill (⚖ Default 30/30/20/20), 18/18 Models Ready badge, live 4-language UI switcher, Source vs VC Δ deltas, prioritized R&D tuning cards, 4-axis radar, Equal-Loudness audition bar, and one-click AI debug log export</sub>
+<sub>▲ Google Material 3 flagship desktop workstation: persistent top-right Global Scoring Weights & Rules Pill (⚖ Default 30/30/20/20), 18/18 Models Ready badge, live 4-language UI switcher, draggable vertical split, 1-click Full Rank expansion, **1-click HD Full-Length Battle Card PNG**, Source vs VC Δ deltas, 4-axis radar, Equal-Loudness audition bar, and AI debug log export</sub>
 
 </div>
 

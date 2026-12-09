@@ -8,6 +8,23 @@
 
 ---
 
+## [v0.39.0] - 2026-12-09
+
+### Multi-Sample Comparison Ergonomics: Draggable Vertical Split, 1-Click Full Rank, HD Battle Card PNG & Anti-Clutter Radar
+- **Draggable Vertical Splitter & Smart Auto-Density (`vc_eval/gui/tab_compare.py`, `vc_eval/gui/styles.py`)**:
+  - Replaced the rigid `2:4` vertical split in `CompareTab` (`Overview & Radar`) with a sleek draggable `QSplitter(Qt.Vertical)` (`ov_splitter`) featuring a Material 3 pill handle.
+  - Automatically compacts row height (`34px → 28px`) when comparing `≥ 6` rows and expands the top leaderboard up to `56%` of available height so 6–8 samples stay legible right away without clipping the bottom radar/insights panel.
+- **1-Click Full-Rank Expand Mode (`vc_eval/gui/tab_compare.py`)**:
+  - Added `▼ Full Rank / ▲ Restore Split` (`btn_expand_rank`) right below `tbl_rank` to hide the bottom radar/insights drawer on demand so the ranking table fills 100% of the overview canvas (15+ samples visible at once for side-by-side review & screenshots).
+- **1-Click HD Full-Length Battle Card Generator (`vc_eval/gui/battle_card.py`, `tab_compare.py`)**:
+  - Added `📷 Copy Card PNG` (`btn_copy_card`) rendering a crisp, full-length high-DPI `QPixmap` with Aurora top accent bar, active scoring weight pill, ALL `N` evaluated rows unclipped (zero scrollbars), high-DPI radar chart, and top R&D tuning takeaways — copies directly to system clipboard AND saves `results/comparison_card_<ts>.png`.
+- **Anti-Clutter Multi-Sample Radar (`vc_eval/gui/widgets.py`)**:
+  - Expanded `GOOGLE_PALETTE` to 8 distinct colors and upgraded `RadarChartWidget.plot_results()` to cap clutter cleanly when comparing `> 4` VC samples (Source + Top 4 + dynamic bold overlay of any clicked `#5+` row), with compact 2-column truncated legends and clean localized top-N caption.
+- **4-Language Parity & Automated Regression Coverage (`vc_eval/i18n.py`, `tests/test_core.py`)**:
+  - Added 8 new keys across `en / zh / ja / ko` and `test_v0390_multi_sample_splitter_expand_battle_card_and_radar` validating 8-sample compact density, 1-click Full Rank expansion, dynamic `#5+` radar overlay, and full-length HD Battle Card clipboard export.
+
+---
+
 ## [v0.38.0] - 2026-12-09
 
 ### Full-App Sub-View, MUSHRA & Dialog UI Integrity Audit + Deep Automated Gate

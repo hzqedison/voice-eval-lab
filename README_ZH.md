@@ -9,7 +9,7 @@
 
 **简体中文** | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.38.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.39.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-18%20Models%20%C2%B7%2012%20Orgs-1A73E8?style=flat-square)](#四内置-18-大开源评测引擎全景)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
@@ -24,7 +24,7 @@
 
 <img src="docs/images/zh/01_compare_overview.png" width="100%" alt="Voice Eval Lab 对比评测主界面" />
 
-<sub>▲ Google Material 3 旗舰桌面工作台：顶部全局常驻「权重与规则透明胶囊（⚖ 均衡 30/30/20/20）」、18/18 本地模型就绪徽章与 4 语种实时切换；内置原声基准对照、相对基准 Δ、四维能力雷达、优先调优建议卡片、底部 `-22 dBFS` 等响度试听与一键复制 AI 排障日志</sub>
+<sub>▲ Google Material 3 旗舰桌面工作台：顶部全局常驻「权重与规则透明胶囊（⚖ 均衡 30/30/20/20）」、18/18 本地模型就绪徽章与 4 语种实时切换；支持可拖拽上下分栏、一键展开全榜、**一键复制高清全榜对比长图（不裁行零滚动条）**、原声基准 Δ、四维能力雷达、优先调优建议与底部 `-22 dBFS` 等响度试听</sub>
 
 </div>
 

@@ -61,8 +61,8 @@ def get_audio_filter() -> str:
 def get_video_filter() -> str:
     return tr("drop.filter_video")
 
-# Official Google Data Visualization palette
-GOOGLE_PALETTE = ["#1A73E8", "#1E8E3E", "#F9AB00", "#D93025", "#9334E6", "#00897B"]
+# Official Google Data Visualization palette (8 distinct high-contrast hues)
+GOOGLE_PALETTE = ["#1A73E8", "#1E8E3E", "#F9AB00", "#D93025", "#9334E6", "#00897B", "#E37400", "#129EAF"]
 
 
 def make_rank_badge_icon(color_hex: str, rank_text: str = "") -> QIcon:
@@ -1112,23 +1112,42 @@ class RadarChartWidget(QWidget):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.fig = plt.Figure(figsize=(4.0, 3.4), dpi=100, facecolor="#FFFFFF")
+        self.fig = plt.Figure(figsize=(4.2, 2.5), dpi=100, facecolor="#FFFFFF")
         self.canvas = FigureCanvas(self.fig)
-        lay.addWidget(self.canvas)
+        self._last_plotted_names: List[str] = []
+        self._last_truncated_note: str = ""
+        lay.addWidget(self.canvas, 1)
+        self.lbl_note = QLabel("")
+        self.lbl_note.setAlignment(Qt.AlignCenter)
+        self.lbl_note.setWordWrap(False)
+        self.lbl_note.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.lbl_note.setStyleSheet("font-size: 10.5px; color: #80868B; padding: 0 4px 2px 4px;")
+        self.lbl_note.setVisible(False)
+        lay.addWidget(self.lbl_note)
         self.show_empty()
 
     def show_empty(self) -> None:
+        self._last_plotted_names = []
+        self._last_truncated_note = ""
+        self.lbl_note.setText("")
+        self.lbl_note.setVisible(False)
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         ax.axis("off")
         ax.text(0.5, 0.5, tr("radar.empty"), ha="center", va="center", color="#80868B", fontsize=10)
         self.canvas.draw()
 
-    def plot_results(self, results: list) -> None:
+    def plot_results(
+        self,
+        results: list,
+        highlight_name: Optional[str] = None,
+        max_vc: int = 4,
+    ) -> None:
         from ..scoring import GROUP_META
 
         self.fig.clear()
-        ax = self.fig.add_subplot(111, polar=True)
+        # Left polar radar with generous 24% top/bottom label headroom + right vertical legend
+        ax = self.fig.add_axes([0.14, 0.24, 0.41, 0.52], polar=True)
         ax.spines["polar"].set_color("#DADCE0")
         ax.spines["polar"].set_linewidth(0.9)
 
@@ -1146,36 +1165,69 @@ class RadarChartWidget(QWidget):
 
         ax.set_theta_offset(np.pi / 2)
         ax.set_theta_direction(-1)
-        ax.set_thetagrids(np.degrees(angles[:-1]), labels, fontsize=8.5, fontweight="bold", color="#3C4043")
+        ax.set_thetagrids(np.degrees(angles[:-1]), labels, fontsize=7.3, fontweight="bold", color="#3C4043")
         for lbl in ax.get_xticklabels():
-            lbl.set_linespacing(1.38)
-        ax.tick_params(axis="x", pad=12)
+            lbl.set_linespacing(1.15)
+        ax.tick_params(axis="x", pad=5)
         ax.set_ylim(1.0, 5.0)
         ax.set_yticks([2.0, 3.0, 4.0, 5.0])
-        ax.set_yticklabels(["2", "3", "4", "5"], fontsize=7.5, color="#80868B")
+        ax.set_yticklabels(["2", "3", "4", "5"], fontsize=6.8, color="#80868B")
         ax.grid(color="#E8EAED", linestyle="-", linewidth=0.7)
 
-        vc_idx = 0
-        for r in results:
+        def _short_lbl(name: str, limit: int = 11) -> str:
+            s = str(name or "")
+            return s if len(s) <= limit else (s[: limit - 1] + "…")
+
+        src_rows = [r for r in results if r.is_source]
+        vc_rows = [r for r in results if not r.is_source]
+        cap = max(1, int(max_vc))
+        chosen_vcs: List[Tuple[int, object]] = [(i, r) for i, r in enumerate(vc_rows[:cap])]
+        if highlight_name:
+            for i, r in enumerate(vc_rows[cap:], start=cap):
+                if r.name == highlight_name:
+                    chosen_vcs.append((i, r))
+                    break
+
+        plotted_names: List[str] = []
+        for r in src_rows:
             vals = [float(r.dim_scores.get(k) or 1.0) for k in keys]
             vals += vals[:1]
-            if r.is_source:
-                ax.plot(angles, vals, linestyle="--", linewidth=1.8, color="#80868B", label=r.name)
-            else:
-                color = GOOGLE_PALETTE[vc_idx % len(GOOGLE_PALETTE)]
-                ax.plot(angles, vals, linewidth=2.0, color=color, label=r.name)
-                ax.fill(angles, vals, color=color, alpha=0.10)
-                vc_idx += 1
+            ax.plot(angles, vals, linestyle="--", linewidth=1.6, color="#80868B", label=_short_lbl(r.name))
+            plotted_names.append(str(r.name))
 
-        ax.legend(
-            loc="upper center",
-            bbox_to_anchor=(0.5, -0.32),
-            ncol=1 if (len(results) >= 4 or any(len(str(r.name)) > 10 for r in results)) else 2,
-            frameon=False,
-            fontsize=8.2,
+        for vc_idx, r in chosen_vcs:
+            vals = [float(r.dim_scores.get(k) or 1.0) for k in keys]
+            vals += vals[:1]
+            color = GOOGLE_PALETTE[vc_idx % len(GOOGLE_PALETTE)]
+            is_hl = bool(highlight_name and r.name == highlight_name)
+            lw = 2.5 if is_hl else (1.65 if highlight_name else 1.85)
+            alpha = 0.14 if is_hl else (0.06 if highlight_name else 0.09)
+            ax.plot(angles, vals, linewidth=lw, color=color, label=_short_lbl(r.name), zorder=5 if is_hl else 3)
+            ax.fill(angles, vals, color=color, alpha=alpha, zorder=4 if is_hl else 2)
+            plotted_names.append(str(r.name))
+
+        self._last_plotted_names = plotted_names
+        truncated = len(vc_rows) > cap
+        self._last_truncated_note = (
+            tr("radar.top_n_note", shown=len(chosen_vcs), total=len(vc_rows)) if truncated else ""
         )
-        bottom_margin = min(0.44, 0.25 + 0.042 * max(1, len(results)))
-        self.fig.subplots_adjust(top=0.84, bottom=bottom_margin, left=0.25, right=0.75)
+        self.lbl_note.setText(self._last_truncated_note)
+        self.lbl_note.setToolTip(self._last_truncated_note)
+        self.lbl_note.setVisible(bool(self._last_truncated_note))
+
+        handles, leg_labels = ax.get_legend_handles_labels()
+        self.fig.legend(
+            handles,
+            leg_labels,
+            loc="center left",
+            bbox_to_anchor=(0.66, 0.50),
+            ncol=1,
+            frameon=False,
+            fontsize=7.4,
+            handlelength=1.35,
+            handletextpad=0.45,
+            labelspacing=0.58,
+        )
         self.canvas.draw()
 
 

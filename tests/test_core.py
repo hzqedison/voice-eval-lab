@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.38.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.38.0")
+        # 1. Version 0.39.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.39.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.38.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.38.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.39.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.39.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -4413,6 +4413,132 @@ class TestVCEvalCore(unittest.TestCase):
                     app.processEvents()
                     _assert_clean_view(dlg, f"{lang}/RulesDialog/tab{dti}")
                 dlg.close()
+
+                win.player_bar.stop()
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0390_multi_sample_splitter_expand_battle_card_and_radar(self) -> None:
+        """v0.39.0: 8-sample draggable vertical split, 1-click Full Rank, HD Battle Card PNG & anti-clutter radar."""
+        import copy
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        from vc_eval.gui.battle_card import render_comparison_card_pixmap
+        from vc_eval.gui.styles import apply_app_theme
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.scoring import SampleEvalResult
+
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app)
+        prev_ui = get_ui_language()
+
+        def _make_row(name: str, score: float, is_src: bool = False) -> SampleEvalResult:
+            r = SampleEvalResult(name=name, path=f"{name}.wav", is_source=is_src)
+            r.total_score = score
+            r.dim_scores = {
+                "naturalness": round(max(1.5, score - 0.15), 2),
+                "acoustic": round(min(4.9, score + 0.08), 2),
+                "intelligibility": round(min(4.95, score + 0.18), 2),
+                "stability": round(min(4.85, score + 0.12), 2),
+            }
+            r.engine_scores = {"utmos": r.dim_scores["naturalness"], "nisqa_mos": r.dim_scores["acoustic"]}
+            r.metrics = {
+                "utmos_mos": r.dim_scores["naturalness"],
+                "nisqa_tts_mos": r.dim_scores["naturalness"],
+                "prosody_f0_corr": 0.42 if not is_src else 1.0,
+                "emotion_label": "中性/neutral",
+                "emotion_src_sim": 0.94,
+            }
+            r.dsp = {
+                "duration_sec": 6.4,
+                "active_rms_dbfs": -21.2,
+                "noise_floor_dbfs": -58.5,
+                "rolloff98_hz": 3620.0 if not is_src else 7480.0,
+                "hf_air_ratio_pct": 0.2 if not is_src else 3.8,
+                "wet_smear_ratio": 0.65 if not is_src else 0.05,
+                "wet_smear_sec": 1.8 if not is_src else 0.1,
+            }
+            return r
+
+        rows_8 = [_make_row("原声基准(原录音)", 4.18, is_src=True)] + [
+            _make_row(f"Model_V{i}_Candidate", round(3.92 - i * 0.14, 3), is_src=False)
+            for i in range(1, 8)
+        ]
+
+        try:
+            for lang in ("zh", "en"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                ct = win.tab_compare
+                ct._on_finished(rows_8, save_history=False)
+                app.processEvents()
+
+                # 1. Compact 28px row density activated for >= 6 rows & vertical splitter auto-grown
+                self.assertEqual(ct.tbl_rank.rowCount(), 8)
+                self.assertEqual(ct.tbl_rank.verticalHeader().defaultSectionSize(), 28)
+                self.assertTrue(ct.btn_copy_card.isEnabled())
+                normal_tbl_h = ct.tbl_rank.height()
+                self.assertGreaterEqual(normal_tbl_h, 190)
+                self.assertTrue(ct.ov_bottom_wrap.isVisible())
+
+                # 2. Radar caps clutter to Source + Top 4 VC initially, then overlays selected #6 row dynamically
+                self.assertEqual(len(ct.radar._last_plotted_names), 5)
+                self.assertTrue(bool(ct.radar._last_truncated_note))
+                ct.tbl_rank.selectRow(6)  # #6 VC sample (index 6 since row 0 is Source)
+                app.processEvents()
+                self.assertEqual(len(ct.radar._last_plotted_names), 6)
+                self.assertIn("Model_V6_Candidate", ct.radar._last_plotted_names)
+
+                # 3. 1-click Full Rank expansion hides bottom wrap and gives tbl_rank >= 360px at 720p
+                ct.toggle_expand_rank(True)
+                app.processEvents()
+                self.assertFalse(ct.ov_bottom_wrap.isVisible())
+                self.assertTrue(ct.btn_expand_rank.isChecked())
+                self.assertGreaterEqual(ct.tbl_rank.height(), 360)
+
+                # Restoring split brings back radar + insights cleanly
+                ct.toggle_expand_rank(False)
+                app.processEvents()
+                self.assertTrue(ct.ov_bottom_wrap.isVisible())
+                self.assertFalse(ct.btn_expand_rank.isChecked())
+                self.assertGreaterEqual(ct.ov_bottom_wrap.height(), 200)
+
+                # 4. Full-length HD Battle Card renders ALL 8 rows unclipped & hands CF_DIB + PNG to clipboard
+                cb = QApplication.clipboard()
+                captured_mime = {}
+                if cb is not None:
+                    orig_set_mime = cb.setMimeData
+
+                    def _spy_mime(md):
+                        captured_mime["has_img"] = md.hasImage()
+                        captured_mime["png"] = bytes(md.data("image/png"))
+                        orig_set_mime(md)
+
+                    with mock.patch.object(cb, "setMimeData", side_effect=_spy_mime):
+                        pix, _ = ct.copy_comparison_card(save_file=False)
+                else:
+                    pix, _ = ct.copy_comparison_card(save_file=False)
+                self.assertIsNotNone(pix)
+                self.assertFalse(pix.isNull())
+                self.assertEqual(pix.width(), 1160)
+                self.assertGreaterEqual(pix.height(), 720)
+                if cb is not None:
+                    self.assertTrue(captured_mime.get("has_img"))
+                    self.assertTrue(captured_mime.get("png", b"").startswith(b"\x89PNG\r\n\x1a\n"))
+
+                # Card height scales strictly with more rows (8 rows > 3 rows)
+                pix_small = render_comparison_card_pixmap(rows_8[:3], cfg_c, weight_pill_text="Default 30/30/20/20")
+                self.assertGreater(pix.height(), pix_small.height() + 140)
 
                 win.player_bar.stop()
                 win.close()

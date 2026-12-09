@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import yaml
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QBuffer, QIODevice, QMimeData, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -71,6 +71,7 @@ from ..scoring import (
     generate_plain_summary,
     recompute_all,
 )
+from .battle_card import render_comparison_card_pixmap
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
 from .eval_stage import FluidWaveProgressBar, LiveEvalStageWidget
 from .session import DEFAULT_WEIGHTS, WEIGHT_PRESET_MAP
@@ -554,11 +555,25 @@ class CompareTab(QWidget):
         self.right_stack.setCurrentIndex(0)
         right_lay.addWidget(self.right_stack, 1)
 
-        # --- Sub-tab 1: Full-Width Overview Ranking (top) + Radar & R&D Tuning Insights (bottom) ---
+        # --- Sub-tab 1: Resizable Vertical Splitter (Full-Width Ranking top + Radar & Tuning bottom) ---
         tab_ov = QWidget()
         ov_root = QVBoxLayout(tab_ov)
-        ov_root.setContentsMargins(14, 10, 14, 12)
-        ov_root.setSpacing(8)
+        ov_root.setContentsMargins(14, 10, 14, 10)
+        ov_root.setSpacing(6)
+
+        self._rank_expanded = False
+        self._saved_ov_splitter_sizes: Optional[List[int]] = None
+        self._last_radar_highlight: Optional[str] = None
+
+        self.ov_splitter = QSplitter(Qt.Vertical)
+        self.ov_splitter.setObjectName("OvSplitter")
+        self.ov_splitter.setChildrenCollapsible(False)
+        self.ov_splitter.setHandleWidth(7)
+
+        self.ov_top_wrap = QWidget()
+        ov_top_lay = QVBoxLayout(self.ov_top_wrap)
+        ov_top_lay.setContentsMargins(0, 0, 0, 2)
+        ov_top_lay.setSpacing(5)
 
         self.tbl_rank = QTableWidget(0, 9)
         self.tbl_rank.setHorizontalHeaderLabels(tr("cmp.rank_headers").split("|"))
@@ -570,7 +585,7 @@ class CompareTab(QWidget):
         self.tbl_rank.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_rank.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tbl_rank.setIconSize(QSize(14, 14))
-        self.tbl_rank.setMinimumHeight(124)
+        self.tbl_rank.setMinimumHeight(112)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         for col, w in [(0, 64), (2, 58), (3, 78), (4, 74), (5, 72), (6, 74), (7, 72), (8, 120)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
@@ -578,23 +593,49 @@ class CompareTab(QWidget):
         self.tbl_rank.itemSelectionChanged.connect(self._on_rank_row_selected)
         self.tbl_rank.cellDoubleClicked.connect(self._on_rank_row_double_clicked)
 
+        rank_bar = QHBoxLayout()
+        rank_bar.setContentsMargins(0, 0, 0, 0)
+        rank_bar.setSpacing(8)
+
         lbl_rank_hint = QLabel(tr("cmp.rank_table_hint"))
         lbl_rank_hint.setObjectName("SubHint")
-        lbl_rank_hint.setWordWrap(True)
-        lbl_rank_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        lbl_rank_hint.setWordWrap(False)
+        lbl_rank_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        lbl_rank_hint.setMinimumHeight(22)
+        lbl_rank_hint.setToolTip(tr("cmp.rank_table_hint"))
         lbl_rank_hint.setStyleSheet("font-size: 11px; color: #80868B;")
 
-        ov_root.addWidget(self.tbl_rank, 2)
-        ov_root.addWidget(lbl_rank_hint)
+        self.btn_expand_rank = QPushButton(tr("cmp.btn_expand_rank"))
+        self.btn_expand_rank.setObjectName("MiniBtn")
+        self.btn_expand_rank.setCheckable(True)
+        self.btn_expand_rank.setMinimumHeight(24)
+        self.btn_expand_rank.clicked.connect(lambda checked: self.toggle_expand_rank(checked))
 
-        ov_bottom = QHBoxLayout()
+        self.btn_copy_card = QPushButton(tr("cmp.btn_copy_card"))
+        self.btn_copy_card.setObjectName("TonalBtn")
+        self.btn_copy_card.setMinimumHeight(24)
+        self.btn_copy_card.setStyleSheet("padding: 2px 10px; font-size: 11.5px;")
+        self.btn_copy_card.setEnabled(False)
+        self.btn_copy_card.clicked.connect(lambda: self.copy_comparison_card(save_file=True))
+
+        rank_bar.addWidget(lbl_rank_hint, 1)
+        rank_bar.addWidget(self.btn_expand_rank)
+        rank_bar.addWidget(self.btn_copy_card)
+
+        ov_top_lay.addWidget(self.tbl_rank, 1)
+        ov_top_lay.addLayout(rank_bar)
+
+        self.ov_bottom_wrap = QWidget()
+        self.ov_bottom_wrap.setMinimumHeight(210)
+        ov_bottom = QHBoxLayout(self.ov_bottom_wrap)
+        ov_bottom.setContentsMargins(0, 4, 0, 0)
         ov_bottom.setSpacing(12)
 
         radar_card = QFrame()
         radar_card.setObjectName("SubtleCard")
-        radar_card.setMinimumWidth(270)
-        radar_card.setMaximumWidth(355)
-        radar_card.setMinimumHeight(225)
+        radar_card.setMinimumWidth(330)
+        radar_card.setMaximumWidth(425)
+        radar_card.setMinimumHeight(204)
         rc_lay = QVBoxLayout(radar_card)
         rc_lay.setContentsMargins(6, 6, 6, 6)
         self.radar = RadarChartWidget()
@@ -602,7 +643,7 @@ class CompareTab(QWidget):
 
         self.insights_card = QFrame()
         self.insights_card.setObjectName("SubtleCard")
-        self.insights_card.setMinimumHeight(225)
+        self.insights_card.setMinimumHeight(204)
         ic_lay = QVBoxLayout(self.insights_card)
         ic_lay.setContentsMargins(12, 10, 12, 10)
         ic_lay.setSpacing(6)
@@ -635,7 +676,14 @@ class CompareTab(QWidget):
         ic_lay.addWidget(self.txt_insights, 1)
         ov_bottom.addWidget(radar_card, 2)
         ov_bottom.addWidget(self.insights_card, 3)
-        ov_root.addLayout(ov_bottom, 4)
+
+        self.ov_splitter.addWidget(self.ov_top_wrap)
+        self.ov_splitter.addWidget(self.ov_bottom_wrap)
+        self.ov_splitter.setStretchFactor(0, 2)
+        self.ov_splitter.setStretchFactor(1, 3)
+        self.ov_splitter.setSizes([205, 295])
+
+        ov_root.addWidget(self.ov_splitter, 1)
         self.res_tabs.addTab(tab_ov, tr("cmp.sub_overview"))
 
         # --- Sub-tab 2: A/B Matrix & N-Engine Raw Scores (Scrollable on 720p so 18-engine matrix never squishes) ---
@@ -1160,6 +1208,8 @@ class CompareTab(QWidget):
         self.btn_cancel.setEnabled(True)
         self.btn_export.setEnabled(False)
         self.btn_copy_ai.setEnabled(False)
+        if hasattr(self, "btn_copy_card"):
+            self.btn_copy_card.setEnabled(False)
         if hasattr(self, "btn_export_badcases"):
             self.btn_export_badcases.setEnabled(False)
         self._eval_running = True
@@ -1231,6 +1281,8 @@ class CompareTab(QWidget):
         self.btn_cancel.setEnabled(False)
         self.btn_export.setEnabled(True)
         self.btn_copy_ai.setEnabled(True)
+        if hasattr(self, "btn_copy_card"):
+            self.btn_copy_card.setEnabled(bool(results))
         self.btn_back_to_stage.setVisible(False)
         if hasattr(self, "btn_export_badcases"):
             self.btn_export_badcases.setEnabled(True)
@@ -1374,6 +1426,9 @@ class CompareTab(QWidget):
                 self.tbl_rank.setItem(row_idx, c, item)
         self.tbl_rank.blockSignals(False)
         self.vc_list.set_rank_badges(sidebar_rank_map)
+        self._apply_smart_rank_layout(len(display_rows))
+        if hasattr(self, "btn_copy_card"):
+            self.btn_copy_card.setEnabled(bool(display_rows))
 
         self.cmb_insight_target.blockSignals(True)
         self.cmb_insight_target.clear()
@@ -1383,6 +1438,7 @@ class CompareTab(QWidget):
         self.btn_jump_tl.setEnabled(bool(display_rows))
         self._render_insights_for_selected()
 
+        self._last_radar_highlight = None
         self.radar.plot_results(display_rows)
         self.timeline_widget.plot_timelines(display_rows)
         self.spec_widget.set_results(display_rows)
@@ -1725,6 +1781,106 @@ class CompareTab(QWidget):
                 self.cmb_insight_target.setCurrentIndex(c_idx)
         finally:
             self._syncing_selection = False
+        vc_cnt = sum(1 for x in self._rank_display_rows if not x.is_source)
+        if vc_cnt > 4:
+            hl = None if r.is_source else r.name
+            if hl != self._last_radar_highlight:
+                self._last_radar_highlight = hl
+                self.radar.plot_results(self._rank_display_rows, highlight_name=hl)
+
+    def _apply_smart_rank_layout(self, row_count: int) -> None:
+        """Compact row density & auto-grow top ranking pane when comparing many samples."""
+        row_h = 28 if row_count >= 6 else 34
+        self.tbl_rank.verticalHeader().setDefaultSectionSize(row_h)
+        if self._rank_expanded:
+            return
+        avail_h = max(460, self.ov_splitter.height())
+        hdr_h = max(30, self.tbl_rank.horizontalHeader().height())
+        ideal_top = hdr_h + max(2, row_count) * row_h + 44
+        max_top = max(210, min(int(avail_h * 0.56), avail_h - 216))
+        top_h = max(160, min(ideal_top, max_top))
+        bot_h = max(210, avail_h - top_h - self.ov_splitter.handleWidth())
+        self.ov_splitter.setSizes([top_h, bot_h])
+
+    def toggle_expand_rank(self, expanded: Optional[bool] = None) -> None:
+        """Toggle 1-click full-height leaderboard mode (hiding bottom radar/insights cleanly)."""
+        target = (not self._rank_expanded) if expanded is None else bool(expanded)
+        if target == self._rank_expanded:
+            return
+        self._rank_expanded = target
+        self.btn_expand_rank.blockSignals(True)
+        self.btn_expand_rank.setChecked(target)
+        self.btn_expand_rank.blockSignals(False)
+        if target:
+            self._saved_ov_splitter_sizes = list(self.ov_splitter.sizes())
+            self.ov_bottom_wrap.setVisible(False)
+            self.btn_expand_rank.setText(tr("cmp.btn_restore_rank"))
+        else:
+            self.ov_bottom_wrap.setVisible(True)
+            self.btn_expand_rank.setText(tr("cmp.btn_expand_rank"))
+            if self._saved_ov_splitter_sizes and sum(self._saved_ov_splitter_sizes) > 0:
+                self.ov_splitter.setSizes(self._saved_ov_splitter_sizes)
+            else:
+                self._apply_smart_rank_layout(len(self._rank_display_rows))
+
+    def _get_weight_pill_summary(self) -> str:
+        w = self.get_current_weights()
+        n = int(round(w.get("naturalness", 0.3) * 100))
+        a = int(round(w.get("acoustic", 0.3) * 100))
+        i = int(round(w.get("intelligibility", 0.2) * 100))
+        s = int(round(w.get("stability", 0.2) * 100))
+        src_map = {
+            "default": "top.wpill_default",
+            "preset:balanced": "top.wpill_balanced",
+            "preset:gaming": "top.wpill_gaming",
+            "preset:entertainment": "top.wpill_ent",
+            "preset:singing": "top.wpill_singing",
+            "preset:us_eu_gaming": "top.wpill_us_eu",
+            "preset:jp_kr_streaming": "top.wpill_jp_kr",
+            "preset:cn_voice_room": "top.wpill_cn_vr",
+            "preset:sea_voip": "top.wpill_sea",
+            "blind": "top.wpill_blind",
+            "saved": "top.wpill_saved",
+        }
+        lbl = tr(src_map.get(getattr(self, "_weight_source", "default"), "top.wpill_manual"))
+        return f"{lbl} {n}/{a}/{i}/{s}"
+
+    def copy_comparison_card(self, save_file: bool = True):
+        """Render a full-length HD comparison image (ALL rows, zero scrollbar), copy to clipboard & optionally save PNG."""
+        if not self.results:
+            return None, None
+        run_cfg = copy.deepcopy(self.cfg)
+        run_cfg["weights"] = self.get_current_weights()
+        hl_name = self.cmb_insight_target.currentText() if hasattr(self, "cmb_insight_target") else None
+        pix = render_comparison_card_pixmap(
+            self.results,
+            run_cfg,
+            weight_pill_text=self._get_weight_pill_summary(),
+            highlight_name=hl_name or None,
+        )
+        cb = QApplication.clipboard()
+        if cb is not None:
+            mime = QMimeData()
+            mime.setImageData(pix.toImage())
+            buf = QBuffer()
+            buf.open(QIODevice.WriteOnly)
+            pix.save(buf, "PNG")
+            mime.setData("image/png", buf.data())
+            cb.setMimeData(mime)
+        saved_path: Optional[Path] = None
+        if save_file:
+            out_dir = ROOT_DIR / "results"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            saved_path = out_dir / f"comparison_card_{stamp}.png"
+            pix.save(str(saved_path), "PNG")
+        n_rows = len(self._rank_display_rows) or len(self.results)
+        self.lbl_status.setText(
+            tr("cmp.card_copied_status", n=n_rows, path=saved_path.name if saved_path else "clipboard")
+        )
+        self.btn_copy_card.setText(tr("cmp.btn_card_copied"))
+        QTimer.singleShot(2200, lambda: self.btn_copy_card.setText(tr("cmp.btn_copy_card")))
+        return pix, saved_path
 
     def _on_rank_row_double_clicked(self, row: int, _col: int) -> None:
         if 0 <= row < len(self._rank_display_rows):
@@ -1736,9 +1892,11 @@ class CompareTab(QWidget):
             return
         target_res = str(Path(path).resolve()) if path else ""
         self._syncing_selection = True
+        selected_r = None
         try:
             for row_idx, r in enumerate(self._rank_display_rows):
                 if str(Path(r.path).resolve()) == target_res:
+                    selected_r = r
                     self.tbl_rank.blockSignals(True)
                     self.tbl_rank.selectRow(row_idx)
                     self.tbl_rank.blockSignals(False)
@@ -1748,6 +1906,13 @@ class CompareTab(QWidget):
                     break
         finally:
             self._syncing_selection = False
+        if selected_r is not None:
+            vc_cnt = sum(1 for x in self._rank_display_rows if not x.is_source)
+            if vc_cnt > 4:
+                hl = None if selected_r.is_source else selected_r.name
+                if hl != self._last_radar_highlight:
+                    self._last_radar_highlight = hl
+                    self.radar.plot_results(self._rank_display_rows, highlight_name=hl)
 
     def toggle_sidebar(self) -> None:
         self._sidebar_collapsed = not self._sidebar_collapsed

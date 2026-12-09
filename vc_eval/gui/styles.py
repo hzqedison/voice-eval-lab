@@ -752,6 +752,16 @@ QPushButton#BlindPlayActiveBtn:hover {
     background: #1765CC;
 }
 
+QSplitter#OvSplitter::handle:vertical {
+    background-color: #DADCE0;
+    height: 4px;
+    margin: 2px 170px;
+    border-radius: 2px;
+}
+QSplitter#OvSplitter::handle:vertical:hover {
+    background-color: #1A73E8;
+}
+
 /* ===== Popups, Combo Dropdowns & High-Contrast Tooltips ===== */
 QToolTip {
     background-color: #202124;
