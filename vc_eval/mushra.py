@@ -78,8 +78,9 @@ def build_mushra_trial(
     trial_id: str = "T01",
     include_hidden_anchor: bool = True,
     include_hidden_ref: bool = True,
+    include_mid_anchor: bool = False,
 ) -> Dict[str, Any]:
-    """Build a randomized MUSHRA multi-stimulus trial containing candidates + hidden 3.5kHz anchor."""
+    """Build a randomized MUSHRA multi-stimulus trial containing candidates + hidden 3.5kHz (and optional 7kHz) anchor."""
     rng = random.Random(int(seed))
     wdir = Path(work_dir) if work_dir else Path.cwd() / "results" / ".mushra_tmp"
     wdir.mkdir(parents=True, exist_ok=True)
@@ -121,6 +122,18 @@ def build_mushra_trial(
                 "is_anchor": True,
                 "is_reference": False,
             })
+            if include_mid_anchor:
+                anch7 = generate_mushra_low_anchor(wav, sr=24000, cutoff_hz=7000.0)
+                anch7_path = (wdir / f"{trial_id}_hidden_anchor_7000hz.wav").resolve()
+                sf.write(str(anch7_path), anch7, 24000, subtype="PCM_16")
+                stimuli.append({
+                    "id": f"{trial_id}_anch7k",
+                    "path": str(anch7_path),
+                    "true_name": "__ANCHOR_7000HZ__",
+                    "system": "__ANCHOR_7000HZ__",
+                    "is_anchor": True,
+                    "is_reference": False,
+                })
         except Exception:
             pass
 
@@ -171,6 +184,11 @@ def screen_mushra_assessor(
         reasons.append(f"anchor_too_high ({anch_mean:.1f} > {anchor_max:.0f})")
     if ref_mean is not None and ref_mean < float(ref_min):
         reasons.append(f"hidden_ref_too_low ({ref_mean:.1f} < {ref_min:.0f})")
+    # ITU-R BS.1534 per-trial hidden-reference screening: reject if >=4 href trials & >15% scored < 90
+    if len(ref_scores) >= 4:
+        below90_ratio = sum(1 for rv in ref_scores if rv < 90.0) / float(len(ref_scores))
+        if below90_ratio > 0.15:
+            reasons.append(f"itu_href_below_90_pct ({below90_ratio*100:.0f}% > 15%)")
     if len(all_scores) >= 3 and score_std < float(min_std):
         reasons.append(f"flat_ratings_std ({score_std:.1f} < {min_std:.1f})")
 
@@ -291,6 +309,8 @@ def import_real_competitor_pack(pack_path: str | Path) -> Dict[str, Any]:
                 "votes_by_system": conv["votes_by_system"],
                 "leaderboard": conv["leaderboard"],
             }
+        if isinstance(obj, dict) and "calibrate_csv" in obj and Path(str(obj["calibrate_csv"])).is_file():
+            return import_real_competitor_pack(obj["calibrate_csv"])
         if isinstance(obj, dict) and isinstance(obj.get("votes"), list):
             votes = [(str(v[0]), str(v[1]), str(v[2])) for v in obj["votes"] if len(v) >= 3]
             return {

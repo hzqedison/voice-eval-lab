@@ -948,18 +948,19 @@ class BlindCalibrationTab(QWidget):
             scr = screen_mushra_assessor(self.mushra_trials)
             conv = mushra_to_votes_and_mos(self.mushra_trials, tie_margin=5.0)
             votes_tuples = conv["votes"]
+            is_scr_ok = bool(scr.get("accepted"))
             fit = fit_weights_from_votes(
                 list(self.eval_cache.values()),
                 votes_tuples,
                 self.cfg,
                 region=str(self.get_language_fn() or "global"),
-                persist=True,
+                persist=is_scr_ok,
             )
             self.last_fit = fit
-            self.btn_apply.setEnabled(True)
+            self.btn_apply.setEnabled(bool(is_scr_ok and fit.get("promoted")))
             scr_msg = (
                 tr("blind.mushra_screen_pass", acc=1, tot=1, am=scr.get("anchor_mean") or 0.0)
-                if scr.get("accepted")
+                if is_scr_ok
                 else tr("blind.mushra_screen_fail", reasons=", ".join(scr.get("reasons") or []))
             )
             mos_lines = "".join(
@@ -984,8 +985,14 @@ class BlindCalibrationTab(QWidget):
                 ka=fit.get("ktau_after", 0.0),
                 gate=gate_str,
             )
+            diag_warn = ""
+            if fit.get("promotion_blocked_reason"):
+                diag_warn += f"<p style='color:#C5221F;'><b>[HOLD]</b> {fit['promotion_blocked_reason']}</p>"
+            if fit.get("flagged_engines"):
+                f_items = ", ".join(f"{fe['engine']} ({fe['reason']})" for fe in fit["flagged_engines"])
+                diag_warn += f"<p style='color:#B06000;'><b>[Flagged]</b> {f_items}</p>"
             self.txt_cal.setHtml(
-                f"<p><b>{scr_msg}</b></p>"
+                f"<p><b>{scr_msg}</b></p>{diag_warn}"
                 f"<h3 style='color:#202124;'>MUSHRA 0–100 Leaderboard</h3><ul>{mos_lines}</ul>"
                 f"<h3 style='color:#202124;'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
                 f"<h3 style='color:#202124;'>{tr('blind.res_h3')}</h3>"
@@ -1079,8 +1086,15 @@ class BlindCalibrationTab(QWidget):
             ka=fit.get("ktau_after", 0.0),
             gate=gate_str,
         )
+        diag_warn = ""
+        if fit.get("promotion_blocked_reason"):
+            diag_warn += f"<p style='color:#C5221F;'><b>[HOLD]</b> {fit['promotion_blocked_reason']}</p>"
+        if fit.get("flagged_engines"):
+            f_items = ", ".join(f"{fe['engine']} ({fe['reason']})" for fe in fit["flagged_engines"])
+            diag_warn += f"<p style='color:#B06000;'><b>[Flagged]</b> {f_items}</p>"
 
         html = (
+            f"{diag_warn}"
             f"<h3 style='color:#202124;'>{tr('blind.res_h1', n=len(voted))}</h3><ul>{win_lines}</ul>"
             f"{elo_html}"
             f"<h3 style='color:#202124;'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"

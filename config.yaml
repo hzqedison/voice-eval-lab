@@ -54,19 +54,21 @@ sub_weights:
   g1_audiobox: 0.19
   g1_authenticity: 0.06
   g1_aasist3: 0.08
-  g1_distillmos: 0.14
+  g1_distillmos: 0.10
   g1_singmos: 0.42
-  # G2 声学与抗噪组（3 方语言无关交叉印证）
+  # G2 声学与抗噪组（3 方语言无关交叉印证；适度降低与 NISQA v2 同源的 DNSMOS Pro 冗余）
   g2_nisqa: 0.40
   g2_dnsmos: 0.35
   g2_squim: 0.25
-  g2_dnsmos_pro: 0.22
-  # G3 清晰度组（中文 CER / 海外 WER / Qwen3-ASR 多语方言 / 隐层 SpeechBERTScore）
+  g2_dnsmos_pro: 0.12
+  # G3 清晰度组（中文 CER / 海外 WER / Qwen3-ASR 多语方言 平滑指数惩罚系数 / 隐层 SpeechBERTScore）
   g3_asr: 1.0
   g3_whisper: 1.0
   g3_qwen3_asr: 1.0
   g3_speech_bert: 0.35
   cer_penalty_scale: 4.0
+  cer_exp_scale: 3.2
+  wer_penalty_scale: 2.0
   # G4 稳定、去原声/目标匹配、韵律与情感保真
   g4_campp: 0.30
   g4_wavlm_sv: 0.20
@@ -75,17 +77,34 @@ sub_weights:
   g4_prosody: 0.15
   g4_sing_pitch: 0.40
 
+# 歌声/翻唱领域显式子权重（替代硬编码哨兵触发，补充 g1_distillmos 与 g4_redimnet2）
+sub_weights_singing:
+  g1_singmos: 0.42
+  g1_audiobox: 0.28
+  g1_utmos: 0.12
+  g1_scoreq: 0.10
+  g1_nisqa_tts: 0.05
+  g1_authenticity: 0.03
+  g1_distillmos: 0.05
+  g4_sing_pitch: 0.40
+  g4_campp: 0.20
+  g4_wavlm_sv: 0.15
+  g4_redimnet2: 0.20
+  g4_prosody: 0.10
+  g4_emotion: 0.05
+
 # A/B 胜负判定平局容差
 pairwise:
   dimension_tie_margin: 0.05
   total_tie_margin: 0.04
 
-# 去原声漏底硬封顶门控（防“少变声/透传刷高分”）
+# 去原声漏底硬封顶门控（防“少变声/透传刷高分”，双模型协同防同性别 WavLM 单边误杀）
 deid_gate:
   enabled: true
   mode: standard          # standard（跨声线变声） | mild_beautify（同声线微美化，不封顶）
   campp_mild: 0.58        # G1 轻度漏底阈值
   campp_severe: 0.72      # G2 严重漏原声阈值
+  campp_joint_min: 0.48   # 与 WavLM 联合触发 G1 时的 CAM++ 最低底线
   wavlm_mild: 0.78        # WavLM-SV G1 轻度漏底阈值
   wavlm_severe: 0.86      # WavLM-SV G2 严重漏原声阈值
   redimnet2_mild: 0.55    # ReDimNet2-B6 G1 轻度漏底阈值

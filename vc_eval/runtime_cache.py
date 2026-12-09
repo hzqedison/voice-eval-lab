@@ -13,14 +13,17 @@ against OOM:
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import hashlib
 import json
+import os
+import tempfile
 import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, Optional, Tuple
 
 import numpy as np
 import torch
@@ -28,8 +31,9 @@ import torch
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_EVAL_CACHE_DIR = ROOT_DIR / "results" / ".eval_cache"
 DEFAULT_EVAL_CACHE_FILE = DEFAULT_EVAL_CACHE_DIR / "eval_cache_v1.json"
+CACHE_SCHEMA_VERSION = "v2"
 
-# Reference-free plugins depend ONLY on (audio_digest, voip_profile, plugin_key)
+# Reference-free plugins depend ONLY on decoded audio + codec + precision/backend + schema
 REFERENCE_FREE_PLUGINS = frozenset({
     "utmos",
     "nisqa",
@@ -43,7 +47,6 @@ REFERENCE_FREE_PLUGINS = frozenset({
     "distillmos",
     "squim",
     "singmos",
-    "sing_pitch",
 })
 
 
@@ -207,7 +210,7 @@ def get_resident_budget(
 
 
 class _CacheEntry:
-    __slots__ = ("key", "model", "est_mb", "on_gpu", "gpu_device", "hits", "last_used")
+    __slots__ = ("key", "model", "est_mb", "on_gpu", "gpu_device", "hits", "last_used", "in_use")
 
     def __init__(self, key: str, model: Any, est_mb: int, on_gpu: bool, gpu_device: str = "") -> None:
         self.key = key
@@ -217,6 +220,7 @@ class _CacheEntry:
         self.gpu_device = str(gpu_device or "")
         self.hits = 0
         self.last_used = time.monotonic()
+        self.in_use = 0
 
 
 class ModelResidentCache:
@@ -261,7 +265,11 @@ class ModelResidentCache:
                 break
             if len(pool) <= max_count and (cur_mb + reserve_mb) <= max_mb:
                 break
-            oldest = pool[0]
+            # Never evict/move a model currently pinned by an active forward pass
+            evict_candidates = [e for e in pool if int(getattr(e, "in_use", 0)) <= 0]
+            if not evict_candidates:
+                break
+            oldest = evict_candidates[0]
             self._entries.pop(oldest.key, None)
             parked = False
             if on_gpu and ram_offload_mb > 0 and ram_offload_cnt > 0 and oldest.gpu_device:
@@ -280,9 +288,24 @@ class ModelResidentCache:
         if evicted:
             _clear_torch_cache()
 
+    @contextlib.contextmanager
+    def pin(self, cache_key: str) -> Iterator[None]:
+        """Pin a resident model during active inference so concurrent eviction cannot offload or delete it."""
+        with self._lock:
+            ent = self._entries.get(cache_key)
+            if ent is not None:
+                ent.in_use += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                ent = self._entries.get(cache_key)
+                if ent is not None and ent.in_use > 0:
+                    ent.in_use -= 1
+
     def evict_gpu_models(self, keep_in_ram: bool = False) -> int:
         with self._lock:
-            gpu_keys = [k for k, e in self._entries.items() if e.on_gpu]
+            gpu_keys = [k for k, e in self._entries.items() if e.on_gpu and int(getattr(e, "in_use", 0)) <= 0]
             for k in gpu_keys:
                 ent = self._entries.pop(k, None)
                 if ent is not None:
@@ -473,6 +496,13 @@ def get_or_load_model(
     )
 
 
+@contextlib.contextmanager
+def pin_cached_model(cache_key: str) -> Iterator[None]:
+    """Pin a cached model inside `_RESIDENT_CACHE` during forward execution."""
+    with _RESIDENT_CACHE.pin(cache_key):
+        yield
+
+
 def get_cache_mode_from_ctx(ctx: Any) -> str:
     cfg = getattr(ctx, "cfg", None) or {}
     return str(cfg.get("runtime", {}).get("model_cache_mode", "auto")).strip().lower() or "auto"
@@ -521,15 +551,35 @@ def build_eval_cache_key(
     source_digest: Optional[str] = None,
     target_digest: Optional[str] = None,
     is_source: bool = False,
+    precision_mode: str = "fast_fp16",
+    device: str = "",
+    code_version: str = "",
+    audio48k_digest: Optional[str] = None,
+    ui_language: Optional[str] = None,
+    model_fingerprint: Optional[str] = None,
 ) -> str:
     """Build deterministic content-addressed key for an engine result on a sample."""
     pk = str(plugin_key).strip().lower()
     vp = str(voip_profile or "none").strip().lower()
-    if pk in REFERENCE_FREE_PLUGINS:
-        raw = f"v1|{pk}|{audio_digest}|{vp}"
+    pm = str(precision_mode or "fast_fp16").strip().lower()
+    dev = str(device or "").strip().lower()
+    if not code_version:
+        try:
+            from . import __version__ as _pkg_ver
+        except Exception:
+            _pkg_ver = "0"
+        ver_tag = f"{CACHE_SCHEMA_VERSION}|{_pkg_ver}"
     else:
+        ver_tag = f"{CACHE_SCHEMA_VERSION}|{code_version}"
+    mf_tag = f"|mf={model_fingerprint}" if model_fingerprint else ""
+    d48_tag = f"|d48={audio48k_digest}" if audio48k_digest else ""
+    if pk in REFERENCE_FREE_PLUGINS:
+        raw = f"{ver_tag}|{pk}|{audio_digest}|{vp}|pm={pm}|dev={dev}{d48_tag}{mf_tag}"
+    else:
+        ui_tag = f"|ui={ui_language}" if ui_language else ""
         raw = (
-            f"v1|{pk}|{audio_digest}|{vp}|lang={language}|wm={whisper_model}"
+            f"{ver_tag}|{pk}|{audio_digest}|{vp}|pm={pm}|dev={dev}{d48_tag}{mf_tag}{ui_tag}"
+            f"|lang={language}|wm={whisper_model}"
             f"|src={source_digest or ''}|tgt={target_digest or ''}|is_src={int(bool(is_source))}"
             f"|ref={(ref_text or '').strip()}|hw={(hotwords or '').strip()}"
         )
@@ -551,7 +601,7 @@ def _json_safe(obj: Any) -> Any:
 class EvalResultHashCache:
     """Persistent + in-memory LRU cache for per-sample engine stage outputs."""
 
-    def __init__(self, cache_file: Optional[Path] = None, max_entries: int = 800) -> None:
+    def __init__(self, cache_file: Optional[Path] = None, max_entries: int = 4000) -> None:
         self.cache_file = Path(cache_file or DEFAULT_EVAL_CACHE_FILE)
         self.max_entries = max(32, int(max_entries))
         self._lock = threading.RLock()
@@ -597,9 +647,27 @@ class EvalResultHashCache:
         with self._lock:
             self._ensure_loaded()
             self.cache_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.cache_file.with_suffix(".tmp")
-            tmp.write_text(json.dumps(dict(self._data), ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self.cache_file)
+            payload = json.dumps(dict(self._data), ensure_ascii=False)
+            tmp_path: Optional[Path] = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=self.cache_file.parent,
+                    prefix=".eval_cache_",
+                    suffix=".tmp",
+                    delete=False,
+                ) as tf:
+                    tmp_path = Path(tf.name)
+                    tf.write(payload)
+                os.replace(str(tmp_path), str(self.cache_file))
+                tmp_path = None
+            finally:
+                if tmp_path is not None:
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
     def clear(self) -> int:
         with self._lock:

@@ -113,8 +113,17 @@ class FunASRZhPlugin(BaseEnginePlugin):
         cer = result.raw_metrics.get("asr_cer")
         if cer is None:
             return {"asr": None}
-        scale = float(cfg.get("sub_weights", {}).get("cer_penalty_scale", 4.0))
-        return {"asr": round(float(np.clip(5.0 * (1.0 - float(cer) * scale), 1.0, 5.0)), 4)}
+        sw = cfg.get("sub_weights", {})
+        scale = float(sw.get("cer_penalty_scale", 4.0))
+        e = max(0.0, float(cer))
+        # Linear scale in [0, 0.15] preserves standard benchmark anchors (err=0.10 -> 3.00);
+        # smooth exponential tail above 0.15 prevents saturation at 20%+ error rates.
+        if e <= 0.15:
+            val = 5.0 * (1.0 - e * scale)
+        else:
+            s_edge = max(1.0, 5.0 * (1.0 - 0.15 * scale))
+            val = 1.0 + (s_edge - 1.0) * float(np.exp(-4.5 * (e - 0.15)))
+        return {"asr": round(float(np.clip(val, 1.0, 5.0)), 4)}
 
     def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
         cer = result.raw_metrics.get("asr_cer")

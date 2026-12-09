@@ -71,7 +71,15 @@ def _paired_clip_key(r: SampleEvalResult) -> str:
     base = Path(nm).stem if nm else ""
     if (not base or base.lower() == grp.lower()) and r.path:
         base = Path(str(r.path)).stem
-    return base.strip().lower()
+    base_low = base.strip().lower()
+    if not base_low:
+        return ""
+    meta = parse_sample_metadata(r.name, r.path)
+    cond = meta.get("condition", "Other")
+    # Preserve condition prefix when bare filenames (e.g. S1/01.wav vs S2/01.wav) would otherwise collide
+    if cond != "Other" and cond.lower() not in base_low:
+        return f"{cond.lower()}/{base_low}"
+    return base_low
 
 
 def compute_pairwise_significance(
@@ -147,11 +155,30 @@ def compute_pairwise_significance(
                 "ci95_low": round(ci_lo, 4),
                 "ci95_high": round(ci_hi, 4),
                 "wilcoxon_p": round(p_val, 6),
+                "wilcoxon_p_adj": round(p_val, 6),
                 "significant_p05": bool(p_val < 0.05),
+                "significant_p05_adj": bool(p_val < 0.05),
+                "underpowered_n_lt_6": len(common) < 6,
+                "practical_significant": False,
                 "wins_a": wins_a,
                 "ties": ties,
                 "losses_a": losses_a,
             })
+
+    # Holm-Bonferroni family-wise error rate adjustment across all tested system pairs
+    if pairs_out:
+        m_pairs = len(pairs_out)
+        order_idx = sorted(range(m_pairs), key=lambda k: pairs_out[k]["wilcoxon_p"])
+        prev_adj = 0.0
+        for rank_k, p_i in enumerate(order_idx):
+            raw_p = float(pairs_out[p_i]["wilcoxon_p"])
+            adj_p = min(1.0, max(prev_adj, raw_p * float(m_pairs - rank_k)))
+            prev_adj = adj_p
+            pairs_out[p_i]["wilcoxon_p_adj"] = round(adj_p, 6)
+            pairs_out[p_i]["significant_p05_adj"] = bool(adj_p < 0.05)
+            pairs_out[p_i]["practical_significant"] = bool(
+                adj_p < 0.05 and abs(float(pairs_out[p_i]["mean_diff"])) > float(tie_margin)
+            )
 
     return pairs_out
 
@@ -238,7 +265,8 @@ def build_batch_analytics(
     sys_dirs = system_dirs or {}
     summary: List[Dict[str, Any]] = []
     for grp, all_rows in by_sys_all.items():
-        speech_rows = by_sys_speech.get(grp) or all_rows
+        # Never allow S8 noise-only clips to contaminate speech total_score even when speech_count == 0
+        speech_rows = list(by_sys_speech.get(grp) or [])
         s8_rows = s8_by_sys.get(grp) or []
         perf = load_system_capture_perf(sys_dirs[grp]) if grp in sys_dirs else load_system_capture_perf(Path(all_rows[0].path).parent)
         mean_tot = round(float(np.mean([r.total_score for r in speech_rows])), 4) if speech_rows else 0.0
@@ -254,8 +282,9 @@ def build_batch_analytics(
         summary.append({
             "system": grp,
             "count": len(speech_rows),
-            "speech_count": len(by_sys_speech.get(grp) or []),
+            "speech_count": len(speech_rows),
             "s8_count": len(s8_rows),
+            "s8_only": len(speech_rows) == 0 and len(s8_rows) > 0,
             "s8_hallucination_pct": s8_vpct,
             "s8_pass_clean": s8_pass,
             "deid_g1_count": g1_cnt,

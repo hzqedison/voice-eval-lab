@@ -22,6 +22,7 @@ def fit_weights_from_votes(
     region: str = "global",
     persist: bool = False,
     inter_rater_kappa: float | None = None,
+    inter_rater_ac2: float | None = None,
 ) -> dict:
     """Pure-Python callable shared by CLI and PySide6 GUI blind-calibration tab."""
     return evolve_alignment_profile(
@@ -31,6 +32,7 @@ def fit_weights_from_votes(
         region=region,
         persist=persist,
         inter_rater_kappa=inter_rater_kappa,
+        inter_rater_ac2=inter_rater_ac2,
     )
 
 
@@ -43,8 +45,9 @@ def main() -> None:
     parser.add_argument("--config", default="config.yaml", help="原配置文件路径")
     parser.add_argument("--out", default="config_calibrated.yaml", help="校准后配置文件")
     parser.add_argument("--region", default="global", help="地区/市场标签 (global | us_eu | jp_kr | cn | sea)")
-    parser.add_argument("--blind-analysis", default=None, help="可选：blind_analysis.json 路径（读取 Fleiss' Kappa 防止分裂投票误晋升）")
+    parser.add_argument("--blind-analysis", default=None, help="可选：blind_analysis.json 路径（读取 Gwet's AC2 / Fleiss' Kappa 防止分裂投票误晋升）")
     parser.add_argument("--persist-bank", action="store_true", help="将本批投票追加到持久化人耳票仓并记录自进化日志")
+    parser.add_argument("--force", action="store_true", help="即使晋级门禁为 HOLD 也强制写出配置文件")
     args = parser.parse_args()
 
     eval_df = pd.read_csv(args.eval_csv)
@@ -52,6 +55,7 @@ def main() -> None:
         cfg = yaml.safe_load(f)
 
     kappa_val = None
+    ac2_val = None
     if args.blind_analysis:
         import json
         from pathlib import Path
@@ -59,6 +63,8 @@ def main() -> None:
         ba_obj = json.loads(Path(args.blind_analysis).read_text(encoding="utf-8"))
         if ba_obj.get("fleiss_kappa") is not None:
             kappa_val = float(ba_obj["fleiss_kappa"])
+        if ba_obj.get("gwet_ac2") is not None:
+            ac2_val = float(ba_obj["gwet_ac2"])
 
     votes: List[Tuple[str, str, str]] = []
     if args.blind_csv:
@@ -82,6 +88,7 @@ def main() -> None:
         region=args.region,
         persist=bool(args.persist_bank),
         inter_rater_kappa=kappa_val,
+        inter_rater_ac2=ac2_val,
     )
 
     print(f"成功匹配 {out['matched_pairs']} 组双盲样本对 (Region: {out['region']})\n")
@@ -105,11 +112,15 @@ def main() -> None:
         print(f"  [拦截原因] {out['promotion_blocked_reason']}")
     for k in out["new_weights"]:
         print(f"  - {k:16s}: {out['old_weights'][k]:.3f} -> {out['new_weights'][k]:.3f}")
-        cfg["weights"][k] = out["new_weights"][k]
+        if out["promoted"] or args.force:
+            cfg["weights"][k] = out["new_weights"][k]
 
-    with open(args.out, "w", encoding="utf-8") as f:
-        yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
-    print(f"\n已写入校准配置: {args.out}")
+    if out["promoted"] or args.force:
+        with open(args.out, "w", encoding="utf-8") as f:
+            yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+        print(f"\n已写入校准配置: {args.out}")
+    else:
+        print(f"\n[HOLD] 未通过交叉验证/一致性晋级门禁，保持原权重不变（未覆盖 {args.out}，加 --force 可强制写出）。")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,25 @@
 
 ---
 
+## [v0.44.0] - 2026-12-10
+
+### Multi-Model Diagnostic Audit Overhaul: Determinism, Acoustic Physics, Psychometric Rigor & VoIP Simulation
+- **P0 Cache Isolation, Thread Safety & Determinism (`vc_eval/runtime_cache.py`, `vc_eval/engine.py`, `vc_eval/net_env.py`, `vc_eval/model_updater.py`, `vc_eval/metrics_utmos.py`, `vc_eval/metrics_nisqa.py`)**:
+  - Removed `"sing_pitch"` from `REFERENCE_FREE_PLUGINS` (fixing source-reference poisoning in singing cache), expanded `build_eval_cache_key()` schema (`v2`) with `precision_mode`, `device`, `code_version`, `audio48k_digest`, and `ui_language`, raised cache capacity (`800 -> 4000`), fixed Windows temp-file replacement race via `NamedTemporaryFile` + `os.replace`, and added progressive per-stage cache flushing.
+  - Added `ModelResidentCache.pin()` / `pin_cached_model()` active-inference guard to prevent concurrent eviction UAF, fixed `p14_singmos` MPS GPU pool accounting, protected `torch.load` monkey-patching and reference-counted `local_hf_offline_guard` with `RLock`, skipped global offline override during parallel uncached runs, propagated `InterruptedError` without triggering MPS->CPU reruns, wired `invalidate_models_status_cache()`, and localized the CPU-only fallback string in `net_env.py`.
+- **Acoustic Physics, DSP & Scoring Math Calibration (`config.yaml`, `vc_eval/scoring.py`, `vc_eval/voice_diagnostics.py`, `vc_eval/diagnostics_ai.py`, `vc_eval/metrics_speech_bert.py`, `vc_eval/metrics_sing_pitch.py`, `p06_dnsmos.py`, `p04_audiobox.py`, `p08_asr.py`, `p09_whisper.py`)**:
+  - Added explicit `sub_weights_singing` block in `config.yaml` (eliminating fragile `g1_utmos == 0.32` sentinel), balanced `g1_distillmos` / `g2_dnsmos_pro` colinearity, switched FunASR/Whisper scoring to smooth exponential curves (`cer_exp_scale`, `wer_penalty_scale`) with Arabic orthographic normalization, and added utterance-level CMVN to `SpeechBERTScore` to remove speaker-timbre bias.
+  - Upgraded `deid_gate` to collaborative CAM++ + WavLM-SV confirmation (preserving single-metric ReDimNet2/WavLM fallbacks and adding `target_source_margin`), fixed `pitch_break_pen` (`pg_cnt >= 3`), exempted 650Hz speech YIN breaks in singing mode, prevented UTMOS tail double-counting on G1, and made `bak_pen` / `boom_pen` source-relative.
+  - Refactored `vocoder_buzz_index` (`220-4500 Hz` bandpass + pre-notch F0 denominator + `chunk_pumping_index` `8-35 Hz`), soprano harmonic attenuation in `metallic_harshness_index`, F0-adaptive LPC formants (`order=12/18`) with log-`F3` + symmetric F2M guard + sub-harmonic `male_chest_leak`, dynamic `-56 dBFS` whisper thresholds, clinical `cpps_db`, Boersma parabolic `MidHNR`, sibilant-safe `wet_smear`, S8 breathy babble + stationary fan-hum exemption, `nacf`-gated singing frames + optional semitone transposition.
+- **Psychometrics, MUSHRA Compliance & Alignment Gate (`vc_eval/human_aligner.py`, `vc_eval/blind_web.py`, `vc_eval/mushra.py`, `calibrate.py`, `vc_eval/gui/tab_blind.py`)**:
+  - Upgraded Bradley-Terry Elo to Davidson tie-parameter BT with connected-component zero-centering & cluster bootstrap, switched `fit_weights_from_votes` CV to pair/utterance GroupKFold with OOF SRCC promotion gating & canonical `(min, max, rater_id)` vote bank deduplication, and balanced G1–G4 active pair acquisition by Fisher norm.
+  - Added ordinal **Gwet's `AC2`** (eliminating Fleiss' Kappa prevalence paradox) and **Krippendorff's `alpha`** to `analyze_blind_responses()`, enforced ITU-R BS.1534 per-trial `< 90` screening & optional `7.0 kHz` mid-anchor in `mushra.py`, enforced H5 MUSHRA listen-before-submit & skipped secret JSON files, blocked spam/HOLD promotion persistence in `tab_blind.py` and `calibrate.py`.
+- **Batch Rigor, Capture/VoIP Realism & UI Preset Alignment (`vc_eval/batch_analytics.py`, `vc_eval/history.py`, `vc_eval/capture.py`, `vc_eval/voip_sim.py`, `vc_eval/gui/tab_compare.py`)**:
+  - Added condition prefixes to `_paired_clip_key`, Holm-Bonferroni corrected Wilcoxon (`wilcoxon_p_adj`, `practical_significant`, `underpowered_n_lt_6`), strict `s8_only` isolation, and `ValueError` on misspelled CI `--target-system`.
+  - Added `wire_baseline_ms` & xrun counters + barrier-gated multi-mic sync in `capture.py`, Gilbert-Elliott burst packet-loss profiles (`discord_32k_loss5`, `game_voip_24k_loss10`) & active-speech Opus delay alignment in `voip_sim.py`, and fixed `tab_compare.py` regional preset keys (`jp_kr_vtuber`, `cn_voiceroom`, `sea_mobile_voip`).
+
+---
+
 ## [v0.43.0] - 2026-12-10
 
 ### Next-Gen 2026 Engine Trio (18 → 21 Engines): ReDimNet2-B6, Qwen3-ASR 0.6B & Spectra-AASIST3

@@ -9,7 +9,7 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.43.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.44.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#4-21-built-in-open-source-evaluation-engines)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
@@ -47,8 +47,8 @@
   - Live **AI Aurora Acoustic-Wave Eval Stage** renders 30fps multi-layer sine waves, a real-time 18-engine pipeline wall (`⚡ 0.0s` cached / `✓` done / `◉` parallel running), smart ETA, and human-friendly explanations of what each engine is inspecting right now.
 - **DAW-Grade Diagnostics, 4-Step Beginner Wizard & Real Opus VoIP Simulation**:
   - 4-track `sharex` coaxial timeline (UTMOSv2 / 0.5s Clarity / Speaker Stability / **1:1 Waveform Scrub Bar**) with **10ms energy cross-correlation onset sync**, in-chart red-`×` hover diagnosis cards, `[` / `]` anomaly jumps, A-B looping, and `1–9` / `Tab` in-place switching;
-  - **4-Step Beginner Wizard** supporting **simultaneous multi-mic capture** (speak once to capture dry mic + multiple live voice changers perfectly aligned!), **14 global speech profiles + S1–S8 stress scripts (including `S8_noise_only` anti-hallucination testing)**, and **real PyAV `libopus` VoIP link simulation** (Discord 32k/64k, Game VoIP 24k, Live 48k);
-  - **Paired Wilcoxon signed-rank tests + 95% Bootstrap CI**, **conversion difficulty buckets (`M2F/F2M/M2M/F2F`)**, **Fleiss' Kappa blind inter-rater agreement**, per-sample cross-version trends, **Badcase Auto-Miner**, standalone **HTML Battle Reports**, and automated **CI Release Regression Gates**.
+  - **4-Step Beginner Wizard** supporting **simultaneous multi-mic capture** (speak once to capture dry mic + multiple live voice changers perfectly aligned!), **14 global speech profiles + S1–S8 stress scripts (including `S8_noise_only` anti-hallucination testing)**, and **real PyAV `libopus` VoIP link simulation** (Discord 32k/64k, Game VoIP 24k, Live 48k + **5%/10% burst packet loss PLC**);
+  - **Holm-Bonferroni paired Wilcoxon signed-rank tests + 95% Bootstrap CI**, **conversion difficulty buckets (`M2F/F2M/M2M/F2F`)**, **ordinal Gwet's AC2 / Krippendorff's alpha / Fleiss' Kappa inter-rater agreement**, **Group-CV OOF evolution gate**, per-sample cross-version trends, **Badcase Auto-Miner**, standalone **HTML Battle Reports**, and automated **CI Release Regression Gates**.
 
 ---
 

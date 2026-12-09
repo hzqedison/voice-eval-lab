@@ -159,24 +159,27 @@ def compute_effective_weight_breakdown(
 
     sw = dict(cfg.get("sub_weights", {}))
     if is_singing:
-        sing_sw = {
-            "g1_singmos": 0.42,
-            "g1_audiobox": 0.28,
-            "g1_utmos": 0.12,
-            "g1_scoreq": 0.10,
-            "g1_nisqa_tts": 0.05,
-            "g1_authenticity": 0.03,
-            "g4_sing_pitch": 0.40,
-            "g4_campp": 0.20,
-            "g4_wavlm_sv": 0.15,
-            "g4_redimnet2": 0.20,
-            "g4_prosody": 0.10,
-            "g4_emotion": 0.05,
-        }
-        for sk, sv in sing_sw.items():
-            sw.setdefault(sk, sv)
-        if abs(float(sw.get("g1_utmos", 0.32)) - 0.32) < 1e-4:
-            sw.update(sing_sw)
+        sing_sw = dict(cfg.get("sub_weights_singing") or {})
+        if not sing_sw:
+            sing_sw = {
+                "g1_singmos": 0.42,
+                "g1_audiobox": 0.28,
+                "g1_utmos": 0.12,
+                "g1_scoreq": 0.10,
+                "g1_nisqa_tts": 0.05,
+                "g1_authenticity": 0.03,
+                "g1_distillmos": 0.05,
+                "g4_sing_pitch": 0.40,
+                "g4_campp": 0.20,
+                "g4_wavlm_sv": 0.15,
+                "g4_redimnet2": 0.20,
+                "g4_prosody": 0.10,
+                "g4_emotion": 0.05,
+            }
+        else:
+            sing_sw.setdefault("g1_distillmos", 0.05)
+            sing_sw.setdefault("g4_redimnet2", 0.20)
+        sw.update(sing_sw)
 
     raw_w = weights_override if weights_override is not None else cfg.get("weights", {})
     if weights_override is None and is_singing:
@@ -294,25 +297,27 @@ def compute_scores(
     is_singing = content_type == "singing"
     if is_singing:
         # Singing domain emphasizes SingMOS-Pro & Audiobox Aesthetics inside G1, and Singing Pitch inside G4
-        sing_sw = {
-            "g1_singmos": 0.42,
-            "g1_audiobox": 0.28,
-            "g1_utmos": 0.12,
-            "g1_scoreq": 0.10,
-            "g1_nisqa_tts": 0.05,
-            "g1_authenticity": 0.03,
-            "g4_sing_pitch": 0.40,
-            "g4_campp": 0.20,
-            "g4_wavlm_sv": 0.15,
-            "g4_redimnet2": 0.20,
-            "g4_prosody": 0.10,
-            "g4_emotion": 0.05,
-        }
-        for sk, sv in sing_sw.items():
-            sw.setdefault(sk, sv)
-            # Only apply domain shift automatically when sub-weight equals factory speech default
-        if abs(float(sw.get("g1_utmos", 0.32)) - 0.32) < 1e-4:
-            sw.update(sing_sw)
+        sing_sw = dict(cfg.get("sub_weights_singing") or {})
+        if not sing_sw:
+            sing_sw = {
+                "g1_singmos": 0.42,
+                "g1_audiobox": 0.28,
+                "g1_utmos": 0.12,
+                "g1_scoreq": 0.10,
+                "g1_nisqa_tts": 0.05,
+                "g1_authenticity": 0.03,
+                "g1_distillmos": 0.05,
+                "g4_sing_pitch": 0.40,
+                "g4_campp": 0.20,
+                "g4_wavlm_sv": 0.15,
+                "g4_redimnet2": 0.20,
+                "g4_prosody": 0.10,
+                "g4_emotion": 0.05,
+            }
+        else:
+            sing_sw.setdefault("g1_distillmos", 0.05)
+            sing_sw.setdefault("g4_redimnet2", 0.20)
+        sw.update(sing_sw)
 
     w = weights_override if weights_override is not None else cfg.get("weights", {})
     if weights_override is None and is_singing:
@@ -482,13 +487,21 @@ def compute_scores(
         if (wet_pct is not None and float(wet_pct) > wet_thresh)
         else 0.0
     )
-    # Refined boom_pen: avoid falsely penalizing clean, resonant deep male voices (F0 <= 145 Hz, MidHNR >= 0 dB, no >=+18% low buildup)
+    # Refined boom_pen: avoid falsely penalizing clean, resonant deep male voices or source-inherited warmth
+    src_low_ref = (source_ref.dsp or {}).get("band_low_60_300_pct") if (source_ref is not None and not result.is_source) else None
     boom_cond_muddy = mid_hnr is not None and float(mid_hnr) < 0.0
     boom_cond_pitch = f0_med_dsp is not None and float(f0_med_dsp) > 145.0
     boom_cond_delta = low_delta_vs_ref is not None and float(low_delta_vs_ref) >= 18.0
+    source_inherited_warm = (
+        src_low_ref is not None
+        and low_delta_vs_ref is not None
+        and float(low_delta_vs_ref) <= 2.0
+        and (mid_hnr is None or float(mid_hnr) >= 0.0)
+    )
     boom_triggered = (
         low_pct is not None
         and float(low_pct) > 58.0
+        and not source_inherited_warm
         and (boom_cond_muddy or boom_cond_pitch or boom_cond_delta)
     )
     boom_pen = (
@@ -504,11 +517,20 @@ def compute_scores(
         else 0.0
     )
     dns_bak = m.get("dns_bak") if m.get("dns_bak") is not None else m.get("dnsmos_bak")
-    bak_pen = (
-        min(0.35, (4.05 - float(dns_bak)) * 1.1)
-        if (not result.is_source and dns_bak is not None and float(dns_bak) < 4.05)
-        else 0.0
+    src_dns_bak = (
+        (source_ref.raw_metrics or {}).get("dns_bak") or (source_ref.raw_metrics or {}).get("dnsmos_bak")
+        if (source_ref is not None and not result.is_source)
+        else None
     )
+    if not result.is_source and dns_bak is not None:
+        dv = float(dns_bak)
+        if src_dns_bak is not None and float(src_dns_bak) > 0.0:
+            deg = float(src_dns_bak) - dv
+            bak_pen = min(0.35, max((deg - 0.25) * 1.1 if deg > 0.25 else 0.0, (3.45 - dv) * 1.1 if dv < 3.45 else 0.0))
+        else:
+            bak_pen = min(0.35, (4.05 - dv) * 1.1) if dv < 4.05 else 0.0
+    else:
+        bak_pen = 0.0
     peak_db = result.dsp.get("peak_db")
     peak_pen = (
         min(0.18, (float(peak_db) - (-0.8)) * 0.25)
@@ -545,19 +567,33 @@ def compute_scores(
             metal_pen += min(0.50, (float(metal_idx) - 48.0) / 52.0 * 0.50)
         if buzz_idx is not None and float(buzz_idx) >= 38.0:
             metal_pen += min(0.60, (float(buzz_idx) - 38.0) / 62.0 * 0.60)
+    # Match diagnostic contract (pg_pct > 2.5 or pg_cnt >= 3); exempt 650Hz-capped speech YIN breaks in singing mode
+    pg_pct_pen = (float(pg_pct) - 2.5) * 0.06 if (pg_pct is not None and float(pg_pct) > 2.5) else 0.0
+    pg_cnt_pen = max(0, int(pg_cnt) - 2) * 0.05 if (pg_cnt is not None and int(pg_cnt) >= 3) else 0.0
     pitch_break_pen = (
-        min(0.40, (float(pg_pct) - 2.5) * 0.06)
-        if (not result.is_source and pg_pct is not None and float(pg_pct) > 2.5)
+        min(0.40, max(pg_pct_pen, pg_cnt_pen))
+        if (not is_singing and not result.is_source and (pg_pct_pen > 0.0 or pg_cnt_pen > 0.0))
         else 0.0
     )
-    formant_pen = 0.22 if (not result.is_source and f_issue in ("pitch_only_shift", "formant_over_shifted", "male_chest_leak")) else 0.0
+    formant_pen = (
+        0.22
+        if (not is_singing and not result.is_source and f_issue in ("pitch_only_shift", "formant_over_shifted", "male_chest_leak"))
+        else 0.0
+    )
     click_pen = (
         min(0.30, max(0, int(clk_cnt) - 2) * 0.05)
         if (not result.is_source and clk_cnt is not None and int(clk_cnt) >= 3)
         else 0.0
     )
 
-    g1_pen_raw = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + 0.50 * local_pen + 0.35 * sing_pen + metal_pen + 0.55 * pitch_break_pen + formant_pen
+    # Prevent double-counting mild local UTMOS tail dips while retaining group-level catastrophic veto (< 1.50)
+    utmos_already_tail = (
+        eng_scores.get("utmos") is not None
+        and u_min is not None
+        and float(u_min) < 1.60
+    )
+    g1_local_eff = (0.50 * local_pen) if (not utmos_already_tail or (u_min is not None and float(u_min) < 1.50)) else 0.0
+    g1_pen_raw = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + g1_local_eff + 0.35 * sing_pen + metal_pen + 0.55 * pitch_break_pen + formant_pen
     g2_pen_raw = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen + 0.45 * metal_pen + click_pen
     g4_pen_raw = sing_pen + 0.70 * pitch_break_pen + 0.80 * formant_pen
 
@@ -623,11 +659,13 @@ def compute_scores(
     result.total_score = raw_total
 
     # 4. De-identification leakage hard-cap gate (prevents minimal-VC / near-passthrough gaming 4.3+ S)
+    # Uses collaborative CAM++ + WavLM-SV confirmation when both exist to prevent same-gender false positives.
     dg = cfg.get("deid_gate", {}) if isinstance(cfg, dict) else {}
     dg_enabled = bool(dg.get("enabled", True))
     dg_mode = str(dg.get("mode", "standard") or "standard").strip().lower()
     campp_mild = float(dg.get("campp_mild", 0.58))
     campp_severe = float(dg.get("campp_severe", 0.72))
+    campp_joint_min = float(dg.get("campp_joint_min", 0.48))
     wavlm_mild = float(dg.get("wavlm_mild", 0.78))
     wavlm_severe = float(dg.get("wavlm_severe", 0.86))
     rdm_mild = float(dg.get("redimnet2_mild", 0.55))
@@ -638,6 +676,19 @@ def compute_scores(
     cam_sim = m.get("src_speaker_sim")
     wlm_sim = m.get("wavlm_src_sim")
     rdm_sim = m.get("redimnet2_src_sim")
+    cam_tgt = m.get("tgt_speaker_sim")
+    wlm_tgt = m.get("wavlm_tgt_sim")
+    rdm_tgt = m.get("redimnet2_tgt_sim")
+    margins: List[float] = []
+    if cam_tgt is not None and cam_sim is not None:
+        margins.append(float(cam_tgt) - float(cam_sim))
+    if wlm_tgt is not None and wlm_sim is not None:
+        margins.append(float(wlm_tgt) - float(wlm_sim))
+    if rdm_tgt is not None and rdm_sim is not None:
+        margins.append(float(rdm_tgt) - float(rdm_sim))
+    if margins:
+        result.dsp["target_source_margin"] = round(float(np.mean(margins)), 4)
+
     gate_status = "G_NA"
     applied_cap: Optional[float] = None
 
@@ -647,16 +698,27 @@ def compute_scores(
         elif cam_sim is None and wlm_sim is None and rdm_sim is None:
             gate_status = "G_NA"
         else:
-            is_severe = (
-                (cam_sim is not None and float(cam_sim) >= campp_severe)
-                or (wlm_sim is not None and float(wlm_sim) >= wavlm_severe)
-                or (rdm_sim is not None and float(rdm_sim) >= rdm_severe)
-            )
-            is_mild = (
-                (cam_sim is not None and float(cam_sim) >= campp_mild)
-                or (wlm_sim is not None and float(wlm_sim) >= wavlm_mild)
-                or (rdm_sim is not None and float(rdm_sim) >= rdm_mild)
-            )
+            if cam_sim is not None and wlm_sim is not None:
+                c_val = float(cam_sim)
+                w_val = float(wlm_sim)
+                cw_severe = (c_val >= campp_severe) or (c_val >= campp_mild and w_val >= wavlm_severe)
+                cw_mild = (c_val >= campp_mild) or (c_val >= campp_joint_min and w_val >= wavlm_mild)
+            elif cam_sim is not None:
+                c_val = float(cam_sim)
+                cw_severe = c_val >= campp_severe
+                cw_mild = c_val >= campp_mild
+            elif wlm_sim is not None:
+                w_val = float(wlm_sim)
+                cw_severe = w_val >= wavlm_severe
+                cw_mild = w_val >= wavlm_mild
+            else:
+                cw_severe = False
+                cw_mild = False
+
+            rdm_sev = rdm_sim is not None and float(rdm_sim) >= rdm_severe
+            rdm_mld = rdm_sim is not None and float(rdm_sim) >= rdm_mild
+            is_severe = cw_severe or rdm_sev
+            is_mild = cw_mild or rdm_mld
             sim_parts: List[str] = []
             if cam_sim is not None:
                 sim_parts.append(f"CAM++={float(cam_sim):.3f}")

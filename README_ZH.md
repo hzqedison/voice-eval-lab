@@ -9,7 +9,7 @@
 
 **简体中文** | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.43.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.44.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#四内置-21-大开源评测引擎全景)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
@@ -48,8 +48,8 @@
 - **DAW 级毫秒排障 + 傻瓜式 4 步多麦同录向导 + 真实 VoIP 链路压测**：
   - 4 轨像素级 `sharex` 同轴排障时间轴（UTMOSv2 / 0.5s 清脆度 / 音色一致性 / **1:1 同轴音频波形进度轨**），支持 **10ms 互相关自动开口对齐**、曲线红 `×` 悬浮原位诊断卡、`[`/`]` 跳卡点、鼠标拖选 A-B 循环、`1–9`/`Tab` 同毫秒盲切对比；
   - 内置 **4 步傻瓜式测试向导**，支持 **真人开口一麦多录（同时录原声 + 多款变声虚拟麦）**、直接拉取海外干声与 **S1–S8 全工况压测语料包（含 `S8_noise_only` 纯噪防鬼畜误触发检测）**；
-  - 内置 **PyAV 真实 `libopus` VoIP 链路仿真**（Discord 32k/64k、游戏语音 24k、TikTok 直播 48k），还原真实上线后玩家听到的音质；
-  - 批量对标内置 **配对 Wilcoxon 显著性检验 + 95% Bootstrap 置信区间 + 转换跨度桶（`M2F/F2M/M2M/F2F`）**，盲测报告内置 **Fleiss' Kappa 评委一致率**；历史记录支持 **按单一样本精准追踪跨版本趋势**、**一键坏例切片导出**、**独立 HTML 战报**与 **CI 发布回归门禁**。
+  - 内置 **PyAV 真实 `libopus` VoIP 链路仿真**（Discord 32k/64k、游戏语音 24k、TikTok 直播 48k 及 **5%/10% 弱网突发丢包模拟**），还原真实上线后玩家听到的音质；
+  - 批量对标内置 **Holm-Bonferroni 校正配对 Wilcoxon 显著性检验 + 95% Bootstrap 置信区间 + 转换跨度桶（`M2F/F2M/M2M/F2F`）**，盲测报告内置 **有序 Gwet's AC2 / Krippendorff's α / Fleiss' Kappa 评委一致率**与 **Group-CV 严谨进化门禁**；历史记录支持 **按单一样本精准追踪跨版本趋势**、**一键坏例切片导出**、**独立 HTML 战报**与 **CI 发布回归门禁**。
 
 ---
 

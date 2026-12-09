@@ -722,11 +722,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.43.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.43.0")
+        # 1. Version 0.44.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.44.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.43.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.43.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.44.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.44.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -5369,6 +5369,249 @@ class TestVCEvalCore(unittest.TestCase):
                     loc = localize_diagnostic(d_msg)
                     if lang == "en":
                         self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in loc), f"CJK leak in EN diag: {loc}")
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0440_diagnostic_audit_fixes_and_scientific_upgrades(self) -> None:
+        """Verify Option B P0/P1 fixes across cache safety, DSP physics, collaborative De-ID, Gwet AC2, Group-CV, MUSHRA & VoIP."""
+        import copy
+        import re
+        from unittest import mock
+        from vc_eval.batch_analytics import _paired_clip_key, build_batch_analytics, compute_pairwise_significance
+        from vc_eval.blind_web import analyze_blind_responses, analyze_mushra_web_results, export_blind_web_bundle, export_mushra_web_pack
+        from vc_eval.diagnostics_ai import compute_spectral_profile, compute_vocal_clarity_profile
+        from vc_eval.engines.p08_asr import FunASRZhPlugin
+        from vc_eval.engines.p09_whisper import WhisperMultilingualPlugin
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.history import evaluate_regression_gate
+        from vc_eval.human_aligner import append_votes_to_bank, evolve_alignment_profile, fit_bradley_terry_elo, suggest_active_blind_pairs
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.metrics_sing_pitch import compute_singing_pitch_metrics
+        from vc_eval.metrics_whisper import compute_wer_or_cer_diff
+        from vc_eval.mushra import build_mushra_trial, screen_mushra_assessor
+        from vc_eval.net_env import get_hardware_summary
+        from vc_eval.runtime_cache import ModelResidentCache, REFERENCE_FREE_PLUGINS, build_eval_cache_key
+        from vc_eval.scoring import SampleEvalResult, compute_scores
+        from vc_eval.voice_diagnostics import (
+            compute_metallic_vocoder_profile,
+            compute_noise_hallucination_metrics,
+            compute_pitch_and_formant_profile,
+        )
+        from vc_eval.voip_sim import VOIP_PROFILES, simulate_voip_chain
+
+        # 1. Runtime cache safety: sing_pitch is source-dependent, precision/48k/UI isolated, pin() blocks eviction
+        self.assertNotIn("sing_pitch", REFERENCE_FREE_PLUGINS)
+        k_sp1 = build_eval_cache_key("sing_pitch", "d_vc", source_digest="src_1", is_source=False)
+        k_sp2 = build_eval_cache_key("sing_pitch", "d_vc", source_digest="src_2", is_source=False)
+        self.assertNotEqual(k_sp1, k_sp2)
+        self.assertNotEqual(
+            build_eval_cache_key("utmos", "d_vc", precision_mode="fast_fp16"),
+            build_eval_cache_key("utmos", "d_vc", precision_mode="strict_fp32"),
+        )
+        self.assertNotEqual(
+            build_eval_cache_key("nisqa", "d_vc", audio48k_digest="h48_a"),
+            build_eval_cache_key("nisqa", "d_vc", audio48k_digest="h48_b"),
+        )
+        self.assertNotEqual(
+            build_eval_cache_key("asr", "d_vc", ui_language="zh"),
+            build_eval_cache_key("asr", "d_vc", ui_language="en"),
+        )
+
+        rc = ModelResidentCache()
+        rc.get_or_load("cpu_pinned", lambda: {"id": 1}, est_mb=400, on_gpu=False, mode="auto")
+        with rc.pin("cpu_pinned"):
+            # Requesting a second oversized CPU entry must NOT evict pinned model
+            rc._evict_pool_until(on_gpu=False, max_mb=450, max_count=1, reserve_mb=400)
+            self.assertIn("cpu_pinned", rc.stats()["keys"])
+        rc.clear()
+
+        # 2. DSP & Scoring physics: 95Hz clean male voice no buzz, 195Hz female voice no chest leak, whisper measurable, smooth ASR curve, collaborative De-ID
+        sr = 16000
+        t = np.linspace(0.0, 2.0, sr * 2, endpoint=False, dtype=np.float32)
+        male_95 = sum((0.20 / h) * np.sin(2.0 * np.pi * (95.0 * h) * t) for h in range(1, 14)).astype(np.float32)
+        m_buzz, _ = compute_metallic_vocoder_profile(male_95, sr=sr)
+        self.assertLess(m_buzz["vocoder_buzz_index"], 38.0)
+
+        fem_195 = sum((0.18 / h) * np.sin(2.0 * np.pi * (195.0 * h) * t) for h in range(1, 12)).astype(np.float32)
+        pf_fem, _ = compute_pitch_and_formant_profile(fem_195, sr=sr)
+        self.assertNotEqual(pf_fem["formant_issue"], "male_chest_leak")
+
+        whisper_sig = fem_195 * 0.012  # ~ -41 dBFS quiet speech
+        cl_w, _ = compute_vocal_clarity_profile(whisper_sig)
+        self.assertIn("cpps_db", cl_w)
+        self.assertGreater(cl_w["cpps_db"], 0.0)
+
+        # Robust f0_dynamic_std_st ignores single-frame YIN octave glitch
+        sp_clean = compute_spectral_profile(fem_195)
+        self.assertLess(sp_clean["f0_dynamic_std_st"], 1.0)
+
+        # Smooth exponential ASR curve retains discrimination beyond 20% error rate (both FunASR & Whisper WER/CER)
+        p_asr = FunASRZhPlugin()
+        r_e25 = _make_sample("ASR_25", 4.0, 0.25)
+        r_e60 = _make_sample("ASR_60", 4.0, 0.60)
+        sc_e25 = p_asr.normalize_scores(r_e25, self.cfg)["asr"]
+        sc_e60 = p_asr.normalize_scores(r_e60, self.cfg)["asr"]
+        self.assertGreater(sc_e25, sc_e60 + 0.35)
+        self.assertGreater(sc_e25, 1.3)
+        p_wh = WhisperMultilingualPlugin()
+        r_w25 = _make_sample("WH_25", 4.0, 0.0)
+        r_w25.raw_metrics["whisper_err"] = 0.25
+        r_w25.raw_metrics["whisper_metric_kind"] = "WER"
+        self.assertGreater(p_wh.normalize_scores(r_w25, self.cfg)["whisper"], 3.0)
+
+        # Arabic orthographic normalization
+        wer_ar, _, kind_ar = compute_wer_or_cer_diff("إلى المدرسة", "الى المدرسه", language="ar")
+        self.assertEqual(kind_ar, "WER")
+        self.assertEqual(wer_ar, 0.0)
+
+        # Collaborative De-ID gate: clean CAM++ (0.35) + borderline same-gender WavLM (0.81) does NOT false-cap
+        r_same_gen = _make_sample("SameGenderClean", 4.4, 0.0, is_source=False)
+        r_same_gen.raw_metrics["src_speaker_sim"] = 0.35
+        r_same_gen.raw_metrics["wavlm_src_sim"] = 0.81
+        r_same_gen.raw_metrics["tgt_speaker_sim"] = 0.78
+        compute_scores(r_same_gen, self.cfg)
+        self.assertEqual(r_same_gen.dsp["deid_gate_status"], "G0_PASS")
+        self.assertAlmostEqual(r_same_gen.dsp["target_source_margin"], 0.43, places=3)
+
+        # pitch_break_pen triggers when pg_cnt >= 3 even if pg_pct < 2.5
+        r_pg = _make_sample("PitchCrackLong", 4.0, 0.0, is_source=False)
+        r_pg.dsp["pitch_glitch_count"] = 5
+        r_pg.dsp["pitch_glitch_pct"] = 1.2
+        compute_scores(r_pg, self.cfg)
+        self.assertGreater(r_pg.dsp["penalty_breakdown"]["pitch_break_pen"], 0.0)
+
+        # Non-octave +4 semitone singing transpose mode
+        f_base = 220.0 * np.exp(0.01 * np.sin(2.0 * np.pi * 5.0 * t))
+        s_src = (0.25 * np.sin(2.0 * np.pi * np.cumsum(f_base) / sr)).astype(np.float32)
+        s_up4 = (0.25 * np.sin(2.0 * np.pi * np.cumsum(f_base * (2.0 ** (4.0 / 12.0))) / sr)).astype(np.float32)
+        sp_semi = compute_singing_pitch_metrics(s_up4, src_wav_16k=s_src, allow_semitone_transpose=True)
+        self.assertGreater(sp_semi["sing_rpa_50c"], 90.0)
+
+        # Stationary fan hum exemption in S8
+        fan_only = (0.04 * np.sin(2.0 * np.pi * 120.0 * t) + 0.02 * np.sin(2.0 * np.pi * 240.0 * t)).astype(np.float32)
+        fan_m = compute_noise_hallucination_metrics(fan_only, sr=sr)
+        self.assertEqual(fan_m["hallucination_voiced_pct"], 0.0)
+
+        # 3. Psychometrics: Davidson BT + disconnected graph handling + Gwet AC2 solves prevalence paradox + GroupCV + MUSHRA
+        bt_conn = fit_bradley_terry_elo([("A", "B", "A"), ("B", "C", "TIE"), ("C", "A", "B")], n_bootstrap=30)
+        self.assertTrue(bt_conn["is_connected"])
+        bt_disc = fit_bradley_terry_elo([("u1_A", "u1_B", "A"), ("u2_A", "u2_B", "A")], n_bootstrap=20)
+        self.assertFalse(bt_disc["is_connected"])
+        self.assertEqual(bt_disc["connected_components"], 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            da, db = td / "SysA", td / "SysB"
+            da.mkdir()
+            db.mkdir()
+            for i in range(4):
+                sf.write(da / f"utt_{i}.wav", male_95[:16000], 16000, subtype="PCM_16")
+                sf.write(db / f"utt_{i}.wav", male_95[:16000] * 0.7, 16000, subtype="PCM_16")
+            bpack = export_blind_web_bundle([("SysA", da), ("SysB", db)], td / "prevalence_web", max_pairs=4)
+            kdoc = json.loads(Path(bpack["answer_key_json"]).read_text(encoding="utf-8"))
+            rt_tids = [tr_x["trial_id"] for tr_x in kdoc["trials"] if not tr_x["is_anchor"]]
+            anc_t = next(tr_x["trial_id"] for tr_x in kdoc["trials"] if tr_x["is_anchor"])
+            rdir = td / "resp_prev"
+            rdir.mkdir()
+            # Unanimous overwhelming winner ("L" on all real trials) triggers Fleiss paradox (p_e~1 -> kappa=0), but Gwet AC2 == 1.0!
+            for ri in range(4):
+                ans = [{"trial_id": anc_t, "swapped": False, "vote": "L"}] + [
+                    {"trial_id": tid_x, "swapped": False, "vote": "L"} for tid_x in rt_tids
+                ]
+                (rdir / f"r{ri}.json").write_text(json.dumps({"participant_id": f"p{ri}", "ui_language": "en", "answers": ans}), encoding="utf-8")
+            aprev = analyze_blind_responses(bpack["answer_key_json"], rdir, out_dir=td / "out_prev")
+            self.assertEqual(aprev["gwet_ac2"], 1.0)
+            self.assertEqual(aprev["agreement_level"], "substantial")
+
+            # MUSHRA 7.0 kHz optional mid-anchor + ITU per-trial <90 screening + secret JSON skipping
+            tr7 = build_mushra_trial(
+                [(str(da / "utt_0.wav"), "SysA"), (str(db / "utt_0.wav"), "SysB")],
+                source_path=str(da / "utt_0.wav"),
+                work_dir=td / "mw",
+                include_mid_anchor=True,
+            )
+            self.assertEqual(len(tr7["stimuli"]), 5)
+            href_id = next(s["id"] for s in tr7["stimuli"] if s["is_reference"])
+            anch_id = next(s["id"] for s in tr7["stimuli"] if s["system"] == "__ANCHOR_3500HZ__")
+            cand_ids = [s["id"] for s in tr7["stimuli"] if not s["is_anchor"] and not s["is_reference"]]
+            # 4 trials where 2 out of 4 href < 90 (50% > 15%) despite mean=88 > 80 -> ITU per-trial rule rejects!
+            bad_itu = []
+            for ti in range(4):
+                sc_m = {href_id: 84.0 if ti < 2 else 92.0, anch_id: 25.0, cand_ids[0]: 75.0, cand_ids[1]: 55.0}
+                bad_itu.append({"stimuli": tr7["stimuli"], "scores": sc_m})
+            scr_itu = screen_mushra_assessor(bad_itu)
+            self.assertFalse(scr_itu["accepted"])
+            self.assertTrue(any("itu_href_below_90" in rsn for rsn in scr_itu["reasons"]))
+
+            # Canonical vote bank deduplication preserves A/B regardless of presentation order + rater separation
+            recs_b = [
+                {"name": "Alpha", "path": "a.wav", "dim_naturalness": 4.2, "dim_acoustic": 4.1, "dim_intelligibility": 4.0, "dim_stability": 4.2, "total_score": 4.1},
+                {"name": "Beta", "path": "b.wav", "dim_naturalness": 3.2, "dim_acoustic": 3.3, "dim_intelligibility": 3.4, "dim_stability": 3.1, "total_score": 3.2},
+            ]
+            bp = td / "bank.json"
+            self.assertEqual(append_votes_to_bank(recs_b, [("Alpha", "Beta", "A")], bank_path=bp, rater_id="r1"), 1)
+            self.assertEqual(append_votes_to_bank(recs_b, [("Beta", "Alpha", "B")], bank_path=bp, rater_id="r1"), 0)
+            self.assertEqual(append_votes_to_bank(recs_b, [("Beta", "Alpha", "B")], bank_path=bp, rater_id="r2"), 1)
+            # Active pair fisher_norm & zero-feature trap guard
+            picks_b = suggest_active_blind_pairs(recs_b, top_k=2)
+            self.assertGreater(picks_b[0]["fisher_norm"], 0.5)
+
+        # 4. Batch analytics: clip key collision guard across condition dirs, Holm-Bonferroni, S8-only system, history ValueError
+        s1_r = _make_sample("Sys1/01", 4.1, 0.0)
+        s1_r.group = "Sys1"
+        s1_r.path = "/tmp/Sys1/S1_clean/01.wav"
+        s2_r = _make_sample("Sys1/01", 3.2, 0.0)
+        s2_r.group = "Sys1"
+        s2_r.path = "/tmp/Sys1/S2_noise/01.wav"
+        self.assertNotEqual(_paired_clip_key(s1_r), _paired_clip_key(s2_r))
+
+        s8_only_r = _make_sample("SysOnlyS8/n1", 4.5, 0.0)
+        s8_only_r.group = "SysOnlyS8"
+        s8_only_r.path = "/tmp/SysOnlyS8/S8_noise_only/n1.wav"
+        compute_scores(s8_only_r, self.cfg)
+        an_s8only = build_batch_analytics([s8_only_r])
+        self.assertTrue(an_s8only["system_summary"][0]["s8_only"])
+        self.assertEqual(an_s8only["system_summary"][0]["total_score"], 0.0)
+
+        with self.assertRaises(ValueError):
+            evaluate_regression_gate({"system_summary": [{"system": "OurVC", "total_score": 4.0}]}, {"system_summary": [{"system": "OurVC", "total_score": 4.0}]}, target_system="MisspelledVC")
+
+        # 5. VoIP loss profile + CPU i18n zero CJK + CompareTab regional preset key alignment
+        self.assertIn("discord_32k_loss5", VOIP_PROFILES)
+        sr48 = 48000
+        w48 = (0.25 * np.sin(2.0 * np.pi * 220.0 * np.linspace(0, 1.0, sr48, endpoint=False))).astype(np.float32)
+        _, vm = simulate_voip_chain(w48, sr48, profile="discord_32k_loss5")
+        self.assertEqual(vm["voip_packet_loss_pct"], 5.0)
+
+        prev_ui = get_ui_language()
+        try:
+            set_ui_language("en")
+            env_info = get_hardware_summary()
+            self.assertFalse(re.search(r"[\u4e00-\u9fff]", env_info["accel_label"]), f"CJK leak: {env_info['accel_label']}")
+            # Explicitly test CPU-only branch (net_env.py L645) under English UI
+            with mock.patch(
+                "vc_eval.accelerator.detect_accelerators",
+                return_value={
+                    "cuda_available": False,
+                    "mps_available": False,
+                    "vram_gb": 0.0,
+                    "onnx_accelerator": "cpu",
+                    "onnx_label": "",
+                    "npu_label": "",
+                    "has_npu": False,
+                    "ram_gb": 16.0,
+                },
+            ):
+                cpu_env = get_hardware_summary()
+                self.assertFalse(re.search(r"[\u4e00-\u9fff]", cpu_env["accel_label"]), f"CPU CJK leak: {cpu_env['accel_label']}")
+
+            # Verify CompareTab regional weight pill preset keys match session.py names
+            dummy_tab = CompareTab.__new__(CompareTab)
+            dummy_tab.get_current_weights = lambda: {"naturalness": 0.3, "acoustic": 0.3, "intelligibility": 0.2, "stability": 0.2}
+            for pk in ("preset:jp_kr_vtuber", "preset:cn_voiceroom", "preset:sea_mobile_voip"):
+                dummy_tab._weight_source = pk
+                pill_txt = dummy_tab._get_weight_pill_summary()
+                self.assertNotIn("Custom", pill_txt, f"Preset key fallback to manual for {pk}: {pill_txt}")
         finally:
             set_ui_language(prev_ui)
 

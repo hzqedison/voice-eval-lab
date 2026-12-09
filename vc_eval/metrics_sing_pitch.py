@@ -29,7 +29,31 @@ def _extract_singing_frames(wav_16k: np.ndarray) -> Dict[str, np.ndarray]:
     rms = rms[:n]
     f0 = f0[:n]
 
-    voiced = (rms > max(float(np.percentile(rms, 15)), 0.008)) & (f0 >= 68.0) & (f0 <= 1050.0)
+    # Periodicity confidence (unbiased NACF on 65-1100 Hz lag window) filters unvoiced fricatives/breath
+    nacf = np.ones(n, dtype=np.float64)
+    if len(wav) >= frame_len + hop * 2:
+        padded = np.pad(wav.astype(np.float64), (frame_len // 2, frame_len // 2))
+        lag_min = max(12, int(sr / 1100.0))
+        lag_max = min(frame_len - 32, int(sr / 65.0))
+        for fi in range(n):
+            st_i = fi * hop
+            seg = padded[st_i : st_i + frame_len]
+            if len(seg) < frame_len:
+                continue
+            seg_dc = seg - np.mean(seg)
+            denom0 = float(np.sum(seg_dc ** 2))
+            if denom0 < 1e-10:
+                nacf[fi] = 0.0
+                continue
+            sp = np.fft.rfft(seg_dc, n=2048)
+            acf = np.fft.irfft(np.abs(sp) ** 2, n=2048)[: lag_max + 1]
+            best_lag = int(np.argmax(acf[lag_min : lag_max + 1])) + lag_min
+            e1 = float(np.sum(seg_dc[: frame_len - best_lag] ** 2))
+            e2 = float(np.sum(seg_dc[best_lag:] ** 2))
+            nacf[fi] = float(acf[best_lag] / np.sqrt(max(e1 * e2, 1e-18)))
+
+    act_rms_cut = max(float(np.percentile(rms, 15)), float(np.percentile(rms, 80)) * 0.06, 0.002)
+    voiced = (rms > act_rms_cut) & (f0 >= 68.0) & (f0 <= 1050.0) & (nacf >= 0.38)
     midi = np.zeros(n, dtype=np.float64)
     z_midi = np.zeros(n, dtype=np.float64)
     if np.any(voiced):
@@ -55,6 +79,7 @@ def _safe_pearson(a: np.ndarray, b: np.ndarray) -> float:
 def compute_singing_pitch_metrics(
     vc_wav_16k: np.ndarray,
     src_wav_16k: Optional[np.ndarray] = None,
+    allow_semitone_transpose: bool = False,
 ) -> Dict[str, Any]:
     """Evaluate singing pitch stability, octave-aligned intonation (RMSE & RPA +-50c), and vocal break slices."""
     vc = _extract_singing_frames(vc_wav_16k)
@@ -123,15 +148,26 @@ def compute_singing_pitch_metrics(
                 src_co = src["midi"][idx_src[co]]
                 f0_corr = round(_safe_pearson(vc_co, src_co), 4)
 
-                # Pick exact octave shift k*12 (k in -2..2) minimizing median absolute semitone error
-                best_k = 0
-                best_med = float("inf")
-                for k in (-2, -1, 0, 1, 2):
-                    med = float(np.median(np.abs((vc_co - k * 12.0) - src_co)))
-                    if med < best_med:
-                        best_med = med
-                        best_k = k
-                shift = float(best_k * 12)
+                if allow_semitone_transpose:
+                    diffs_st = vc_co - src_co
+                    best_shift_s = float(round(float(np.median(diffs_st))))
+                    best_med = float("inf")
+                    for cand_s in range(int(best_shift_s) - 2, int(best_shift_s) + 3):
+                        med = float(np.median(np.abs((vc_co - float(cand_s)) - src_co)))
+                        if med < best_med:
+                            best_med = med
+                            best_shift_s = float(cand_s)
+                    shift = best_shift_s
+                else:
+                    # Pick exact octave shift k*12 (k in -2..2) minimizing median absolute semitone error
+                    best_k = 0
+                    best_med = float("inf")
+                    for k in (-2, -1, 0, 1, 2):
+                        med = float(np.median(np.abs((vc_co - k * 12.0) - src_co)))
+                        if med < best_med:
+                            best_med = med
+                            best_k = k
+                    shift = float(best_k * 12)
                 best_shift = shift
 
                 errs = np.abs((vc_co - shift) - src_co)

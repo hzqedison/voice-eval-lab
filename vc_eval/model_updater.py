@@ -31,6 +31,7 @@ from .net_env import (
     get_nisqa_weight_path,
     get_singmos_weight_path,
     inspect_models_status,
+    invalidate_models_status_cache,
     sanitize_dead_local_proxies,
 )
 
@@ -543,6 +544,7 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
             key,
             {"remote_sha": remote_sha, "checked_at": datetime.now(timezone.utc).isoformat()},
         )
+        invalidate_models_status_cache()
         return f"{spec['name']} 已同步至 {remote_sha[:8]}{fallback_note}"
 
     if stype == "modelscope":
@@ -575,6 +577,7 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
                 "checked_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        invalidate_models_status_cache()
         return f"{spec['name']} 已同步至 {latest_tag}"
 
     if stype == "github_file":
@@ -623,6 +626,7 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
                 "checked_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        invalidate_models_status_cache()
         ver_lbl = remote_sha[:8] if remote_sha else f"sha:{fhash}"
         return f"{spec['name']} 已同步至 {ver_lbl}"
 
@@ -634,6 +638,7 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
 
         m = SQUIMMetric(device="cpu")
         del m
+        invalidate_models_status_cache()
         return f"{spec['name']} 已校验就绪（随 torchaudio 版本锁定）"
 
     return f"{spec['name']} 无需更新"
@@ -731,6 +736,7 @@ def import_models_cache_pack(
                 pct = 5 + int((extracted_bytes / max(1, total_bytes)) * 90)
                 progress_cb(pct, f"正在解压 ({idx + 1}/{len(members)})：{extracted_bytes / (1024 * 1024):.1f} MB")
 
+    invalidate_models_status_cache()
     statuses = inspect_models_status()
     ready_cnt = sum(1 for s in statuses if s.get("ready"))
     elapsed = round(time.perf_counter() - t0, 2)
@@ -799,6 +805,7 @@ def download_optional_whisper_turbo(progress_cb: Optional[Callable[[int, str], N
             note = " (via hf-mirror.com)"
         else:
             raise
+    invalidate_models_status_cache()
     if progress_cb:
         progress_cb(100, "openai/whisper-large-v3-turbo ready.")
     return f"openai/whisper-large-v3-turbo ready{note}"

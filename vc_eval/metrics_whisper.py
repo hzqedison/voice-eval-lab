@@ -58,10 +58,17 @@ CJK_LANGS = {"zh", "ja", "ko", "th"}
 
 
 def _norm_words(text: str, language: str = "en") -> List[str]:
-    norm = unicodedata.normalize("NFC", text or "").lower()
-    if (language or "").lower() == "ru":
+    norm = unicodedata.normalize("NFKC", text or "").lower()
+    lang = (language or "").lower()
+    if lang == "ru":
         # Russian orthography treats ё and е identically in casual speech/ASR transcripts
         norm = norm.replace("ё", "е")
+    elif lang == "ar":
+        # Arabic orthographic normalization: alef variants, teh marbuta, alef maksura, and diacritics/tashkeel
+        norm = re.sub(r"[\u064b-\u065f\u0670\u0640]", "", norm)
+        norm = norm.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ة", "ه").replace("ى", "ي")
+    # Normalize typographic apostrophes and hyphens across EN/FR/DE/ES/PT
+    norm = norm.replace("’", "'").replace("‘", "'").replace("-", " ")
     clean = re.sub(r"[^\w\s']", " ", norm)
     return [w for w in clean.split() if w]
 

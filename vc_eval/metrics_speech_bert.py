@@ -67,6 +67,11 @@ class SpeechBERTScoreMetric:
                 feats = hs[self.layer][0].detach().float().cpu().numpy()
             else:
                 feats = out.last_hidden_state[0].detach().float().cpu().numpy()
+        # Utterance-level CMVN strips static speaker/timbre bias from VoxCeleb-tuned WavLM layers
+        if len(feats) >= 2:
+            feats = feats - np.mean(feats, axis=0, keepdims=True)
+            std = np.std(feats, axis=0, keepdims=True)
+            feats = feats / np.maximum(std, 1e-5)
         norms = np.linalg.norm(feats, axis=1, keepdims=True) + 1e-8
         return (feats / norms).astype(np.float32)
 

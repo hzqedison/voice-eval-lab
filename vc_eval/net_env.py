@@ -27,6 +27,9 @@ MODELS_CACHE_DIR = ROOT_DIR / "models_cache"
 _STATUS_CACHE: Optional[Tuple[float, List[Dict[str, Any]]]] = None
 _STATUS_CACHE_TTL_SEC = 15.0
 _STATUS_CACHE_LOCK = threading.Lock()
+_HF_OFFLINE_LOCK = threading.RLock()
+_HF_OFFLINE_DEPTH = 0
+_HF_OFFLINE_SAVED: Optional[Tuple[Dict[str, Optional[str]], Any]] = None
 _BENCHMARK_CACHE_TS: float = 0.0
 _BENCHMARK_CACHE_MODE: str = ""
 _BENCHMARK_TTL_SEC = 600.0
@@ -80,32 +83,43 @@ def get_optimal_inference_profile(device: str = "cpu") -> Dict[str, int]:
 
 @contextlib.contextmanager
 def local_hf_offline_guard(enabled: bool = True) -> Iterator[None]:
-    """Temporarily enable HF/Transformers offline flags so cached models never trigger HTTP HEAD checks."""
+    """Thread-safe reference-counted HF/Transformers offline flags so cached models never trigger HTTP HEAD checks."""
+    global _HF_OFFLINE_DEPTH, _HF_OFFLINE_SAVED
     if not enabled:
         yield
         return
 
     keys = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
-    prev_env = {k: os.environ.get(k) for k in keys}
-    hf_consts = sys.modules.get("huggingface_hub.constants")
-    prev_hf_const = getattr(hf_consts, "HF_HUB_OFFLINE", None) if hf_consts is not None else None
+    with _HF_OFFLINE_LOCK:
+        hf_consts = sys.modules.get("huggingface_hub.constants")
+        if _HF_OFFLINE_DEPTH == 0:
+            prev_env = {k: os.environ.get(k) for k in keys}
+            prev_hf_const = getattr(hf_consts, "HF_HUB_OFFLINE", None) if hf_consts is not None else None
+            _HF_OFFLINE_SAVED = (prev_env, prev_hf_const)
+            os.environ["HF_HUB_OFFLINE"] = "1"
+            os.environ["TRANSFORMERS_OFFLINE"] = "1"
+            if hf_consts is not None and hasattr(hf_consts, "HF_HUB_OFFLINE"):
+                hf_consts.HF_HUB_OFFLINE = True
+        _HF_OFFLINE_DEPTH += 1
     try:
-        os.environ["HF_HUB_OFFLINE"] = "1"
-        os.environ["TRANSFORMERS_OFFLINE"] = "1"
-        if hf_consts is not None and hasattr(hf_consts, "HF_HUB_OFFLINE"):
-            hf_consts.HF_HUB_OFFLINE = True
         yield
     finally:
-        for k, val in prev_env.items():
-            if val is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = val
-        if hf_consts is not None and prev_hf_const is not None:
-            try:
-                hf_consts.HF_HUB_OFFLINE = prev_hf_const
-            except Exception:
-                pass
+        with _HF_OFFLINE_LOCK:
+            _HF_OFFLINE_DEPTH = max(0, _HF_OFFLINE_DEPTH - 1)
+            if _HF_OFFLINE_DEPTH == 0 and _HF_OFFLINE_SAVED is not None:
+                prev_env, prev_hf_const = _HF_OFFLINE_SAVED
+                _HF_OFFLINE_SAVED = None
+                for k, val in prev_env.items():
+                    if val is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = val
+                hf_consts = sys.modules.get("huggingface_hub.constants")
+                if hf_consts is not None and prev_hf_const is not None:
+                    try:
+                        hf_consts.HF_HUB_OFFLINE = prev_hf_const
+                    except Exception:
+                        pass
 
 
 def configure_local_model_cache() -> Path:
@@ -642,7 +656,16 @@ def get_hardware_summary() -> Dict[str, Any]:
         if onnx_lbl and acc.get("onnx_accelerator") != "cpu":
             accel = f"{gpu} + ONNX: {onnx_lbl}"
         else:
-            accel = "CPU 推理（未检测到 CUDA/MPS/NPU 加速）"
+            from .i18n import get_ui_language
+            ui_l = str(get_ui_language() or "en").lower()
+            if ui_l.startswith("zh"):
+                accel = "CPU 推理（未检测到 CUDA/MPS/NPU 加速）"
+            elif ui_l.startswith("ja"):
+                accel = "CPU 推論 (CUDA/MPS/NPU 未検出)"
+            elif ui_l.startswith("ko"):
+                accel = "CPU 추론 (CUDA/MPS/NPU 미감지)"
+            else:
+                accel = "CPU Inference (No CUDA/MPS/NPU detected)"
 
     os_label = f"macOS {platform.mac_ver()[0]}" if sys.platform == "darwin" else f"{platform.system()} {platform.release()}"
     ep_label = os.environ.get("HF_ENDPOINT", "https://huggingface.co (default)")

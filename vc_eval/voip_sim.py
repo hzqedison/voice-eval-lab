@@ -17,12 +17,45 @@ from scipy import signal as sps
 from .audio_io import resample_deterministic
 
 VOIP_PROFILES: Dict[str, Dict[str, Any]] = {
-    "none": {"bitrate": 0, "bandlimit_hz": None, "target_rms_db": None, "application": "audio"},
-    "discord_32k": {"bitrate": 32000, "bandlimit_hz": None, "target_rms_db": None, "application": "voip"},
-    "discord_64k": {"bitrate": 64000, "bandlimit_hz": None, "target_rms_db": None, "application": "audio"},
-    "game_voip_24k": {"bitrate": 24000, "bandlimit_hz": (240.0, 6800.0), "target_rms_db": None, "application": "voip"},
-    "tiktok_live_48k": {"bitrate": 48000, "bandlimit_hz": None, "target_rms_db": -16.0, "application": "audio"},
+    "none": {"bitrate": 0, "bandlimit_hz": None, "target_rms_db": None, "application": "audio", "loss_pct": 0.0},
+    "discord_32k": {"bitrate": 32000, "bandlimit_hz": None, "target_rms_db": None, "application": "voip", "loss_pct": 0.0},
+    "discord_64k": {"bitrate": 64000, "bandlimit_hz": None, "target_rms_db": None, "application": "audio", "loss_pct": 0.0},
+    "game_voip_24k": {"bitrate": 24000, "bandlimit_hz": (240.0, 6800.0), "target_rms_db": None, "application": "voip", "loss_pct": 0.0},
+    "tiktok_live_48k": {"bitrate": 48000, "bandlimit_hz": None, "target_rms_db": -16.0, "application": "audio", "loss_pct": 0.0},
+    "discord_32k_loss5": {"bitrate": 32000, "bandlimit_hz": None, "target_rms_db": None, "application": "voip", "loss_pct": 5.0},
+    "game_voip_24k_loss10": {"bitrate": 24000, "bandlimit_hz": (240.0, 6800.0), "target_rms_db": None, "application": "voip", "loss_pct": 10.0},
 }
+
+
+def _apply_burst_packet_loss_plc(wav_48k: np.ndarray, loss_pct: float, seed: int = 42) -> np.ndarray:
+    """Apply Gilbert-Elliott 20ms frame packet loss + smooth PLC attenuation/decay concealment."""
+    pct = float(loss_pct or 0.0)
+    if pct <= 0.0 or len(wav_48k) < 960:
+        return wav_48k
+    frame_len = 960  # 20ms @ 48kHz
+    n_f = len(wav_48k) // frame_len
+    if n_f < 2:
+        return wav_48k
+    out = np.array(wav_48k, dtype=np.float32, copy=True)
+    p_target = min(0.50, max(0.0, pct / 100.0))
+    # Gilbert-Elliott bursty transition probs: p_gb (enter loss burst), p_bg (exit loss burst, mean burst ~1.6 frames)
+    p_bg = 0.62
+    p_gb = (p_target * p_bg) / max(1e-6, 1.0 - p_target)
+    rng = np.random.default_rng(int(seed))
+    in_bad = False
+    fade = np.linspace(1.0, 0.08, frame_len, dtype=np.float32)
+    for fi in range(n_f):
+        u = float(rng.random())
+        if in_bad:
+            in_bad = u >= p_bg
+        else:
+            in_bad = u < p_gb
+        if in_bad and fi >= 1:
+            st = fi * frame_len
+            ed = st + frame_len
+            prev_blk = out[(fi - 1) * frame_len : st]
+            out[st:ed] = prev_blk * fade * 0.65
+    return out
 
 
 def _apply_bandlimit_and_gain(wav_48k: np.ndarray, profile_cfg: Dict[str, Any]) -> np.ndarray:
@@ -98,16 +131,20 @@ def _opus_roundtrip_48k(wav_48k: np.ndarray, bitrate: int, application: str = "v
         return wav_48k
     dec = np.concatenate(chunks).astype(np.float32)
 
-    # Align bounded Opus pre-skip / codec lookahead delay against reference via fast xcorr on first 3s
+    # Align Opus pre-skip / codec lookahead delay against reference using active-speech window if leading silence exists
     probe_n = min(len(wav_48k), len(dec), 48000 * 3)
     if probe_n >= 2048:
-        ref_seg = wav_48k[:probe_n].astype(np.float64)
-        dec_seg = dec[: min(len(dec), probe_n + 1024)].astype(np.float64)
-        xc = sps.correlate(dec_seg, ref_seg, mode="valid")
-        if len(xc) > 0:
-            lag = int(np.argmax(xc))
-            if 0 <= lag < len(dec):
-                dec = dec[lag:]
+        abs_ref = np.abs(wav_48k)
+        pk_pos = int(np.argmax(abs_ref)) if len(abs_ref) else 0
+        win_st = max(0, min(len(wav_48k) - probe_n, pk_pos - probe_n // 3))
+        ref_seg = wav_48k[win_st : win_st + probe_n].astype(np.float64)
+        dec_seg = dec[win_st : min(len(dec), win_st + probe_n + 1024)].astype(np.float64)
+        if len(dec_seg) >= len(ref_seg) and np.std(ref_seg) > 1e-6:
+            xc = sps.correlate(dec_seg, ref_seg, mode="valid")
+            if len(xc) > 0:
+                lag = int(np.argmax(xc))
+                if 0 <= lag < len(dec):
+                    dec = dec[lag:]
 
     if len(dec) >= n_orig:
         return np.clip(dec[:n_orig], -1.0, 1.0).astype(np.float32)
@@ -118,18 +155,23 @@ def simulate_voip_chain(
     wav: np.ndarray,
     sr: int,
     profile: str = "discord_32k",
+    packet_loss_pct: Optional[float] = None,
+    seed: int = 42,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Apply real-time VoIP codec roundtrip and return `(processed_wav_at_sr, metrics_dict)`."""
+    """Apply real-time VoIP codec roundtrip (+ optional Gilbert-Elliott packet loss) and return `(processed_wav_at_sr, metrics_dict)`."""
     prof = str(profile or "none").strip().lower()
     if prof not in VOIP_PROFILES or prof == "none":
         return np.asarray(wav, dtype=np.float32), {"voip_profile": "none"}
 
     pcfg = VOIP_PROFILES[prof]
+    loss_pct = float(packet_loss_pct if packet_loss_pct is not None else pcfg.get("loss_pct", 0.0))
     orig = np.asarray(wav, dtype=np.float32).reshape(-1)
     wav_48k = orig if int(sr) == 48000 else resample_deterministic(orig, int(sr), 48000)
 
     pre = _apply_bandlimit_and_gain(wav_48k, pcfg)
     post_48k = _opus_roundtrip_48k(pre, bitrate=int(pcfg["bitrate"]), application=str(pcfg["application"]))
+    if loss_pct > 0.0:
+        post_48k = _apply_burst_packet_loss_plc(post_48k, loss_pct=loss_pct, seed=seed)
 
     # Compute HF retention (3-8 kHz) and coding SNR proxy after codec roundtrip
     hf_ret_pct = 100.0
@@ -156,6 +198,7 @@ def simulate_voip_chain(
     return out_wav.astype(np.float32), {
         "voip_profile": prof,
         "voip_bitrate_kbps": int(pcfg["bitrate"]) // 1000,
+        "voip_packet_loss_pct": round(loss_pct, 1),
         "voip_codec": "opus",
         "voip_hf_retention_pct": hf_ret_pct,
         "voip_coding_snr_db": coding_snr_db,

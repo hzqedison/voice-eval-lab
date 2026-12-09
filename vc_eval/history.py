@@ -330,7 +330,11 @@ def _extract_gate_snapshot(doc: Dict[str, Any], target_system: Optional[str] = N
         picked = rows[0]
         if target_system:
             low = target_system.strip().lower()
-            picked = next((r for r in rows if str(r.get("system", "")).strip().lower() == low), rows[0])
+            matched = next((r for r in rows if str(r.get("system", "")).strip().lower() == low), None)
+            if matched is None:
+                avail = [str(r.get("system") or "") for r in rows]
+                raise ValueError(f"Target system '{target_system}' not found in snapshot (available: {avail})")
+            picked = matched
         sys_name = str(picked.get("system") or "")
         conds = {
             c: float(vals[sys_name])
@@ -370,7 +374,11 @@ def _extract_gate_snapshot(doc: Dict[str, Any], target_system: Optional[str] = N
     picked = max(samples, key=lambda x: float(x.get("total_score") or 0.0))
     if target_system:
         low = target_system.strip().lower()
-        picked = next((s for s in samples if low in str(s.get("name", "")).lower()), picked)
+        matched_s = next((s for s in samples if low in str(s.get("name", "")).lower()), None)
+        if matched_s is None:
+            avail_s = [str(s.get("name") or "") for s in samples]
+            raise ValueError(f"Target sample '{target_system}' not found in snapshot (available: {avail_s})")
+        picked = matched_s
     gs = picked.get("group_scores") or {}
     dsp_s = picked.get("dsp_and_spectral") or {}
     g2_flag = 1 if str(dsp_s.get("deid_gate_status") or "") == "G2_SEVERE" else 0

@@ -75,9 +75,10 @@ class DNSMOSPlugin(BaseEnginePlugin):
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics
         if all(m.get(k) is not None for k in ("dns_bak", "dns_ovr", "dns_sig")):
-            val = round(
-                float(np.clip(0.45 * float(m["dns_bak"]) + 0.35 * float(m["dns_ovr"]) + 0.20 * float(m["dns_sig"]), 1.0, 5.0)),
-                4,
-            )
+            # Mild anti-inflation P.835 calibration: keep raw BAK [1,5], gently stretch empirical OVR/SIG ceiling
+            bak_c = float(np.clip(float(m["dns_bak"]), 1.0, 5.0))
+            ovr_c = float(np.clip(1.0 + (float(m["dns_ovr"]) - 1.5) / 3.0 * 4.0, 1.0, 5.0))
+            sig_c = float(np.clip(1.0 + (float(m["dns_sig"]) - 1.5) / 3.05 * 4.0, 1.0, 5.0))
+            val = round(float(np.clip(0.45 * bak_c + 0.35 * ovr_c + 0.20 * sig_c, 1.0, 5.0)), 4)
             return {"dnsmos": val}
         return {"dnsmos": None}

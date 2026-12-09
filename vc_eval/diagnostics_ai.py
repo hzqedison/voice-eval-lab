@@ -70,15 +70,25 @@ def compute_spectral_profile(
         cum = np.cumsum(pf) / (float(np.sum(pf)) + 1e-12)
         bw98_hz = float(freqs[int(min(len(freqs) - 1, np.searchsorted(cum, 0.98)))])
 
-    # Pitch expressiveness vitality (standard deviation in semitones on voiced speech frames)
+    # Pitch expressiveness vitality (robust std in semitones rejecting single-frame YIN octave jump outliers)
     f0_std_st = 0.0
     if len(y_active) >= 2048:
         f0 = librosa.yin(y_active, fmin=60.0, fmax=500.0, sr=sr, frame_length=1024, hop_length=320)
         rms = librosa.feature.rms(y=y_active, frame_length=1024, hop_length=320)[0]
         n = min(len(f0), len(rms))
-        voiced = (rms[:n] > max(float(np.percentile(rms[:n], 25)), 0.01)) & (f0[:n] > 65.0) & (f0[:n] < 480.0)
-        if int(np.sum(voiced)) >= 8:
-            f0_std_st = float(np.std(12.0 * np.log2(f0[:n][voiced] / 100.0)))
+        act_p75 = float(np.percentile(rms[:n], 75)) if n else 0.02
+        thr_rms = max(float(np.percentile(rms[:n], 25)), act_p75 * 0.10, 0.002)
+        voiced = (rms[:n] > thr_rms) & (f0[:n] > 65.0) & (f0[:n] < 480.0)
+        v_idx = np.flatnonzero(voiced)
+        if len(v_idx) >= 8:
+            st_vals = 12.0 * np.log2(f0[v_idx] / 100.0)
+            # Filter isolated octave-jump glitch frames relative to local median
+            med_st = float(np.median(st_vals))
+            clean_st = st_vals[np.abs(st_vals - med_st) <= 9.0]
+            if len(clean_st) >= 6:
+                p5, p95 = float(np.percentile(clean_st, 5)), float(np.percentile(clean_st, 95))
+                trimmed = clean_st[(clean_st >= p5) & (clean_st <= p95)]
+                f0_std_st = float(np.std(trimmed if len(trimmed) >= 4 else clean_st))
 
     return {
         "band_low_60_300_pct": round(low_r * 100.0, 2),
@@ -140,22 +150,59 @@ def compute_vocal_clarity_profile(
     r_full = np.clip(sub_f[np.arange(n_f), pk_rel], 1e-5, 0.9995)
     hnr_full = 10.0 * np.log10(r_full / (1.0 - r_full))
 
-    voiced = (rms_db > -36.0) & (r_full >= 0.45)
+    # Dynamic relative threshold captures S5 whispers/low-gain clips without missing syllables
+    act_p75_db = float(np.percentile(rms_db, 75)) if len(rms_db) else -40.0
+    voiced_thr_db = max(-56.0, min(-26.0, act_p75_db - 22.0))
+    voiced = (rms_db > voiced_thr_db) & (r_full >= 0.45)
 
     hnr_mid = np.full(n_f, np.nan, dtype=np.float64)
     for i in np.flatnonzero(voiced):
         lo = max(min_lag, int(pk_lag[i]) - 3)
         hi = min(max_lag + 1, int(pk_lag[i]) + 4)
-        rm = float(np.clip(np.max(ac_m_norm[i, lo:hi]), 1e-5, 0.9995))
-        hnr_mid[i] = 10.0 * np.log10(rm / (1.0 - rm))
+        seg_m = ac_m_norm[i, lo:hi]
+        idx_rel = int(np.argmax(seg_m))
+        rm = float(seg_m[idx_rel])
+        # Boersma 3-point parabolic sub-sample interpolation prevents 3-5dB drop at high F0
+        if 0 < idx_rel < len(seg_m) - 1:
+            y0, y1, y2 = float(seg_m[idx_rel - 1]), rm, float(seg_m[idx_rel + 1])
+            den = 2.0 * (y0 - 2.0 * y1 + y2)
+            if abs(den) > 1e-12:
+                delta = float(np.clip((y0 - y2) / den, -0.5, 0.5))
+                rm_interp = y1 - 0.25 * (y0 - y2) * delta
+                if rm_interp > rm:
+                    rm = rm_interp
+        rm_c = float(np.clip(rm, 1e-5, 0.9995))
+        hnr_mid[i] = 10.0 * np.log10(rm_c / (1.0 - rm_c))
 
-    # Wet-breath / phlegm-smear detector: unvoiced frames in [-46, -24] dBFS concentrated in 400-3200 Hz
+    # Wet-breath / phlegm-smear detector: unvoiced mud in 400-3200 Hz while guarding clean high-freq sibilants (>3.2kHz)
     freqs = np.fft.rfftfreq(2048, 1.0 / sr)
     mid_band_mask = (freqs >= 400.0) & (freqs <= 3200.0)
+    sibilant_mask = (freqs >= 3200.0) & (freqs <= 7800.0)
     pow_spec = np.abs(spec_f) ** 2
     e_tot = np.sum(pow_spec, axis=1) + 1e-12
     e_mid = np.sum(pow_spec[:, mid_band_mask], axis=1)
-    wet_smear = (~voiced) & (rms_db >= -46.0) & (rms_db <= -24.0) & ((e_mid / e_tot) > 0.55)
+    e_sib = np.sum(pow_spec[:, sibilant_mask], axis=1)
+    wet_lo_db = max(-56.0, voiced_thr_db - 10.0)
+    wet_smear = (~voiced) & (rms_db >= wet_lo_db) & (rms_db <= -24.0) & ((e_mid / e_tot) > 0.55) & ((e_sib / e_tot) < 0.40)
+
+    # Clinical CPPS (Smoothed Cepstral Peak Prominence) on voiced frames (quefrency 2ms..16ms -> 62.5..500Hz)
+    cpps_db = 0.0
+    if int(np.sum(voiced)) >= 3:
+        log_pow = np.log10(np.maximum(pow_spec[voiced, :], 1e-12)) * 10.0
+        ceps = np.abs(np.fft.irfft(log_pow, n=2048, axis=1))[:, : win // 2]
+        # Temporal 5-frame & quefrency 5-bin smoothing
+        q_lo, q_hi = max(4, int(0.002 * sr)), min(ceps.shape[1] - 1, int(0.016 * sr))
+        if q_hi > q_lo + 4:
+            # Normalize per frame against linear regression baseline across quefrencies
+            qs = np.arange(q_lo, q_hi, dtype=np.float64)
+            q_mean = float(np.mean(qs))
+            q_var = float(np.sum((qs - q_mean) ** 2)) + 1e-12
+            sub_c = ceps[:, q_lo:q_hi]
+            c_mean = np.mean(sub_c, axis=1, keepdims=True)
+            slopes = np.sum((qs[None, :] - q_mean) * (sub_c - c_mean), axis=1, keepdims=True) / q_var
+            baseline = c_mean + slopes * (qs[None, :] - q_mean)
+            cpps_vals = np.max(sub_c - baseline, axis=1)
+            cpps_db = round(float(np.median(cpps_vals)), 2)
 
     n_voiced = int(np.sum(voiced))
     vf_full = hnr_full[voiced]
@@ -216,6 +263,7 @@ def compute_vocal_clarity_profile(
         "full_hnr_p20_db": round(full_p20, 2),
         "mid_hnr_db": round(mid_med, 2),
         "mid_hnr_p20_db": round(mid_p20, 2),
+        "cpps_db": float(cpps_db),
         "muddy_voiced_pct": round(muddy_pct, 1),
         "wet_smear_sec": smear_sec,
         "wet_smear_pct": smear_pct,

@@ -77,5 +77,5 @@ class AudioboxPlugin(BaseEnginePlugin):
         m = result.raw_metrics
         if m.get("aes_pq") is not None and m.get("aes_ce") is not None:
             raw_aes = 0.65 * float(m["aes_pq"]) + 0.35 * float(m["aes_ce"])
-            return {"audiobox": round(_scale_to_5(raw_aes, 2.0, 8.5), 4)}
+            return {"audiobox": round(_scale_to_5(raw_aes, 2.2, 8.4), 4)}
         return {"audiobox": None}

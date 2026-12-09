@@ -92,8 +92,20 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
         err = result.raw_metrics.get("whisper_err")
         if err is None:
             return {"whisper": None}
-        scale = float(cfg.get("sub_weights", {}).get("cer_penalty_scale", 4.0))
-        return {"whisper": round(float(np.clip(5.0 * (1.0 - float(err) * scale), 1.0, 5.0)), 4)}
+        kind = str(result.raw_metrics.get("whisper_metric_kind") or "WER").upper()
+        sw = cfg.get("sub_weights", {})
+        e = max(0.0, float(err))
+        if kind == "CER":
+            scale = float(sw.get("cer_penalty_scale", 4.0))
+            if e <= 0.15:
+                val = 5.0 * (1.0 - e * scale)
+            else:
+                s_edge = max(1.0, 5.0 * (1.0 - 0.15 * scale))
+                val = 1.0 + (s_edge - 1.0) * float(np.exp(-4.5 * (e - 0.15)))
+        else:
+            scale = float(sw.get("wer_penalty_scale", 2.0))
+            val = 1.0 + 4.0 * float(np.exp(-max(0.1, scale) * e))
+        return {"whisper": round(float(np.clip(val, 1.0, 5.0)), 4)}
 
     def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
         err = result.raw_metrics.get("whisper_err")

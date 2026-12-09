@@ -762,20 +762,34 @@ def analyze_blind_responses(
             "_votes_by_trial": r_votes_by_trial,
         })
 
-    # Compute Fleiss' Kappa & Majority-Vote Inter-Rater Agreement across shared real trials (n_i >= 2 raters)
+    # Compute ordinal Gwet's AC2 (immune to Fleiss prevalence paradox), Krippendorff's alpha & Fleiss' Kappa
     shared_tids = sorted(tid for tid, vs in trial_votes.items() if len(vs) >= 2)
     fleiss_kappa: Optional[float] = None
+    gwet_ac2: Optional[float] = None
+    krippendorff_alpha: Optional[float] = None
     inter_rater_agreement_pct: Optional[float] = None
     agreement_level = "insufficient_raters"
     majority_choice: Dict[str, str] = {}
 
     if shared_tids:
-        cats = ("A", "B", "TIE")
+        cats = ("A", "TIE", "B")
+        # Ordinal weight matrix w_{k,l} = 1 - (k-l)^2 / 4 (A=0, TIE=1, B=2)
+        ord_idx = {"A": 0, "TIE": 1, "B": 2}
+        ord_w = np.array([
+            [1.0, 0.75, 0.0],
+            [0.75, 1.0, 0.75],
+            [0.0, 0.75, 1.0],
+        ], dtype=np.float64)
         cat_totals = Counter()
         p_is: List[float] = []
+        p_ord_is: List[float] = []
         maj_ratios: List[float] = []
         total_ratings = 0
+        # For Krippendorff's ordinal alpha
+        do_num = 0.0
+        n_pair_total = 0.0
         for tid in shared_tids:
+            # Deduplicate per-participant if caller replayed any trial multiple times
             vs = trial_votes[tid]
             n_i = len(vs)
             c_i = Counter(vs)
@@ -784,24 +798,59 @@ def analyze_blind_responses(
                 cat_totals[c] += c_i[c]
             p_i = sum(c_i[c] * (c_i[c] - 1) for c in cats) / float(n_i * (n_i - 1))
             p_is.append(p_i)
+            # Observed weighted agreement per trial
+            agree_w_sum = 0.0
+            for c1 in cats:
+                for c2 in cats:
+                    if c_i[c1] == 0 or c_i[c2] == 0:
+                        continue
+                    cnt_pair = (c_i[c1] * (c_i[c1] - 1)) if c1 == c2 else (c_i[c1] * c_i[c2])
+                    agree_w_sum += ord_w[ord_idx[c1], ord_idx[c2]] * cnt_pair
+                    if c1 != c2:
+                        do_num += (1.0 - ord_w[ord_idx[c1], ord_idx[c2]]) * cnt_pair
+            n_pair_total += float(n_i * (n_i - 1))
+            p_ord_is.append(agree_w_sum / float(n_i * (n_i - 1)))
             top_cat, top_cnt = sorted(c_i.items(), key=lambda x: (-x[1], x[0]))[0]
             majority_choice[tid] = top_cat
             maj_ratios.append(top_cnt / float(n_i))
 
         p_bar = float(np.mean(p_is))
-        p_e = sum((cat_totals[c] / float(total_ratings)) ** 2 for c in cats)
+        p_ord_bar = float(np.mean(p_ord_is))
+        p_vec = np.array([cat_totals[c] / float(total_ratings) for c in cats], dtype=np.float64)
+        p_e = float(np.sum(p_vec ** 2))
         if 1.0 - p_e < 1e-12:
             kappa_val = 1.0 if p_bar >= 1.0 - 1e-12 else 0.0
         else:
             kappa_val = (p_bar - p_e) / (1.0 - p_e)
         fleiss_kappa = round(float(kappa_val), 4)
+
+        # Gwet's AC2: quadratic ordinal weights with chance agreement e_ac2 = T_w * sum_k p_k (1 - p_k) / (q*(q-1))
+        # Normalized constant T_w = sum(ord_w) / q^2 = (1 + 0.75 + 0 + ...)/9
+        q = 3.0
+        sum_w = float(np.sum(ord_w))
+        p_e_ac2 = (sum_w / (q * (q - 1.0))) * float(np.sum(p_vec * (1.0 - p_vec)))
+        ac2_val = 1.0 if (1.0 - p_e_ac2 < 1e-12) else (p_ord_bar - p_e_ac2) / (1.0 - p_e_ac2)
+        gwet_ac2 = round(float(np.clip(ac2_val, -1.0, 1.0)), 4)
+
+        # Ordinal Krippendorff's alpha
+        de_exp = 0.0
+        for idx1 in range(3):
+            for idx2 in range(3):
+                de_exp += (1.0 - ord_w[idx1, idx2]) * float(cat_totals[cats[idx1]]) * float(cat_totals[cats[idx2]])
+        de_denom = float(total_ratings * max(1, total_ratings - 1))
+        d_o = do_num / max(1.0, n_pair_total)
+        d_e = de_exp / max(1.0, de_denom)
+        alpha_val = 1.0 if d_e < 1e-12 else (1.0 - d_o / d_e)
+        krippendorff_alpha = round(float(np.clip(alpha_val, -1.0, 1.0)), 4)
+
         inter_rater_agreement_pct = round(float(np.mean(maj_ratios)) * 100.0, 2)
 
-        if fleiss_kappa >= 0.61:
+        rel_primary = gwet_ac2
+        if rel_primary >= 0.61:
             agreement_level = "substantial"
-        elif fleiss_kappa >= 0.41:
+        elif rel_primary >= 0.41:
             agreement_level = "moderate"
-        elif fleiss_kappa >= 0.21:
+        elif rel_primary >= 0.21:
             agreement_level = "fair"
         else:
             agreement_level = "poor_split"
@@ -884,6 +933,8 @@ def analyze_blind_responses(
             regional_calib_csvs[rl] = str(rc_path)
 
     kappa_str = f"**{fleiss_kappa:.4f}** (`{agreement_level}`)" if fleiss_kappa is not None else "N/A (< 2 raters)"
+    ac2_str = f"**{gwet_ac2:.4f}**" if gwet_ac2 is not None else "N/A"
+    alpha_str = f"**{krippendorff_alpha:.4f}**" if krippendorff_alpha is not None else "N/A"
     agree_str = f"**{inter_rater_agreement_pct:.1f}%**" if inter_rater_agreement_pct is not None else "N/A"
     report_lines = [
         f"# Double-Blind Human Listening Analysis — {key_obj.get('title', 'Voice Eval Lab')}",
@@ -891,7 +942,7 @@ def analyze_blind_responses(
         f"- Total Respondents: **{len(payloads)}** | Valid Passed Anchor: **{len(valid_participants)}** | Filtered Spam: **{filtered_spam}**",
         f"- Respondent Languages: `{dict(lang_counts)}`",
         f"- Total Real A/B Votes: **{len(calib_votes)}**",
-        f"- Inter-Rater Reliability (Fleiss' Kappa on {len(shared_tids)} shared trials): {kappa_str} | Majority Agreement: {agree_str}",
+        f"- Inter-Rater Reliability ({len(shared_tids)} shared trials): Gwet's AC2 {ac2_str} | Krippendorff's alpha {alpha_str} | Fleiss' Kappa {kappa_str} | Majority Agreement: {agree_str}",
         "",
     ]
     if agreement_level == "poor_split":
@@ -966,6 +1017,8 @@ def analyze_blind_responses(
         "total_real_votes": len(calib_votes),
         "shared_trials_count": len(shared_tids),
         "fleiss_kappa": fleiss_kappa,
+        "gwet_ac2": gwet_ac2,
+        "krippendorff_alpha": krippendorff_alpha,
         "inter_rater_agreement_pct": inter_rater_agreement_pct,
         "agreement_level": agreement_level,
         "per_rater_summaries": per_rater_summaries,
@@ -1106,8 +1159,32 @@ def export_mushra_web_pack(
 const PACK = {data_json};
 let idx = 0;
 const answers = {{}};
+const playedMap = {{}};
+const touchedMap = {{}};
 const player = new Audio();
-function playSrc(src) {{ player.pause(); player.src = src; player.currentTime = 0; player.play(); }}
+function playSrc(src, tid, sid) {{
+  player.pause(); player.src = src; player.currentTime = 0; player.play();
+  if (tid && sid) {{ playedMap[tid] = playedMap[tid] || {{}}; playedMap[tid][sid] = true; }}
+}}
+function markTouched(tid, sid, val) {{
+  answers[tid] = answers[tid] || {{}};
+  answers[tid][sid] = Number(val);
+  touchedMap[tid] = touchedMap[tid] || {{}};
+  touchedMap[tid][sid] = true;
+  document.getElementById('v_' + sid).innerText = val;
+}}
+function trialReady(t) {{
+  const pm = playedMap[t.trial_id] || {{}};
+  const tm = touchedMap[t.trial_id] || {{}};
+  const allPlayed = t.stimuli.every(s => !!pm[s.id]);
+  const anyMoved = t.stimuli.some(s => !!tm[s.id]);
+  return allPlayed && anyMoved;
+}}
+function nextTrial() {{
+  const t = PACK.trials[idx];
+  if (!trialReady(t)) {{ alert('Please audition all stimuli (1-9) and adjust sliders before proceeding.'); return; }}
+  idx++; render();
+}}
 function render() {{
   const t = PACK.trials[idx];
   const sc = answers[t.trial_id] || {{}};
@@ -1121,20 +1198,22 @@ function render() {{
     const val = sc[s.id] !== undefined ? sc[s.id] : 50;
     sc[s.id] = val;
     html += `<div class="stim">
-      <button class="btn-sec" onclick="playSrc('${{s.audio}}')">[${{si+1}}] ${{s.label}}</button>
-      <input type="range" min="0" max="100" value="${{val}}" oninput="answers['${{t.trial_id}}']['${{s.id}}']=Number(this.value);document.getElementById('v_${{s.id}}').innerText=this.value;">
+      <button class="btn-sec" onclick="playSrc('${{s.audio}}','${{t.trial_id}}','${{s.id}}')">[${{si+1}}] ${{s.label}}</button>
+      <input type="range" min="0" max="100" value="${{val}}" oninput="markTouched('${{t.trial_id}}','${{s.id}}',this.value);">
       <strong id="v_${{s.id}}" style="text-align:right;">${{val}}</strong>
     </div>`;
   }});
   html += `<div style="display:flex;justify-content:space-between;margin-top:14px;">
     <button class="btn-sec" onclick="if(idx>0){{idx--;render();}}">Prev</button>
     <div>
-      ${{idx < PACK.trials.length - 1 ? `<button class="btn" onclick="idx++;render();">Next Trial</button>` : `<button class="btn" onclick="exportJson()">Download MUSHRA JSON</button>`}}
+      ${{idx < PACK.trials.length - 1 ? `<button class="btn" onclick="nextTrial();">Next Trial</button>` : `<button class="btn" onclick="exportJson()">Download MUSHRA JSON</button>`}}
     </div>
   </div>`;
   document.getElementById('app').innerHTML = html;
 }}
 function exportJson() {{
+  const t = PACK.trials[idx];
+  if (!trialReady(t)) {{ alert('Please audition all stimuli and rate this trial before exporting.'); return; }}
   const payload = {{
     format: 'mushra_bs1534_result_v1',
     ui_language: navigator.language || '{ui_lang}',
@@ -1149,8 +1228,9 @@ function exportJson() {{
 window.addEventListener('keydown', (e) => {{
   const n = Number(e.key);
   if (n >= 1 && n <= 9) {{
-    const st = PACK.trials[idx].stimuli[n-1];
-    if (st) playSrc(st.audio);
+    const t = PACK.trials[idx];
+    const st = t.stimuli[n-1];
+    if (st) playSrc(st.audio, t.trial_id, st.id);
   }}
 }});
 render();
@@ -1180,13 +1260,18 @@ def analyze_mushra_web_results(
     key_obj = json.loads(key_path.read_text(encoding="utf-8"))
     secret_map = {t["trial_id"]: t for t in key_obj.get("trials", [])}
 
+    _skip_meta = {"mushra_key_secret.json", "mushra_analysis.json", "blind_analysis.json", "answer_key.json"}
     payloads: List[Dict[str, Any]] = []
     for rf in result_files:
         p = Path(rf)
         if p.is_dir():
             for jf in sorted(p.glob("*.json")):
+                if jf.name in _skip_meta or jf.resolve() == key_path:
+                    continue
                 payloads.append(json.loads(jf.read_text(encoding="utf-8")))
         elif p.is_file():
+            if p.resolve() == key_path:
+                continue
             payloads.append(json.loads(p.read_text(encoding="utf-8")))
 
     accepted_trials: List[Dict[str, Any]] = []

@@ -39,7 +39,7 @@ from .engines import (
     get_default_engines_for_language,
     get_engine_catalog,
 )
-from .i18n import resolve_speech_language
+from .i18n import get_ui_language, resolve_speech_language
 from .net_env import (
     configure_hf_mirror,
     configure_local_model_cache,
@@ -330,28 +330,41 @@ class SerialMultiEngineEvaluator:
                 res_p: compute_audio_digest(a.waveform_16k, a.path) for res_p, a in audio_by_resolved.items()
             }
             item_digests: List[str] = [compute_audio_digest(a.waveform_16k, a.path) for a in audios]
+            item_digests_48k: List[str] = [
+                compute_audio_digest(None, a.wav48k_path) if getattr(a, "wav48k_path", None) else ""
+                for a in audios
+            ]
             eval_cache = get_eval_cache() if self.enable_eval_cache else None
+            ui_lang = str(get_ui_language() or "en")
+            any_uncached = any(
+                self.engines.get(p.spec.key, False) and not self._status_map.get(p.spec.key, False)
+                for p in active_plugins
+            )
 
-            def _item_cache_key(plugin_key: str, idx_item: int) -> str:
+            def _item_cache_key(plugin_key: str, idx_item: int, auto_ref_override: Optional[str] = None) -> str:
                 it = eval_items[idx_item]
                 r_obj = results[idx_item]
                 sp = str(Path(str(it["source_path"])).resolve()) if it.get("source_path") else None
                 tp = str(Path(str(it["target_path"])).resolve()) if it.get("target_path") else None
+                eff_ref_txt = it.get("ref_text") or auto_ref_override
                 return build_eval_cache_key(
                     plugin_key=plugin_key,
                     audio_digest=item_digests[idx_item],
                     voip_profile=self.voip_profile,
                     language=self.language,
                     whisper_model=self.whisper_model,
-                    ref_text=it.get("ref_text"),
+                    ref_text=eff_ref_txt,
                     hotwords=it.get("hotwords"),
                     source_digest=digest_by_resolved.get(sp) if sp else None,
                     target_digest=digest_by_resolved.get(tp) if tp else None,
                     is_source=r_obj.is_source,
+                    precision_mode=self.precision_mode,
+                    device=str(self.device),
+                    audio48k_digest=item_digests_48k[idx_item] if plugin_key in {"nisqa", "nisqa_tts"} else None,
+                    ui_language=ui_lang if plugin_key in {"asr", "whisper", "qwen3_asr"} else None,
                 )
 
             results_lock = threading.Lock()
-            cache_dirty = False
             stage_timings: Dict[str, float] = {}
             stage_cache_hits: Dict[str, int] = {}
             completed_count = 0
@@ -359,7 +372,7 @@ class SerialMultiEngineEvaluator:
             total_active = len(active_plugins)
 
             def _run_one_plugin(plugin, use_shadow: bool = False) -> None:
-                nonlocal cache_dirty, completed_count
+                nonlocal completed_count
                 _check_cancel()
                 pkey = plugin.spec.key
                 with emit_lock:
@@ -376,12 +389,29 @@ class SerialMultiEngineEvaluator:
                         }
                     )
 
+                cached_src_txt = ""
+                if pkey in {"asr", "whisper", "qwen3_asr"}:
+                    with results_lock:
+                        cached_src_txt = next(
+                            (
+                                str(rs.asr_text).strip()
+                                for rs in results
+                                if rs.is_source and str(rs.asr_text or "").strip()
+                            ),
+                            "",
+                        )
+
                 miss_indices: List[int] = []
                 hits = 0
                 cache_keys: Dict[int, str] = {}
                 for i_item in range(len(eval_items)):
                     if eval_cache is not None:
-                        ck = _item_cache_key(pkey, i_item)
+                        auto_ref_here = (
+                            cached_src_txt
+                            if (pkey in {"asr", "whisper", "qwen3_asr"} and not results[i_item].is_source and not eval_items[i_item].get("ref_text"))
+                            else None
+                        )
+                        ck = _item_cache_key(pkey, i_item, auto_ref_override=auto_ref_here)
                         cache_keys[i_item] = ck
                         cached_payload = eval_cache.lookup(ck)
                         if cached_payload is not None:
@@ -423,19 +453,10 @@ class SerialMultiEngineEvaluator:
 
                 # Always build isolated per-stage result shadows on misses so we know exact delta keys & stay thread-safe
                 sub_items = [dict(eval_items[i]) for i in miss_indices]
-                if pkey in {"asr", "whisper", "qwen3_asr"}:
-                    cached_src_txt = next(
-                        (
-                            str(results[idx_s].asr_text).strip()
-                            for idx_s, rs in enumerate(results)
-                            if rs.is_source and str(rs.asr_text or "").strip()
-                        ),
-                        "",
-                    )
-                    if cached_src_txt:
-                        for si in sub_items:
-                            if not si.get("is_source") and not si.get("ref_text"):
-                                si["_auto_src_ref"] = cached_src_txt
+                if pkey in {"asr", "whisper", "qwen3_asr"} and cached_src_txt:
+                    for si in sub_items:
+                        if not si.get("is_source") and not si.get("ref_text"):
+                            si["_auto_src_ref"] = cached_src_txt
                 sub_audios = [audios[i] for i in miss_indices]
                 sub_shadows: List[SampleEvalResult] = []
                 for i in miss_indices:
@@ -463,10 +484,15 @@ class SerialMultiEngineEvaluator:
                 )
                 t0 = time.perf_counter()
                 is_cached = bool(self._status_map.get(pkey, False))
+                # Avoid flipping global HF_HUB_OFFLINE when parallel threads may simultaneously download uncached weights
+                use_offline_guard = bool(is_cached and not (use_parallel and any_uncached))
+                stage_dirty = False
                 try:
                     try:
-                        with local_hf_offline_guard(is_cached):
+                        with local_hf_offline_guard(use_offline_guard):
                             plugin.run_stage(ctx)
+                    except InterruptedError:
+                        raise
                     except Exception as first_exc:
                         low_msg = str(first_exc).lower()
                         if is_cached and any(
@@ -478,12 +504,18 @@ class SerialMultiEngineEvaluator:
                         elif str(ctx.device) == "mps":
                             # Safe macOS MPS fallback to CPU if any individual op/graph rejects Metal
                             ctx.device = "cpu"
-                            with local_hf_offline_guard(is_cached):
+                            with local_hf_offline_guard(use_offline_guard):
                                 plugin.run_stage(ctx)
                         else:
                             raise
 
-                    # Merge shadow delta into live results + persist per-sample cache payloads
+                    # Merge shadow delta into live results + persist per-sample cache payloads incrementally
+                    live_src_txt = cached_src_txt
+                    if pkey in {"asr", "whisper", "qwen3_asr"} and not live_src_txt:
+                        live_src_txt = next(
+                            (str(sh.asr_text).strip() for sh in sub_shadows if sh.is_source and str(sh.asr_text or "").strip()),
+                            "",
+                        )
                     with results_lock:
                         for i_orig, sh in zip(miss_indices, sub_shadows):
                             target_r = results[i_orig]
@@ -495,8 +527,18 @@ class SerialMultiEngineEvaluator:
                             if sh.asr_diff and not target_r.asr_diff:
                                 target_r.asr_diff = list(sh.asr_diff)
                             if eval_cache is not None and i_orig in cache_keys:
+                                eff_auto_ref = (
+                                    live_src_txt
+                                    if (pkey in {"asr", "whisper", "qwen3_asr"} and not target_r.is_source and not eval_items[i_orig].get("ref_text") and live_src_txt)
+                                    else None
+                                )
+                                store_key = (
+                                    _item_cache_key(pkey, i_orig, auto_ref_override=eff_auto_ref)
+                                    if eff_auto_ref
+                                    else cache_keys[i_orig]
+                                )
                                 eval_cache.store(
-                                    cache_keys[i_orig],
+                                    store_key,
                                     {
                                         "raw_metrics": sh.raw_metrics,
                                         "timelines": sh.timelines,
@@ -505,7 +547,13 @@ class SerialMultiEngineEvaluator:
                                     },
                                     flush=False,
                                 )
-                                cache_dirty = True
+                                stage_dirty = True
+
+                    if stage_dirty and eval_cache is not None:
+                        try:
+                            eval_cache.flush()
+                        except Exception:
+                            pass
 
                     stage_timings[pkey] = round(time.perf_counter() - t0, 2)
                     with emit_lock:
@@ -527,6 +575,8 @@ class SerialMultiEngineEvaluator:
                                 "pct": pct_done,
                             }
                         )
+                except InterruptedError:
+                    raise
                 except Exception as exc:
                     stage_timings[pkey] = round(time.perf_counter() - t0, 2)
                     with emit_lock:
@@ -580,15 +630,13 @@ class SerialMultiEngineEvaluator:
                     _run_one_plugin(gp, False)
                 for fut in cpu_futs:
                     fut.result()
+            except InterruptedError:
+                for fut in cpu_futs:
+                    fut.cancel()
+                raise
             finally:
                 if bg_pool is not None:
                     bg_pool.shutdown(wait=True)
-
-            if cache_dirty and eval_cache is not None:
-                try:
-                    eval_cache.flush()
-                except Exception:
-                    pass
 
             _emit(98, f"汇总 {total_active} 引擎指标并计算加权综合评分...")
             _emit_event({"type": "stage_scoring", "pct": 98})

@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import os
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Tuple
 
@@ -28,20 +29,23 @@ from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
 from .audio_io import chunk_active_ratio
 from .net_env import get_optimal_inference_profile
 
+_TORCH_LOAD_PATCH_LOCK = threading.RLock()
+
 
 @contextlib.contextmanager
 def _torch_load_compat():
-    orig_load = torch.load
+    with _TORCH_LOAD_PATCH_LOCK:
+        orig_load = torch.load
 
-    def _patched_load(*p_args, **p_kwargs):
-        p_kwargs.setdefault("weights_only", False)
-        return orig_load(*p_args, **p_kwargs)
+        def _patched_load(*p_args, **p_kwargs):
+            p_kwargs.setdefault("weights_only", False)
+            return orig_load(*p_args, **p_kwargs)
 
-    torch.load = _patched_load
-    try:
-        yield
-    finally:
-        torch.load = orig_load
+        torch.load = _patched_load
+        try:
+            yield
+        finally:
+            torch.load = orig_load
 
 
 @contextlib.contextmanager

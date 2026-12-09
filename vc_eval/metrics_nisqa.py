@@ -5,10 +5,13 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from typing import Dict, List
 
 import pandas as pd
+
+_NISQA_TORCH_LOAD_LOCK = threading.RLock()
 
 
 class NISQAMetric:
@@ -31,17 +34,18 @@ class NISQAMetric:
 
         @contextlib.contextmanager
         def _torch_load_compat():
-            orig_load = torch.load
+            with _NISQA_TORCH_LOAD_LOCK:
+                orig_load = torch.load
 
-            def _patched_load(*p_args, **p_kwargs):
-                p_kwargs.setdefault("weights_only", False)
-                return orig_load(*p_args, **p_kwargs)
+                def _patched_load(*p_args, **p_kwargs):
+                    p_kwargs.setdefault("weights_only", False)
+                    return orig_load(*p_args, **p_kwargs)
 
-            torch.load = _patched_load
-            try:
-                yield
-            finally:
-                torch.load = orig_load
+                torch.load = _patched_load
+                try:
+                    yield
+                finally:
+                    torch.load = orig_load
 
         # Build a temporary CSV listing all canonical wav files
         with tempfile.TemporaryDirectory(prefix="vc_nisqa_") as tmpdir:

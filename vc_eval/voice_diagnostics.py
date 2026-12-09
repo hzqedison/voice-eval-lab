@@ -17,12 +17,13 @@ def compute_metallic_vocoder_profile(
     wav_16k: np.ndarray,
     sr: int = 16000,
 ) -> Tuple[Dict[str, Any], List[Dict[str, float]]]:
-    """Detect metallic comb-filter harshness, ringing, and electronic vocoder buzz."""
+    """Detect metallic comb-filter harshness, ringing, electronic vocoder buzz, and chunk pumping."""
     y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
     if len(y) < 1024:
         return {
             "metallic_harshness_index": 0.0,
             "vocoder_buzz_index": 0.0,
+            "chunk_pumping_index": 0.0,
             "metallic_peak_ratio_p85": 0.0,
         }, []
 
@@ -33,27 +34,30 @@ def compute_metallic_vocoder_profile(
     freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
 
     frame_rms = np.sqrt(np.mean(power, axis=0) + 1e-12)
-    voiced_mask = frame_rms > max(float(np.percentile(frame_rms, 30)) * 0.8, 1e-4)
+    voiced_mask = frame_rms > max(float(np.percentile(frame_rms, 30)) * 0.8, 1e-5)
     if int(np.sum(voiced_mask)) < 4:
         return {
             "metallic_harshness_index": 0.0,
             "vocoder_buzz_index": 0.0,
+            "chunk_pumping_index": 0.0,
             "metallic_peak_ratio_p85": 0.0,
         }, []
 
-    hi_mask = (freqs >= 2400.0) & (freqs <= 6500.0)
-    mid_mask = (freqs >= 300.0) & (freqs < 2400.0)
+    hi_mask = (freqs >= 1400.0) & (freqs <= 6500.0)
+    mid_mask = (freqs >= 300.0) & (freqs < 1400.0)
     hi_pow = power[hi_mask, :]
     mid_pow = power[mid_mask, :]
+    hi_freqs = freqs[hi_mask]
 
-    # 1. Peak-dominance concentration in 2.4-6.5 kHz: fraction of band energy locked in a single narrow resonance
+    # 1. Peak-dominance concentration in 1.4-6.5 kHz: catches both 1.4-2.4kHz vocoder ringing & 2.4-6.5kHz comb whistling
     hi_sum = np.sum(hi_pow, axis=0) + 1e-12
     mid_sum = np.sum(mid_pow, axis=0) + 1e-12
-    peak_dom = np.max(hi_pow, axis=0) / hi_sum  # [0, 1]; clean speech ~0.04-0.14, metallic comb/whistle >0.22
+    pk_idx = np.argmax(hi_pow, axis=0)
+    peak_dom = np.max(hi_pow, axis=0) / hi_sum
     hi_to_mid = hi_sum / mid_sum
     active_hi_mask = voiced_mask & (hi_to_mid >= 0.03)
 
-    # Spectral flux jitter in 2.4-6.5 kHz
+    # Spectral flux jitter in 1.4-6.5 kHz
     hi_norm = S[hi_mask, :] / (np.sum(S[hi_mask, :], axis=0, keepdims=True) + 1e-8)
     flux = np.zeros(S.shape[1], dtype=np.float64)
     if S.shape[1] > 1:
@@ -67,39 +71,77 @@ def compute_metallic_vocoder_profile(
     p85_dom = float(np.percentile(dom_v, 85))
     mean_flux = float(np.mean(flux_v))
     p85_ratio = float(np.percentile(ratio_v, 85))
-    # Back-compat crest ratio metric
     p85_crest = float(p85_dom * float(np.sum(hi_mask)))
 
-    # Clean speech typically has p85_dom ~ 0.05-0.15, flux ~ 0.06-0.12 -> MetalIdx ~ 5-25
-    # Metallic comb ringing / whistling has p85_dom >= 0.24 & elevated HF ratio -> 55-95
+    # Soprano / high-pitch discrete harmonic attenuation: avoid misclassifying clean k*F0 harmonics (>280Hz) as metallic
+    harmonic_attenuation = 1.0
+    try:
+        f0_est = librosa.yin(y, fmin=70.0, fmax=650.0, sr=sr, frame_length=1024, hop_length=hop)
+        vf0 = f0_est[: len(voiced_mask)][voiced_mask]
+        if len(vf0) >= 4:
+            f0_med = float(np.median(vf0))
+            if f0_med >= 280.0:
+                dom_pk_f = float(np.median(hi_freqs[pk_idx[eval_mask]]))
+                k_harm = max(1.0, round(dom_pk_f / f0_med))
+                if abs(dom_pk_f - k_harm * f0_med) <= 35.0 and mean_flux < 0.22:
+                    harmonic_attenuation = 0.55
+    except Exception:
+        pass
+
     dom_score = np.clip((p85_dom - 0.14) / 0.28, 0.0, 1.0)
     flux_score = np.clip((mean_flux - 0.14) / 0.16, 0.0, 1.0)
     hf_dominance = np.clip((p85_ratio - 0.35) / 0.85, 0.0, 1.0)
-    harsh_idx = float(np.clip((0.55 * dom_score + 0.25 * flux_score + 0.20 * hf_dominance) * 100.0, 0.0, 100.0))
+    harsh_idx = float(
+        np.clip(
+            harmonic_attenuation * (0.55 * dom_score + 0.25 * flux_score + 0.20 * hf_dominance) * 100.0,
+            0.0,
+            100.0,
+        )
+    )
 
-    # 2. Electronic ring-mod / AM buzz modulation energy in 35-95 Hz on active speech amplitude envelope
+    # 2. Electronic ring-mod / AM buzz modulation (35-105 Hz) & streaming chunk pumping (8-35 Hz)
+    # Bandpass 220-4500 Hz first to strip natural male F0 fundamental pulse (75-180 Hz) and avoid aliasing into buzz band
     buzz_idx = 0.0
+    pumping_idx = 0.0
     env = np.sqrt(np.mean(power[(freqs >= 250.0) & (freqs <= 4500.0), :], axis=0) + 1e-12)
     env_active = env[voiced_mask]
     if len(env_active) >= 24:
         env_ac = env_active - np.mean(env_active)
         env_rms = float(np.sqrt(np.mean(env_ac ** 2)) + 1e-8)
-        fs_env = sr / float(hop)  # ~62.5 Hz -> Nyquist 31.25 Hz
-        # Use 2ms envelope for 30-110 Hz electronic buzz modulation
+        sos_bp = sps.butter(4, [220.0, 4500.0], btype="bandpass", fs=sr, output="sos")
+        y_bp = sps.sosfiltfilt(sos_bp, y.astype(np.float64))
         win2 = int(0.002 * sr)
-        n2 = len(y) // win2
+        n2 = len(y_bp) // win2
         if n2 >= 128:
-            e2 = np.sqrt(np.mean(y[: n2 * win2].reshape(n2, win2) ** 2, axis=1) + 1e-12)
-            # Focus on high-amplitude speech frames
-            thr_e2 = float(np.percentile(e2, 40))
-            if thr_e2 > 1e-4:
-                e2_c = e2 - np.mean(e2)
+            e2 = np.sqrt(np.mean(y_bp[: n2 * win2].reshape(n2, win2) ** 2, axis=1) + 1e-12)
+            # Focus only on active envelope segments
+            act_e2_thr = max(float(np.percentile(e2, 40)), float(np.percentile(e2, 85)) * 0.12)
+            if act_e2_thr > 1e-5:
+                e2_act = e2[e2 >= act_e2_thr * 0.5]
+                if len(e2_act) < 128:
+                    e2_act = e2
+                e2_c = e2_act - np.mean(e2_act)
                 spec_e = np.abs(np.fft.rfft(e2_c * np.hanning(len(e2_c)))) ** 2
                 f_e = np.fft.rfftfreq(len(e2_c), d=0.002)
+                # Measure pre-notch total low-band modulation so real F0 energy stays in denominator,
+                # while removing natural F0 glottal pulse (+-18Hz) from the vocoder buzz numerator.
                 mod_tot = float(np.sum(spec_e[(f_e >= 2.0) & (f_e <= 120.0)]) + 1e-12)
-                mod_buzz = float(np.sum(spec_e[(f_e >= 35.0) & (f_e <= 105.0)]))
+                spec_buzz = spec_e.copy()
+                try:
+                    f0_e = librosa.yin(y, fmin=65.0, fmax=220.0, sr=sr, frame_length=1024, hop_length=hop)
+                    vf0_m = f0_e[: len(voiced_mask)][voiced_mask]
+                    if len(vf0_m) >= 4:
+                        f0_c = float(np.median(vf0_m))
+                        if 65.0 <= f0_c <= 130.0:
+                            spec_buzz[np.abs(f_e - f0_c) <= 18.0] = 0.0
+                except Exception:
+                    pass
+                mod_buzz = float(np.sum(spec_buzz[(f_e >= 35.0) & (f_e <= 105.0)]))
+                mod_pump = float(np.sum(spec_e[(f_e >= 8.0) & (f_e < 35.0)]))
                 buzz_ratio = mod_buzz / mod_tot
+                pump_ratio = mod_pump / mod_tot
                 buzz_idx = float(np.clip((buzz_ratio - 0.14) / 0.36 * 100.0, 0.0, 100.0))
+                pumping_idx = float(np.clip((pump_ratio - 0.22) / 0.35 * 100.0, 0.0, 100.0))
         else:
             buzz_idx = float(np.clip((env_rms / (np.mean(env_active) + 1e-8) - 0.45) * 40.0, 0.0, 100.0))
 
@@ -116,7 +158,8 @@ def compute_metallic_vocoder_profile(
         b_ratio = float(np.percentile(hi_to_mid[b_start:b_end][bm], 80))
         b_idx = float(
             np.clip(
-                (
+                harmonic_attenuation
+                * (
                     0.55 * np.clip((b_dom - 0.14) / 0.28, 0.0, 1.0)
                     + 0.25 * np.clip((b_flux - 0.14) / 0.16, 0.0, 1.0)
                     + 0.20 * np.clip((b_ratio - 0.35) / 0.85, 0.0, 1.0)
@@ -138,6 +181,7 @@ def compute_metallic_vocoder_profile(
     return {
         "metallic_harshness_index": round(harsh_idx, 2),
         "vocoder_buzz_index": round(buzz_idx, 2),
+        "chunk_pumping_index": round(pumping_idx, 2),
         "metallic_peak_ratio_p85": round(p85_crest, 2),
     }, metallic_events
 
@@ -171,7 +215,10 @@ def compute_pitch_and_formant_profile(
     f0 = f0[:n]
     rms = rms[:n]
     rms_db = 20.0 * np.log10(rms + 1e-12)
-    voiced = (rms_db > -36.0) & (f0 > 65.0) & (f0 < 620.0)
+    # Relative dynamic loudness gate captures quiet S5 whisper/ASMR while avoiding dead silence
+    active_p75 = float(np.percentile(rms_db, 75)) if len(rms_db) else -40.0
+    voiced_thr_db = max(-56.0, min(-26.0, active_p75 - 22.0))
+    voiced = (rms_db > voiced_thr_db) & (f0 > 65.0) & (f0 < 620.0)
     voiced_idxs = np.flatnonzero(voiced)
 
     if len(voiced_idxs) < 6:
@@ -220,7 +267,8 @@ def compute_pitch_and_formant_profile(
     pitch_glitch_pct = round(glitch_frames / max(1, len(voiced_idxs)) * 100.0, 2)
     pitch_glitch_count = len(pitch_events)
 
-    # 2. LPC Formant Extraction on strong vowel frames (order=18 @ 16kHz -> 8 complex pole pairs)
+    # 2. F0-adaptive LPC Formant Extraction (order=12 for high female F0>230Hz prevents pole locking to F0)
+    lpc_order = 12 if f0_med > 230.0 else 18
     loud_cut = float(np.percentile(rms[voiced_idxs], 35))
     cand_idxs = [int(i) for i in voiced_idxs if rms[i] >= loud_cut and (i * hop + 512) <= len(y)]
     if len(cand_idxs) > 96:
@@ -238,12 +286,11 @@ def compute_pitch_and_formant_profile(
         seg = y[st_s : st_s + win_lpc].astype(np.float64)
         if len(seg) < win_lpc:
             continue
-        # Pre-emphasis + Hann window
         seg_pe = np.append(seg[0], seg[1:] - 0.97 * seg[:-1]) * hann
         if float(np.sum(seg_pe ** 2)) < 1e-8:
             continue
         try:
-            a = librosa.lpc(seg_pe, order=18)
+            a = librosa.lpc(seg_pe, order=lpc_order)
             roots = np.roots(a)
         except Exception:
             continue
@@ -253,11 +300,11 @@ def compute_pitch_and_formant_profile(
         ang = np.arctan2(np.imag(roots), np.real(roots))
         freqs_r = ang * (sr / (2.0 * np.pi))
         bw_r = -0.5 * (sr / (2.0 * np.pi)) * np.log(np.maximum(np.abs(roots), 1e-6))
-        valid = (freqs_r >= 240.0) & (freqs_r <= 4200.0) & (bw_r < 480.0)
+        valid = (freqs_r >= max(240.0, f0_med * 0.95)) & (freqs_r <= 4200.0) & (bw_r < 480.0)
         cand_f = np.sort(freqs_r[valid])
-        # Group into typical F1 [240..1000], F2 [850..2900], F3 [1850..4100]
+        # Group into typical F1 [240..1000], F2 [620..2900] (covers back vowels /u,o/), F3 [1850..4100]
         f1s = cand_f[(cand_f >= 240.0) & (cand_f <= 1000.0)]
-        f2s = cand_f[(cand_f >= 850.0) & (cand_f <= 2900.0)]
+        f2s = cand_f[(cand_f >= 620.0) & (cand_f <= 2900.0)]
         f3s = cand_f[(cand_f >= 1850.0) & (cand_f <= 4100.0)]
         if len(f1s):
             f1_v = float(f1s[0])
@@ -274,17 +321,23 @@ def compute_pitch_and_formant_profile(
     f2_med = float(np.median(f2_list)) if f2_list else 1500.0
     f3_med = float(np.median(f3_list)) if f3_list else 2550.0
 
-    # 3. Chest leak energy (80-170 Hz relative to 80-3500 Hz on active voiced speech)
+    # 3. Sub-harmonic Chest leak energy: strictly below 0.78 * f0_p10 (never confuses natural female trailing low intonation)
     S_mag = np.abs(librosa.stft(y, n_fft=1024, hop_length=hop)) ** 2
     n_st = min(S_mag.shape[1], len(voiced))
     S_v = S_mag[:, voiced_idxs[voiced_idxs < n_st]]
     freqs_stft = librosa.fft_frequencies(sr=sr, n_fft=1024)
-    chest_mask = (freqs_stft >= 80.0) & (freqs_stft <= 170.0)
-    speech_mask = (freqs_stft >= 80.0) & (freqs_stft <= 3500.0)
-    chest_leak_pct = float(np.sum(S_v[chest_mask, :]) / (float(np.sum(S_v[speech_mask, :])) + 1e-12) * 100.0)
+    chest_hi = min(170.0, max(95.0, f0_p10 * 0.78))
+    chest_mask = (freqs_stft >= 70.0) & (freqs_stft <= chest_hi)
+    speech_mask = (freqs_stft >= 70.0) & (freqs_stft <= 3500.0)
+    chest_leak_pct = float(np.sum(S_v[chest_mask, :]) / (float(np.sum(S_v[speech_mask, :])) + 1e-12) * 100.0) if np.any(chest_mask) else 0.0
 
-    # 4. Vocal-tract vs F0 coherence check
-    vt_index = (f1_med / 520.0 + f2_med / 1550.0) / 2.0
+    # 4. Log-VTL Vocal-tract (F1 + F2 + 1.5*F3) vs F0 coherence check & symmetric F2M guard
+    vt_index = float(
+        np.exp(
+            (np.log(max(f1_med, 120.0) / 520.0) + np.log(max(f2_med, 400.0) / 1550.0) + 1.5 * np.log(max(f3_med, 1200.0) / 2550.0))
+            / 3.5
+        )
+    )
     f0_t = float(np.clip((f0_med - 115.0) / 120.0, 0.0, 1.0))
     vt_expected = 0.96 + f0_t * 0.22
     mismatch = float(vt_index - vt_expected)
@@ -292,9 +345,9 @@ def compute_pitch_and_formant_profile(
     formant_issue = "none"
     if f0_med >= 180.0 and mismatch < -0.11:
         formant_issue = "pitch_only_shift"
-    elif f0_med >= 185.0 and chest_leak_pct > 20.0:
+    elif f0_med >= 185.0 and chest_leak_pct > 18.0:
         formant_issue = "male_chest_leak"
-    elif mismatch > 0.20:
+    elif mismatch > 0.13:
         formant_issue = "formant_over_shifted"
 
     coherence = float(np.clip(5.0 - max(0.0, abs(mismatch) - 0.06) * 12.0 - max(0.0, pitch_glitch_pct - 1.0) * 0.25, 1.0, 5.0))
@@ -354,7 +407,9 @@ def compute_streaming_glitch_profile(
         padded = np.pad(rms2, (pad_m, pad_m), mode="edge")
         med_local = np.array([np.median(padded[i : i + win_m]) for i in range(n_f)], dtype=np.float64)
 
-        spike_mask = rms2 > np.maximum(med_local * 9.5, 0.085)
+        active_rms_hp = float(np.percentile(rms2, 80)) if len(rms2) else 0.01
+        abs_floor = max(0.015, min(0.085, active_rms_hp * 2.2))
+        spike_mask = rms2 > np.maximum(med_local * 9.5, abs_floor)
         # Keep only narrow impulsive discontinuities (<= 3 bins = 6ms); sustained typing bursts or fricatives are filtered out
         idx = 0
         while idx < n_f:
@@ -392,17 +447,18 @@ def compute_streaming_glitch_profile(
     if n10 >= 12:
         r10 = np.sqrt(np.mean(y[: n10 * hop10].reshape(n10, hop10) ** 2, axis=1) + 1e-12)
         db10 = 20.0 * np.log10(r10 + 1e-12)
-        act_bins = np.flatnonzero(db10 > -32.0)
+        act_thr_10 = max(-48.0, min(-28.0, float(np.percentile(db10, 75)) - 20.0))
+        act_bins = np.flatnonzero(db10 > act_thr_10)
         if len(act_bins) >= 4:
             first_i = int(act_bins[0])
             last_i = int(act_bins[-1])
             if first_i >= 2:
                 rise = float(db10[first_i] - np.mean(db10[max(0, first_i - 2) : first_i]))
-                if rise >= 24.0 and db10[first_i] >= -18.0:
+                if rise >= 24.0 and db10[first_i] >= act_thr_10 + 12.0:
                     vad_onset_risk = True
             if last_i + 2 < n10:
                 drop = float(db10[last_i] - np.mean(db10[last_i + 1 : min(n10, last_i + 3)]))
-                if drop >= 24.0 and db10[last_i] >= -18.0:
+                if drop >= 24.0 and db10[last_i] >= act_thr_10 + 12.0:
                     vad_tail_risk = True
 
     return {
@@ -446,7 +502,7 @@ def compute_noise_hallucination_metrics(
     rms_db = 20.0 * np.log10(rms + 1e-12)
     peak_db = 20.0 * np.log10(np.max(np.abs(frames), axis=1) + 1e-12)
 
-    active_idx = np.flatnonzero(rms_db > -40.0)
+    active_idx = np.flatnonzero(rms_db > -48.0)
     if len(active_idx) == 0:
         return {
             "hallucination_voiced_pct": 0.0,
@@ -460,6 +516,7 @@ def compute_noise_hallucination_metrics(
     hann = np.hanning(win).astype(np.float64)
     freqs_sp = np.fft.rfftfreq(win, d=1.0 / float(sr))
     sp_mask = (freqs_sp >= 80.0) & (freqs_sp <= 3500.0)
+    formant_mod_mask = (freqs_sp >= 280.0) & (freqs_sp <= 3200.0)
 
     cand_frames = frames[active_idx]
     cand_dc = cand_frames - np.mean(cand_frames, axis=1, keepdims=True)
@@ -477,26 +534,47 @@ def compute_noise_hallucination_metrics(
     nacf_band = acf_full[:, lag_min : lag_max + 1] / denom
     max_nacf = np.max(nacf_band, axis=1)
 
-    # Speech-band energy ratio (80-3500 Hz)
+    # Speech-band energy ratio (80-3500 Hz) + normalized spectral flux
     pow_sp = np.abs(np.fft.rfft(cand_dc * hann[None, :], n=win, axis=1)) ** 2
-    sp_ratio = np.sum(pow_sp[:, sp_mask], axis=1) / (np.sum(pow_sp, axis=1) + 1e-12)
+    tot_pow = np.sum(pow_sp, axis=1) + 1e-12
+    sp_ratio = np.sum(pow_sp[:, sp_mask], axis=1) / tot_pow
+    fmt_ratio = np.sum(pow_sp[:, formant_mod_mask], axis=1) / tot_pow
+
+    # Detect stationary fan/AC hum (extremely stable spectrum across adjacent frames) vs dynamic voice/breathy babble
+    norm_spec = np.sqrt(pow_sp) / (np.linalg.norm(np.sqrt(pow_sp), axis=1, keepdims=True) + 1e-9)
+    flux_cand = np.zeros(len(active_idx), dtype=np.float64)
+    if len(active_idx) > 1:
+        adj_diff = np.linalg.norm(np.diff(norm_spec, axis=0), axis=1)
+        flux_cand[1:] = np.where(np.diff(active_idx) <= 2, adj_diff, 0.25)
+
+    cand_db = rms_db[active_idx]
+    cand_rms = rms[active_idx]
+    cand_peak = np.max(np.abs(cand_frames), axis=1)
+    cand_crest = cand_peak / (cand_rms + 1e-9)
+    # Loud voiced speech hallucination OR sustained dynamic whispery/breathy babble (-48..-40 dBFS)
+    # Guard against transient mechanical keyboard keyclicks via crest factor (< 4.2) & higher formant ratio (>= 0.78)
+    voiced_strong = (cand_db > -40.0) & (max_nacf >= 0.55) & (sp_ratio >= 0.45) & (flux_cand >= 0.03)
+    breathy_babble = (cand_db > -48.0) & (cand_crest < 4.2) & (fmt_ratio >= 0.78) & (flux_cand >= 0.14) & (max_nacf >= 0.35)
 
     raw_voiced = np.zeros(n_f, dtype=bool)
-    raw_voiced[active_idx] = (max_nacf >= 0.55) & (sp_ratio >= 0.45)
+    raw_voiced[active_idx] = voiced_strong
+    raw_breathy = np.zeros(n_f, dtype=bool)
+    raw_breathy[active_idx] = breathy_babble
 
-    # Keep only persistent voiced runs >= 3 consecutive frames (>= 30 ms) to ignore transient clicks
+    # Keep persistent voiced runs >= 4 frames (40 ms) and breathy babble runs >= 10 frames (100 ms)
     voiced_mask = np.zeros(n_f, dtype=bool)
-    i = 0
-    while i < n_f:
-        if not raw_voiced[i]:
-            i += 1
-            continue
-        j = i
-        while j < n_f and raw_voiced[j]:
-            j += 1
-        if (j - i) >= 3:
-            voiced_mask[i:j] = True
-        i = j
+    for mask_src, min_run in ((raw_voiced, 4), (raw_breathy, 10)):
+        i = 0
+        while i < n_f:
+            if not mask_src[i]:
+                i += 1
+                continue
+            j = i
+            while j < n_f and mask_src[j]:
+                j += 1
+            if (j - i) >= min_run:
+                voiced_mask[i:j] = True
+            i = j
 
     n_voiced = int(np.sum(voiced_mask))
     if n_voiced == 0:

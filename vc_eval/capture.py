@@ -489,6 +489,7 @@ def run_loopback_clip(
     sr: int = 48000,
     lead_pad_sec: float = 0.5,
     tail_pad_sec: float = 1.5,
+    wire_baseline_ms: float = 0.0,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Play one frozen source clip into `play_dev` while recording `rec_dev`, measure latency & trim cleanly."""
     import sounddevice as sd
@@ -512,6 +513,7 @@ def run_loopback_clip(
     out_buf[:, :active_out_cols] = out_mono[:, None]
 
     stream_offset_ms = 0.0
+    xrun_count = 0
     same_hostapi = play_info["hostapi"] == rec_info["hostapi"]
     if same_hostapi and out_ch == in_ch:
         rec_mat = sd.playrec(
@@ -522,7 +524,10 @@ def run_loopback_clip(
             device=(rec_idx, play_idx),
             blocking=True,
         )
-        rec_raw = rec_mat[:, 0].copy() if rec_mat.ndim == 2 else rec_mat.reshape(-1)
+        if rec_mat.ndim == 2:
+            rec_raw = rec_mat[:, 0].copy() if in_ch == 1 else np.mean(rec_mat[:, : min(2, in_ch)], axis=1).astype(np.float32)
+        else:
+            rec_raw = rec_mat.reshape(-1)
     else:
         rec_chunks: List[np.ndarray] = []
         rec_t0: List[float] = []
@@ -531,6 +536,7 @@ def run_loopback_clip(
         err_box: List[BaseException] = []
 
         def _rec_worker() -> None:
+            nonlocal xrun_count
             try:
                 rec_frames = np.zeros(total_n, dtype=np.float32)
                 pos = 0
@@ -539,7 +545,9 @@ def run_loopback_clip(
                     rec_t0.append(time.perf_counter())
                     while pos < total_n:
                         need = min(1024, total_n - pos)
-                        data, _ = istream.read(need)
+                        data, overflowed = istream.read(need)
+                        if overflowed:
+                            xrun_count += 1
                         mono_blk = data[:, 0] if in_ch == 1 else np.mean(data[:, : min(2, in_ch)], axis=1)
                         rec_frames[pos : pos + len(mono_blk)] = mono_blk
                         pos += len(mono_blk)
@@ -570,7 +578,7 @@ def run_loopback_clip(
             stream_offset_ms = (play_t0[0] - rec_t0[0]) * 1000.0
 
     raw_lat_ms, corr = estimate_envelope_latency_ms(src_wav, rec_raw, sr=sr, lead_pad_sec=lead_pad_sec)
-    latency_ms = round(max(0.0, raw_lat_ms - stream_offset_ms), 2) if corr > 0.0 else 0.0
+    latency_ms = round(max(0.0, raw_lat_ms - stream_offset_ms - float(wire_baseline_ms or 0.0)), 2) if corr > 0.0 else 0.0
     grade, grade_desc = classify_latency_grade(latency_ms)
 
     trimmed = align_and_trim_recording(
@@ -600,6 +608,8 @@ def run_loopback_clip(
         "active_rms_db": active_db,
         "peak_amp": round(peak_amp, 4),
         "clipped": clipped,
+        "xrun_count": xrun_count,
+        "wire_baseline_ms": round(float(wire_baseline_ms or 0.0), 2),
         "play_device": f"[{play_idx}] {play_info['name']} ({play_info['hostapi']})",
         "rec_device": f"[{rec_idx}] {rec_info['name']} ({rec_info['hostapi']})",
         "warning": warning,
@@ -629,6 +639,10 @@ def run_multimic_recording(
     stop_evt = threading.Event()
     barrier = threading.Barrier(len(resolved))
     buffers: List[List[np.ndarray]] = [[] for _ in resolved]
+    post_counts = [0 for _ in resolved]
+    pre_samples = [0 for _ in resolved]
+    post_started = [False for _ in resolved]
+    xruns = [0 for _ in resolved]
     errors: List[BaseException] = []
 
     def _worker(slot: int, dev_idx: int, max_ch: int) -> None:
@@ -636,11 +650,19 @@ def run_multimic_recording(
             in_ch = _negotiate_channels(dev_idx, max_ch, sr, is_output=False)
 
             def _cb(indata, frames, time_info, status) -> None:
+                if status:
+                    xruns[slot] += 1
                 mono = indata[:, 0].copy() if in_ch == 1 else np.mean(indata[:, : min(2, in_ch)], axis=1)
-                buffers[slot].append(mono.astype(np.float32))
+                arr = mono.astype(np.float32)
+                buffers[slot].append(arr)
+                if post_started[slot]:
+                    post_counts[slot] += len(arr)
+                else:
+                    pre_samples[slot] += len(arr)
 
             with sd.InputStream(device=dev_idx, samplerate=sr, channels=in_ch, dtype="float32", callback=_cb):
                 barrier.wait(timeout=5.0)
+                post_started[slot] = True
                 while not stop_evt.is_set():
                     stop_evt.wait(0.05)
         except BaseException as exc:
@@ -664,7 +686,13 @@ def run_multimic_recording(
     if errors:
         raise RuntimeError(f"Multi-mic recording error: {errors[0]}") from errors[0]
 
-    tracks = [np.concatenate(bufs) if bufs else np.zeros(0, dtype=np.float32) for bufs in buffers]
+    has_post = all(pc > 0 for pc in post_counts)
+    tracks = []
+    for slot_i, bufs in enumerate(buffers):
+        full = np.concatenate(bufs) if bufs else np.zeros(0, dtype=np.float32)
+        if has_post and pre_samples[slot_i] > 0:
+            full = full[pre_samples[slot_i] :]
+        tracks.append(full)
     min_len = min((len(t) for t in tracks), default=0)
     summaries: List[Dict[str, Any]] = []
 
@@ -835,6 +863,10 @@ class LiveMultiMicSession:
         self._stop_evt = threading.Event()
         self._lock = threading.Lock()
         self._buffers: List[List[np.ndarray]] = [[] for _ in self.tracks]
+        self._pre_samples: List[int] = [0 for _ in self.tracks]
+        self._post_samples: List[int] = [0 for _ in self.tracks]
+        self._post_started: List[bool] = [False for _ in self.tracks]
+        self._xruns: List[int] = [0 for _ in self.tracks]
         self._errors: List[BaseException] = []
         self._threads: List[threading.Thread] = []
         self._resolved: List[Tuple[int, Dict[str, Any]]] = []
@@ -858,6 +890,10 @@ class LiveMultiMicSession:
         self._stop_evt.clear()
         self._errors.clear()
         self._buffers = [[] for _ in self.tracks]
+        self._pre_samples = [0 for _ in self.tracks]
+        self._post_samples = [0 for _ in self.tracks]
+        self._post_started = [False for _ in self.tracks]
+        self._xruns = [0 for _ in self.tracks]
         self._resolved = [resolve_device_index(dev, "input") for _nm, dev, _is_src in self.tracks]
 
         barrier = threading.Barrier(len(self._resolved))
@@ -870,12 +906,20 @@ class LiveMultiMicSession:
 
                 def _cb(indata, frames, time_info, status) -> None:
                     mono = indata[:, 0].copy() if in_ch == 1 else np.mean(indata[:, : min(2, in_ch)], axis=1)
+                    arr = mono.astype(np.float32)
                     with self._lock:
-                        self._buffers[slot].append(mono.astype(np.float32))
+                        if status:
+                            self._xruns[slot] += 1
+                        self._buffers[slot].append(arr)
+                        if self._post_started[slot]:
+                            self._post_samples[slot] += len(arr)
+                        else:
+                            self._pre_samples[slot] += len(arr)
 
                 with sd.InputStream(device=dev_idx, samplerate=self.sr, channels=in_ch, dtype="float32", callback=_cb):
                     barrier.wait(timeout=5.0)
                     with self._lock:
+                        self._post_started[slot] = True
                         ready_cnt[0] += 1
                         if ready_cnt[0] >= len(self._resolved):
                             ready_evt.set()
@@ -924,7 +968,13 @@ class LiveMultiMicSession:
         out_root.mkdir(parents=True, exist_ok=True)
 
         with self._lock:
-            raw_tracks = [np.concatenate(bufs) if bufs else np.zeros(0, dtype=np.float32) for bufs in self._buffers]
+            has_post = all(ps > 0 for ps in self._post_samples)
+            raw_tracks = []
+            for s_i, bufs in enumerate(self._buffers):
+                full = np.concatenate(bufs) if bufs else np.zeros(0, dtype=np.float32)
+                if has_post and self._pre_samples[s_i] > 0:
+                    full = full[self._pre_samples[s_i] :]
+                raw_tracks.append(full)
 
         non_empty = [len(t) for t in raw_tracks if len(t) > 0]
         if not non_empty:
