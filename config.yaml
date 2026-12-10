@@ -16,27 +16,30 @@ runtime:
   enable_eval_cache: true # 样本内容 SHA-256 评测结果缓存（跨轮对比 0ms 跳过重复计算）
   parallel_cpu_gpu: true  # 开启 CUDA 或 macOS Apple Silicon MPS 时，ONNX(DirectML/ANE/OpenVINO)/CPU 引擎后台并发重叠执行
   engines:
-    utmos: true           # 1. UTMOSv2（东大 VoiceMOS 自然度 · 多语英中日强）
-    nisqa: true           # 2. NISQA v2（多维声学：去闷/连贯/底噪/响度 · 全球通用）
-    nisqa_tts: true       # 3. NISQA-TTS（合成/变声专用自然度 · 多语英语强）
-    audiobox: true        # 4. Meta Audiobox-Aesthetics（制作质感 PQ / 听感愉悦 CE · 全球通用）
-    authenticity: true    # 5. AI 拟真检测（MelodyMachine Wav2Vec2 真伪自然度/声码器伪影 · 全球通用）
-    scoreq: true          # 6. SCOREQ（NeurIPS 对比学习泛化 MOS · ONNX · 全球通用）
-    dnsmos: true          # 7. 微软 DNSMOS P.835（人声 SIG / 背景降噪 BAK · 全球通用）
-    squim: true           # 8. TorchAudio SQUIM（无参考 PESQ / STOI / SI-SDR · 全球通用）
-    asr: true             # 9. FunASR Paraformer-zh（中文吞字/错音 CER · 仅中文，切海外语种自动关闭）
-    whisper: false        # 10. OpenAI Whisper-small（海外 99 语种 WER/CER · 切非中文语种自动启用）
-    speaker: true         # 11. FunASR CAM++（段内音色稳定 + 去原声 + 目标参考匹配）& F0 韵律保真
-    wavlm_sv: true        # 12. 微软 WavLM-SV（全球多语声纹稳定 + 跨语种去原声 + 目标音色匹配）
-    emotion: true         # 13. emotion2vec+（跨语种情感保留与情绪连贯度 · 防棒读）
-    singmos: false        # 14. SingMOS-Pro（歌声专项自然度 · 切【唱歌评测】模式自动启用）
-    sing_pitch: false     # 15. 歌声宽域音准（65-1100Hz 跑调/八度对齐/破音检测 · 切【唱歌评测】自动启用）
-    distillmos: true      # 16. 微软 DistillMOS（XLS-R 蒸馏跨语种 MOS · v0.33 默认推荐晋升，0.2s/SRCC +0.983）
-    dnsmos_pro: true      # 17. DNSMOS Pro（概率高斯 MOS + 失真方差 · v0.33 默认推荐晋升，0.2s/SRCC +0.900）
-    speech_bert: false    # 18. SpeechBERTScore（VERSA WavLM 隐层语义咬字 F1 · 切【旗舰全开】启用）
-    redimnet2: true       # 19. ReDimNet2-B6（2026 新一代抗压缩/跨语声纹与去原声门控 · ONNX GPU/NPU 加速）
-    qwen3_asr: false      # 20. Qwen3-ASR 0.6B（2026 阿里多语+22种中文方言高精 ASR · 切【旗舰全开】或按需勾选）
-    aasist3: false        # 21. Spectra-AASIST3（2026 ASVspoof 5 新一代神经声码器伪影鉴伪 ONNX · 切【旗舰全开】启用）
+    # --- 核心精锐 11 引擎（默认开启，总计约 4.96 GB，覆盖全球 30+ 语种与 22 中文方言）---
+    utmos: true           # 1. UTMOSv2（东大 VoiceMOS 自然度行业金标 · 多语）
+    distillmos: true      # 2. 微软 DistillMOS（XLS-R 蒸馏跨语种 MOS · 0MB 内置 · 中文/多语高相关）
+    scoreq: true          # 3. SCOREQ（NeurIPS 对比学习泛化 MOS · ONNX 极速 · 跨域极稳）
+    nisqa: true           # 4. NISQA v2（多维声学：去闷/防卡顿/抗底噪/响度 · 1MB）
+    dnsmos: true          # 5. 微软 DNSMOS P.835（人声 SIG / 背景降噪 BAK · 1MB）
+    dnsmos_pro: true      # 6. DNSMOS Pro（概率高斯 MOS + 失真不确定度 · 0.3MB）
+    squim: true           # 7. TorchAudio SQUIM（无参考信号级 PESQ / STOI / SI-SDR · 28MB）
+    qwen3_asr: true       # 8. Qwen3-ASR 0.6B（2026 阿里多语+22方言统一 ASR，热词+中英混读，替代旧双 ASR）
+    speaker: true         # 9. FunASR CAM++（中文声纹稳定 + 去原声）& F0 韵律保真（28MB）
+    redimnet2: true       # 10. ReDimNet2-B6（2026 新一代抗压缩/跨语声纹与去原声硬门控 · 49MB ONNX）
+    emotion: true         # 11. emotion2vec+（跨语种情绪保留与连贯度 · 防棒读）
+    # --- 专项选装 3 引擎（按需开启/下载，不占默认核心体积）---
+    singmos: false        # 12. SingMOS-Pro（歌声专项自然度 · 切【唱歌评测】自动启用）
+    sing_pitch: false     # 13. 歌声宽域音准（65-1100Hz 跑调/自动升调/破音/伴奏检测 · 内置免下载）
+    aasist3: false        # 14. Spectra-AASIST3（2026 ASVspoof 5 新一代神经声码器鉴伪 ONNX · 旗舰选装）
+    # --- 已归档旧版 7 引擎（已被上述新一代替代，仅保留历史兼容，可一键清理释放 ~4.7 GB）---
+    nisqa_tts: false      # [已归档] NISQA-TTS（被 UTMOSv2 + DistillMOS + SCOREQ 覆盖）
+    audiobox: false       # [已归档] Meta Audiobox（实测区分度极低 std=0.145 且慢 15s）
+    authenticity: false   # [已归档] Wav2Vec2 鉴伪（被 Spectra-AASIST3 代际替代）
+    asr: false            # [已归档] FunASR Paraformer-zh（仅中文，已由 Qwen3-ASR 0.6B 统一替代）
+    whisper: false        # [已归档] OpenAI Whisper-small（1.85GB，已由更小更准的 Qwen3-ASR 0.6B 替代）
+    wavlm_sv: false       # [已归档] 微软 WavLM-SV（天花板塌缩且易误伤去原声门控，已由 ReDimNet2 替代）
+    speech_bert: false    # [已归档] SpeechBERTScore（高重叠、无逐字排障能力）
 
 # 4 大能力组综合权重（合计 1.00，避免同质化模型重复计票）
 weights:

@@ -8,6 +8,22 @@
 
 ---
 
+## [v0.46.0] - 2026-12-10
+
+### Model Slimming & 3-Tier Engine Architecture (11 Core Elite ~4.96 GB · Unified Qwen3-ASR · 1-Click Legacy Cache Purge)
+- **3-Tier Engine Partition (`vc_eval/engines/__init__.py`, `config.yaml`)**:
+  - Slimmed default local model footprint by **58%** (**`11.84 GB` (21 models) -> `~4.96 GB` (11 Core Elite)**) while preserving 100% of registered 21 plugins for historical replay and explicit opt-in:
+    - **Core Elite (11, default ON)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `NISQA`, `DNSMOS`, `DNSMOS Pro`, `SQUIM`, `Qwen3-ASR 0.6B-hf` (unified across 30+ languages & 22 Chinese dialects), `CAM++`, `ReDimNet2-B6`, `emotion2vec+`.
+    - **On-Demand Specialty Add-ons (3, auto-enabled only in Singing / Flagship mode)**: `SingMOS-Pro`, `Singing Pitch`, `Spectra-AASIST3`.
+    - **Archived / Superseded Legacy (7, default OFF & never auto-downloaded)**: `WavLM-SV` (ceiling-collapsed / false `G2` triggers), `Meta Audiobox` (793 MB, 15.6s/run, lowest variance `std=0.145`), `OpenAI Whisper` (`1.85 GB`, unified into `Qwen3-ASR`), `FunASR Paraformer-zh` (`953 MB`, unified into `Qwen3-ASR`), `AI Authenticity` (superseded by `Spectra-AASIST3`), `NISQA-TTS` (colinear with `UTMOSv2/DistillMOS/NISQA`), `SpeechBERTScore` (redundant WavLM embedding).
+  - Updated `fast` preset to 5 ultra-fast Core Elite engines (`nisqa`, `distillmos`, `dnsmos_pro`, `squim`, `speaker`, removing slow legacy `audiobox`) and `standard` preset to 8 Core Elite engines (`+utmos`, `scoreq`, `qwen3_asr`).
+- **Core-First Sync & Safe 1-Click Legacy Cache Purge (`vc_eval/model_updater.py`, `vc_eval/gui/tab_env.py`, `gui_app.py`)**:
+  - Added `filter_core_sync_targets()`, `inspect_legacy_cache_reclaimable()`, and `purge_legacy_model_caches()` with strict `relative_to(models_cache)` containment guards and Core/Specialty path protection (safely reclaims `~4.73 GB` of superseded legacy caches without touching Core or Singing/AASIST3 weights).
+  - Updated TopBar model readiness pill to track **Core Elite readiness (`11/11 核心模型就绪` / `11/11 Core Ready`)** with a 3-tier hover breakdown; added `Archived Legacy (7)` filter chip and 1-click **Clean Legacy Cache** button in `EnvModelsTab`.
+  - Collapsed the 7 retired engines into a bottom `CollapsibleSection` (`expanded=False`) inside `EnginePickerDialog` across `en / zh / ja / ko`.
+
+---
+
 ## [v0.45.0] - 2026-12-10
 
 ### Singing Evaluation Overhaul: Key Transposition, Speech-Penalty Isolation, Mode-2 Musicality & BGM Pre-Check

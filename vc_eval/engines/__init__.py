@@ -11,6 +11,47 @@ from .base import BaseEnginePlugin, EngineSpec, EvalStageContext, LANGUAGE_LABEL
 
 _PLUGINS_CACHE: Optional[List[BaseEnginePlugin]] = None
 
+# v0.46.0 Clean 3-Tier Engine Architecture (11 Core Elite + 3 On-Demand Specialty + 7 Archived Legacy = 21)
+CORE_ENGINE_KEYS = frozenset({
+    "utmos",
+    "distillmos",
+    "scoreq",
+    "nisqa",
+    "dnsmos",
+    "dnsmos_pro",
+    "squim",
+    "qwen3_asr",
+    "speaker",
+    "redimnet2",
+    "emotion",
+})
+SPECIALTY_ENGINE_KEYS = frozenset({
+    "singmos",
+    "sing_pitch",
+    "aasist3",
+})
+LEGACY_ENGINE_KEYS = frozenset({
+    "wavlm_sv",
+    "audiobox",
+    "whisper",
+    "authenticity",
+    "nisqa_tts",
+    "speech_bert",
+    "asr",
+})
+
+
+def get_engine_tier(key: str) -> str:
+    """Return canonical tier for an engine key: 'core' | 'specialty' | 'legacy'."""
+    k = str(key or "").strip().lower()
+    if k in CORE_ENGINE_KEYS:
+        return "core"
+    if k in SPECIALTY_ENGINE_KEYS:
+        return "specialty"
+    if k in LEGACY_ENGINE_KEYS:
+        return "legacy"
+    return "core"
+
 
 def get_all_plugins(force_reload: bool = False) -> List[BaseEnginePlugin]:
     """Auto-discover every `BaseEnginePlugin` subclass in `vc_eval/engines/p*.py`, sorted by `spec.order`."""
@@ -58,7 +99,15 @@ def get_default_engines_for_language(
     preset: str = "all",
     content_type: str = "speech",
 ) -> Dict[str, bool]:
-    """Compute recommended engine checkboxes for a given Language Profile, Preset, and Content Type."""
+    """Compute recommended engine checkboxes for a given Language Profile, Preset, and Content Type.
+
+    v0.46.0 Slim Core Architecture:
+      - `all` / `standard` (Speech): 11 Core Elite engines (~4.96 GB total, unified Qwen3-ASR 0.6B across 30+ langs & 22 dialects)
+      - `singing`: 11 Singing-specialized engines (SingMOS-Pro + SingPitch + clean acoustic/speaker core; zero Audiobox/WavLM/legacy bloat)
+      - `flagship`: 12 engines (11 Core Elite + Spectra-AASIST3 deep vocoder anti-spoofing)
+      - `fast`: 5 ultra-fast screening engines (~4s)
+      - 7 retired legacy engines stay registered for historical replay & explicit opt-in, never auto-selected or auto-downloaded.
+    """
     lang = (language or "zh").lower()
     ctype = (content_type or "speech").lower()
     is_singing = (preset == "singing") or (ctype == "singing" and preset == "all")
@@ -66,26 +115,40 @@ def get_default_engines_for_language(
     for p in get_all_plugins():
         k = p.spec.key
         if is_singing:
-            in_preset = k not in {"nisqa_tts", "authenticity", "aasist3", "distillmos", "dnsmos_pro", "speech_bert", "qwen3_asr"}
+            in_preset = k in {
+                "singmos",
+                "sing_pitch",
+                "utmos",
+                "scoreq",
+                "nisqa",
+                "dnsmos",
+                "squim",
+                "qwen3_asr",
+                "speaker",
+                "redimnet2",
+                "emotion",
+            }
         elif preset == "flagship":
-            in_preset = p.spec.presets != ("singing",)
+            in_preset = (k in CORE_ENGINE_KEYS) or (k == "aasist3")
         elif preset == "fast":
-            in_preset = "fast" in p.spec.presets
+            in_preset = k in {"nisqa", "distillmos", "dnsmos_pro", "squim", "speaker"}
         elif preset == "standard":
-            in_preset = "standard" in p.spec.presets
+            in_preset = k in {
+                "utmos",
+                "nisqa",
+                "distillmos",
+                "scoreq",
+                "dnsmos_pro",
+                "squim",
+                "qwen3_asr",
+                "speaker",
+            }
         else:
-            if p.spec.presets == ("singing",) or p.spec.presets == ("flagship",):
-                in_preset = False
-            else:
-                in_preset = True
+            # Default recommended ("all") -> 11 Core Elite engines
+            in_preset = k in CORE_ENGINE_KEYS
 
-        # Language-specific ASR routing:
-        # - zh uses FunASR Paraformer-zh by default (whisper optional / off by default to avoid double ASR)
-        # - non-zh (en/ja/ko/global) disables Chinese-only Paraformer-zh and enables Whisper multilingual ASR!
         if k == "asr":
             lang_ok = lang == "zh"
-        elif k == "whisper":
-            lang_ok = lang != "zh"
         else:
             lang_ok = p.spec.supports_language(lang)
         # Fast screen preset skips slow ASR models to guarantee ~3-5s turnaround
@@ -97,14 +160,18 @@ def get_default_engines_for_language(
 
 __all__ = [
     "BaseEnginePlugin",
+    "CORE_ENGINE_KEYS",
     "EngineSpec",
     "EvalStageContext",
     "LANGUAGE_LABELS",
     "LANGUAGE_PROFILES",
+    "LEGACY_ENGINE_KEYS",
+    "SPECIALTY_ENGINE_KEYS",
     "ScoreColumn",
     "get_all_plugins",
     "get_default_engines_for_language",
     "get_engine_catalog",
+    "get_engine_tier",
     "get_plugin",
     "get_score_columns",
 ]

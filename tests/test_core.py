@@ -181,14 +181,16 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertGreaterEqual(len(plugins), 11)
         self.assertGreaterEqual(len(get_score_columns()), 12)
 
-        # Language routing safety: zh uses Paraformer; overseas (en/ru/pt/es/ja/ko/global) disables Chinese ASR & enables Whisper
+        # Language routing safety (v0.46.0 Slim Core): unified Qwen3-ASR 0.6B covers zh + overseas; legacy Paraformer/Whisper stay off by default
         zh_eng = get_default_engines_for_language("zh", preset="all")
-        self.assertTrue(zh_eng["asr"])
+        self.assertTrue(zh_eng["qwen3_asr"])
+        self.assertFalse(zh_eng["asr"])
         self.assertFalse(zh_eng["whisper"])
         for lang_code in ("en", "ru", "pt", "es", "ja", "ko", "global"):
             ov_eng = get_default_engines_for_language(lang_code, preset="all")
             self.assertFalse(ov_eng["asr"], f"Chinese ASR should be disabled for {lang_code}")
-            self.assertTrue(ov_eng["whisper"], f"Whisper should be enabled for {lang_code}")
+            self.assertFalse(ov_eng["whisper"], f"Legacy Whisper should be off by default for {lang_code}")
+            self.assertTrue(ov_eng["qwen3_asr"], f"Unified Qwen3-ASR should be enabled for {lang_code}")
             self.assertTrue(ov_eng["scoreq"])
             self.assertTrue(ov_eng["emotion"])
 
@@ -722,11 +724,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.45.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.45.0")
+        # 1. Version 0.46.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.46.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.45.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.45.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.46.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.46.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -862,26 +864,27 @@ class TestVCEvalCore(unittest.TestCase):
             cfg_copy["runtime"].pop("engines", None)
             tab = CompareTab(cfg_copy)
 
-            # Chinese mode: 15/15 optimal (with ReDimNet2 + DistillMOS + DNSMOS Pro), FunASR enabled+checked, Whisper enabled+unchecked
-            self.assertIn("15/15", tab.sec_engines.btn_header.text())
+            # Chinese mode: 11/11 Core Elite (unified Qwen3-ASR 0.6B), legacy FunASR enabled+unchecked, Whisper enabled+unchecked
+            self.assertIn("11/11", tab.sec_engines.btn_header.text())
+            self.assertTrue(tab.engine_checks["qwen3_asr"].isChecked())
             self.assertTrue(tab.engine_checks["asr"].isEnabled())
-            self.assertTrue(tab.engine_checks["asr"].isChecked())
+            self.assertFalse(tab.engine_checks["asr"].isChecked())
             self.assertTrue(tab.engine_checks["whisper"].isEnabled())
             self.assertFalse(tab.engine_checks["whisper"].isChecked())
 
-            # Switch Speech Lang to English -> 15/15 optimal, FunASR unchecked+disabled, Whisper enabled+checked
+            # Switch Speech Lang to English -> 11/11 Core Elite, legacy FunASR unchecked+disabled, unified Qwen3-ASR stays checked
             en_idx = tab.cmb_lang.findData("en")
             self.assertGreaterEqual(en_idx, 0)
             tab.cmb_lang.setCurrentIndex(en_idx)
             app.processEvents()
 
-            self.assertIn("15/15", tab.sec_engines.btn_header.text())
+            self.assertIn("11/11", tab.sec_engines.btn_header.text())
             self.assertFalse(tab.engine_checks["asr"].isEnabled())
             self.assertFalse(tab.engine_checks["asr"].isChecked())
-            self.assertTrue(tab.engine_checks["whisper"].isEnabled())
-            self.assertTrue(tab.engine_checks["whisper"].isChecked())
+            self.assertTrue(tab.engine_checks["qwen3_asr"].isEnabled())
+            self.assertTrue(tab.engine_checks["qwen3_asr"].isChecked())
             self.assertFalse(tab.get_selected_engines()["asr"])
-            self.assertTrue(tab.get_selected_engines()["whisper"])
+            self.assertTrue(tab.get_selected_engines()["qwen3_asr"])
             tab.close()
         finally:
             set_ui_language(prev_ui)
@@ -1116,9 +1119,9 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertIn("*.pt", set(snap_calls[0].get("ignore_patterns") or []))
                 self.assertEqual(snap_calls[0].get("max_workers"), 8)
 
-                # 4. Language-scoped sync filters out unused ASR engines
-                self.assertEqual(mu.filter_targets_for_language(["utmos", "asr", "whisper"], "zh"), ["utmos", "asr"])
-                self.assertEqual(mu.filter_targets_for_language(["utmos", "asr", "whisper"], "en"), ["utmos", "whisper"])
+                # 4. Language-scoped sync keeps unified Qwen3-ASR & filters out retired legacy ASR engines
+                self.assertEqual(mu.filter_targets_for_language(["utmos", "qwen3_asr", "asr", "whisper"], "zh"), ["utmos", "qwen3_asr"])
+                self.assertEqual(mu.filter_targets_for_language(["utmos", "qwen3_asr", "asr", "whisper"], "en"), ["utmos", "qwen3_asr"])
 
                 # 5. Download diagnostic recorder writes sanitized log without local machine/home leaks
                 fake_log = tmp_path / "model_sync_diag.log"
@@ -2959,23 +2962,26 @@ class TestVCEvalCore(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         prev_ui = i18n_mod.get_ui_language()
         try:
-            for mock_tags, exp_lang, exp_asr, exp_wh in [
-                (["ja-JP"], "ja", False, True),
-                (["sv-SE"], "en", False, True),
-                (["zh-CN"], "zh", True, False),
+            for mock_tags, exp_lang in [
+                (["ja-JP"], "ja"),
+                (["sv-SE"], "en"),
+                (["zh-CN"], "zh"),
             ]:
                 with mock.patch.object(i18n_mod, "get_system_preferred_languages", return_value=mock_tags):
                     cfg_auto = copy.deepcopy(self.cfg)
                     cfg_auto.setdefault("runtime", {})["language"] = "auto"
                     eng = SerialMultiEngineEvaluator(cfg_auto)
                     self.assertEqual(eng.language, exp_lang)
-                    self.assertEqual(bool(eng.engines.get("asr")), exp_asr)
-                    self.assertEqual(bool(eng.engines.get("whisper")), exp_wh)
+                    self.assertTrue(bool(eng.engines.get("qwen3_asr")))
+                    self.assertFalse(bool(eng.engines.get("asr")))
+                    self.assertFalse(bool(eng.engines.get("whisper")))
 
                     tab = CompareTab(copy.deepcopy(cfg_auto))
                     self.assertEqual(tab.get_language(), exp_lang)
-                    self.assertEqual(tab.engine_checks["asr"].isChecked(), exp_asr)
-                    self.assertEqual(tab.engine_checks["whisper"].isChecked(), exp_wh)
+                    self.assertTrue(tab.engine_checks["qwen3_asr"].isChecked())
+                    self.assertEqual(tab.engine_checks["asr"].isEnabled(), exp_lang == "zh")
+                    self.assertFalse(tab.engine_checks["asr"].isChecked())
+                    self.assertFalse(tab.engine_checks["whisper"].isChecked())
                     tab.close()
 
             # 4. Local .user_prefs.json persistence never touches config.yaml
@@ -3203,7 +3209,7 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertIn(k, keys)
             self.assertIsNotNone(get_plugin(k))
 
-        # Tiered presets (v0.33): DistillMOS & DNSMOS Pro promoted into 'all'/'standard'/'fast'; 'flagship' adds SpeechBERTScore
+        # Tiered presets (v0.46): Core Elite (11) includes DistillMOS/DNSMOS Pro/Qwen3-ASR; Flagship (12) adds Spectra-AASIST3 while legacy SpeechBERT stays off
         std_zh = get_default_engines_for_language("zh", preset="all", content_type="speech")
         flg_zh = get_default_engines_for_language("zh", preset="flagship", content_type="speech")
         self.assertTrue(std_zh["distillmos"])
@@ -3211,7 +3217,8 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertFalse(std_zh["speech_bert"])
         self.assertTrue(flg_zh["distillmos"])
         self.assertTrue(flg_zh["dnsmos_pro"])
-        self.assertTrue(flg_zh["speech_bert"])
+        self.assertTrue(flg_zh["aasist3"])
+        self.assertFalse(flg_zh["speech_bert"])
 
         # Inference check on DistillMOS & DNSMOS Pro + SpeechBERTScore cosine logic
         sr = 16000
@@ -3598,16 +3605,17 @@ class TestVCEvalCore(unittest.TestCase):
             get_resident_budget,
         )
 
-        # 1. Promoted default 15 speech engines (incl. ReDimNet2) + 5-engine fast screen preset
+        # 1. Slim Core Elite 11 speech engines (unified Qwen3-ASR + ReDimNet2) + pure-Core Fast-5 preset (no legacy Audiobox)
         rec_zh = get_default_engines_for_language("zh", preset="all", content_type="speech")
-        self.assertEqual(sum(1 for v in rec_zh.values() if v), 15)
+        self.assertEqual(sum(1 for v in rec_zh.values() if v), 11)
         self.assertTrue(rec_zh["distillmos"])
         self.assertTrue(rec_zh["dnsmos_pro"])
         self.assertTrue(rec_zh["redimnet2"])
+        self.assertTrue(rec_zh["qwen3_asr"])
 
         fast_zh = get_default_engines_for_language("zh", preset="fast", content_type="speech")
         enabled_fast = {k for k, v in fast_zh.items() if v}
-        self.assertEqual(enabled_fast, {"distillmos", "nisqa", "audiobox", "dnsmos_pro", "speaker"})
+        self.assertEqual(enabled_fast, {"distillmos", "nisqa", "dnsmos_pro", "squim", "speaker"})
 
         # 2. VRAM budget tiers & LRU eviction
         self.assertEqual(get_resident_budget("auto", vram_gb=12.0)["max_gpu_models"], 6)
@@ -5234,7 +5242,7 @@ class TestVCEvalCore(unittest.TestCase):
         flg_zh = get_default_engines_for_language("zh", preset="flagship", content_type="speech")
         fast_zh = get_default_engines_for_language("zh", preset="fast", content_type="speech")
         self.assertTrue(std_zh["redimnet2"])
-        self.assertFalse(std_zh["qwen3_asr"])
+        self.assertTrue(std_zh["qwen3_asr"])
         self.assertFalse(std_zh["aasist3"])
         self.assertTrue(flg_zh["redimnet2"])
         self.assertTrue(flg_zh["qwen3_asr"])
@@ -5772,6 +5780,156 @@ class TestVCEvalCore(unittest.TestCase):
                 if lang == "en":
                     for txt in (f_msg, f_adv, d_bgm, d_flt, d_gate):
                         self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in txt), f"CJK leak in EN: {txt}")
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0460_slim_11_core_tiers_legacy_archive_and_cache_purge(self) -> None:
+        """v0.46.0: 3-tier slim architecture (11 Core Elite / 3 Specialty / 7 Archived Legacy), Core-first sync, safe legacy purge & UI."""
+        import copy
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        from vc_eval.engines import (
+            CORE_ENGINE_KEYS,
+            LEGACY_ENGINE_KEYS,
+            SPECIALTY_ENGINE_KEYS,
+            get_all_plugins,
+            get_default_engines_for_language,
+            get_engine_tier,
+        )
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.gui.tab_env import EnvModelsTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.model_updater import (
+            filter_core_sync_targets,
+            inspect_legacy_cache_reclaimable,
+            purge_legacy_model_caches,
+        )
+
+        # 1. Exact disjoint 11 + 3 + 7 = 21 tier partition
+        all_keys = {p.spec.key for p in get_all_plugins(force_reload=True)}
+        self.assertEqual(len(CORE_ENGINE_KEYS), 11)
+        self.assertEqual(len(SPECIALTY_ENGINE_KEYS), 3)
+        self.assertEqual(len(LEGACY_ENGINE_KEYS), 7)
+        self.assertFalse(CORE_ENGINE_KEYS & SPECIALTY_ENGINE_KEYS)
+        self.assertFalse(CORE_ENGINE_KEYS & LEGACY_ENGINE_KEYS)
+        self.assertFalse(SPECIALTY_ENGINE_KEYS & LEGACY_ENGINE_KEYS)
+        self.assertEqual(CORE_ENGINE_KEYS | SPECIALTY_ENGINE_KEYS | LEGACY_ENGINE_KEYS, all_keys)
+        for k in CORE_ENGINE_KEYS:
+            self.assertEqual(get_engine_tier(k), "core")
+        for k in SPECIALTY_ENGINE_KEYS:
+            self.assertEqual(get_engine_tier(k), "specialty")
+        for k in LEGACY_ENGINE_KEYS:
+            self.assertEqual(get_engine_tier(k), "legacy")
+
+        # 2. Presets stay strictly clean (zero legacy engines auto-selected)
+        for preset, ctype, exp_cnt in [
+            ("all", "speech", 11),
+            ("standard", "speech", 8),
+            ("fast", "speech", 5),
+            ("flagship", "speech", 12),
+            ("singing", "singing", 11),
+        ]:
+            sel = get_default_engines_for_language("zh", preset=preset, content_type=ctype)
+            on_keys = {k for k, v in sel.items() if v}
+            self.assertEqual(len(on_keys), exp_cnt, f"Preset {preset}/{ctype} count mismatch: {on_keys}")
+            self.assertFalse(on_keys & LEGACY_ENGINE_KEYS, f"Preset {preset}/{ctype} unexpectedly enabled legacy: {on_keys & LEGACY_ENGINE_KEYS}")
+
+        # 3. Core-first sync target filtering
+        sample_missing = ["utmos", "qwen3_asr", "singmos", "aasist3", "audiobox", "wavlm_sv", "whisper"]
+        self.assertEqual(filter_core_sync_targets(sample_missing), ["utmos", "qwen3_asr"])
+        self.assertEqual(
+            filter_core_sync_targets(sample_missing, include_specialty=True),
+            ["utmos", "qwen3_asr", "singmos", "aasist3"],
+        )
+        self.assertEqual(
+            filter_core_sync_targets(sample_missing, include_legacy=True),
+            ["utmos", "qwen3_asr", "audiobox", "wavlm_sv", "whisper"],
+        )
+
+        # 4. Safe isolated legacy cache inspection & purge (never touches Core/Specialty weights)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "models_cache"
+            # Core + Specialty weights that MUST survive
+            core_utmos = root / "huggingface" / "hub" / "models--sarulab-speech--UTMOSv2" / "model.pth"
+            core_qwen = root / "huggingface" / "hub" / "models--Qwen--Qwen3-ASR-0.6B-hf" / "model.safetensors"
+            spec_sing = root / "singmos" / "singmos_pro.pt"
+            # Legacy weights that SHOULD be reclaimed
+            leg_ab = root / "huggingface" / "hub" / "models--facebook--audiobox-aesthetics" / "model.safetensors"
+            leg_wh = root / "huggingface" / "hub" / "models--openai--whisper-small" / "model.safetensors"
+            leg_wh_t = root / "huggingface" / "hub" / "models--openai--whisper-large-v3-turbo" / "model.safetensors"
+            leg_wavlm = root / "huggingface" / "hub" / "models--microsoft--wavlm-base-plus-sv" / "model.bin"
+            leg_ntts = root / "nisqa" / "nisqa_tts.tar"
+            leg_ms_asr = root / "modelscope" / "models" / "iic--speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch" / "model.pt"
+
+            for fp, nbytes in [
+                (core_utmos, 2 * 1024 * 1024),
+                (core_qwen, 3 * 1024 * 1024),
+                (spec_sing, 1 * 1024 * 1024),
+                (leg_ab, 2 * 1024 * 1024),
+                (leg_wh, 2 * 1024 * 1024),
+                (leg_wh_t, 2 * 1024 * 1024),
+                (leg_wavlm, 1 * 1024 * 1024),
+                (leg_ntts, 1 * 1024 * 1024),
+                (leg_ms_asr, 2 * 1024 * 1024),
+            ]:
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_bytes(b"\x01" * nbytes)
+
+            scan = inspect_legacy_cache_reclaimable(cache_root=root)
+            self.assertAlmostEqual(scan["total_mb"], 10.0, delta=0.2)
+            found_keys = {e["key"] for e in scan["entries"]}
+            self.assertTrue({"audiobox", "whisper", "nisqa_tts", "asr"}.issubset(found_keys))
+            self.assertFalse(found_keys & CORE_ENGINE_KEYS)
+            self.assertFalse(found_keys & SPECIALTY_ENGINE_KEYS)
+
+            # Attempting to pass a core key must be ignored safely
+            noop = purge_legacy_model_caches(keys=["utmos", "qwen3_asr"], cache_root=root)
+            self.assertEqual(noop["removed_keys"], [])
+            self.assertTrue(core_utmos.is_file() and core_qwen.is_file())
+
+            # Full legacy purge frees ~10 MB while preserving Core & Specialty 100%
+            purged = purge_legacy_model_caches(cache_root=root)
+            self.assertEqual(purged["errors"], [])
+            self.assertAlmostEqual(purged["freed_mb"], 10.0, delta=0.2)
+            self.assertTrue(core_utmos.is_file() and core_qwen.is_file() and spec_sing.is_file())
+            self.assertFalse(leg_ab.exists() or leg_wh.exists() or leg_wh_t.exists() or leg_wavlm.exists() or leg_ntts.exists() or leg_ms_asr.exists())
+            self.assertEqual(inspect_legacy_cache_reclaimable(cache_root=root)["total_mb"], 0.0)
+
+        # 5. GUI verification: EnginePickerDialog collapsed legacy section, EnvModelsTab 5 chips + purge button, TopBar 11/11 Core pill
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+
+                cmp_tab = CompareTab(copy.deepcopy(cfg_c))
+                self.assertTrue(hasattr(cmp_tab, "sec_legacy_engines"))
+                self.assertFalse(cmp_tab.sec_legacy_engines._expanded)
+                self.assertEqual(len(cmp_tab.engine_checks), 21)
+                cmp_tab.close()
+
+                env_tab = EnvModelsTab(copy.deepcopy(cfg_c))
+                self.assertEqual(set(env_tab._flt_btns.keys()), {"all", "core", "flagship", "legacy", "missing"})
+                self.assertIn("(11)", env_tab._flt_btns["core"].text())
+                self.assertIn("(3)", env_tab._flt_btns["flagship"].text())
+                self.assertIn("(7)", env_tab._flt_btns["legacy"].text())
+                self.assertTrue(hasattr(env_tab, "btn_purge_legacy"))
+                env_tab._set_model_filter("legacy")
+                vis_rows = sum(1 for r in range(env_tab.table.rowCount()) if not env_tab.table.isRowHidden(r))
+                self.assertEqual(vis_rows, 7)
+                env_tab.close()
+
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win._refresh_model_pill()
+                pill_txt = win.lbl_model_pill.text()
+                pill_tip = win.lbl_model_pill.toolTip()
+                self.assertIn("/11", pill_txt)
+                if lang == "en":
+                    self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in pill_txt + pill_tip), f"CJK leak: {pill_txt} / {pill_tip}")
+                win.close()
         finally:
             set_ui_language(prev_ui)
 

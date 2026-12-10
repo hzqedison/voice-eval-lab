@@ -46,6 +46,7 @@ from ..diagnostics_ai import build_ai_debug_markdown, detect_timeline_anomalies
 from ..engine import ROOT_DIR
 from ..engines import (
     LANGUAGE_PROFILES,
+    LEGACY_ENGINE_KEYS,
     get_all_plugins,
     get_default_engines_for_language,
     get_score_columns,
@@ -325,17 +326,20 @@ class CompareTab(QWidget):
         self._engine_base_names: Dict[str, str] = {}
         init_defaults = get_default_engines_for_language(init_lang, preset="all", content_type=init_ctype)
 
-        # Group plugins by primary ScoreColumn group (or Singing Track)
+        # Group active (Core Elite + Specialty) plugins by dimension; collapse superseded legacy engines neatly
         cat_buckets: Dict[str, list] = {
             "naturalness": [],
             "acoustic": [],
             "intelligibility": [],
             "stability": [],
             "singing": [],
+            "legacy": [],
         }
         for plugin in plugins:
             s = plugin.spec
-            if s.presets == ("singing",):
+            if s.key in LEGACY_ENGINE_KEYS:
+                cat = "legacy"
+            elif s.presets == ("singing",):
                 cat = "singing"
             elif s.score_columns:
                 cat = s.score_columns[0].group
@@ -367,7 +371,7 @@ class CompareTab(QWidget):
                 s = plugin.spec
                 e_name, e_badge, e_src = tr_engine_meta(s.key, s.name, s.language_badge, s.desc)
                 self._engine_base_names[s.key] = e_name
-                cb = QCheckBox(f"{e_name}  [{e_badge}]" if s.key not in {"asr", "whisper"} else e_name)
+                cb = QCheckBox(f"{e_name}  [{e_badge}]")
                 cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
                 cb.setChecked(bool(init_defaults.get(s.key, s.default_enabled)))
                 cb.stateChanged.connect(self._sync_engine_count_label)
@@ -377,6 +381,29 @@ class CompareTab(QWidget):
             cgrid.setColumnStretch(1, 1)
             cl.addLayout(cgrid)
             dlg_lay.addWidget(card)
+
+        leg_list = cat_buckets.get("legacy") or []
+        if leg_list:
+            self.sec_legacy_engines = CollapsibleSection(
+                tr("cmp.eng_cat_legacy", n=len(leg_list)),
+                expanded=False,
+            )
+            lgrid = QGridLayout()
+            lgrid.setSpacing(6)
+            for idx_p, plugin in enumerate(leg_list):
+                s = plugin.spec
+                e_name, e_badge, e_src = tr_engine_meta(s.key, s.name, s.language_badge, s.desc)
+                self._engine_base_names[s.key] = e_name
+                cb = QCheckBox(f"{e_name}  [{e_badge}]" if s.key not in {"asr", "whisper"} else e_name)
+                cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
+                cb.setChecked(bool(init_defaults.get(s.key, False)))
+                cb.stateChanged.connect(self._sync_engine_count_label)
+                self.engine_checks[s.key] = cb
+                lgrid.addWidget(cb, idx_p // 2, idx_p % 2)
+            lgrid.setColumnStretch(0, 1)
+            lgrid.setColumnStretch(1, 1)
+            self.sec_legacy_engines.body_layout.addLayout(lgrid)
+            dlg_lay.addWidget(self.sec_legacy_engines)
         dlg_lay.addStretch(1)
         dlg_scroll.setWidget(dlg_inner)
         dlg_root.addWidget(dlg_scroll, 1)
@@ -952,12 +979,19 @@ class CompareTab(QWidget):
         is_zh = lang == "zh"
         cb_asr = self.engine_checks.get("asr")
         cb_wh = self.engine_checks.get("whisper")
+        cb_qwen = self.engine_checks.get("qwen3_asr")
+        if cb_qwen is not None:
+            base_qw = self._engine_base_names.get("qwen3_asr", cb_qwen.text())
+            cb_qwen.blockSignals(True)
+            cb_qwen.setEnabled(True)
+            cb_qwen.setText(f"{base_qw}{tr('cmp.asr_rec_tag')}")
+            cb_qwen.blockSignals(False)
         if cb_asr is not None:
             base_asr = self._engine_base_names.get("asr", cb_asr.text())
             cb_asr.blockSignals(True)
             if is_zh:
                 cb_asr.setEnabled(True)
-                cb_asr.setText(f"{base_asr}{tr('cmp.asr_rec_tag')}")
+                cb_asr.setText(base_asr)
             else:
                 cb_asr.setChecked(False)
                 cb_asr.setEnabled(False)
@@ -967,7 +1001,7 @@ class CompareTab(QWidget):
             base_wh = self._engine_base_names.get("whisper", cb_wh.text())
             cb_wh.blockSignals(True)
             cb_wh.setEnabled(True)
-            cb_wh.setText(f"{base_wh}{tr('cmp.asr_mixed_tag') if is_zh else tr('cmp.asr_rec_tag')}")
+            cb_wh.setText(base_wh)
             cb_wh.blockSignals(False)
 
     def _open_engine_picker_dialog(self) -> None:

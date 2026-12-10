@@ -9,8 +9,8 @@
 
 **简体中文** | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.45.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#四内置-21-大开源评测引擎全景)
+[![Version](https://img.shields.io/badge/Version-v0.46.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#四内置-21-大开源评测引擎全景)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#六开箱即用windows--macos-双平台)
@@ -24,7 +24,7 @@
 
 <img src="docs/images/zh/01_compare_overview.png" width="100%" alt="Voice Eval Lab 对比评测主界面" />
 
-<sub>▲ Google Material 3 旗舰桌面工作台：顶部全局常驻「权重与规则透明胶囊（⚖ 均衡 30/30/20/20）」、18/18 本地模型就绪徽章与 4 语种实时切换；支持可拖拽上下分栏、一键展开全榜、**一键复制高清全榜对比长图（不裁行零滚动条）**、原声基准 Δ、四维能力雷达、优先调优建议与底部 `-22 dBFS` 等响度试听</sub>
+<sub>▲ Google Material 3 旗舰桌面工作台：顶部全局常驻「权重与规则透明胶囊（⚖ 均衡 30/30/20/20）」、**11/11 核心精锐模型就绪徽章（默认仅 ~4.96 GB，零重叠覆盖 30+ 语种）**与 4 语种实时切换；支持可拖拽上下分栏、一键展开全榜、**一键复制高清全榜对比长图（不裁行零滚动条）**、原声基准 Δ、四维能力雷达、优先调优建议与底部 `-22 dBFS` 等响度试听</sub>
 
 </div>
 
@@ -100,8 +100,8 @@ flowchart LR
 ### 5. ITU-R BS.1534 MUSHRA 0–100 国际盲测与人耳自进化校准
 <img src="docs/images/zh/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 0-100 盲测与自进化" />
 
-### 6. 18 引擎零污染本地模型缓存与版本锁定中心
-<img src="docs/images/zh/05_model_cache.png" width="100%" alt="18 引擎模型缓存与版本中心" />
+### 6. 11 核心精锐 + 3 专项 + 7 归档旧版 · 零污染模型缓存与一键瘦身中心
+<img src="docs/images/zh/05_model_cache.png" width="100%" alt="零污染模型缓存与版本中心" />
 
 | 工作台 | 适用角色 | 核心工作流 |
 | :--- | :--- | :--- |
@@ -109,7 +109,7 @@ flowchart LR
 | **批量对标** | 测试 / 产品 | 拖入多产品目录跑全量测试集，产出总榜、**工况×语种×性别热力矩阵**、**音质-延迟-CPU 帕累托前沿**、坏例切片与独立 HTML 战报 |
 | **双盲校准** | 产品 / 听审团队 | 支持 **双盲 A/B** 与 **ITU MUSHRA 0–100**、主动学习专挑高分歧样本、一键导出海外零后端盲测网页、持久化票仓驱动自进化权重 |
 | **历史记录** | 研发 / QA | 自动归档每次评测快照；支持 **按单一样本下拉追踪跨版本趋势**（含 `MM-DD HH:MM`、引擎/权重变更标线、悬停明细卡）与 Ctrl 双选 Diff |
-| **模型缓存** | 全体成员 | 18 引擎分类筛选、CUDA/MPS 自检、测速自动切换国内镜像、Whisper-v3-turbo 按需拉取、`models_cache.zip` 团队零网离线包迁移 |
+| **模型缓存** | 全体成员 | **三层分级缓存**（11 核心精锐约 4.96 GB / 3 专项选装 / 7 归档旧版）、**一键清理旧版缓存（释放约 4.7 GB）**、CUDA/MPS 自检、测速切换镜像与 `models_cache.zip` 零网迁移 |
 | **测试向导** | 新手 / 全员 | **4 步傻瓜式向导**：录干音/拉 FLEURS 语料 → **真人开口一麦多录（零虚拟声卡）**或虚拟声卡同源播录 → 同句试听一键送评 → 导出海外盲测页 |
 
 ---
@@ -124,7 +124,7 @@ flowchart LR
 | **G4. 音色稳定 · 唱功 · 情感** | **20% / 30%** | **CAM++ & F0 韵律**（段内音色稳定 + 去原声 + 目标匹配 + F0 相关性）· **微软 WavLM-SV**（跨语声纹）· **ReDimNet2-B6**（2026 新一代抗压缩/VoIP 声纹 ONNX + 去原声硬门控联动）· **emotion2vec+**（跨语种 9 类情感保真）· **歌声宽域音准**（🎤 65–1100 Hz 跨八度音准 & 高音破音检测） |
 
 > 综合技术分分档（满分 5.0）：**`S 级` ≥ 4.30（接近真人自然度）** ｜ **`A 级` ≥ 3.85（商用优秀水准）** ｜ **`B 级` ≥ 3.30（基本可用，有可听瑕疵）** ｜ **`C 级` < 3.30（存在明显问题，需重点优化）**。  
-> 速度预设一览：**`极速 5 (~4s)`**（研发快筛，SRCC `+0.95`）｜ **`标准 9 (~12s)`** ｜ **`推荐 15 (默认黄金平衡，含 ReDimNet2)`** ｜ **`旗舰 18 (含 Qwen3-ASR + Spectra-AASIST3 + SpeechBERT)`** ｜ **`唱歌专项`**。
+> **v0.46 三层瘦身架构（默认核心直降 58%：`11.84 GB → ~4.96 GB`）**：**`核心精锐 (11)`**（默认全开，Qwen3-ASR 一统 30+ 语种与 22 方言）｜ **`旗舰+防伪 (12)`**（+ Spectra-AASIST3）｜ **`经典 8 项`** ｜ **`极速 5 (~4s)`**（纯核心精锐，SRCC `+0.95`）｜ **`唱歌专项 (11)`**（SingMOS-Pro + 宽域音准）；7 款过时重叠模型（WavLM-SV / Audiobox / Whisper / Paraformer / Authenticity / NISQA-TTS / SpeechBERT）默认折叠归档且支持在「模型缓存」页一键安全清理。
 
 ---
 

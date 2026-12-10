@@ -9,8 +9,8 @@
 
 [简体中文](README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.45.0-1A73E8?style=flat-square)](CHANGELOG.md)
-[![Engines](https://img.shields.io/badge/Open--Source%20Engines-21%20Models%20%C2%B7%2015%20Orgs-1A73E8?style=flat-square)](#4-21-built-in-open-source-evaluation-engines)
+[![Version](https://img.shields.io/badge/Version-v0.46.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Engines](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#4-21-built-in-open-source-evaluation-engines)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#1-why-voice-eval-lab-sets-the-benchmark)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(M1--M4%20%26%20Intel)-137333?style=flat-square)](#6-quick-start-windows--macos)
@@ -24,7 +24,7 @@
 
 <img src="docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab Compare Overview" />
 
-<sub>▲ Google Material 3 flagship desktop workstation: persistent top-right Global Scoring Weights & Rules Pill (⚖ Default 30/30/20/20), 18/18 Models Ready badge, live 4-language UI switcher, draggable vertical split, 1-click Full Rank expansion, **1-click HD Full-Length Battle Card PNG**, Source vs VC Δ deltas, 4-axis radar, Equal-Loudness audition bar, and AI debug log export</sub>
+<sub>▲ Google Material 3 flagship desktop workstation: persistent top-right Global Scoring Weights & Rules Pill (⚖ Default 30/30/20/20), **11/11 Core Ready badge (~4.96 GB slim default covering 30+ languages)**, live 4-language UI switcher, draggable vertical split, 1-click Full Rank expansion, **1-click HD Full-Length Battle Card PNG**, Source vs VC Δ deltas, 4-axis radar, Equal-Loudness audition bar, and AI debug log export</sub>
 
 </div>
 
@@ -95,7 +95,7 @@ Built with PySide6 in a crisp Google Material 3 aesthetic across **6 workspaces*
 #### ▸ ITU-R BS.1534 MUSHRA 0–100 Blind Test & Human Self-Evolution
 <img src="docs/images/en/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 0-100 Calibration" />
 
-#### ▸ 18-Engine Zero-Pollution Local Model Cache & Version Control Center
+#### ▸ 3-Tier Slim Local Model Cache (11 Core Elite · 3 Specialty · 7 Archived Legacy) & 1-Click Cleanup
 <img src="docs/images/en/05_model_cache.png" width="100%" alt="Model Cache and Version Control Center" />
 
 ---
@@ -108,6 +108,8 @@ Built with PySide6 in a crisp Google Material 3 aesthetic across **6 workspaces*
 | **G2. Acoustic & Denoise** | **30% / 25%** | **NISQA v2** (COL/DIS/NOI/MOS) · **Microsoft DNSMOS** (ITU-T P.835) · **DNSMOS Pro** (KTH Gaussian MOS + variance) · **TorchAudio SQUIM** (PESQ/STOI/SI-SDR) |
 | **G3. Clarity & ASR** | **20% / 10%** | **FunASR Paraformer-zh** (`zh` CER + hotwords) · **OpenAI Whisper** (`small` / `large-v3-turbo` 99-lang) · **Qwen3-ASR 0.6B** (2026 Alibaba 30+ langs & 22 Chinese dialects) · **SpeechBERTScore** (CMU VERSA WavLM SSL F1) + **40% Acoustic Clarity Blend** |
 | **G4. Stability, Pitch & Emotion** | **20% / 30%** | **CAM++ & F0 Prosody** (timbre, De-ID & target match) · **Microsoft WavLM-SV** (cross-lingual speaker) · **ReDimNet2-B6** (2026 VoIP-robust speaker ONNX + De-ID Gate) · **emotion2vec+** (9-class emotion) · **Singing Pitch** (🎤 65–1100 Hz octave-aligned RPA/crack) |
+
+> **v0.46 Slim Core Architecture (`-58%` default disk footprint: `11.84 GB → ~4.96 GB`)**: **Core Elite (11)** default ON (unified `Qwen3-ASR 0.6B` across 30+ languages & 22 Chinese dialects) · **Specialty Add-ons (3)** on-demand (`SingMOS-Pro`, `Singing Pitch`, `Spectra-AASIST3`) · **Archived Legacy (7)** collapsed off by default with **1-click safe cleanup** (`~4.7 GB` reclaimable) inside **Model Cache**.
 
 ---
 

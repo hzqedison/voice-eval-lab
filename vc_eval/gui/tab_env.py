@@ -9,7 +9,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 import yaml
@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 from ..accelerator import PRECISION_FAST, PRECISION_STRICT, enable_fast_math_backends, get_precision_mode
 from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
+from ..engines import CORE_ENGINE_KEYS, LEGACY_ENGINE_KEYS, SPECIALTY_ENGINE_KEYS, get_engine_tier
 from ..i18n import get_ui_language, resolve_speech_language, tr, tr_engine_meta
 from .widgets import HoverGuideButton
 from ..model_updater import (
@@ -45,11 +46,14 @@ from ..model_updater import (
     check_all_updates,
     download_optional_whisper_turbo,
     export_models_cache_pack,
+    filter_core_sync_targets,
     filter_targets_for_language,
     get_local_model_manifest,
     get_optional_whisper_turbo_status,
     import_models_cache_pack,
+    inspect_legacy_cache_reclaimable,
     pull_repo_update,
+    purge_legacy_model_caches,
     sync_engine_update,
 )
 from ..net_env import (
@@ -496,6 +500,7 @@ class EnvModelsTab(QWidget):
             ("all", "env.flt_all"),
             ("core", "env.flt_core"),
             ("flagship", "env.flt_flagship"),
+            ("legacy", "env.flt_legacy"),
             ("missing", "env.flt_missing"),
         ):
             fb = QPushButton(tr(f_i18n, n=0))
@@ -506,6 +511,11 @@ class EnvModelsTab(QWidget):
             self._flt_btns[fk] = fb
             flt_row.addWidget(fb)
         flt_row.addStretch(1)
+        self.btn_purge_legacy = QPushButton(tr("env.btn_purge_clean"))
+        self.btn_purge_legacy.setObjectName("MiniBtn")
+        self.btn_purge_legacy.setEnabled(False)
+        self.btn_purge_legacy.clicked.connect(self._on_purge_legacy)
+        flt_row.addWidget(self.btn_purge_legacy)
         lay.addLayout(flt_row)
 
         self.progress = QProgressBar()
@@ -552,25 +562,28 @@ class EnvModelsTab(QWidget):
                 self.btn_dl_turbo.setEnabled(True)
 
         self.table.setRowCount(len(items))
-        self._model_row_meta: List[Tuple[str, bool, bool]] = []  # (key, is_flagship_or_singing, ready)
+        self._model_row_meta: List[Tuple[str, str, bool]] = []  # (key, tier, ready)
         ready_cnt = 0
         core_cnt = 0
-        flg_cnt = 0
+        spec_cnt = 0
+        leg_cnt = 0
         miss_cnt = 0
         updatable_cnt = 0
 
         for i, it in enumerate(items):
             key = it["key"]
-            is_flg = key in {"speech_bert", "singmos", "sing_pitch", "qwen3_asr", "aasist3"}
+            tier = get_engine_tier(key)
             if it["ready"]:
                 ready_cnt += 1
             else:
                 miss_cnt += 1
-            if is_flg:
-                flg_cnt += 1
-            else:
+            if tier == "core":
                 core_cnt += 1
-            self._model_row_meta.append((key, is_flg, bool(it["ready"])))
+            elif tier == "specialty":
+                spec_cnt += 1
+            else:
+                leg_cnt += 1
+            self._model_row_meta.append((key, tier, bool(it["ready"])))
             st_txt = tr("env.st_ready") if it["ready"] else tr("env.st_missing")
             loc_ver = manifest.get(key, {}).get("local_version", "-")
             if loc_ver == "内置确定性引擎" and get_ui_language() != "zh":
@@ -619,9 +632,20 @@ class EnvModelsTab(QWidget):
         if hasattr(self, "_flt_btns"):
             self._flt_btns["all"].setText(tr("env.flt_all", n=len(items)))
             self._flt_btns["core"].setText(tr("env.flt_core", n=core_cnt))
-            self._flt_btns["flagship"].setText(tr("env.flt_flagship", n=flg_cnt))
+            self._flt_btns["flagship"].setText(tr("env.flt_flagship", n=spec_cnt))
+            self._flt_btns["legacy"].setText(tr("env.flt_legacy", n=leg_cnt))
             self._flt_btns["missing"].setText(tr("env.flt_missing", n=miss_cnt))
             self._apply_model_filter()
+        if hasattr(self, "btn_purge_legacy"):
+            reclaim = inspect_legacy_cache_reclaimable()
+            tot_mb = float(reclaim.get("total_mb") or 0.0)
+            if tot_mb > 0.1 and reclaim.get("entries"):
+                mb_label = f"{tot_mb / 1024.0:.2f} GB" if tot_mb >= 1024.0 else f"{tot_mb:.0f} MB"
+                self.btn_purge_legacy.setText(tr("env.btn_purge_legacy", mb=mb_label))
+                self.btn_purge_legacy.setEnabled(True)
+            else:
+                self.btn_purge_legacy.setText(tr("env.btn_purge_clean"))
+                self.btn_purge_legacy.setEnabled(False)
         self.models_changed.emit()
 
     def _set_model_filter(self, key: str) -> None:
@@ -634,15 +658,45 @@ class EnvModelsTab(QWidget):
 
     def _apply_model_filter(self) -> None:
         flt = getattr(self, "_env_filter", "all")
-        for row_idx, (_k, is_flg, is_ready) in enumerate(getattr(self, "_model_row_meta", [])):
+        for row_idx, (_k, tier, is_ready) in enumerate(getattr(self, "_model_row_meta", [])):
             show = True
             if flt == "core":
-                show = not is_flg
+                show = tier == "core"
             elif flt == "flagship":
-                show = is_flg
+                show = tier == "specialty"
+            elif flt == "legacy":
+                show = tier == "legacy"
             elif flt == "missing":
                 show = not is_ready
             self.table.setRowHidden(row_idx, not show)
+
+    def _on_purge_legacy(self) -> None:
+        reclaim = inspect_legacy_cache_reclaimable()
+        entries = reclaim.get("entries") or []
+        tot_mb = float(reclaim.get("total_mb") or 0.0)
+        if not entries or tot_mb <= 0.1:
+            self.refresh()
+            return
+        mb_label = f"{tot_mb / 1024.0:.2f} GB" if tot_mb >= 1024.0 else f"{tot_mb:.1f} MB"
+        lines = "\n".join(f"• {e['name']} ({e['size_mb']:.1f} MB)" for e in entries)
+        if (
+            QMessageBox.question(
+                self,
+                tr("env.purge_confirm_title"),
+                tr("env.purge_confirm_body", mb=mb_label, items=lines),
+            )
+            != QMessageBox.Yes
+        ):
+            return
+        res = purge_legacy_model_caches()
+        freed_mb = float(res.get("freed_mb") or 0.0)
+        freed_lbl = f"{freed_mb / 1024.0:.2f} GB" if freed_mb >= 1024.0 else f"{freed_mb:.1f} MB"
+        self.refresh()
+        QMessageBox.information(
+            self,
+            tr("env.purge_done_title"),
+            tr("env.purge_done_body", mb=freed_lbl, n=len(res.get("removed_keys") or [])),
+        )
 
     def _open_cache_dir(self) -> None:
         open_in_file_manager(MODELS_CACHE_DIR)
@@ -728,6 +782,14 @@ class EnvModelsTab(QWidget):
             if v.get("update_available")
         ]
         targets = list(dict.fromkeys(missing + updatable))
+        # Slim Core Sync: default downloads only the 11 Core Elite engines (~4.96 GB);
+        # switching filter tab to Specialty or Archived Legacy opts in to syncing those tiers too.
+        cur_flt = getattr(self, "_env_filter", "all")
+        targets = filter_core_sync_targets(
+            targets,
+            include_specialty=(cur_flt == "flagship"),
+            include_legacy=(cur_flt == "legacy"),
+        )
         if self.chk_lang_only.isChecked() and targets:
             speech_lang = resolve_speech_language(str(self.cfg.get("runtime", {}).get("language", "auto")))
             targets = filter_targets_for_language(targets, speech_lang)
@@ -764,6 +826,8 @@ class EnvModelsTab(QWidget):
         self.btn_check.setEnabled(not busy)
         self.btn_export_pack.setEnabled(not busy)
         self.btn_import_pack.setEnabled(not busy)
+        if hasattr(self, "btn_purge_legacy") and busy:
+            self.btn_purge_legacy.setEnabled(False)
 
     def _on_sync_done(self, msg: str) -> None:
         self._set_busy_controls(False)

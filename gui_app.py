@@ -1115,11 +1115,29 @@ class VCEvalMainWindow(QMainWindow):
         if getattr(self, "_closing", False) or not hasattr(self, "lbl_model_pill"):
             return
         try:
+            from vc_eval.engines import CORE_ENGINE_KEYS, LEGACY_ENGINE_KEYS, SPECIALTY_ENGINE_KEYS
+
             items = inspect_models_status()
-            ready = sum(1 for x in items if x["ready"])
-            total = len(items)
+            core_items = [x for x in items if x["key"] in CORE_ENGINE_KEYS]
+            spec_items = [x for x in items if x["key"] in SPECIALTY_ENGINE_KEYS]
+            leg_items = [x for x in items if x["key"] in LEGACY_ENGINE_KEYS]
+            ready = sum(1 for x in core_items if x["ready"])
+            total = len(core_items)
+            s_ok = sum(1 for x in spec_items if x["ready"])
+            l_ok = sum(1 for x in leg_items if x["ready"])
             key = "top.models_ready" if ready == total else "top.models_missing"
             self.lbl_model_pill.setText(tr(key, ready=ready, total=total))
+            self.lbl_model_pill.setToolTip(
+                tr(
+                    "top.models_tip",
+                    core_ok=ready,
+                    core_tot=total,
+                    spec_ok=s_ok,
+                    spec_tot=len(spec_items),
+                    leg_ok=l_ok,
+                    leg_tot=len(leg_items),
+                )
+            )
             self.lbl_model_pill.setObjectName("StatusPillReady" if ready == total else "StatusPillWarn")
             self.lbl_model_pill.style().polish(self.lbl_model_pill)
         except Exception:

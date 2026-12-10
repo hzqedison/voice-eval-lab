@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -17,9 +18,15 @@ import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
-from .engines import get_all_plugins, get_default_engines_for_language
+from .engines import (
+    CORE_ENGINE_KEYS,
+    LEGACY_ENGINE_KEYS,
+    SPECIALTY_ENGINE_KEYS,
+    get_all_plugins,
+    get_default_engines_for_language,
+)
 from .net_env import (
     HF_MIRROR_ENDPOINT,
     MODELS_CACHE_DIR,
@@ -648,6 +655,198 @@ def filter_targets_for_language(keys: List[str], speech_lang: str) -> List[str]:
     """Filter engine target keys using `get_default_engines_for_language` so unused ASR models can be skipped."""
     enabled = get_default_engines_for_language(speech_lang or "zh", preset="all")
     return [k for k in keys if enabled.get(k, True)]
+
+
+def filter_core_sync_targets(
+    keys: Sequence[str],
+    include_specialty: bool = False,
+    include_legacy: bool = False,
+) -> List[str]:
+    """Keep only Core Elite engine keys by default (slim ~4.96 GB core), skipping archived legacy & optional add-ons."""
+    allowed: Set[str] = set(CORE_ENGINE_KEYS)
+    if include_specialty:
+        allowed |= set(SPECIALTY_ENGINE_KEYS)
+    if include_legacy:
+        allowed |= set(LEGACY_ENGINE_KEYS)
+    return [k for k in keys if k in allowed]
+
+
+def _dir_or_file_bytes(path: Path) -> int:
+    if path.is_file():
+        return int(path.stat().st_size)
+    if path.is_dir():
+        return sum(int(f.stat().st_size) for f in path.rglob("*") if f.is_file())
+    return 0
+
+
+def _collect_engine_cache_paths(key: str, spec: Dict[str, Any], cache_root: Path) -> List[Path]:
+    """Resolve concrete local cache directories/files owned by an engine inside `cache_root`."""
+    paths: List[Path] = []
+    stype = spec.get("source_type", "")
+    if stype == "huggingface":
+        hfd = str(spec.get("hf_dir_name") or "").strip()
+        if hfd:
+            p = cache_root / "huggingface" / "hub" / hfd
+            if p.exists():
+                paths.append(p)
+        if key == "whisper":
+            p_turbo = cache_root / "huggingface" / "hub" / "models--openai--whisper-large-v3-turbo"
+            if p_turbo.exists():
+                paths.append(p_turbo)
+    elif stype == "modelscope":
+        rid = str(spec.get("repo_id") or "").strip()
+        if rid:
+            slug = rid.replace("/", "--")
+            for cand in (
+                cache_root / "modelscope" / "models" / slug,
+                cache_root / "modelscope" / "models" / rid,
+                cache_root / "modelscope" / "hub" / slug,
+                cache_root / "modelscope" / "hub" / rid,
+            ):
+                if cand.exists():
+                    paths.append(cand)
+    elif stype == "github_file":
+        lk = str(spec.get("local_kind") or "")
+        fn = str(spec.get("filename") or Path(str(spec.get("gh_path") or "")).name)
+        if fn:
+            sub = "dnsmos" if lk == "dnsmos" else ("dnsmos_pro" if lk == "dnsmos_pro" else ("singmos" if lk == "singmos" else "nisqa"))
+            cand = cache_root / sub / fn
+            if cand.exists():
+                paths.append(cand)
+    return paths
+
+
+def _is_same_or_nested(path: Path, ancestors: Set[Path]) -> bool:
+    return any(path == anc or anc in path.parents for anc in ancestors)
+
+
+def inspect_legacy_cache_reclaimable(cache_root: Optional[Path] = None) -> Dict[str, Any]:
+    """Scan `models_cache/` for cached weights belonging strictly to retired legacy engines (safe to purge)."""
+    root = Path(cache_root or MODELS_CACHE_DIR).resolve()
+    reg = _build_registry()
+
+    # Protect every path referenced by Core or Specialty engines so shared weights are never deleted
+    protected: Set[Path] = set()
+    for pk in CORE_ENGINE_KEYS | SPECIALTY_ENGINE_KEYS:
+        if pk in reg:
+            for pp in _collect_engine_cache_paths(pk, reg[pk], root):
+                protected.add(pp.resolve())
+
+    counted_resolved: Set[Path] = set()
+    seen_raw: Set[Path] = set()
+    entries: List[Dict[str, Any]] = []
+    total_bytes = 0
+    for lk in sorted(LEGACY_ENGINE_KEYS):
+        spec = reg.get(lk)
+        if not spec:
+            continue
+        raw_cands = _collect_engine_cache_paths(lk, spec, root)
+        # Process real (non-symlink) shallower directories before symlinks/subdirectories
+        raw_cands.sort(key=lambda x: (1 if x.is_symlink() else 0, len(x.parts)))
+        own_paths: List[Path] = []
+        own_bytes = 0
+        for p in raw_cands:
+            try:
+                rp = p.resolve()
+                rp.relative_to(root)
+                Path(os.path.abspath(str(p))).relative_to(root)
+            except (ValueError, OSError):
+                continue
+            if _is_same_or_nested(rp, protected) or any(rp in pp.parents for pp in protected):
+                continue
+            raw_abs = Path(os.path.abspath(str(p)))
+            if raw_abs in seen_raw:
+                continue
+            seen_raw.add(raw_abs)
+            if p.is_symlink():
+                # Record symlink for clean unlinking alongside its real target, without double-counting disk bytes
+                own_paths.append(raw_abs)
+                continue
+            if _is_same_or_nested(rp, counted_resolved):
+                continue
+            sz = _dir_or_file_bytes(rp)
+            if sz > 0:
+                counted_resolved.add(rp)
+                own_paths.append(raw_abs)
+                own_bytes += sz
+        if own_bytes > 0 and own_paths:
+            total_bytes += own_bytes
+            entries.append({
+                "key": lk,
+                "name": spec["name"],
+                "size_mb": round(own_bytes / (1024 * 1024), 1),
+                "paths": [str(x) for x in own_paths],
+            })
+
+    return {
+        "total_mb": round(total_bytes / (1024 * 1024), 1),
+        "entries": entries,
+    }
+
+
+def purge_legacy_model_caches(
+    keys: Optional[Sequence[str]] = None,
+    cache_root: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Safely delete cached weights for archived legacy engines inside `models_cache/` only."""
+    root = Path(cache_root or MODELS_CACHE_DIR).resolve()
+    allow_keys = set(LEGACY_ENGINE_KEYS) if keys is None else (set(keys) & set(LEGACY_ENGINE_KEYS))
+    scan = inspect_legacy_cache_reclaimable(cache_root=root)
+
+    freed_bytes = 0
+    removed_keys: List[str] = []
+    errors: List[str] = []
+
+    for ent in scan["entries"]:
+        if ent["key"] not in allow_keys:
+            continue
+        ent_ok = True
+        # Unlink symlinks first before removing real backing directories
+        raw_list = [Path(rp) for rp in ent["paths"]]
+        raw_list.sort(key=lambda x: (0 if x.is_symlink() else 1, -len(x.parts)))
+        for p in raw_list:
+            abs_p = Path(os.path.abspath(str(p)))
+            try:
+                abs_p.relative_to(root)
+                if not p.is_symlink():
+                    p.resolve().relative_to(root)
+            except (ValueError, OSError):
+                errors.append(f"Rejected unsafe path outside cache root: {p}")
+                ent_ok = False
+                continue
+            if not p.exists() and not p.is_symlink():
+                continue
+            try:
+                if p.is_symlink():
+                    p.unlink()
+                elif p.is_dir():
+                    sz = _dir_or_file_bytes(p)
+                    shutil.rmtree(p)
+                    freed_bytes += sz
+                else:
+                    sz = _dir_or_file_bytes(p)
+                    p.unlink()
+                    freed_bytes += sz
+            except Exception as exc:
+                errors.append(f"{ent['key']}: {exc}")
+                ent_ok = False
+        if ent_ok:
+            removed_keys.append(ent["key"])
+
+    if cache_root is None and removed_keys:
+        with _MANIFEST_LOCK:
+            manifest = _load_manifest()
+            eng_map = manifest.setdefault("engines", {})
+            for rk in removed_keys:
+                eng_map.pop(rk, None)
+            _save_manifest(manifest)
+        invalidate_models_status_cache()
+
+    return {
+        "freed_mb": round(freed_bytes / (1024 * 1024), 1),
+        "removed_keys": removed_keys,
+        "errors": errors,
+    }
 
 
 def export_models_cache_pack(
