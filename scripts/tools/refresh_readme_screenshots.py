@@ -26,15 +26,16 @@ os.environ["VC_EVAL_NO_SPLASH"] = "1"
 if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
     os.environ.pop("QT_QPA_PLATFORM", None)
 
-from PySide6.QtCore import QTimer, QUrl  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton, QTableWidgetItem  # noqa: E402
 
 import gui_app as gui_mod  # noqa: E402
 from vc_eval.audio_io import AudioData  # noqa: E402
 from vc_eval.engines import get_all_plugins, get_default_engines_for_language  # noqa: E402
 from vc_eval.gui import tab_env as tab_env_mod  # noqa: E402
 from vc_eval.gui.styles import apply_app_theme  # noqa: E402
-from vc_eval.i18n import set_ui_language  # noqa: E402
+from vc_eval.i18n import set_ui_language, tr  # noqa: E402
 from vc_eval.net_env import inspect_models_status as _real_inspect  # noqa: E402
 from vc_eval.scoring import SampleEvalResult, compute_scores  # noqa: E402
 
@@ -381,6 +382,7 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
     tab.btn_export.setEnabled(True)
 
     # Select Baseline v2.1 in Priority Tuning Insights so rich actionable R&D cards show in 01_compare_overview
+    cand_name = tab.results[1].name
     base_name = tab.results[2].name
     idx_base = tab.cmb_insight_target.findText(base_name)
     if idx_base >= 0:
@@ -474,7 +476,8 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
     tab.stop_animations()
     tab.right_stack.setCurrentIndex(0)
 
-    # 7. ITU-R BS.1534 MUSHRA 0-100 & Human Self-Evolution Calibration
+    # 7. ITU-R BS.1534 MUSHRA 2D Orthogonal + 7.0kHz Mid-Anchor Calibration
+    win.resize(1460, 960)
     win._switch_page(2)
     win.tab_blind.mushra_trials = [{
         "trial_id": "M01",
@@ -482,25 +485,145 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
         "reference_path": str(audio_paths["source"]),
         "stimuli": [
             {"id": "s1", "blind_label": "S1", "system": "Hidden Ref", "path": str(audio_paths["source"]), "is_anchor": False, "is_reference": True},
-            {"id": "s2", "blind_label": "S2", "system": "Candidate v2.4", "path": str(audio_paths["cand"]), "is_anchor": False, "is_reference": False},
-            {"id": "s3", "blind_label": "S3", "system": "Competitor A", "path": str(audio_paths["base"]), "is_anchor": False, "is_reference": False},
-            {"id": "s4", "blind_label": "S4", "system": "Baseline v2.1", "path": str(audio_paths["base"]), "is_anchor": False, "is_reference": False},
-            {"id": "s5", "blind_label": "S5", "system": "Anchor 3.5kHz", "path": str(audio_paths["base"]), "is_anchor": True, "is_reference": False},
+            {"id": "s2", "blind_label": "S2", "system": cand_name, "path": str(audio_paths["cand"]), "is_anchor": False, "is_reference": False},
+            {"id": "s3", "blind_label": "S3", "system": "Anchor 3.5kHz", "path": str(audio_paths["base"]), "is_anchor": True, "is_reference": False},
         ],
-        "scores": {"s1": 96.0, "s2": 86.0, "s3": 68.0, "s4": 54.0, "s5": 18.0},
+        "scores": {"s1": 96.0, "s2": 86.0, "s3": 18.0},
+        "timbre_scores": {"s1": 98.0, "s2": 91.0, "s3": 22.0},
     }]
     win.tab_blind.cur_idx = 0
+    if hasattr(win.tab_blind, "chk_mid_anchor"):
+        win.tab_blind.chk_mid_anchor.setChecked(True)
     win.tab_blind.set_eval_mode("mushra")
-    win.tab_blind._render_current_mushra_sliders()
+    win.tab_blind.set_mushra_orthogonal_2d(True)
     win.tab_blind._refresh_mushra_table(revealed=False)
     app.processEvents()
     _grab("07_mushra_blind.png", 280)
+
+    # 8. Guided Mode (4-Unit Collapsible Sidebar + 4-Step Pipeline + Prominent Mode Switcher)
+    win.resize(1460, 900)
+    win._switch_page(0)
+    win.set_ui_mode("guided", animate=False)
+    win._switch_page(6)
+    app.processEvents()
+    _grab("08_guided_workflow.png", 280)
+    win.set_ui_mode("pro", animate=False)
+
+    # 9. Batch Multi-System Benchmark + Holm-Bonferroni Significance / De-ID / S8 Gate
+    win.resize(1460, 920)
+    win._switch_page(1)
+    bt = win.tab_batch
+    bt.folder_list.clear_all()
+    comp_name = "竞品方案 A" if ui_lang == "zh" else "Competitor A"
+    demo_dirs = [
+        (cand_name, "24", r"<VoiceEvalLab>\benchmarks\candidate_v2_4"),
+        (comp_name, "24", r"<VoiceEvalLab>\benchmarks\competitor_a"),
+        (base_name, "24", r"<VoiceEvalLab>\benchmarks\baseline_v2_1"),
+    ]
+    tbl_d = bt.folder_list.table
+    tbl_d.setRowCount(len(demo_dirs))
+    for r_i, (s_nm, s_cnt, s_p) in enumerate(demo_dirs):
+        tbl_d.setItem(r_i, 0, QTableWidgetItem(s_nm))
+        c_it = QTableWidgetItem(s_cnt)
+        c_it.setTextAlignment(Qt.AlignCenter)
+        c_it.setFlags(c_it.flags() & ~Qt.ItemIsEditable)
+        tbl_d.setItem(r_i, 1, c_it)
+        p_it = QTableWidgetItem(s_p)
+        p_it.setFlags(p_it.flags() & ~Qt.ItemIsEditable)
+        tbl_d.setItem(r_i, 2, p_it)
+        btn_rm = QPushButton("×")
+        btn_rm.setObjectName("MiniBtn")
+        tbl_d.setCellWidget(r_i, 3, btn_rm)
+    bt.inp_src_dir.setText(r"<VoiceEvalLab>\benchmarks\source_ref")
+    idx_voip = bt.cmb_voip.findData("discord_32k_loss5")
+    if idx_voip >= 0:
+        bt.cmb_voip.setCurrentIndex(idx_voip)
+
+    batch_analytics = {
+        "system_summary": [
+            {
+                "rank": 1, "system": cand_name, "count": 24,
+                "dim_naturalness": 4.24, "dim_acoustic": 4.19, "dim_intelligibility": 4.58, "dim_stability": 4.66,
+                "total_score": 4.3820, "avg_latency_ms": 14.2, "cpu_avg_pct": 11.0, "is_pareto": True,
+                "deid_g1_count": 0, "deid_g2_count": 0, "s8_hallucination_pct": 0.0, "s8_pass_clean": True,
+            },
+            {
+                "rank": 2, "system": comp_name, "count": 24,
+                "dim_naturalness": 3.88, "dim_acoustic": 3.74, "dim_intelligibility": 4.22, "dim_stability": 3.91,
+                "total_score": 3.9150, "avg_latency_ms": 23.6, "cpu_avg_pct": 19.0, "is_pareto": False,
+                "deid_g1_count": 1, "deid_g2_count": 0, "s8_hallucination_pct": 2.1, "s8_pass_clean": True,
+            },
+            {
+                "rank": 3, "system": base_name, "count": 24,
+                "dim_naturalness": 2.94, "dim_acoustic": 2.68, "dim_intelligibility": 3.52, "dim_stability": 3.08,
+                "total_score": 2.9940, "avg_latency_ms": 34.8, "cpu_avg_pct": 28.0, "is_pareto": False,
+                "deid_g1_count": 1, "deid_g2_count": 2, "s8_hallucination_pct": 18.4, "s8_pass_clean": False,
+            },
+        ],
+        "pairwise_significance": [
+            {
+                "sys_a": cand_name, "sys_b": comp_name, "n_paired": 24,
+                "mean_diff": 0.4670, "ci95_low": 0.342, "ci95_high": 0.591,
+                "wilcoxon_p_adj": 0.0004, "significant_p05": True, "practical_significant": True,
+            },
+            {
+                "sys_a": cand_name, "sys_b": base_name, "n_paired": 24,
+                "mean_diff": 1.3880, "ci95_low": 1.184, "ci95_high": 1.592,
+                "wilcoxon_p_adj": 0.0001, "significant_p05": True, "practical_significant": True,
+            },
+            {
+                "sys_a": comp_name, "sys_b": base_name, "n_paired": 24,
+                "mean_diff": 0.9210, "ci95_low": 0.715, "ci95_high": 1.127,
+                "wilcoxon_p_adj": 0.0002, "significant_p05": True, "practical_significant": True,
+            },
+        ],
+        "noise_hallucination_summary": [
+            {"system": cand_name, "avg_hallucination_voiced_pct": 0.0, "pass_clean": True},
+            {"system": base_name, "avg_hallucination_voiced_pct": 18.4, "pass_clean": False},
+        ],
+    }
+    bt.tbl_sum.setRowCount(len(batch_analytics["system_summary"]))
+    for ri, row in enumerate(batch_analytics["system_summary"]):
+        gate_bits: List[str] = []
+        if row["deid_g1_count"] or row["deid_g2_count"]:
+            gate_bits.append(f"G1:{row['deid_g1_count']}/G2:{row['deid_g2_count']}")
+        gate_bits.append(f"S8:{row['s8_hallucination_pct']:.1f}%")
+        gate_bits.append(f"{row['avg_latency_ms']:.1f}ms ★" if row["is_pareto"] else f"{row['avg_latency_ms']:.1f}ms")
+        vals = [
+            tr("batch.rank_fmt", n=row["rank"]),
+            row["system"],
+            str(row["count"]),
+            f"{row['dim_naturalness']:.3f}",
+            f"{row['dim_acoustic']:.3f}",
+            f"{row['dim_intelligibility']:.3f}",
+            f"{row['dim_stability']:.3f}",
+            f"{row['total_score']:.4f}",
+            " · ".join(gate_bits),
+        ]
+        for ci, txt in enumerate(vals):
+            it = QTableWidgetItem(txt)
+            it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+            it.setTextAlignment(Qt.AlignCenter if ci != 1 else (Qt.AlignVCenter | Qt.AlignLeft))
+            if ci == 8 and (row["deid_g2_count"] > 0 or not row["s8_pass_clean"]):
+                it.setForeground(QColor("#C5221F"))
+            elif ci == 8 and row["deid_g1_count"] > 0:
+                it.setForeground(QColor("#B06000"))
+            bt.tbl_sum.setItem(ri, ci, it)
+    bt._populate_sig_tab(batch_analytics)
+    bt.btn_export_badcases.setEnabled(True)
+    bt.btn_open_wb.setEnabled(True)
+    bt.btn_open_html.setEnabled(True)
+    bt.progress.setValue(100)
+    bt.lbl_status.setText(tr("batch.status_done"))
+    bt.res_tabs.setCurrentIndex(3)
+    app.processEvents()
+    _grab("09_batch_significance.png", 280)
 
     win.player_bar.stop()
     win.player_bar.player.setSource(QUrl())
     win.close()
     app.processEvents()
-    print(f"[{ui_lang}] refreshed 7 screenshots -> {out_dir}")
+    print(f"[{ui_lang}] refreshed 9 screenshots -> {out_dir}")
 
 
 def main() -> None:
@@ -509,6 +632,7 @@ def main() -> None:
     cfg_base = yaml.safe_load((ROOT_DIR / "config.yaml").read_text(encoding="utf-8"))
 
     with (
+        mock.patch.object(gui_mod, "save_user_ui_mode_pref", lambda *a, **kw: None),
         mock.patch.object(gui_mod, "inspect_models_status", side_effect=_sanitized_model_statuses),
         mock.patch.object(tab_env_mod, "inspect_models_status", side_effect=_sanitized_model_statuses),
         mock.patch.object(tab_env_mod, "get_local_model_manifest", side_effect=_sanitized_manifest),

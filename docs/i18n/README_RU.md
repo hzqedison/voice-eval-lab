@@ -21,23 +21,58 @@
 
 <img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Обзор интерфейса Voice Eval Lab" />
 
+<sub>▲ **Режим Pro (по умолчанию)**: переключатель **⚡ Pro ↔ 🧭 Guided**, панель весов и правил, 11/11 готовых моделей, сравнение с оригиналом Δ, 4-осевой радар и равная громкость `-22 dBFS`</sub>
+
 </div>
 
 ---
 
 ## 1. Ключевые возможности
 
-- **🎯 11 базовых элитных движков (~4.96 ГБ)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, единый мультиязычный `Qwen3-ASR 0.6B`, `ReDimNet2-B6`, `emotion2vec+` (**-58%** объёма по умолчанию), плюс 3 спецмодели и 7 архивных.
+- **🔀 Два режима без потери данных (Pro ↔ Guided)**: мгновенное переключение с `340ms` матовым переходом между классическим 6-вкладочным режимом **⚡ Pro** и 4-шаговым мастером **🧭 Guided** (сворачиваемый сайдбар + пошаговый конвейер).
+- **🎯 11 базовых элитных движков (~4.96 ГБ)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, единый мультиязычный `Qwen3-ASR 0.6B` (30+ языков), `ReDimNet2-B6`, `emotion2vec+` (**-58%** объёма по умолчанию), плюс 3 спецмодели и 7 архивных.
 - **🛡️ 10 психоакустических правил вето и жёсткий порог De-ID**: защита от накрутки «без преобразования» (`G1 3.30 / G2 2.60`), проверка честности битрейта/частоты, детекция звона/щелчков/срыва F0, режимы **Речь / Вокал**.
-- **🧠 ITU MUSHRA 0–100 и самообучение весов**: десктопные и H5-слепые тесты с **Davidson Bradley-Terry Elo, Gwet's AC2 и Group-CV**.
-- **⚡ Ускорение GPU / NPU / Apple Silicon (в 6–9×)**: CUDA + DirectML/NPU, macOS MPS + CoreML ANE, кэш SHA-256 (`0.0s`) и быстрый пресет `Fast 5 (~4s)`.
+- **🧠 2D-ортогональный MUSHRA и самообучение**: десктопные и H5-слепые тесты (**Естественность vs Похожесть тембра** + **7.0 kHz якорный эталон**) с калибровкой через **Davidson Bradley-Terry Elo, Gwet's AC2 и Group-CV**.
+- **⚡ Ускорение GPU / NPU / Apple Silicon (в 6–9×) и VoIP-стенд**: CUDA + DirectML/NPU, macOS MPS + CoreML ANE, кэш SHA-256 (`0.0s`), `0–16 кГц A−B` разностная мел-спектрограмма, `libopus` с 5%/10% потерей пакетов, чекпоинты пакетных тестов, 5-листовой Excel и критерий Холма — Бонферрони.
 
 ---
 
-## 2. Запуск
+## 2. Галерея интерфейса (9 экранов)
 
-- **Портативный архив (рекомендуется)**: скачайте релиз на **[GitHub Releases](https://github.com/hzqedison/voice-eval-lab/releases/latest)** → запустите `VoiceEvalLab.exe` / `VoiceEvalLab.app`.
-- **Из исходников**: `git clone https://github.com/hzqedison/voice-eval-lab.git` → `scripts/setup.ps1` (Windows) или `bash scripts/setup_mac.sh` (macOS).
+<img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
+
+<sub>▲ **🧭 Guided Mode · 4-шаговый конвейер**: 4-секционный сайдбар и единый процесс Импорт → Слепой тест → Оценка и калибровка → Итоговый отчёт</sub>
+
+<br />
+
+<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
+
+<sub>▲ **Акустическая консоль AI Aurora**: живая 30fps волна и статусы движков в реальном времени (`⚡ 0.0s` попадание в кэш)</sub>
+
+<details>
+<summary><b>📸 Развернуть ещё 6 экранов (Значимость и пороги / 2D MUSHRA / 0–16 кГц Mel / DAW-таймлайн / Кэш моделей / ASR-разбор)</b></summary>
+
+<br />
+
+**1. Пакетное сравнение продуктов: Holm-Bonferroni, De-ID / S8 и 5-листовой Excel**
+<img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Significance & Gates" />
+
+**2. 2D-ортогональный тест ITU-R BS.1534 MUSHRA + средний якорь 7.0 kHz**
+<img src="../../docs/images/en/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 2D Orthogonal" />
+
+**3. Мел-спектрограмма 0–16 кГц и разностная тепловая карта `A − B` с прослушиванием по клику**
+<img src="../../docs/images/en/03_mel_spectrogram.png" width="100%" alt="Mel Spectrogram & Residual" />
+
+**4. 4-дорожечный DAW-таймлайн (выравнивание 10 мс, A-B цикл, клики по аномалиям)**
+<img src="../../docs/images/en/02_timeline_debug.png" width="100%" alt="DAW Timeline Debug" />
+
+**5. Трёхуровневый кэш моделей (11 Core / 3 Specialty / 7 Legacy) и центр обновлений**
+<img src="../../docs/images/en/05_model_cache.png" width="100%" alt="Model Cache Center" />
+
+**6. 9 акустических артефактов и пословный ASR-анализ пропусков речи**
+<img src="../../docs/images/en/04_diagnostics_asr.png" width="100%" alt="ASR Diagnostics" />
+
+</details>
 
 ---
 
@@ -57,7 +92,8 @@ flowchart LR
 
 ---
 
-## 4. Документация
+## 4. Запуск и документация
 
-- [Архитектура, CLI, плагины и CI-гейт](../ARCHITECTURE_AND_CLI.md)
-- [История версий (CHANGELOG)](../CHANGELOG.md) · [Contributing](../../.github/CONTRIBUTING.md) · [Лицензии моделей](../THIRD_PARTY_LICENSES.md) · [MIT](../../LICENSE)
+- **Портативный архив (рекомендуется)**: скачайте релиз на **[GitHub Releases](https://github.com/hzqedison/voice-eval-lab/releases/latest)** → запустите `VoiceEvalLab.exe` / `VoiceEvalLab.app`.
+- **Из исходников**: `git clone https://github.com/hzqedison/voice-eval-lab.git` → `scripts/setup.ps1` (Windows) или `bash scripts/setup_mac.sh` (macOS).
+- [Архитектура, CLI, плагины и CI-гейт](../ARCHITECTURE_AND_CLI.md) · [История версий (CHANGELOG)](../CHANGELOG.md) · [Contributing](../../.github/CONTRIBUTING.md) · [Лицензии моделей](../THIRD_PARTY_LICENSES.md) · [MIT](../../LICENSE)

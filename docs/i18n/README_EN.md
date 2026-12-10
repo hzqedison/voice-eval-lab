@@ -21,9 +21,9 @@
 
 <br />
 
-<img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab Compare Overview" />
+<img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab Pro Compare Overview" />
 
-<sub>▲ Google Material 3 workstation: persistent top-right Global Weights & Rules Pill, 11/11 Core Ready badge, auto-update alert, live 4-language UI switcher, Source vs VC Δ, 4-axis radar, 1-click HD Battle Card PNG export, and `-22 dBFS` Equal-Loudness audition</sub>
+<sub>▲ **Pro Mode (Default) Workstation**: Persistent top-right **⚡ Pro ↔ 🧭 Guided** zero-jump mode pill, Global Weights & Rules Pill, 11/11 Core Ready badge, auto-update alert, live 4-language UI switcher, Source vs VC Δ, 4-axis radar, 1-click HD Battle Card PNG export, and `-22 dBFS` Equal-Loudness audition</sub>
 
 </div>
 
@@ -33,36 +33,48 @@
 
 | Capability | What It Solves |
 | :--- | :--- |
+| **🔀 Seamless Pro ↔ Guided Dual Mode** | Switch losslessly anytime between **⚡ Pro Mode (classic 6-tab workstation, default)** and **🧭 Guided Mode (collapsible 4-unit sidebar + 4-step quality pipeline)** via the prominent TopBar pill with a `340ms` frosted transition veil — loaded clips and scores carry straight across. |
 | **🎯 11 Core Elite Engines (~4.96 GB)** | Zero-overlap SOTA lineup (`UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, unified `Qwen3-ASR 0.6B` across 30+ languages & 22 Chinese dialects, `ReDimNet2-B6`, `emotion2vec+`) — **58% smaller** default footprint, plus 3 on-demand Specialty & 7 archived Legacy models. |
 | **🛡️ 10 Perceptual Veto Guards & De-ID Cap** | Blocks real-world VC score gaming: **De-ID source-leakage hard cap (`G1 3.30 / G2 2.60`, with live Mild Beautify toggle)**, input bitrate/sample-rate fairness pre-check, metallic comb-filter harshness, vocoder buzz, F0 octave-jump glitches, cross-gender formant mismatch, 2ms chunk clicks, muddiness & `p20` tail drops; dedicated **🗣️ Speech / 🎤 Singing** routing. |
-| **🧠 2D Orthogonal Blind Test & ITU MUSHRA** | Native desktop & serverless H5 **ITU-R BS.1534 MUSHRA** (with **Naturalness vs Target Timbre Fit 2D decoupling**, **5-level quick rating** & **7.0 kHz mid-anchor**), powered by **Davidson Bradley-Terry Elo, ordinal Gwet's AC2 & Group-CV promotion gate**. |
+| **🧠 2D Orthogonal Blind Test & ITU MUSHRA** | Native desktop & serverless H5 **ITU-R BS.1534 MUSHRA** (with **Naturalness vs Target Timbre Fit 2D decoupling**, **5-level quick rating / 0–100 sliders** & **7.0 kHz mid-anchor**), powered by **Davidson Bradley-Terry Elo, ordinal Gwet's AC2 & Group-CV promotion gate**. |
 | **⚡ GPU / NPU / Apple Silicon (6–9× Faster)** | Auto-routes **CUDA FP16 + DirectML / OpenVINO / Qualcomm QNN NPU** on Windows and **PyTorch MPS GPU + CoreML ANE NPU** on macOS Apple Silicon, backed by **VRAM+RAM hot pool, SHA-256 `0.0s` cache hits & `Fast 5 (~4s)` screening**. |
 | **🎛️ DAW Diagnostics · Checkpoint · Real VoIP** | 4-track coaxial timeline + **0–16 kHz `A−B` residual Mel heatmap (click-to-seek)**, **4-step Wizard (hardware wire calibration & S1–S8 stress corpus)**, **PyAV `libopus` 5%/10% burst packet-loss simulation**, **batch checkpoint/resume + 5-sheet Excel workbooks**, Holm-Bonferroni stats & CI gates. |
 
 ---
 
-## 2. Desktop Visual Tour
+## 2. Desktop Visual Tour (9 Screens)
+
+<img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Voice Eval Lab Guided 4-Step Pipeline" />
+
+<sub>▲ **🧭 Guided Mode · 4-Step Quality Pipeline**: Collapsible 4-unit sidebar + top 4-step progress strip (`Import → Blind Listening → Eval & Calibrate → Final Report`) for zero-guesswork evaluations, switchable back to **⚡ Pro** in one click</sub>
+
+<br />
 
 <img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
 
 <sub>▲ **AI Aurora Acoustic-Wave Console**: 30fps multi-layer sine waves, real-time engine chip pipeline (`⚡ 0.0s` cache hit / `✓` done / `◉` parallel running) & plain-language stage commentary</sub>
 
 <details>
-<summary><b>📸 Expand More Screenshots (DAW Timeline / MUSHRA Calibration / 3-Tier Model Cache / Spectrogram & ASR Diff)</b></summary>
+<summary><b>📸 Expand All 6 Deep-Dive Views (Batch Significance & Gates / 2D Orthogonal MUSHRA / 0–16 kHz Residual Mel / DAW Timeline / Model Cache / ASR Diff)</b></summary>
 
 <br />
 
-**1. DAW-Grade 4-Track Coaxial Timeline (10ms Onset Sync · Hover Callouts · A-B Loop)**
+**1. Multi-Product Batch Benchmark: Holm-Bonferroni Significance · De-ID / S8 Noise Gates · 5-Sheet Excel · Resume**
+<img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Benchmark Significance & Gates" />
+
+**2. ITU-R BS.1534 MUSHRA 2D Orthogonal Rating (Naturalness vs Timbre Fit) + 7.0 kHz Mid-Anchor**
+<img src="../../docs/images/en/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 2D Orthogonal Calibration" />
+
+**3. 0–16 kHz Full-Band Mel Spectrogram & `A − B` Residual Energy Heatmap (Click-to-Seek)**
+<img src="../../docs/images/en/03_mel_spectrogram.png" width="100%" alt="0-16 kHz Mel Spectrogram & Residual" />
+
+**4. DAW-Grade 4-Track Coaxial Timeline (10ms Onset Sync · Hover Callouts · A-B Loop)**
 <img src="../../docs/images/en/02_timeline_debug.png" width="100%" alt="DAW Timeline Debug" />
 
-**2. ITU-R BS.1534 MUSHRA 0–100 Blind Test & Human Self-Evolution**
-<img src="../../docs/images/en/07_mushra_blind.png" width="100%" alt="ITU MUSHRA Calibration" />
-
-**3. 3-Tier Slim Local Model Cache (11 Core / 3 Specialty / 7 Archived Legacy) & App Update Center**
+**5. 3-Tier Slim Local Model Cache (11 Core / 3 Specialty / 7 Archived Legacy) & App Update Center**
 <img src="../../docs/images/en/05_model_cache.png" width="100%" alt="Model Cache Center" />
 
-**4. Mel Spectrogram Comparison & 9-Artifact / Word-Level ASR Diagnostics**
-<img src="../../docs/images/en/03_mel_spectrogram.png" width="100%" alt="Mel Spectrogram" />
+**6. 9 Acoustic Artifact Metrics & Multilingual ASR Word-Level Diff Diagnostics**
 <img src="../../docs/images/en/04_diagnostics_asr.png" width="100%" alt="ASR Diagnostics" />
 
 </details>
@@ -143,7 +155,7 @@ bash scripts/setup_mac.sh
 
 | Document | Details |
 | :--- | :--- |
-| **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
+| **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Dual-mode workstation, repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
 | **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.55.0` |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |

@@ -1,18 +1,21 @@
 # Voice Eval Lab — Architecture, CLI, Plugins & CI Reference
 
-> Companion technical guide to the main [`README.md`](../README.md). Covers full CLI commands, 14 global speech profiles, VoIP link simulation, plugin authoring, and CI release regression gates.
+> Companion technical guide to the main [`README.md`](../README.md). Covers Dual-Mode desktop architecture, full CLI commands, 14 global speech profiles, VoIP link simulation, plugin authoring, and CI release regression gates.
 
 ---
 
-## 1. Repository Layout
+## 1. Repository Layout & Dual-Mode Workstation
+
+- **Desktop Modes (`gui_app.py`)**: Instant zero-destruction in-place switching between **⚡ Pro Mode** (classic 6-tab layout: Compare, Batch Bench, Blind Calib, History, Models, Test Wizard) and **🧭 Guided Mode** (collapsible 4-unit sidebar + 4-step pipeline: Import Materials → Blind Listening → Eval & Calibrate with `LiveEvalStageWidget` → Final Report), separated by a `340ms` frosted veil transition (`_ModeTransitionVeil`).
+- **Interactive Visualization Upgrades**: `0–16 kHz` full-band Mel spectrogram with signed `A − B` residual energy heatmap & click-to-seek playback, orthogonal **2D MUSHRA** decoupling (*Naturalness/Cleanliness* vs *Target Timbre Fit*) + optional `7.0 kHz` mid-anchor, and **Batch 4-Tab Analytics** (9-col Leaderboard, Condition × Lang × Gender × Bucket Matrix, Pareto Frontier, Holm-Bonferroni Significance + De-ID / S8 Gates) with resumable `.batch_checkpoint.jsonl` and 5-sheet Excel export.
 
 ```text
 voice-eval-lab/
-├── .github/                  # GitHub Actions auto-release workflow + CONTRIBUTING.md
+├── .github/                  # GitHub Actions PR gate + auto-release workflow + CONTRIBUTING.md
 ├── assets/                   # App icons (.png/.ico/.icns) & Material 3 UI vector glyphs
 ├── docs/
 │   ├── i18n/                 # Multilingual READMEs (EN / JA / KO / RU / PT / ES)
-│   ├── images/               # Sanitized EN & ZH showcase screenshots
+│   ├── images/               # Sanitized EN & ZH 9-screen showcase galleries
 │   ├── ARCHITECTURE_AND_CLI.md
 │   ├── AUDIO_ACQUISITION_SOP_ZH.md
 │   ├── CHANGELOG.md
@@ -26,10 +29,10 @@ voice-eval-lab/
 │   ├── run_easy.py           # Zero-arg folder inbox quick runner
 │   ├── setup.ps1             # Windows one-click environment + launcher setup
 │   └── setup_mac.sh          # macOS (Apple Silicon & Intel) one-click setup
-├── tests/                    # Full offline deterministic & 4-lang GUI integrity suite
+├── tests/                    # Full offline deterministic & 4-lang GUI integrity suite (67 tests)
 ├── vc_eval/                  # Core Python package (21 engine plugins, scoring, GUI, updater)
 ├── config.yaml               # Default weights, De-ID gate, penalty caps & 11 Core Elite defaults
-├── gui_app.py                # Desktop workstation entry point
+├── gui_app.py                # Desktop workstation entry point (Pro <-> Guided switcher)
 └── requirements.txt          # Python runtime dependencies
 ```
 
@@ -37,12 +40,12 @@ voice-eval-lab/
 
 ## 2. 14 Global Speech Profiles & Real PyAV `libopus` VoIP Simulation
 
-- **14 Native Speech Profiles**: `zh`, `en`, `ja`, `ko`, `ru` (`ё/е` normalized), `pt`, `es`, `fr`, `de`, `id`, `vi`, `th` (Thai character-level CER), `ar` (Arabic orthographic normalization), and `global` (30+ languages via unified `Qwen3-ASR 0.6B-hf`, 99+ via optional legacy Whisper).
+- **14 Native Speech Profiles**: `zh`, `yue`, `en`, `ja`, `ko`, `ru` (`ё/е` normalized), `pt`, `es`, `fr`, `de`, `id`, `vi`, `th` (Thai character-level CER), `ar` (Arabic orthographic normalization), and `global` (30+ languages via unified `Qwen3-ASR 0.6B-hf`, 99+ via optional legacy Whisper).
 - **S1–S8 Stress Corpus**: Shouting (`S1`), mechanical keyboard (`S2`), whisper (`S3`), laughter (`S4`), rapid speech (`S5`), BGM bleed (`S6`), plosives (`S7`), and pure noise/keyboard anti-hallucination (`S8_noise_only`).
 - **Real `libopus` VoIP Profiles**:
   - `discord_64k`, `discord_32k`, `discord_32k_loss5` (Gilbert-Elliott 5% burst packet loss PLC)
   - `game_voip_24k`, `game_voip_24k_loss10` (10% burst packet loss PLC)
-  - `live_48k` (TikTok / Douyin live streaming chain)
+  - `tiktok_live_48k` (TikTok / Douyin live streaming chain)
 
 ---
 
@@ -52,7 +55,7 @@ voice-eval-lab/
 # Single comparison with Fast-5 screening or real Discord 32k VoIP simulation
 .venv/bin/python scripts/eval_vc.py --lang en --voip discord_32k compare ours_en.mp3 comp_en.mp3 --source src_en.wav --names Ours Comp
 
-# Multi-product Batch Benchmark (Excel + Condition/Bucket Matrix + Paired Wilcoxon + Pareto Frontier + Badcase Slices + HTML Battle Report)
+# Multi-product Batch Benchmark (5-Sheet Excel + Resume Checkpoint + Paired Wilcoxon + Pareto Frontier + Badcases + HTML Battle Report)
 .venv/bin/python scripts/eval_vc.py --lang en batch --system Cand=./data/ours --system Base=./data/base --source-dir ./data/source
 
 # Human Self-Evolution via ITU MUSHRA or Competitor Pack Import (Group-CV OOF Promotion Gate)
@@ -66,6 +69,7 @@ voice-eval-lab/
 .venv/bin/python scripts/tools/export_blind_web.py export --system Ours=./data/ours --system Comp=./data/comp --out ./blind_web_out
 
 # Build S1-S8 Gaming Stress Corpus or Fetch Google FLEURS Native Dry Speech
+.venv/bin/python scripts/tools/build_gaming_corpus.py build --out ./sample_audio/s1_s8 --wire-baseline-ms 12.5
 .venv/bin/python scripts/tools/build_gaming_corpus.py fetch --lang en --count 10 --out ./sample_audio/raw_en
 
 # Run Full Offline Deterministic & 6-Tab x 4-Language Native Qt UI Integrity Test Suite

@@ -21,9 +21,9 @@
 
 <br />
 
-<img src="docs/images/zh/01_compare_overview.png" width="100%" alt="Voice Eval Lab 对比评测主界面" />
+<img src="docs/images/zh/01_compare_overview.png" width="100%" alt="Voice Eval Lab 对比评测主界面（专业模式）" />
 
-<sub>▲ Google Material 3 桌面工作台：顶栏常驻「权重与规则透明胶囊」「11/11 核心模型就绪」「软件更新提示」与 4 语种切换；支持原声基准 Δ、四维能力雷达、高清全榜对比长图一键复制与 `-22 dBFS` 等响度试听</sub>
+<sub>▲ **专业模式（默认）对比评测总台**：顶栏常驻 **⚡ 专业模式 ↔ 🧭 引导模式** 无损切换胶囊、**权重与规则透明入口**、**11/11 核心模型就绪**、**软件更新提示**与 4 语种切换；同屏对比原声基准 Δ、四维能力雷达、AI 调优诊断、高清全榜对比长图一键复制与 `-22 dBFS` 等响度试听</sub>
 
 </div>
 
@@ -33,37 +33,49 @@
 
 | 核心能力 | 解决什么痛点 |
 | :--- | :--- |
+| **🔀 专业 ↔ 引导双模式无损切换** | **⚡ 专业模式（默认 6 页自由工作台）** 与 **🧭 引导模式（可折叠 4 单元侧栏 + ①导入→②盲测→③机器评测→④结论 4 步流水线）** 右上角随时无损互切，`340ms` 毛玻璃缓冲过渡，导入样本与结果自动同步，小白与资深工程师各取所需。 |
 | **🎯 11 核心精锐引擎（~4.96 GB）** | 精选 11 项零重叠 SOTA 引擎（含 `UTMOSv2`、`DistillMOS`、`SCOREQ`、`DNSMOS Pro`、`Qwen3-ASR 0.6B` 一统 30+ 语种与 22 方言、`ReDimNet2-B6`、`emotion2vec+`），默认体积较 21 全量直降 **58%**，并保留 3 项专项与 7 项归档旧版按需启用。 |
 | **🛡️ 10 条心理声学否决 + 去原声硬门控** | 专治实时变声顽疾：**少变声/原声透传硬封顶（`G1 3.30 / G2 2.60`，支持同声线微美化切换）**、输入码率/采样率不对等公平性告警、金属刺耳、声码器电音蜂鸣、八度跳变破音、跨性别共振峰失配、2ms 流式咔嗒、发闷/发糊/湿糊气声与最差 20% 尾部骤降；支持 **🗣️ 说话 / 🎤 唱歌** 双领域路由。 |
-| **🧠 正交二维盲测 + ITU MUSHRA 自进化** | 内置桌面端与零后端网页版 **ITU-R BS.1534 MUSHRA**（支持**自然度 vs 目标音色贴合度正交二维解耦** + **5 档快评 / 7.0 kHz 中锚点**），通过 **Davidson Bradley-Terry Elo + 有序 Gwet's AC2 + Group-CV 门禁** 持续对齐真实人耳。 |
+| **🧠 正交二维盲测 + ITU MUSHRA 自进化** | 内置桌面端与零后端网页版 **ITU-R BS.1534 MUSHRA**（支持**自然度/纯净度 vs 目标音色贴合度正交二维解耦** + **5 档快捷 / 0–100 精评 / 7.0 kHz 中锚点**），通过 **Davidson Bradley-Terry Elo + 有序 Gwet's AC2 + Group-CV 门禁** 持续对齐真实人耳。 |
 | **⚡ GPU / NPU / Apple Silicon 提速 6–9×** | Windows 自动协同 **CUDA FP16 + DirectML / Intel OpenVINO / 骁龙 QNN NPU**，macOS 解锁 **MPS GPU + Apple ANE NPU**；叠加 **VRAM+RAM 双级热池 + SHA-256 缓存秒过（`0.0s`）+ `Fast 5 (~4s)` 快筛**。 |
-| **🎛️ DAW 毫秒排障 · 断点续评 · 真实 VoIP** | 4 轨同轴排障时间轴 + **0–16 kHz `A−B` 残差频谱点击试听**、**4 步新手向导（支持硬件线损基线校准与 S1–S8 全场景压测生成）**、**PyAV `libopus` 5%/10% 丢包仿真**、**大规模批测断点续评 + 5-Sheet Excel 汇报包**、Holm-Bonferroni 显著性检验与 CI 门禁。 |
+| **🎛️ DAW 毫秒排障 · 断点续评 · 真实 VoIP** | 4 轨同轴排障时间轴 + **0–16 kHz `A−B` 残差频谱点击试听**、**4 步测试向导（硬件线损基线校准与 S1–S8 全场景压测生成）**、**PyAV `libopus` 5%/10% 突发丢包仿真**、**大批量断点续评 + 5-Sheet Excel 汇报包**、Holm-Bonferroni 显著性检验与 CI 门禁。 |
 
 ---
 
-## 二、桌面端核心界面一览
+## 二、桌面端核心界面一览（9 大实战场景）
+
+<img src="docs/images/zh/08_guided_workflow.png" width="100%" alt="Voice Eval Lab 引导模式 4 步流水线" />
+
+<sub>▲ **🧭 引导模式 · 4 步质量流水线**：左侧 4 单元深蓝高亮侧栏 + 顶部 4 步状态栏，一次导入音频或批量目录即可串行完成盲测、权重校准与最终结论，右上角胶囊随时与经典 **⚡ 专业模式** 互切</sub>
+
+<br />
 
 <img src="docs/images/zh/06_aurora_live_stage.png" width="100%" alt="AI 极光声波实时评测控制台" />
 
 <sub>▲ **AI 极光声波实时评测舞台**：30fps 多层流动声波 + 引擎流水线芯片墙（`⚡ 0.0s` 缓存秒过 / `✓` 完成 / `◉` 并行推理）与当前检查项实时解说</sub>
 
 <details>
-<summary><b>📸 展开查看更多界面（DAW 排障曲线 / MUSHRA 盲测 / 三层模型缓存 / 频谱与吞字诊断）</b></summary>
+<summary><b>📸 展开查看全部 6 大深度页面（批量显著性与门控 / 二维正交 MUSHRA / 0–16 kHz 残差频谱 / DAW 排障 / 模型缓存 / 吞字诊断）</b></summary>
 
 <br />
 
-**1. DAW 级 4 轨同轴排障曲线（红 × 原位诊断 · 10ms 开口对齐 · A-B 循环）**
+**1. 批量多竞品对标：Holm-Bonferroni 统计显著性 · De-ID / S8 纯噪鬼畜门控 · 5-Sheet Excel · 断点续评**
+<img src="docs/images/zh/09_batch_significance.png" width="100%" alt="批量对标与统计显著性门控" />
+
+**2. ITU-R BS.1534 MUSHRA 正交二维解耦（自然度 vs 音色贴合度）+ 7.0 kHz 中锚点与人耳自进化**
+<img src="docs/images/zh/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 正交二维盲测" />
+
+**3. 0–16 kHz 全频梅尔频谱对比与 `A − B` 能量差值残差热力图（点击画面任意时刻试听）**
+<img src="docs/images/zh/03_mel_spectrogram.png" width="100%" alt="0-16 kHz 梅尔频谱与 A-B 残差热力图" />
+
+**4. DAW 级 4 轨同轴排障曲线（红 × 原位诊断 · 10ms 开口对齐 · A-B 循环）**
 <img src="docs/images/zh/02_timeline_debug.png" width="100%" alt="DAW 级秒级排障曲线" />
 
-**2. ITU-R BS.1534 MUSHRA 0–100 国际盲测与人耳自进化校准**
-<img src="docs/images/zh/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 0-100 盲测与自进化" />
-
-**3. 三层瘦身模型缓存（11 核心 / 3 专项 / 7 归档旧版）· 一键清理旧版缓存 · 软件自动更新中心**
+**5. 三层瘦身模型缓存（11 核心 / 3 专项 / 7 归档旧版）· 异构加速切换 · 软件自动更新中心**
 <img src="docs/images/zh/05_model_cache.png" width="100%" alt="三层模型缓存与版本中心" />
 
-**4. 梅尔频谱对比与 9 项声学伪影 / ASR 逐字吞字诊断**
-<img src="docs/images/zh/03_mel_spectrogram.png" width="100%" alt="梅尔频谱对比" />
-<img src="docs/images/zh/04_diagnostics_asr.png" width="100%" alt="吞字与诊断报告" />
+**6. 9 项声学伪影明细与多语种 ASR 逐字吞字/错音 Diff 诊断**
+<img src="docs/images/zh/04_diagnostics_asr.png" width="100%" alt="吞字与声学诊断报告" />
 
 </details>
 
@@ -113,7 +125,7 @@ flowchart LR
 | **G4. 音色情感** | `WavLM-SV` | 实测分数天花板扎堆（均值 `4.83`）且易触发去原声误封顶 | **`ReDimNet2-B6`**（2026 抗 VoIP 声纹）· **`CAM++ & F0`** · **`emotion2vec+`**<br>🎤 唱歌专项：**`歌声宽域音准`**（65–1100Hz + 自动移调 + 12-TET） |
 
 > **综合分档（满分 5.0）**：**`S 级` ≥ 4.30** ｜ **`A 级` ≥ 3.85** ｜ **`B 级` ≥ 3.30** ｜ **`C 级` < 3.30** · 预设：**`核心精锐 (11)`** / **`旗舰+防伪 (12)`** / **`经典 8 项`** / **`极速 5 (~4s)`** / **`唱歌专项 (11)`**。  
-> **新老用户兼容**：新用户默认只拉取 **11 核心精锐（~4.96 GB）**，「模型缓存」页默认仅展示 **当前在用 (14)**；老用户可在「已归档旧版 (7)」查看替代关系或一键清理旧权重释放约 `4.2 GB`。
+> **新老用户兼容**：新用户默认只拉取 **11 核心精锐（~4.96 GB）**，「模型管理」页默认仅展示 **当前在用 (14)**；老用户可在「已归档旧版 (7)」查看替代关系或一键清理旧权重释放约 `4.2 GB`。
 
 ---
 
@@ -143,7 +155,7 @@ bash scripts/setup_mac.sh
 
 | 文档 | 内容说明 |
 | :--- | :--- |
-| **[架构、CLI、插件扩展与 CI 门禁](docs/ARCHITECTURE_AND_CLI.md)** | 完整目录说明、14 语种档案、VoIP 链路仿真参数、批量对标/盲测/CI 命令行与第 22 引擎插件接入指南 |
+| **[架构、CLI、插件扩展与 CI 门禁](docs/ARCHITECTURE_AND_CLI.md)** | 完整目录说明、双模式工作台、14 语种档案、VoIP 链路仿真参数、批量对标/盲测/CI 命令行与第 22 引擎插件接入指南 |
 | **[录音采集与同源压测 SOP](docs/AUDIO_ACQUISITION_SOP_ZH.md)** | 真人一麦多录、虚拟声卡播录与 S1–S8 极限工况采录标准流程 |
 | **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.55.0` 的全部演进记录 |
 | **[贡献指南](.github/CONTRIBUTING.md)** · **[第三方开源许可](docs/THIRD_PARTY_LICENSES.md)** | 开发协作规范、21 项开源引擎出处与 MIT 协议说明 |

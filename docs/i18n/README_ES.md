@@ -21,23 +21,58 @@
 
 <img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Vista General de Voice Eval Lab" />
 
+<sub>▲ **Modo Pro (Predeterminado)**: selector instantáneo **⚡ Pro ↔ 🧭 Guided**, panel global de pesos y reglas, 11/11 motores listos, Δ frente a original, radar 4D y escucha `-22 dBFS`</sub>
+
 </div>
 
 ---
 
 ## 1. Puntos Clave
 
+- **🔀 Modo Dual Sin Pérdidas (Pro ↔ Guided)**: cambia con transición suave (`340ms`) entre la estación libre de 6 pestañas (**⚡ Pro**) y el flujo guiado de 4 pasos (**🧭 Guided**: Importar → Prueba Ciega → Evaluar/Calibrar → Informe Final).
 - **🎯 11 Motores Core Elite (~4.96 GB)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, `Qwen3-ASR 0.6B` unificado para 30+ idiomas, `ReDimNet2-B6` y `emotion2vec+` (**-58%** en disco), más 3 especializados y 7 legados archivados.
 - **🛡️ 10 Guardas Psicoacústicos + Límite De-ID**: evita falsas puntuaciones altas en passthrough (`G1 3.30 / G2 2.60`), alerta desigualdad de bitrate/frecuencia y separa evaluación de **Habla vs Canto**.
-- **🧠 ITU MUSHRA 0–100 y Autoevolución**: pruebas ciegas de escritorio y H5 sin servidor con **Davidson Bradley-Terry Elo, Gwet's AC2 y Group-CV**.
-- **⚡ Aceleración GPU / NPU / Apple Silicon (6–9×)**: CUDA + DirectML/NPU en Windows, MPS + CoreML ANE en macOS, caché SHA-256 (`0.0s`) y preselección `Fast 5 (~4s)`.
+- **🧠 MUSHRA Ortogonal 2D y Autoevolución**: pruebas ciegas de escritorio y H5 sin servidor (**Naturalidad vs Ajuste de Timbre** + **ancla de 7.0 kHz**) calibradas con **Davidson Bradley-Terry Elo, Gwet's AC2 y Group-CV**.
+- **⚡ Aceleración GPU / NPU / Apple Silicon (6–9×) y Lotes/VoIP**: CUDA + DirectML/NPU en Windows, MPS + CoreML ANE en macOS, caché SHA-256 (`0.0s`), espectrograma Mel `0–16 kHz` con residuo `A−B`, simulación VoIP `libopus` (5%/10% pérdida), reanudación por checkpoint, Excel de 5 hojas y contraste Holm-Bonferroni.
 
 ---
 
-## 2. Inicio Rápido
+## 2. Recorrido Visual de Escritorio (9 Vistas)
 
-- **Paquete Portátil (Recomendado)**: descarga el ZIP en **[GitHub Releases](https://github.com/hzqedison/voice-eval-lab/releases/latest)** y ejecuta `VoiceEvalLab.exe` / `VoiceEvalLab.app`.
-- **Desde Código Fuente**: `git clone https://github.com/hzqedison/voice-eval-lab.git` → `scripts/setup.ps1` (Windows) o `bash scripts/setup_mac.sh` (macOS).
+<img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
+
+<sub>▲ **🧭 Modo Guiado · Pipeline de 4 Pasos**: barra lateral plegable de 4 unidades y progreso guiado para evaluaciones sin margen de error</sub>
+
+<br />
+
+<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
+
+<sub>▲ **Consola Acústica AI Aurora**: ondas fluidas a 30fps y chips de progreso por motor en paralelo (`⚡ 0.0s` caché instantánea)</sub>
+
+<details>
+<summary><b>📸 Desplegar 6 Vistas Adicionales (Significancia en Lote / MUSHRA 2D / Mel 0–16 kHz / Línea Temporal DAW / Caché / Diagnóstico ASR)</b></summary>
+
+<br />
+
+**1. Benchmark por Lotes: Significancia Holm-Bonferroni · Límite De-ID / S8 · Excel 5 Hojas**
+<img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Significance & Gates" />
+
+**2. ITU-R BS.1534 MUSHRA Ortogonal 2D (Naturalidad vs Timbre) + Ancla de 7.0 kHz**
+<img src="../../docs/images/en/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 2D Orthogonal" />
+
+**3. Espectrograma Mel 0–16 kHz y Mapa Residual `A − B` (Clic para Escuchar)**
+<img src="../../docs/images/en/03_mel_spectrogram.png" width="100%" alt="Mel Spectrogram & Residual" />
+
+**4. Línea Temporal DAW de 4 Pistas (Alineación 10ms · Bucle A-B · Salto a Anomalías)**
+<img src="../../docs/images/en/02_timeline_debug.png" width="100%" alt="DAW Timeline Debug" />
+
+**5. Caché de Modelos en 3 Niveles (11 Core / 3 Specialty / 7 Archived) y Centro de Actualización**
+<img src="../../docs/images/en/05_model_cache.png" width="100%" alt="Model Cache Center" />
+
+**6. 9 Métricas de Artefactos Acústicos y Diff ASR Palabra por Palabra**
+<img src="../../docs/images/en/04_diagnostics_asr.png" width="100%" alt="ASR Diagnostics" />
+
+</details>
 
 ---
 
@@ -57,7 +92,8 @@ flowchart LR
 
 ---
 
-## 4. Documentación
+## 4. Inicio Rápido y Documentación
 
-- [Arquitectura, CLI, Plugins y CI Gate](../ARCHITECTURE_AND_CLI.md)
-- [Historial de Cambios (CHANGELOG)](../CHANGELOG.md) · [Contribuir](../../.github/CONTRIBUTING.md) · [Licencias de Terceros](../THIRD_PARTY_LICENSES.md) · [Licencia MIT](../../LICENSE)
+- **Paquete Portátil (Recomendado)**: descarga el ZIP en **[GitHub Releases](https://github.com/hzqedison/voice-eval-lab/releases/latest)** y ejecuta `VoiceEvalLab.exe` / `VoiceEvalLab.app`.
+- **Desde Código Fuente**: `git clone https://github.com/hzqedison/voice-eval-lab.git` → `scripts/setup.ps1` (Windows) o `bash scripts/setup_mac.sh` (macOS).
+- [Arquitectura, CLI, Plugins y CI Gate](../ARCHITECTURE_AND_CLI.md) · [Historial de Cambios (CHANGELOG)](../CHANGELOG.md) · [Contribuir](../../.github/CONTRIBUTING.md) · [Licencias de Terceros](../THIRD_PARTY_LICENSES.md) · [Licencia MIT](../../LICENSE)

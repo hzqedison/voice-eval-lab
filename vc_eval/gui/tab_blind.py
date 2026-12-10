@@ -347,6 +347,7 @@ class BlindCalibrationTab(QWidget):
         self.btn_mushra_2d.setObjectName("MiniBtn")
         self.btn_mushra_2d.setCheckable(True)
         self.btn_mushra_2d.setChecked(False)
+        self.btn_mushra_2d.setMinimumWidth(168)
         self.btn_mushra_2d.toggled.connect(self.set_mushra_orthogonal_2d)
         self.btn_mushra_ref = QPushButton(tr("blind.mushra_play_ref"))
         self.btn_mushra_ref.setObjectName("MiniBtn")
@@ -481,6 +482,8 @@ class BlindCalibrationTab(QWidget):
             b.style().polish(b)
         self.mushra_scale_lbl.setText(tr("blind.mushra_scale_5") if s == "5level" else tr("blind.mushra_scale_lbl"))
         self.lbl_mh.setText(tr("blind.mushra_hint_5") if s == "5level" else tr("blind.mushra_hint"))
+        if hasattr(self, "mushra_scroll"):
+            self.mushra_scroll.setFixedHeight(248 if self.mushra_orthogonal_2d else 196)
         if self.eval_mode == "mushra":
             self._render_current_mushra_sliders()
 
@@ -493,6 +496,8 @@ class BlindCalibrationTab(QWidget):
             self.btn_mushra_2d.blockSignals(False)
             self.btn_mushra_2d.style().unpolish(self.btn_mushra_2d)
             self.btn_mushra_2d.style().polish(self.btn_mushra_2d)
+        if hasattr(self, "mushra_scroll"):
+            self.mushra_scroll.setFixedHeight(248 if self.mushra_orthogonal_2d else 196)
         if self.eval_mode == "mushra":
             self._render_current_mushra_sliders()
 

@@ -22,7 +22,7 @@
 
 <img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab 比較ワークスペース" />
 
-<sub>▲ Google Material 3 デスクトップ環境：グローバル重み＆ルールカプセル、11/11 コア精鋭準備バッジ、自動更新通知、4 言語 UI 切替、原音基準 Δ、4 軸レーダー、等ラウドネス試聴を搭載</sub>
+<sub>▲ **プロモード（既定）ワークベンチ**：右上の **⚡ Pro ↔ 🧭 Guided** ワンクリック無損失切替、重み・ルール一覧、11/11 コア精鋭準備バッジ、自動更新通知、4 言語 UI、原音基準 Δ、4 軸レーダー、等ラウドネス試聴を搭載</sub>
 
 </div>
 
@@ -30,23 +30,50 @@
 
 ## 1. 主な特長
 
+- **🔀 プロ ↔ ガイド（4 ステップ）無損失デュアルモード**：6 タブ自由操作の **⚡ Pro** と、4 ユニット折りたたみサイドバー＋①素材投入→②盲聴→③評価・較正→④結論の **🧭 Guided** を `340ms` フロスト遷移で瞬時に切替可能。
 - **🎯 11 コア精鋭エンジン（約 4.96 GB）**：`UTMOSv2`・`DistillMOS`・`SCOREQ`・`DNSMOS Pro`・30+ 言語対応 `Qwen3-ASR 0.6B`・`ReDimNet2-B6`・`emotion2vec+` 等を重複ゼロで厳選（既定容量 **-58%**）。特化 3 種と旧版 7 種は任意選択。
 - **🛡️ 10 の心理音響ガード & 原音漏れハード門控**：無変換/原音透通による高スコア詐欺を `G1 3.30 / G2 2.60` で厳格封頂（同声線微補正モード切替可）。入力ビットレート不公平警告、金属音・ボコーダ歪み・オクターブ跳躍・歌唱自動移調評価に対応。
-- **🧠 ITU-R BS.1534 MUSHRA & 自己進化重み**：デスクトップ & サーバーレス H5 盲聴から **Davidson Bradley-Terry Elo / Gwet's AC2 / Group-CV** で人間聴感へ自動学習（JP/KR VTuber テンプレート内蔵）。
-- **⚡ GPU / NPU / Apple Silicon 最大 6–9 倍高速化**：Windows CUDA + DirectML/NPU、macOS MPS + CoreML ANE NPU、SHA-256 `0.0s` キャッシュ & `Fast 5 (~4s)` 高速スクリーニング。
+- **🧠 2D 直交 MUSHRA & 自己進化重み**：デスクトップ & サーバーレス H5 盲聴（**自然度 vs 目標音色フィットの 2D 分離** + **5 段階 / 7.0 kHz 中間アンカー**）から **Davidson Bradley-Terry Elo / Gwet's AC2 / Group-CV** で人間聴感へ自動学習。
+- **⚡ GPU / NPU / Apple Silicon 6–9 倍高速化 & バッチ/VoIP 実測**：Windows CUDA + DirectML/NPU、macOS MPS + CoreML ANE、SHA-256 `0.0s` キャッシュ、`0–16 kHz A−B` 残差メルスペクトログラム、PyAV `libopus` 5%/10% 損失 VoIP、大規模バッチ再開（Checkpoint）＋ 5 シート Excel・Holm-Bonferroni 検定に対応。
 
 ---
 
-## 2. クイックスタート
+## 2. デスクトップ画面ギャラリー（全 9 ビュー）
 
-- **ポータブル版（推奨）**：**[GitHub Releases](https://github.com/hzqedison/voice-eval-lab/releases/latest)** から ZIP を取得 → 解凍して `VoiceEvalLab.exe`（Windows）または `VoiceEvalLab.app`（macOS）を起動。
-- **ソースから起動**：
-```bash
-git clone https://github.com/hzqedison/voice-eval-lab.git
-cd voice-eval-lab
-# Windows: powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
-# macOS  : bash scripts/setup_mac.sh
-```
+<img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
+
+<sub>▲ **🧭 ガイドモード · 4 ステップ評価パイプライン**：4 ユニット・サイドバー＋上部 4 段階プログレスバーで迷わず完結、右上ピルからいつでもプロモードへ復帰</sub>
+
+<br />
+
+<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
+
+<sub>▲ **AI オーロラ音響波形リアルタイムステージ**：30fps 多層波形アニメーションと並列エンジン進捗ウォール（`⚡ 0.0s` キャッシュ即時完了）</sub>
+
+<details>
+<summary><b>📸 さらに 6 画面を展開（バッチ統計・門控 / 2D 直交 MUSHRA / 0–16 kHz 残差メル / DAW 曲線 / モデルキャッシュ / 発音診断）</b></summary>
+
+<br />
+
+**1. マルチ製品バッチ評価：Holm-Bonferroni 有意差検定 · De-ID / S8 誤発話門控 · 5 シート Excel**
+<img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Significance & Gates" />
+
+**2. ITU-R BS.1534 MUSHRA 2D 直交評価（自然度 vs 目標音色）+ 7.0 kHz 中間アンカー**
+<img src="../../docs/images/en/07_mushra_blind.png" width="100%" alt="ITU MUSHRA 2D Orthogonal" />
+
+**3. 0–16 kHz メルスペクトログラム比較 & `A − B` 残差ヒートマップ（クリック試聴対応）**
+<img src="../../docs/images/en/03_mel_spectrogram.png" width="100%" alt="Mel Spectrogram & Residual" />
+
+**4. DAW 級 4 トラック同軸タイムライン（10ms 発話頭揃え・ホバー注釈・A-B ループ）**
+<img src="../../docs/images/en/02_timeline_debug.png" width="100%" alt="DAW Timeline Debug" />
+
+**5. 3 階層スリム・モデルキャッシュ（11 コア / 3 特化 / 7 旧版）& ワンクリック更新センター**
+<img src="../../docs/images/en/05_model_cache.png" width="100%" alt="Model Cache Center" />
+
+**6. 9 種音響アーティファクト & 多言語 ASR 単語レベル脱落診断**
+<img src="../../docs/images/en/04_diagnostics_asr.png" width="100%" alt="ASR Diagnostics" />
+
+</details>
 
 ---
 
@@ -66,7 +93,8 @@ flowchart LR
 
 ---
 
-## 4. 詳細ドキュメント
+## 4. クイックスタート & 詳細ドキュメント
 
-- [アーキテクチャ・CLI・プラグイン拡張・CI ゲート](../ARCHITECTURE_AND_CLI.md)
-- [変更履歴 (CHANGELOG)](../CHANGELOG.md) · [コントリビュートガイド](../../.github/CONTRIBUTING.md) · [サードパーティライセンス](../THIRD_PARTY_LICENSES.md) · [MIT ライセンス](../../LICENSE)
+- **ポータブル版（推奨）**：**[GitHub Releases](https://github.com/hzqedison/voice-eval-lab/releases/latest)** から ZIP を取得 → 解凍して `VoiceEvalLab.exe`（Windows）または `VoiceEvalLab.app`（macOS）を起動。
+- **ソースから起動**：`git clone https://github.com/hzqedison/voice-eval-lab.git` → `scripts/setup.ps1`（Windows）または `bash scripts/setup_mac.sh`（macOS）。
+- [アーキテクチャ・CLI・プラグイン拡張・CI ゲート](../ARCHITECTURE_AND_CLI.md) · [変更履歴 (CHANGELOG)](../CHANGELOG.md) · [コントリビュートガイド](../../.github/CONTRIBUTING.md) · [サードパーティライセンス](../THIRD_PARTY_LICENSES.md) · [MIT ライセンス](../../LICENSE)
