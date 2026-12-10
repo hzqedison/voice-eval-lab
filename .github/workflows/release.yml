@@ -57,7 +57,7 @@ jobs:
         run: |
           $nisqaZip = Join-Path $env:TEMP "nisqa_src.zip"
           $nisqaTmp = Join-Path $env:TEMP "nisqa_src_extract"
-          Invoke-WebRequest -Uri "https://github.com/gabrielmittag/NISQA/archive/refs/heads/main.zip" -OutFile $nisqaZip -UseBasicParsing -TimeoutSec 45
+          Invoke-WebRequest -Uri "https://github.com/gabrielmittag/NISQA/archive/refs/heads/master.zip" -OutFile $nisqaZip -UseBasicParsing -TimeoutSec 45
           Remove-Item -Recurse -Force $nisqaTmp -ErrorAction SilentlyContinue
           Expand-Archive -Path $nisqaZip -DestinationPath $nisqaTmp -Force
           $srcRoot = Get-ChildItem -Path $nisqaTmp -Directory | Select-Object -First 1

@@ -142,41 +142,53 @@ QPushButton#SideNavBtn[compact="true"] {
 }
 
 QFrame#ModeSegWrap {
-    background-color: #F1F3F4;
-    border: 1px solid #E8EAED;
-    border-radius: 14px;
+    background-color: #EEF2F6;
+    border: 1.5px solid #D2E3FC;
+    border-radius: 17px;
 }
 
-QPushButton#ModeSegBtn {
+QPushButton#ModeSegBtnPro, QPushButton#ModeSegBtnGuided {
     background-color: transparent;
     color: #5F6368;
     border: 1px solid transparent;
-    border-radius: 11px;
-    padding: 0 6px;
-    font-size: 11.5px;
+    border-radius: 13px;
+    padding: 0 10px;
+    font-size: 12.5px;
     font-weight: 600;
 }
 
-QPushButton#ModeSegBtn:hover {
-    color: #202124;
-    background-color: rgba(255, 255, 255, 0.55);
+QPushButton#ModeSegBtnPro:hover {
+    color: #1A73E8;
+    background-color: rgba(26, 115, 232, 0.08);
 }
 
-QPushButton#ModeSegBtn:checked {
-    background-color: #FFFFFF;
-    color: #1A73E8;
-    border: 1px solid #DADCE0;
+QPushButton#ModeSegBtnGuided:hover {
+    color: #4F46E5;
+    background-color: rgba(91, 92, 230, 0.08);
+}
+
+QPushButton#ModeSegBtnPro:checked {
+    background-color: #1A73E8;
+    color: #FFFFFF;
+    border: 1px solid #1557B0;
+    font-weight: 700;
+}
+
+QPushButton#ModeSegBtnGuided:checked {
+    background-color: #5B5CE6;
+    color: #FFFFFF;
+    border: 1px solid #4338CA;
     font-weight: 700;
 }
 
 QLabel#GuidedModeChip {
-    background-color: #E8F0FE;
-    color: #1967D2;
-    border: 1px solid #D2E3FC;
-    border-radius: 11px;
-    padding: 2px 10px;
-    font-size: 11.5px;
-    font-weight: 600;
+    background-color: #EEF0FF;
+    color: #4F46E5;
+    border: 1px solid #C7D2FE;
+    border-radius: 13px;
+    padding: 2px 12px;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 QPushButton#SideCollapseBtn {

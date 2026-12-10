@@ -89,8 +89,8 @@ _update_splash_state(30, "loading_torch")
 import torch  # noqa: E402, F401
 _update_splash_state(64, "building_ui")
 import yaml  # noqa: E402
-from PySide6.QtCore import QEvent, Qt, QThread, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon  # noqa: E402
+from PySide6.QtCore import QEasingCurve, QEvent, QRectF, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal  # noqa: E402
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
@@ -909,6 +909,167 @@ class AppUpdateDialog(QDialog):
             self.accept()
 
 
+class _ModeTransitionVeil(QWidget):
+    """Smooth frosted overlay bridging Pro <-> Guided mode switches with zero visual flicker or jump."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._alpha: float = 0.0
+        self._progress: float = 0.0
+        self._target_mode: str = "guided"
+        self._midpoint_fired: bool = False
+        self._on_midpoint = None
+        self._on_finished = None
+
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self.hide()
+        parent.installEventFilter(self)
+
+        self._anim = QVariantAnimation(self)
+        self._anim.setStartValue(0.0)
+        self._anim.setEndValue(1.0)
+        self._anim.setEasingCurve(QEasingCurve.Linear)
+        self._anim.valueChanged.connect(self._on_tick)
+        self._anim.finished.connect(self._on_anim_done)
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.parentWidget() and event.type() == QEvent.Resize and self.isVisible():
+            self.setGeometry(obj.rect())
+        return super().eventFilter(obj, event)
+
+    def play_transition(self, target_mode: str, on_midpoint, on_finished=None, duration_ms: int = 340) -> None:
+        self._target_mode = "guided" if str(target_mode).lower() == "guided" else "pro"
+        self._on_midpoint = on_midpoint
+        self._on_finished = on_finished
+        self._midpoint_fired = False
+        self._alpha = 0.0
+        self._progress = 0.0
+        if self.parentWidget() is not None:
+            self.setGeometry(self.parentWidget().rect())
+        self.raise_()
+        self.show()
+        self._anim.stop()
+        self._anim.setDuration(max(120, int(duration_ms)))
+        self._anim.start()
+
+    def _on_tick(self, raw_val) -> None:
+        t = float(raw_val)
+        self._progress = t
+        if t < 0.36:
+            # Smooth cubic ease-in cover
+            u = t / 0.36
+            self._alpha = (1.0 - (1.0 - u) ** 3) * 0.96
+        elif t < 0.48:
+            self._alpha = 0.96
+            if not self._midpoint_fired:
+                self._midpoint_fired = True
+                if callable(self._on_midpoint):
+                    self._on_midpoint()
+                self.raise_()
+        else:
+            # Smooth dissolve reveal
+            u = (t - 0.48) / 0.52
+            self._alpha = max(0.0, 0.96 * ((1.0 - u) ** 2))
+        self.update()
+
+    def _on_anim_done(self) -> None:
+        if not self._midpoint_fired and callable(self._on_midpoint):
+            self._midpoint_fired = True
+            self._on_midpoint()
+        self._alpha = 0.0
+        self.hide()
+        cb = self._on_finished
+        self._on_midpoint = None
+        self._on_finished = None
+        if callable(cb):
+            cb()
+
+    def stop(self) -> None:
+        if self._anim.state() == QVariantAnimation.Running:
+            self._anim.stop()
+        self._alpha = 0.0
+        self._on_midpoint = None
+        self._on_finished = None
+        self.hide()
+
+    def paintEvent(self, _event) -> None:
+        a = max(0.0, min(1.0, self._alpha))
+        if a <= 0.01:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        rect = self.rect()
+
+        # Soft frosted canvas masking the layout swap
+        p.fillRect(rect, QColor(246, 249, 253, int(238 * a)))
+
+        is_guided = self._target_mode == "guided"
+        accent = QColor("#5B5CE6") if is_guided else QColor("#1A73E8")
+        accent_soft = QColor(91, 92, 230, int(36 * a)) if is_guided else QColor(26, 115, 232, int(36 * a))
+        border_col = QColor("#C7D2FE") if is_guided else QColor("#D2E3FC")
+        border_col.setAlpha(int(240 * a))
+
+        cw, ch = min(430, max(300, rect.width() - 60)), 142
+        cx = (rect.width() - cw) / 2.0
+        cy = (rect.height() - ch) / 2.0 - 12.0
+        card_rect = QRectF(cx, cy, cw, ch)
+
+        # Elevated Material card shadow + surface
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(15, 23, 42, int(22 * a)))
+        p.drawRoundedRect(card_rect.adjusted(0, 4, 0, 6), 18, 18)
+
+        p.setBrush(QColor(255, 255, 255, int(252 * a)))
+        p.setPen(QPen(border_col, 1.5))
+        p.drawRoundedRect(card_rect, 18, 18)
+
+        # Circular emblem badge
+        badge_r = QRectF(cx + 24, cy + 26, 44, 44)
+        p.setPen(Qt.NoPen)
+        p.setBrush(accent_soft)
+        p.drawEllipse(badge_r)
+        p.setPen(QColor(accent.red(), accent.green(), accent.blue(), int(255 * a)))
+        f_ico = QFont(self.font())
+        f_ico.setPixelSize(20)
+        p.setFont(f_ico)
+        p.drawText(badge_r, Qt.AlignCenter, "🧭" if is_guided else "⚡")
+
+        # Title & Subtitle
+        title_txt = tr("top.trans_to_guided_title") if is_guided else tr("top.trans_to_pro_title")
+        sub_txt = tr("top.trans_to_guided_sub") if is_guided else tr("top.trans_to_pro_sub")
+        p.setPen(QColor(32, 33, 36, int(255 * a)))
+        f_title = QFont(self.font())
+        f_title.setPixelSize(16)
+        f_title.setBold(True)
+        p.setFont(f_title)
+        p.drawText(QRectF(cx + 82, cy + 26, cw - 104, 24), Qt.AlignVCenter | Qt.AlignLeft, title_txt)
+
+        p.setPen(QColor(95, 99, 104, int(255 * a)))
+        f_sub = QFont(self.font())
+        f_sub.setPixelSize(12)
+        p.setFont(f_sub)
+        p.drawText(QRectF(cx + 82, cy + 52, cw - 104, 22), Qt.AlignVCenter | Qt.AlignLeft, sub_txt)
+
+        # Animated progress track
+        bar_rect = QRectF(cx + 24, cy + ch - 28, cw - 48, 6)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(232, 234, 237, int(220 * a)))
+        p.drawRoundedRect(bar_rect, 3, 3)
+
+        fill_w = max(18.0, bar_rect.width() * max(0.08, min(1.0, self._progress)))
+        fill_rect = QRectF(bar_rect.left(), bar_rect.top(), fill_w, bar_rect.height())
+        grad = QLinearGradient(fill_rect.topLeft(), fill_rect.topRight())
+        c1 = QColor(accent.red(), accent.green(), accent.blue(), int(220 * a))
+        c2 = QColor("#8B5CF6" if is_guided else "#4285F4")
+        c2.setAlpha(int(255 * a))
+        grad.setColorAt(0.0, c1)
+        grad.setColorAt(1.0, c2)
+        p.setBrush(grad)
+        p.drawRoundedRect(fill_rect, 3, 3)
+        p.end()
+
+
 class VCEvalMainWindow(QMainWindow):
     def __init__(self, cfg: dict, initial_page: int | None = None, ui_mode: str | None = None) -> None:
         super().__init__()
@@ -924,6 +1085,7 @@ class VCEvalMainWindow(QMainWindow):
         self._wf_entered_from_step1: bool = False
         self._show_report_bar: bool = False
         self._mushra_rating_style_pref: str = "5level"
+        self._mode_switching: bool = False
         if ui_mode and str(ui_mode).strip().lower() in ("pro", "guided"):
             self._ui_mode: str = str(ui_mode).strip().lower()
         elif initial_page in (6, 7):
@@ -956,6 +1118,11 @@ class VCEvalMainWindow(QMainWindow):
 
     def _stop_all_background_activity(self) -> None:
         """Stop all audio streams, mic capture, and background QThreads before UI rebuild or shutdown."""
+        if hasattr(self, "_transition_veil") and self._transition_veil is not None:
+            try:
+                self._transition_veil.stop()
+            except Exception:
+                pass
         if hasattr(self, "player_bar"):
             try:
                 self.player_bar.cleanup()
@@ -1157,55 +1324,59 @@ class VCEvalMainWindow(QMainWindow):
         brand_wrap.addWidget(title)
         tl.addLayout(brand_wrap)
 
-        self.nav_btns: list[QPushButton] = []
-        if self._ui_mode == "pro":
-            nav_labels = [
-                tr("nav.compare"),
-                tr("nav.batch"),
-                tr("nav.blind"),
-                tr("nav.history"),
-                tr("nav.models"),
-                tr("nav.wizard"),
-            ]
-            nav_row = QHBoxLayout()
-            nav_row.setSpacing(0)
-            for idx, label in enumerate(nav_labels):
-                btn = QPushButton(label)
-                btn.setCheckable(True)
-                btn.setFixedHeight(48)
-                btn.setCursor(Qt.PointingHandCursor)
-                btn.clicked.connect(lambda _=False, i=idx: self._switch_page(i))
-                self.nav_btns.append(btn)
-                nav_row.addWidget(btn)
-            tl.addLayout(nav_row)
-        else:
-            chip_g = QLabel(tr("top.guided_badge"))
-            chip_g.setObjectName("GuidedModeChip")
-            chip_g.setFixedHeight(24)
-            chip_g.setAlignment(Qt.AlignCenter)
-            tl.addWidget(chip_g)
+        self._pro_nav_btns: list[QPushButton] = []
+        self._pro_nav_wrap = QWidget()
+        nav_row = QHBoxLayout(self._pro_nav_wrap)
+        nav_row.setContentsMargins(0, 0, 0, 0)
+        nav_row.setSpacing(0)
+        nav_labels = [
+            tr("nav.compare"),
+            tr("nav.batch"),
+            tr("nav.blind"),
+            tr("nav.history"),
+            tr("nav.models"),
+            tr("nav.wizard"),
+        ]
+        for idx, label in enumerate(nav_labels):
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setFixedHeight(48)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, i=idx: self._switch_page(i))
+            self._pro_nav_btns.append(btn)
+            nav_row.addWidget(btn)
+        tl.addWidget(self._pro_nav_wrap)
+
+        self._guided_chip = QLabel(tr("top.guided_badge"))
+        self._guided_chip.setObjectName("GuidedModeChip")
+        self._guided_chip.setFixedHeight(26)
+        self._guided_chip.setAlignment(Qt.AlignCenter)
+        tl.addWidget(self._guided_chip)
+
+        self._pro_nav_wrap.setVisible(self._ui_mode == "pro")
+        self._guided_chip.setVisible(self._ui_mode == "guided")
 
         tl.addStretch(1)
 
-        # Compact Dual-Mode Switcher: Pro (classic 6-tab) <-> Guided (4-step pipeline)
+        # Prominent Color-Coded Dual-Mode Switcher: Pro (Blue) <-> Guided (Indigo)
         self._mode_seg_wrap = QFrame()
         self._mode_seg_wrap.setObjectName("ModeSegWrap")
-        self._mode_seg_wrap.setFixedHeight(26)
+        self._mode_seg_wrap.setFixedHeight(34)
         self._mode_seg_wrap.setToolTip(tr("top.mode_switch_tip"))
         ms_lay = QHBoxLayout(self._mode_seg_wrap)
-        ms_lay.setContentsMargins(2, 2, 2, 2)
-        ms_lay.setSpacing(2)
+        ms_lay.setContentsMargins(4, 3, 4, 3)
+        ms_lay.setSpacing(4)
         self.btn_mode_pro = QPushButton(tr("top.mode_pro"))
-        self.btn_mode_pro.setObjectName("ModeSegBtn")
+        self.btn_mode_pro.setObjectName("ModeSegBtnPro")
         self.btn_mode_pro.setCheckable(True)
-        self.btn_mode_pro.setFixedHeight(20)
+        self.btn_mode_pro.setFixedHeight(26)
         self.btn_mode_pro.setCursor(Qt.PointingHandCursor)
         self.btn_mode_pro.setToolTip(tr("top.mode_switch_tip"))
         self.btn_mode_pro.clicked.connect(lambda: self.set_ui_mode("pro"))
         self.btn_mode_guided = QPushButton(tr("top.mode_guided"))
-        self.btn_mode_guided.setObjectName("ModeSegBtn")
+        self.btn_mode_guided.setObjectName("ModeSegBtnGuided")
         self.btn_mode_guided.setCheckable(True)
-        self.btn_mode_guided.setFixedHeight(20)
+        self.btn_mode_guided.setFixedHeight(26)
         self.btn_mode_guided.setCursor(Qt.PointingHandCursor)
         self.btn_mode_guided.setToolTip(tr("top.mode_switch_tip"))
         self.btn_mode_guided.clicked.connect(lambda: self.set_ui_mode("guided"))
@@ -1267,22 +1438,24 @@ class VCEvalMainWindow(QMainWindow):
         sb_lay.setContentsMargins(6, 10, 6, 10)
         sb_lay.setSpacing(4)
 
+        self._guided_nav_btns: list[QPushButton] = []
         self._nav_specs = [
             ("🎯", "nav.quality", self._on_nav_quality_clicked),
             ("📈", "nav.history", lambda: self._switch_page(3)),
             ("🧩", "nav.models", lambda: self._switch_page(4)),
             ("🎙️", "nav.corpus_gen", lambda: self._switch_page(5)),
         ]
-        if self._ui_mode == "guided":
-            for icon, key, slot in self._nav_specs:
-                btn = QPushButton()
-                btn.setObjectName("SideNavBtn")
-                btn.setCheckable(True)
-                btn.setFixedHeight(40)
-                btn.setCursor(Qt.PointingHandCursor)
-                btn.clicked.connect(lambda _=False, fn=slot: fn())
-                self.nav_btns.append(btn)
-                sb_lay.addWidget(btn)
+        for icon, key, slot in self._nav_specs:
+            btn = QPushButton()
+            btn.setObjectName("SideNavBtn")
+            btn.setCheckable(True)
+            btn.setFixedHeight(40)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, fn=slot: fn())
+            self._guided_nav_btns.append(btn)
+            sb_lay.addWidget(btn)
+
+        self.nav_btns = self._pro_nav_btns if self._ui_mode == "pro" else self._guided_nav_btns
 
         sb_lay.addStretch(1)
         self.btn_sidebar_collapse = QPushButton()
@@ -1391,6 +1564,7 @@ class VCEvalMainWindow(QMainWindow):
             self._ensure_page_loaded(active_page)
         self._refresh_weight_pill()
         self._switch_page(active_page)
+        self._transition_veil = _ModeTransitionVeil(central)
 
     @property
     def tab_batch(self):
@@ -1805,8 +1979,8 @@ class VCEvalMainWindow(QMainWindow):
             self.wf_import.restore_state(snap["wf_state"])
             self.stepper_bar.set_mode_summary(self.wf_import.get_summary_badge())
 
-    def set_ui_mode(self, mode: str) -> None:
-        """Switch losslessly between Pro Mode (classic 6-tab) and Guided Mode (4-step pipeline)."""
+    def set_ui_mode(self, mode: str, animate: bool | None = None) -> None:
+        """Zero-jump in-place switch between Pro Mode (classic 6-tab) and Guided Mode (4-step pipeline)."""
         target_mode = "guided" if str(mode or "").strip().lower() == "guided" else "pro"
         if target_mode == self._ui_mode:
             self._sync_mode_buttons()
@@ -1815,96 +1989,109 @@ class VCEvalMainWindow(QMainWindow):
             self._sync_mode_buttons()
             QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("top.mode_switch_busy"))
             return
+        if getattr(self, "_mode_switching", False):
+            self._sync_mode_buttons()
+            return
 
-        snap = self._snapshot_ui_state()
-        self._ui_mode = target_mode
         self.cfg.setdefault("runtime", {})["ui_mode"] = target_mode
         try:
             save_user_ui_mode_pref(USER_PREFS_PATH, target_mode)
         except Exception:
             pass
 
-        self.session.active_weights = dict(snap["weights"])
-        self.session.weight_source = snap["w_src"]
-        self.session.output_device_id = snap["dev_id"]
-        self.player_bar.cleanup()
+        def _do_inplace_swap() -> None:
+            cur_page = self.stack.currentIndex()
+            loaded = getattr(self, "_loaded_tabs", {})
 
-        cur_page = snap["cur_page"]
-        if target_mode == "guided":
-            if cur_page == 0:
-                next_page = 0 if snap["results"] else 6
-                self._show_report_bar = bool(snap["results"])
-                self._wf_entered_from_step1 = True
-                self._quality_max_step = 3 if snap["results"] else 0
-            elif cur_page == 1:
-                next_page = 1 if snap["batch_results"] else 6
-                self._show_report_bar = bool(snap["batch_results"])
-                self._wf_entered_from_step1 = True
-                self._quality_max_step = 3 if snap["batch_results"] else 0
+            if target_mode == "guided":
+                if cur_page == 0:
+                    if (
+                        self.tab_compare.vc_list.get_items()
+                        or self.tab_compare.source_card.file_path
+                        or self.tab_compare.target_card.file_path
+                        or self.tab_compare.txt_ref.toPlainText()
+                        or self.tab_compare.inp_hotwords.text()
+                    ):
+                        self.wf_import.load_single_from_external(
+                            self.tab_compare.source_card.file_path,
+                            self.tab_compare.vc_list.get_items(),
+                        )
+                        if self.tab_compare.target_card.file_path and Path(self.tab_compare.target_card.file_path).is_file():
+                            self.wf_import.single_target.set_file(self.tab_compare.target_card.file_path)
+                        self.wf_import.single_ref_txt.setPlainText(self.tab_compare.txt_ref.toPlainText())
+                        self.wf_import.single_hotwords.setText(self.tab_compare.inp_hotwords.text())
+                        self.wf_import.pull_settings_from_compare()
+                    has_res = bool(self.tab_compare.results)
+                    next_page = 0 if has_res else 6
+                    self._show_report_bar = has_res
+                    self._wf_entered_from_step1 = True
+                    self._quality_max_step = 3 if has_res else 0
+                elif cur_page == 1 and 1 in loaded:
+                    bt = loaded[1]
+                    if bt.folder_list.get_systems():
+                        self.wf_import.load_batch_from_external(
+                            bt.folder_list.get_systems(),
+                            source_dir=bt.inp_src_dir.text().strip(),
+                            texts_csv=bt.inp_texts.text().strip(),
+                        )
+                        self.wf_import.inp_hw.setText(bt.inp_hw.text())
+                        self.wf_import.pull_settings_from_compare()
+                    has_res = bool(getattr(bt, "results", []))
+                    next_page = 1 if has_res else 6
+                    self._show_report_bar = has_res
+                    self._wf_entered_from_step1 = True
+                    self._quality_max_step = 3 if has_res else 0
+                else:
+                    next_page = cur_page
+                    self._show_report_bar = False
+
+                self._ui_mode = "guided"
+                self._pro_nav_wrap.setVisible(False)
+                self._guided_chip.setVisible(True)
+                self.nav_sidebar.setVisible(True)
+                self.nav_btns = self._guided_nav_btns
+                self._apply_sidebar_visual_state()
+                self._sync_mode_buttons()
+                if next_page == 0:
+                    self.tab_compare.set_sidebar_collapsed(True)
+                elif next_page == 1 and 1 in loaded:
+                    loaded[1].set_report_only_mode(True)
+                self._switch_page(next_page)
             else:
-                next_page = cur_page
+                if cur_page in (6, 7):
+                    wf_is_batch = (6 in loaded) and (loaded[6].material_mode == "batch")
+                    if 6 in loaded:
+                        loaded[6].sync_materials_to_underlying_tabs()
+                    has_batch = (1 in loaded) and bool(loaded[1].folder_list.get_systems())
+                    next_page = 1 if (wf_is_batch and has_batch) else 0
+                else:
+                    next_page = cur_page if cur_page in (0, 1, 2, 3, 4, 5) else 0
+
+                self._ui_mode = "pro"
                 self._show_report_bar = False
-            self._build_all_ui(active_page=next_page)
-            self._restore_ui_state(snap)
-            if snap["wf_state"] is None and cur_page == 0 and (snap["items"] or snap["src"] or snap["ref_txt"] or snap["hotwords"] or snap["target"]):
-                self.wf_import.load_single_from_external(snap["src"], snap["items"])
-                if snap["target"] and Path(snap["target"]).is_file():
-                    self.wf_import.single_target.set_file(snap["target"])
-                if snap["ref_txt"]:
-                    self.wf_import.single_ref_txt.setPlainText(snap["ref_txt"])
-                if snap["hotwords"]:
-                    self.wf_import.single_hotwords.setText(snap["hotwords"])
-            elif snap["wf_state"] is None and cur_page == 1 and snap["batch_systems"]:
-                self.wf_import.load_batch_from_external(
-                    snap["batch_systems"], source_dir=snap["batch_src_dir"], texts_csv=snap["batch_texts"]
-                )
-                if snap["batch_hw"]:
-                    self.wf_import.inp_hw.setText(snap["batch_hw"])
-            if next_page == 0:
-                self.tab_compare.set_sidebar_collapsed(True)
-            elif next_page == 1:
-                self.tab_batch.set_report_only_mode(True)
+                self._wf_entered_from_step1 = False
+                self._pro_nav_wrap.setVisible(True)
+                self._guided_chip.setVisible(False)
+                self.nav_sidebar.setVisible(False)
+                self.nav_btns = self._pro_nav_btns
+                self._sync_mode_buttons()
+                self.tab_compare.set_sidebar_collapsed(False)
+                if 1 in loaded:
+                    loaded[1].set_report_only_mode(False)
+                if 2 in loaded:
+                    loaded[2].set_workflow_mode(False)
+                self._switch_page(next_page)
+
+        eff_animate = ("unittest" not in sys.modules) if animate is None else bool(animate)
+        if eff_animate and hasattr(self, "_transition_veil") and self._transition_veil is not None:
+            self._mode_switching = True
+            self._transition_veil.play_transition(
+                target_mode,
+                _do_inplace_swap,
+                on_finished=lambda: setattr(self, "_mode_switching", False),
+            )
         else:
-            # Switching back to Pro Mode: restore classic full controls & workspace
-            wf_state = snap["wf_state"]
-            if cur_page in (6, 7):
-                m_mode = (wf_state or {}).get("material_mode", "batch")
-                has_batch = bool((wf_state or {}).get("batch_systems")) or bool(snap["batch_systems"])
-                has_single = bool((wf_state or {}).get("single_vc_items")) or bool(snap["items"])
-                next_page = 1 if (m_mode == "batch" and has_batch and not has_single) else (1 if (m_mode == "batch" and has_batch) else 0)
-            else:
-                next_page = cur_page if cur_page in (0, 1, 2, 3, 4, 5) else 0
-            self._show_report_bar = False
-            self._wf_entered_from_step1 = False
-            self._build_all_ui(active_page=next_page)
-            self._restore_ui_state(snap)
-            if cur_page in (6, 7) and wf_state is not None:
-                if wf_state.get("material_mode") == "batch" and wf_state.get("batch_systems"):
-                    self.tab_batch.load_from_wizard(
-                        wf_state.get("batch_systems") or [],
-                        source_dir=str(wf_state.get("batch_src_dir") or ""),
-                        texts_csv=str(wf_state.get("batch_texts") or ""),
-                    )
-                    if wf_state.get("batch_hw"):
-                        self.tab_batch.inp_hw.setText(str(wf_state.get("batch_hw") or ""))
-                elif wf_state.get("single_vc_items") or wf_state.get("single_source"):
-                    src_p = str(wf_state.get("single_source") or "")
-                    entries = [(nm, p) for p, nm in (wf_state.get("single_vc_items") or []) if p]
-                    self.tab_compare.load_from_wizard(
-                        snap["speech_lang"], src_p, entries, auto_start=False
-                    )
-                    s_tgt = str(wf_state.get("single_target") or "")
-                    if s_tgt and Path(s_tgt).is_file():
-                        self.tab_compare.target_card.set_file(s_tgt)
-                    if wf_state.get("single_ref_txt"):
-                        self.tab_compare.txt_ref.setPlainText(str(wf_state.get("single_ref_txt") or ""))
-                    if wf_state.get("single_hotwords"):
-                        self.tab_compare.inp_hotwords.setText(str(wf_state.get("single_hotwords") or ""))
-            self.tab_compare.set_sidebar_collapsed(False)
-            if 1 in self._loaded_tabs:
-                self.tab_batch.set_report_only_mode(False)
-            if 2 in self._loaded_tabs:
-                self.tab_blind.set_workflow_mode(False)
+            _do_inplace_swap()
 
     def _on_ui_lang_changed(self) -> None:
         new_pref = str(self.cmb_ui_lang.currentData() or "auto").strip().lower()
@@ -1943,11 +2130,11 @@ class VCEvalMainWindow(QMainWindow):
         self._restore_ui_state(snap)
 
     def _apply_sidebar_visual_state(self) -> None:
-        if not hasattr(self, "nav_sidebar") or self._ui_mode != "guided":
+        if not hasattr(self, "nav_sidebar"):
             return
         w = 52 if self._sidebar_collapsed else 158
         self.nav_sidebar.setFixedWidth(w)
-        for btn, (icon, key, _slot) in zip(self.nav_btns, self._nav_specs):
+        for btn, (icon, key, _slot) in zip(self._guided_nav_btns, self._nav_specs):
             label = tr(key)
             btn.setText(icon if self._sidebar_collapsed else f"{icon}  {label}")
             btn.setToolTip(label)
@@ -2173,7 +2360,8 @@ class VCEvalMainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
 
         if self._ui_mode == "pro":
-            pad_h = "4px" if get_ui_language() == "en" else "8px"
+            lg_now = get_ui_language()
+            pad_h = "3px" if lg_now == "en" else ("4px" if lg_now == "ja" else "7px")
             for i, btn in enumerate(self.nav_btns):
                 active = i == index
                 btn.setChecked(active)

@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.53.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.53.0")
+        # 1. Version 0.54.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.54.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.53.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.53.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.54.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.54.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -6814,6 +6814,88 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertEqual(win.tab_compare.txt_ref.toPlainText(), "hello world")
                 self.assertIn("35/25/10/30", win.btn_weight_pill.text())
 
+                win.close()
+        set_ui_language("auto")
+
+    def test_v0540_prominent_mode_switcher_inplace_transition_and_release_fix(self) -> None:
+        """v0.54.0: Prominent color-coded mode pill, zero-destruction in-place swap, frosted veil & NISQA master.zip."""
+        import copy
+        import time
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication, QFrame
+        import soundfile as sf
+
+        import gui_app as gui_mod
+        from vc_eval.i18n import set_ui_language
+
+        # 1. Release workflow NISQA branch fix
+        rel_txt = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("gabrielmittag/NISQA/archive/refs/heads/master.zip", rel_txt)
+        self.assertNotIn("gabrielmittag/NISQA/archive/refs/heads/main.zip", rel_txt)
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp_d:
+            td = Path(tmp_d)
+            src_wav = td / "src.wav"
+            vc_wav = td / "vc.wav"
+            sr = 16000
+            sig = (0.2 * np.sin(2.0 * np.pi * 220.0 * np.linspace(0, 0.3, int(sr * 0.3)))).astype(np.float32)
+            sf.write(str(src_wav), sig, sr)
+            sf.write(str(vc_wav), sig * 0.85, sr)
+
+            cfg_win = copy.deepcopy(self.cfg)
+            cfg_win.setdefault("runtime", {})["ui_language"] = "zh"
+            with mock.patch.object(gui_mod, "save_user_ui_mode_pref"), mock.patch.object(gui_mod, "save_user_ui_language_pref"):
+                win = gui_mod.VCEvalMainWindow(cfg_win)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                # Prominent color-coded switcher geometry + TopBar fit across all 4 languages
+                self.assertGreaterEqual(win._mode_seg_wrap.height(), 32)
+                self.assertEqual(win.btn_mode_pro.objectName(), "ModeSegBtnPro")
+                self.assertEqual(win.btn_mode_guided.objectName(), "ModeSegBtnGuided")
+                tb = win.findChild(QFrame, "TopBar")
+                for code in ("en", "ja", "ko", "zh"):
+                    li = win.cmb_ui_lang.findData(code)
+                    win.cmb_ui_lang.setCurrentIndex(li)
+                    app.processEvents()
+                    self.assertGreaterEqual(win.cmb_ui_lang.width(), 104)
+                    self.assertLessEqual(tb.minimumSizeHint().width(), 1240, f"TopBar minW overflow on {code}")
+
+                # Zero-destruction in-place identity check
+                cid_central = id(win.centralWidget())
+                cid_compare = id(win.tab_compare)
+                cid_player = id(win.player_bar)
+
+                win.tab_compare.source_card.set_file(str(src_wav))
+                win.tab_compare.vc_list.add_paths([str(vc_wav)])
+
+                # Animate = True executes _ModeTransitionVeil cleanly and restores settled state
+                win.set_ui_mode("guided", animate=True)
+                self.assertTrue(win._transition_veil.isVisible())
+                deadline = time.monotonic() + 1.5
+                while win._mode_switching and time.monotonic() < deadline:
+                    app.processEvents()
+                    time.sleep(0.01)
+                app.processEvents()
+
+                self.assertFalse(win._mode_switching)
+                self.assertFalse(win._transition_veil.isVisible())
+                self.assertEqual(win._ui_mode, "guided")
+                self.assertEqual(id(win.centralWidget()), cid_central)
+                self.assertEqual(id(win.tab_compare), cid_compare)
+                self.assertEqual(id(win.player_bar), cid_player)
+                self.assertEqual(win.wf_import.single_source.file_path, str(src_wav))
+
+                # Switch back to Pro in-place
+                win.set_ui_mode("pro", animate=False)
+                app.processEvents()
+                self.assertEqual(win._ui_mode, "pro")
+                self.assertEqual(id(win.centralWidget()), cid_central)
+                self.assertEqual(id(win.tab_compare), cid_compare)
+                self.assertEqual(id(win.player_bar), cid_player)
                 win.close()
         set_ui_language("auto")
 

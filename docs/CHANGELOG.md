@@ -8,6 +8,19 @@
 
 ---
 
+## [v0.54.0] - 2026-12-10
+
+### Prominent Dual-Mode Entry, Zero-Jump In-Place Transition Veil & Release CI Fix
+- **High-Contrast Color-Coded Dual-Mode Switcher (`vc_eval/gui/styles.py`, `vc_eval/i18n.py`, `gui_app.py`)**:
+  - Upgraded the TopBar mode toggle to a `34px` high-visibility pill with distinct brand accents: `⚡ Pro Mode` (`#1A73E8` Blue) vs. `🧭 Guided Mode` (`#5B5CE6` Indigo) across all 4 languages (`en` / `zh` / `ja` / `ko`) while keeping full `TopBar <= 1240px` headroom and `106px` language selector width.
+- **Zero-Destruction In-Place Switching + Frosted Transition Veil (`gui_app.py`)**:
+  - Refactored `set_ui_mode()` to swap Pro TopBar tabs <-> Guided Left Sidebar + Stepper in place without destroying `centralWidget`, `CompareTab`, or `AudioPlayerBar` (completely eliminating window jump/flicker and preserving active playback).
+  - Added `_ModeTransitionVeil`: a `340ms` hardware-smooth frosted glass transition card (`QVariantAnimation`) that gently buffers the layout reflow underneath before dissolving into the target mode.
+- **GitHub Releases Workflow Fix (`.github/workflows/release.yml`)**:
+  - Fixed NISQA gitless source staging URL from `refs/heads/main.zip` (404) to `refs/heads/master.zip`, unblocking automated Windows Portable + macOS Release builds.
+
+---
+
 ## [v0.53.0] - 2026-12-10
 
 ### Dual-Mode Cohesive Studio: Classic Pro Workbench (Default) <-> Guided Pipeline + Live Engine Stage
