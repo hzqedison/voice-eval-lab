@@ -314,6 +314,12 @@ def _add_shared_post_args(subparser: argparse.ArgumentParser) -> None:
 
 
 def main() -> None:
+    for _st in (sys.stdout, sys.stderr):
+        if hasattr(_st, "reconfigure"):
+            try:
+                _st.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(description="多引擎跨语种语音客观标准化评测工具 (Voice Eval Lab)")
     parser.add_argument("--config", default=str(ROOT_DIR / "config.yaml"), help="配置文件路径")
     parser.add_argument("--device", default=None, help="覆盖设备设置 (auto | cuda:0 | mps | cpu)")

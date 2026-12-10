@@ -105,6 +105,8 @@ jobs:
     env:
       VC_EVAL_NO_UPDATE_CHECK: '1'
       VC_EVAL_NO_SPLASH: '1'
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: 'utf-8'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

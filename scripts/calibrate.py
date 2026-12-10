@@ -22,6 +22,12 @@ from vc_eval.human_aligner import DIM_COLS, evolve_alignment_profile, fit_weight
 
 
 def main() -> None:
+    for _st in (sys.stdout, sys.stderr):
+        if hasattr(_st, "reconfigure"):
+            try:
+                _st.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(description="Calibrate multi-engine objective weights via human blind A/B or MUSHRA votes")
     parser.add_argument("--eval-csv", required=True, help="eval_vc.py 导出的 CSV 路径")
     parser.add_argument("--blind-csv", default=None, help="双盲 CSV（列: sample_a, sample_b, human_winner[A/B/TIE]）")

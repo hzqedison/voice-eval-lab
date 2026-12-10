@@ -174,7 +174,12 @@ class SerialMultiEngineEvaluator:
             if progress_cb:
                 progress_cb(pct, msg)
             else:
-                print(f"[vc-eval {pct:3d}%] {msg}")
+                line = f"[vc-eval {pct:3d}%] {msg}"
+                try:
+                    print(line)
+                except UnicodeEncodeError:
+                    enc = getattr(sys.stdout, "encoding", None) or "ascii"
+                    print(line.encode(enc, errors="replace").decode(enc, errors="replace"))
 
         def _emit_event(payload: Dict[str, object]) -> None:
             if event_cb is not None:

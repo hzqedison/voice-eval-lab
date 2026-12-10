@@ -559,7 +559,7 @@ class EnvModelsTab(QWidget):
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setMinimumHeight(280)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
-        for c, w in [(0, 146), (1, 146), (2, 266), (3, 112), (4, 128), (5, 116), (6, 96)]:
+        for c, w in [(0, 146), (1, 140), (2, 176), (3, 108), (4, 124), (5, 116), (6, 92)]:
             self.table.setColumnWidth(c, w)
         lay.addWidget(self.table, 1)
         self._page_scroll.setWidget(page_host)

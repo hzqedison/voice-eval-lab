@@ -2361,7 +2361,7 @@ class VCEvalMainWindow(QMainWindow):
 
         if self._ui_mode == "pro":
             lg_now = get_ui_language()
-            pad_h = "3px" if lg_now == "en" else ("4px" if lg_now == "ja" else "7px")
+            pad_h = "3px" if lg_now == "en" else "4px"
             for i, btn in enumerate(self.nav_btns):
                 active = i == index
                 btn.setChecked(active)

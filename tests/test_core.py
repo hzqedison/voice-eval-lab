@@ -2124,6 +2124,7 @@ class TestVCEvalCore(unittest.TestCase):
             set_ui_language("zh")
             try:
                 tab = CompareTab(copy.deepcopy(self.cfg))
+                tab.setMinimumSize(1240, 720)
                 tab.resize(1280, 820)
                 # Load VC list in reverse order (AccentNoisy first, Calibrated second)
                 tab.vc_list.add_paths([str(p_glitch), str(p_clean)])
