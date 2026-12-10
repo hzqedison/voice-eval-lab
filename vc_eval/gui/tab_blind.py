@@ -448,7 +448,7 @@ class BlindCalibrationTab(QWidget):
             QMessageBox.warning(self, tr("blind.msg_need2_title"), tr("blind.msg_need2_body"))
             return
         if self.eval_mode == "mushra":
-            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir, seed=None, trial_id="CMP01")
+            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir.name, seed=None, trial_id="CMP01")
             self._init_mushra_trials([mt])
         else:
             pairs = list(itertools.combinations(items, 2))
@@ -502,7 +502,7 @@ class BlindCalibrationTab(QWidget):
                         build_mushra_trial(
                             cands,
                             source_path=sp,
-                            work_dir=self._mushra_tmp_dir,
+                            work_dir=self._mushra_tmp_dir.name,
                             seed=None,
                             trial_id=f"T{idx_u:02d}",
                         )
@@ -527,7 +527,7 @@ class BlindCalibrationTab(QWidget):
             mt = build_mushra_trial(
                 items,
                 source_path=single_source_path,
-                work_dir=self._mushra_tmp_dir,
+                work_dir=self._mushra_tmp_dir.name,
                 seed=None,
                 trial_id="CMP01",
             )
@@ -680,7 +680,7 @@ class BlindCalibrationTab(QWidget):
                     build_mushra_trial(
                         cands,
                         source_path=utt.get("source_path"),
-                        work_dir=self._mushra_tmp_dir,
+                        work_dir=self._mushra_tmp_dir.name,
                         seed=None,
                         trial_id=f"PK{idx_u:02d}",
                     )

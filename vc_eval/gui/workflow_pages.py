@@ -555,9 +555,11 @@ class WorkflowImportPage(QWidget):
             if li >= 0 and cmp_tab.cmb_lang.currentIndex() != li:
                 cmp_tab.cmb_lang.setCurrentIndex(li)
             voip = str(self.cmb_voip.currentData() or "none")
-            vi = cmp_tab.cmb_voip.findData(voip)
-            if vi >= 0 and cmp_tab.cmb_voip.currentIndex() != vi:
-                cmp_tab.cmb_voip.setCurrentIndex(vi)
+            cmb_vp = getattr(cmp_tab, "cmb_voip_profile", None)
+            if cmb_vp is not None:
+                vi = cmb_vp.findData(voip)
+                if vi >= 0 and cmb_vp.currentIndex() != vi:
+                    cmb_vp.setCurrentIndex(vi)
             bt = self.get_batch_tab(create=False)
             if bt is not None and hasattr(bt, "cmb_voip"):
                 bvi = bt.cmb_voip.findData(voip)
