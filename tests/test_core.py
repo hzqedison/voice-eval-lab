@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.49.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.49.0")
+        # 1. Version 0.50.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.50.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.49.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.49.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.50.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.50.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -6316,6 +6316,118 @@ class TestVCEvalCore(unittest.TestCase):
                 win.close()
                 for _ in range(3):
                     app.processEvents()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0500_env_active_default_deprecated_badges_and_skip_check(self) -> None:
+        """v0.50.0: Default Active-14 model view, archived/deprecated badges excluded from Missing, tier sorting & skipped remote update checks."""
+        import copy
+        from unittest import mock
+        from PySide6.QtWidgets import QApplication
+
+        import vc_eval.gui.tab_env as tab_env_mod
+        import vc_eval.model_updater as mu
+        from vc_eval.engines import CORE_ENGINE_KEYS, LEGACY_ENGINE_KEYS, SPECIALTY_ENGINE_KEYS, get_all_plugins, get_engine_tier
+        from vc_eval.i18n import get_ui_language, set_ui_language, tr
+
+        # 1. Build deterministic mocked status: all 11 Core + 3 Specialty ready, 1 legacy cached (nisqa_tts) + 6 legacy uncached
+        fake_statuses = []
+        fake_manifest = {}
+        for p in get_all_plugins():
+            k = p.spec.key
+            tier = get_engine_tier(k)
+            is_ready = (tier != "legacy") or (k == "nisqa_tts")
+            fake_statuses.append({
+                "key": k,
+                "name": p.spec.name,
+                "language_badge": p.spec.language_badge,
+                "source": p.spec.desc,
+                "ready": is_ready,
+                "size_mb": 100.0 if is_ready else 0.0,
+                "path": str(ROOT / "models_cache" / k),
+            })
+            fake_manifest[k] = {"local_version": "abc12345" if is_ready else "未下载"}
+
+        # 2. check_all_updates skips all 7 legacy engines without making remote calls for them
+        called_hf_repos = []
+
+        class _FakeHfApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def model_info(self, repo_id, **kwargs):
+                called_hf_repos.append(repo_id)
+                return mock.Mock(sha="deadbeef1234")
+
+        with (
+            mock.patch.object(mu, "check_repo_update", return_value={"status": "up_to_date", "message": "ok", "can_pull": False}),
+            mock.patch.object(mu, "get_local_model_manifest", return_value={k: {"ready": (get_engine_tier(k) != "legacy") or (k == "nisqa_tts"), "local_version": "abc12345"} for k in CORE_ENGINE_KEYS | SPECIALTY_ENGINE_KEYS | LEGACY_ENGINE_KEYS}),
+            mock.patch.object(mu, "_http_get_json", return_value=[{"sha": "11223344"}]),
+            mock.patch("huggingface_hub.HfApi", _FakeHfApi),
+        ):
+            # Also stub modelscope HubApi so zero network hits occur
+            fake_ms_cls = mock.Mock(return_value=mock.Mock(
+                get_model=mock.Mock(return_value={"UpdatedAt": 0}),
+                get_model_branches_and_tags=mock.Mock(return_value=([], ["master"])),
+                get_model_files=mock.Mock(return_value=[]),
+            ))
+            with mock.patch("modelscope.hub.api.HubApi", fake_ms_cls):
+                upd_res = mu.check_all_updates()
+
+        for lk in LEGACY_ENGINE_KEYS:
+            ent = upd_res["engines"][lk]
+            self.assertIn(ent["status"], ("deprecated", "deprecated_cached"))
+            self.assertFalse(ent["update_available"])
+        self.assertFalse(any("audiobox" in r or "whisper" in r or "wavlm" in r for r in called_hf_repos))
+
+        # 3. GUI EnvModelsTab across all 4 languages
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                with (
+                    mock.patch.object(tab_env_mod, "inspect_models_status", return_value=fake_statuses),
+                    mock.patch.object(tab_env_mod, "get_local_model_manifest", return_value=fake_manifest),
+                    mock.patch.object(tab_env_mod, "inspect_legacy_cache_reclaimable", return_value={"total_mb": 0.0, "entries": []}),
+                ):
+                    tab = tab_env_mod.EnvModelsTab(copy.deepcopy(self.cfg))
+                    # Default view shows ONLY Active 14 (11 Core + 3 Specialty), excluding 7 archived legacy
+                    vis_default = sum(1 for r in range(tab.table.rowCount()) if not tab.table.isRowHidden(r))
+                    self.assertEqual(vis_default, 14)
+                    self.assertIn("(14)", tab._flt_btns["all"].text())
+                    self.assertIn("(0)", tab._flt_btns["missing"].text())  # Archived legacy never inflates Missing!
+                    self.assertFalse(tab.btn_purge_legacy.isVisible())  # Auto-hidden when 0 MB reclaimable!
+                    self.assertFalse(tab.chk_lang_only.isVisible())
+
+                    # Tier sorting: Core (0..10) -> Specialty (11..13) -> Legacy (14..20)
+                    tiers = [t for (_k, t, _r) in tab._model_row_meta]
+                    self.assertEqual(tiers[:11], ["core"] * 11)
+                    self.assertEqual(tiers[11:14], ["specialty"] * 3)
+                    self.assertEqual(tiers[14:], ["legacy"] * 7)
+
+                    # Switch to Archived Legacy: shows 7 rows with deprecated badges & replacement tooltips, NEVER Pending!
+                    tab._set_model_filter("legacy")
+                    vis_leg = sum(1 for r in range(tab.table.rowCount()) if not tab.table.isRowHidden(r))
+                    self.assertEqual(vis_leg, 7)
+                    for row_i in range(14, 21):
+                        k_i, _t, rdy_i = tab._model_row_meta[row_i]
+                        st_item = tab.table.item(row_i, 3)
+                        ver_item = tab.table.item(row_i, 4)
+                        upd_item = tab.table.item(row_i, 5)
+                        self.assertNotEqual(st_item.text(), tr("env.st_missing"))
+                        if rdy_i:
+                            self.assertEqual(st_item.text(), tr("env.st_legacy_cached"))
+                            self.assertEqual(upd_item.text(), tr("env.upd_can_clean"))
+                        else:
+                            self.assertEqual(st_item.text(), tr("env.st_legacy_off"))
+                            self.assertEqual(ver_item.text(), "-")
+                            self.assertEqual(upd_item.text(), tr("env.upd_superseded"))
+                        self.assertTrue(bool(upd_item.toolTip()), f"Missing replacement tooltip for {k_i}")
+                        if lang == "en":
+                            for txt in (st_item.text(), ver_item.text(), upd_item.text(), upd_item.toolTip()):
+                                self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in txt), f"CJK leak in EN legacy row {k_i}: {txt}")
+                    tab.close()
         finally:
             set_ui_language(prev_ui)
 

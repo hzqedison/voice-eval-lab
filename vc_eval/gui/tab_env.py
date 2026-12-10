@@ -447,6 +447,8 @@ class EnvModelsTab(QWidget):
         self.chk_lang_only.setChecked(False)
         self.chk_lang_only.setMinimumWidth(140)
         self.chk_lang_only.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        # Hidden on default Active view (Qwen3-ASR unifies 30+ langs); shown when browsing Archived Legacy
+        self.chk_lang_only.setVisible(False)
         self.btn_export_pack = QPushButton(tr("env.btn_export_pack"))
         self.btn_export_pack.setObjectName("MiniBtn")
         self.btn_export_pack.clicked.connect(self._export_pack)
@@ -458,6 +460,7 @@ class EnvModelsTab(QWidget):
         self.btn_copy_diag.clicked.connect(self._copy_diag_log)
 
         util_row.addWidget(self.chk_lang_only, 1)
+        util_row.addStretch(1)
         util_row.addWidget(self.btn_export_pack)
         util_row.addWidget(self.btn_import_pack)
         util_row.addWidget(self.btn_copy_diag)
@@ -510,8 +513,8 @@ class EnvModelsTab(QWidget):
             ("all", "env.flt_all"),
             ("core", "env.flt_core"),
             ("flagship", "env.flt_flagship"),
-            ("legacy", "env.flt_legacy"),
             ("missing", "env.flt_missing"),
+            ("legacy", "env.flt_legacy"),
         ):
             fb = QPushButton(tr(f_i18n, n=0))
             fb.setCheckable(True)
@@ -523,7 +526,7 @@ class EnvModelsTab(QWidget):
         flt_row.addStretch(1)
         self.btn_purge_legacy = QPushButton(tr("env.btn_purge_clean"))
         self.btn_purge_legacy.setObjectName("MiniBtn")
-        self.btn_purge_legacy.setEnabled(False)
+        self.btn_purge_legacy.setVisible(False)
         self.btn_purge_legacy.clicked.connect(self._on_purge_legacy)
         flt_row.addWidget(self.btn_purge_legacy)
         lay.addLayout(flt_row)
@@ -546,7 +549,7 @@ class EnvModelsTab(QWidget):
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setMinimumHeight(280)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
-        for c, w in [(0, 152), (1, 144), (2, 286), (3, 72), (4, 124), (5, 118), (6, 92)]:
+        for c, w in [(0, 146), (1, 146), (2, 266), (3, 112), (4, 128), (5, 116), (6, 96)]:
             self.table.setColumnWidth(c, w)
         lay.addWidget(self.table, 1)
         self._page_scroll.setWidget(page_host)
@@ -560,7 +563,9 @@ class EnvModelsTab(QWidget):
             + tr("env.hw_line2", cache=hw["cache_root"], hf=hw["hf_endpoint"])
         )
 
-        items = inspect_models_status()
+        raw_items = inspect_models_status()
+        tier_order = {"core": 0, "specialty": 1, "legacy": 2}
+        items = sorted(raw_items, key=lambda x: tier_order.get(get_engine_tier(x["key"]), 9))
         manifest = get_local_model_manifest()
         checked_eng = (self._last_check or {}).get("engines", {})
 
@@ -578,8 +583,9 @@ class EnvModelsTab(QWidget):
 
         self.table.setRowCount(len(items))
         self._model_row_meta: List[Tuple[str, str, bool]] = []  # (key, tier, ready)
-        ready_cnt = 0
+        core_ok = 0
         core_cnt = 0
+        spec_ok = 0
         spec_cnt = 0
         leg_cnt = 0
         miss_cnt = 0
@@ -588,36 +594,53 @@ class EnvModelsTab(QWidget):
         for i, it in enumerate(items):
             key = it["key"]
             tier = get_engine_tier(key)
-            if it["ready"]:
-                ready_cnt += 1
-            else:
-                miss_cnt += 1
+            is_ready = bool(it["ready"])
             if tier == "core":
                 core_cnt += 1
+                if is_ready:
+                    core_ok += 1
+                else:
+                    miss_cnt += 1
             elif tier == "specialty":
                 spec_cnt += 1
+                if is_ready:
+                    spec_ok += 1
+                else:
+                    miss_cnt += 1
             else:
                 leg_cnt += 1
-            self._model_row_meta.append((key, tier, bool(it["ready"])))
-            st_txt = tr("env.st_ready") if it["ready"] else tr("env.st_missing")
-            loc_ver = manifest.get(key, {}).get("local_version", "-")
-            if loc_ver == "内置确定性引擎" and get_ui_language() != "zh":
-                loc_ver = {"en": "Built-in", "ja": "内蔵", "ko": "내장"}.get(
-                    get_ui_language(), "Built-in"
-                )
-            elif loc_ver == "未下载" and get_ui_language() != "zh":
-                loc_ver = "-"
-            e_name, lang_badge, e_source = tr_engine_meta(key, it["name"], it.get("language_badge", "全球通用"), it["source"])
+            self._model_row_meta.append((key, tier, is_ready))
 
-            chk = checked_eng.get(key)
-            if chk:
-                upd_txt = chk.get("status_text", "-")
-                upd_st = chk.get("status", "unknown")
-                if chk.get("update_available"):
-                    updatable_cnt += 1
+            e_name, lang_badge, e_source = tr_engine_meta(key, it["name"], it.get("language_badge", "全球通用"), it["source"])
+            rep_key = f"env.rep_{key}"
+            rep_tip = tr(rep_key) if tier == "legacy" and tr(rep_key) != rep_key else ""
+
+            if tier == "legacy":
+                st_txt = tr("env.st_legacy_cached") if is_ready else tr("env.st_legacy_off")
+                loc_ver = manifest.get(key, {}).get("local_version", "-") if is_ready else "-"
+                if loc_ver == "未下载":
+                    loc_ver = "-"
+                upd_txt = tr("env.upd_can_clean") if is_ready else tr("env.upd_superseded")
+                upd_st = "deprecated"
             else:
-                upd_txt = tr("env.upd_pinned") if it["ready"] else tr("env.st_missing")
-                upd_st = "idle"
+                st_txt = tr("env.st_ready") if is_ready else tr("env.st_missing")
+                loc_ver = manifest.get(key, {}).get("local_version", "-")
+                if loc_ver == "内置确定性引擎" and get_ui_language() != "zh":
+                    loc_ver = {"en": "Built-in", "ja": "内蔵", "ko": "내장"}.get(
+                        get_ui_language(), "Built-in"
+                    )
+                elif loc_ver == "未下载" and get_ui_language() != "zh":
+                    loc_ver = "-"
+
+                chk = checked_eng.get(key)
+                if chk:
+                    upd_txt = chk.get("status_text", "-")
+                    upd_st = chk.get("status", "unknown")
+                    if chk.get("update_available"):
+                        updatable_cnt += 1
+                else:
+                    upd_txt = tr("env.upd_pinned") if is_ready else tr("env.st_missing")
+                    upd_st = "idle"
 
             sz_txt = f"{it['size_mb']:.1f} MB" if it["size_mb"] > 0 else "-"
             raw_path = str(it["path"] or "")
@@ -634,14 +657,24 @@ class EnvModelsTab(QWidget):
             for c, val in enumerate(vals):
                 cell = QTableWidgetItem(val)
                 cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
-                cell.setToolTip(raw_path if c == 7 else val)
+                if c == 7:
+                    cell.setToolTip(raw_path)
+                elif tier == "legacy" and rep_tip and c in (0, 3, 5):
+                    cell.setToolTip(rep_tip)
+                else:
+                    cell.setToolTip(val)
                 if c in (1, 3, 4, 5, 6):
                     cell.setTextAlignment(Qt.AlignCenter)
-                if c == 1:
+                if tier == "legacy":
+                    if c == 3:
+                        cell.setForeground(QColor("#5F6368" if is_ready else "#80868B"))
+                    else:
+                        cell.setForeground(QColor("#5F6368" if c in (0, 2) else "#80868B"))
+                elif c == 1:
                     is_zh_only = ("仅中文" in lang_badge) or ("Chinese Only" in lang_badge)
                     cell.setForeground(QColor("#B06000" if is_zh_only else "#1A73E8"))
                 elif c == 3:
-                    cell.setForeground(QColor("#137333" if it["ready"] else "#B06000"))
+                    cell.setForeground(QColor("#137333" if is_ready else "#B06000"))
                 elif c == 5:
                     if upd_st == "up_to_date":
                         cell.setForeground(QColor("#137333"))
@@ -656,9 +689,19 @@ class EnvModelsTab(QWidget):
             extra = f" · {self._last_check.get('checked_at', '')}"
             if updatable_cnt:
                 extra += f" · +{updatable_cnt} updates"
-        self.lbl_prog.setText(tr("env.prog_summary", ready=ready_cnt, total=len(items), extra=extra))
+        self.lbl_prog.setText(
+            tr(
+                "env.prog_summary_v2",
+                core_ok=core_ok,
+                core_tot=core_cnt,
+                spec_ok=spec_ok,
+                spec_tot=spec_cnt,
+                leg_tot=leg_cnt,
+                extra=extra,
+            )
+        )
         if hasattr(self, "_flt_btns"):
-            self._flt_btns["all"].setText(tr("env.flt_all", n=len(items)))
+            self._flt_btns["all"].setText(tr("env.flt_all", n=core_cnt + spec_cnt))
             self._flt_btns["core"].setText(tr("env.flt_core", n=core_cnt))
             self._flt_btns["flagship"].setText(tr("env.flt_flagship", n=spec_cnt))
             self._flt_btns["legacy"].setText(tr("env.flt_legacy", n=leg_cnt))
@@ -671,9 +714,11 @@ class EnvModelsTab(QWidget):
                 mb_label = f"{tot_mb / 1024.0:.2f} GB" if tot_mb >= 1024.0 else f"{tot_mb:.0f} MB"
                 self.btn_purge_legacy.setText(tr("env.btn_purge_legacy", mb=mb_label))
                 self.btn_purge_legacy.setEnabled(True)
+                self.btn_purge_legacy.setVisible(True)
             else:
                 self.btn_purge_legacy.setText(tr("env.btn_purge_clean"))
                 self.btn_purge_legacy.setEnabled(False)
+                self.btn_purge_legacy.setVisible(False)
         self.models_changed.emit()
 
     def _set_model_filter(self, key: str) -> None:
@@ -688,16 +733,23 @@ class EnvModelsTab(QWidget):
         flt = getattr(self, "_env_filter", "all")
         if hasattr(self, "_turbo_host"):
             self._turbo_host.setVisible(bool(getattr(self, "_turbo_ready", False)) or flt == "legacy")
+        if hasattr(self, "chk_lang_only"):
+            self.chk_lang_only.setVisible(flt == "legacy")
         for row_idx, (_k, tier, is_ready) in enumerate(getattr(self, "_model_row_meta", [])):
-            show = True
-            if flt == "core":
+            if flt == "all":
+                # Default Active view: show only Core Elite (11) + Specialty (3) = 14 active models
+                show = tier != "legacy"
+            elif flt == "core":
                 show = tier == "core"
             elif flt == "flagship":
                 show = tier == "specialty"
             elif flt == "legacy":
                 show = tier == "legacy"
             elif flt == "missing":
-                show = not is_ready
+                # Archived legacy models never count as missing
+                show = (tier != "legacy") and (not is_ready)
+            else:
+                show = True
             self.table.setRowHidden(row_idx, not show)
 
     def _on_purge_legacy(self) -> None:

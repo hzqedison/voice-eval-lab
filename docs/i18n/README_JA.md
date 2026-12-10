@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | **日本語** | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.49.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.50.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-3-階層スリムエンジン構成11-コア精鋭--3-特化--7-旧版)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)

@@ -317,6 +317,14 @@ def check_all_updates(
             "update_available": False,
         }
 
+        # Skip upstream network checks for retired/archived legacy engines (faster & zero false offline alarms)
+        if key in LEGACY_ENGINE_KEYS:
+            entry["status"] = "deprecated_cached" if loc["ready"] else "deprecated"
+            entry["status_text"] = "建议清理" if loc["ready"] else "已被替代"
+            entry["update_available"] = False
+            results[key] = entry
+            continue
+
         try:
             if stype == "huggingface":
                 if hf_api is None:

@@ -8,6 +8,18 @@
 
 ---
 
+## [v0.50.0] - 2026-12-10
+
+### Model Cache UX Clarity: Active-14 Default View, Archived/Deprecated Badges & Zero-Confusion Missing Counter
+- **Active-First Default Model View (`vc_eval/gui/tab_env.py`, `vc_eval/i18n.py`)**:
+  - Switched the default `Model Cache` tab filter to **`Active (14)` / `当前在用 (14)`** (11 Core Elite + 3 Specialty Add-ons) and grouped table rows cleanly by tier (`Core -> Specialty -> Archived Legacy`) so new users never see superseded legacy models cluttering their initial view.
+  - Archived Legacy models (`7`) are excluded from **`Missing (N)`** and show calm muted-gray **`Archived` (`已废弃 (免下)`)** or **`Archived (Old)` (`已废弃 (可清理)`)** status badges plus **`Superseded` / `Safe to Clean`** with explicit per-engine replacement tooltips (e.g., `Qwen3-ASR 0.6B`, `ReDimNet2-B6 + CAM++`, `Spectra-AASIST3`) — never alarming amber `Pending` warnings.
+  - Updated the readiness summary to match the TopBar green pill (`Core Elite: 11/11 ready · Specialty: 3/3 ready`), auto-hid `Clean Legacy Cache` once zero reclaimable cache remains, and moved legacy Whisper-only controls (`Whisper Turbo`, `Sync current speech language only`) into the `Archived Legacy (7)` view.
+- **Faster Update Checks (`vc_eval/model_updater.py`)**:
+  - `check_all_updates()` now skips upstream HTTP/Hub queries for all 7 archived legacy engines (`status="deprecated"` / `"deprecated_cached"`), cutting update-check latency by ~33% and eliminating false offline warnings on retired engines.
+
+---
+
 ## [v0.49.0] - 2026-12-10
 
 ### Interactive UI Polish: Zero QComboBox Empty Tail, Material 3 Full-Row Table Selection & Zero Column Truncation
