@@ -1041,13 +1041,13 @@ def export_mushra_web_pack(
     source_dir: Optional[str] = None,
     title: str = "Voice Eval Lab MUSHRA ITU-R BS.1534 Benchmark",
     max_trials: int = 15,
-    seed: int = 42,
+    seed: Optional[int] = None,
     ui_lang: str = "en",
 ) -> Dict[str, Any]:
     """Generate a self-contained static HTML5 ITU-R BS.1534 MUSHRA listening test pack."""
     from .mushra import build_mushra_trial
 
-    rng = random.Random(int(seed))
+    rng = random.Random() if seed is None else random.Random(int(seed))
     out_root = Path(out_dir).resolve()
     audio_dir = out_root / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
@@ -1073,7 +1073,7 @@ def export_mushra_web_pack(
             cands,
             source_path=sp,
             work_dir=anchor_tmp,
-            seed=seed + ti * 31,
+            seed=(None if seed is None else int(seed) + ti * 31),
             trial_id=tid,
             include_hidden_anchor=True,
             include_hidden_ref=bool(sp),
@@ -1156,7 +1156,24 @@ def export_mushra_web_pack(
 </div>
 <div id="app" class="card"></div>
 <script>
-const PACK = {data_json};
+const RAW_PACK = {data_json};
+function shuffleArr(arr) {{
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {{
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }}
+  return a;
+}}
+// Randomize both trial order and stimulus order independently per listener
+const PACK = {{
+  title: RAW_PACK.title,
+  ui_lang: RAW_PACK.ui_lang,
+  trials: shuffleArr(RAW_PACK.trials).map(t => ({{
+    ...t,
+    stimuli: shuffleArr(t.stimuli).map((s, si) => ({{ ...s, label: 'S' + (si + 1) }}))
+  }}))
+}};
 let idx = 0;
 const answers = {{}};
 const playedMap = {{}};

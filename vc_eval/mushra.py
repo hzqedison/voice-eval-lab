@@ -74,14 +74,14 @@ def build_mushra_trial(
     items: List[Tuple[str, str]],
     source_path: Optional[str] = None,
     work_dir: Optional[str | Path] = None,
-    seed: int = 42,
+    seed: Optional[int] = None,
     trial_id: str = "T01",
     include_hidden_anchor: bool = True,
     include_hidden_ref: bool = True,
     include_mid_anchor: bool = False,
 ) -> Dict[str, Any]:
     """Build a randomized MUSHRA multi-stimulus trial containing candidates + hidden 3.5kHz (and optional 7kHz) anchor."""
-    rng = random.Random(int(seed))
+    rng = random.Random() if seed is None else random.Random(int(seed))
     wdir = Path(work_dir) if work_dir else Path.cwd() / "results" / ".mushra_tmp"
     wdir.mkdir(parents=True, exist_ok=True)
 

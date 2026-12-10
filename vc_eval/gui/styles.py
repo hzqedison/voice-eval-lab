@@ -106,6 +106,87 @@ QFrame#SidebarFooter {
     border-top: 1px solid #DADCE0;
 }
 
+/* ===== Left App Navigation Sidebar ===== */
+QFrame#AppNavSidebar {
+    background-color: #F8F9FA;
+    border-right: 1px solid #DADCE0;
+}
+
+QPushButton#SideNavBtn {
+    background-color: transparent;
+    color: #3C4043;
+    border: none;
+    border-radius: 10px;
+    padding: 9px 12px;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+QPushButton#SideNavBtn:hover {
+    background-color: #ECEFF1;
+    color: #202124;
+}
+
+QPushButton#SideNavBtn:checked {
+    background-color: #E8F0FE;
+    color: #1967D2;
+    font-weight: 700;
+}
+
+QPushButton#SideCollapseBtn {
+    background-color: transparent;
+    color: #5F6368;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QPushButton#SideCollapseBtn:hover {
+    background-color: #ECEFF1;
+    color: #202124;
+}
+
+/* ===== Quality Eval 4-Step Pipeline Bar ===== */
+QFrame#QualityStepperBar {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #E8EAED;
+}
+
+QPushButton#StepPillBtn {
+    background-color: #F1F3F4;
+    color: #5F6368;
+    border: 1px solid transparent;
+    border-radius: 14px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+QPushButton#StepPillBtn:hover {
+    background-color: #E8EAED;
+    color: #202124;
+}
+
+QPushButton#StepPillBtn[stepState="active"] {
+    background-color: #1A73E8;
+    color: #FFFFFF;
+    border-color: #1A73E8;
+}
+
+QPushButton#StepPillBtn[stepState="done"] {
+    background-color: #E6F4EA;
+    color: #137333;
+    border-color: #CEEAD6;
+}
+
+QFrame#WorkflowActionBar {
+    background-color: #F8F9FA;
+    border-top: 1px solid #E8EAED;
+}
+
 QFrame#Card {
     background-color: #FFFFFF;
     border: 1px solid #DADCE0;

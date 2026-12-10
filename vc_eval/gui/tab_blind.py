@@ -410,9 +410,13 @@ class BlindCalibrationTab(QWidget):
             return
         pairs = [((pk["left_path"], pk["left_name"]), (pk["right_path"], pk["right_name"])) for pk in picks]
         self._init_trials(pairs)
+        # Do NOT leak true product/file names before double-blind reveal
         self.txt_cal.setHtml(
             f"<p style='color:#137333;font-weight:600;'>{tr('blind.active_picked', n=len(pairs))}</p>"
-            + "".join(f"<div style='font-size:12px;color:#5F6368;'>• {pk['left_name']} vs {pk['right_name']} ({pk['reason']})</div>" for pk in picks)
+            + "".join(
+                f"<div style='font-size:12px;color:#5F6368;'>• #{i+1} ({pk['reason']})</div>"
+                for i, pk in enumerate(picks)
+            )
         )
 
     def set_eval_mode(self, mode: str) -> None:
@@ -433,11 +437,95 @@ class BlindCalibrationTab(QWidget):
             QMessageBox.warning(self, tr("blind.msg_need2_title"), tr("blind.msg_need2_body"))
             return
         if self.eval_mode == "mushra":
-            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir, seed=42, trial_id="CMP01")
+            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir, seed=None, trial_id="CMP01")
             self._init_mushra_trials([mt])
         else:
             pairs = list(itertools.combinations(items, 2))
             self._init_trials(pairs)
+
+    def load_from_workflow_materials(
+        self,
+        *,
+        material_mode: str,
+        single_items: Optional[List[Tuple[str, str]]] = None,
+        single_source_path: Optional[str] = None,
+        batch_systems: Optional[List[Tuple[str, str]]] = None,
+        batch_source_dir: Optional[str] = None,
+        preferred_blind_mode: Optional[str] = None,
+    ) -> int:
+        """Auto-build truly randomized double-blind A/B or MUSHRA trials directly from Step 1 materials."""
+        rng = random.Random()
+        if material_mode == "batch" and batch_systems and len(batch_systems) >= 2:
+            sys_maps: Dict[str, Dict[str, Path]] = {}
+            for sys_name, folder in batch_systems:
+                p = Path(folder)
+                if not p.is_dir():
+                    continue
+                fmap: Dict[str, Path] = {}
+                for f in sorted(p.rglob("*")):
+                    if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
+                        fmap.setdefault(f.stem, f.resolve())
+                if fmap:
+                    sys_maps[sys_name] = fmap
+            valid_names = list(sys_maps.keys())
+            if len(valid_names) < 2:
+                return 0
+            common = sorted(set.intersection(*(set(sys_maps[sn].keys()) for sn in valid_names)))
+            if not common:
+                return 0
+            rng.shuffle(common)
+
+            src_map: Dict[str, Path] = {}
+            if batch_source_dir and Path(batch_source_dir).is_dir():
+                for f in sorted(Path(batch_source_dir).rglob("*")):
+                    if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
+                        src_map.setdefault(f.stem, f.resolve())
+
+            use_mode = preferred_blind_mode or ("mushra" if len(valid_names) >= 3 else self.eval_mode)
+            if use_mode == "mushra":
+                built_trials = []
+                for idx_u, stem in enumerate(common[:15], start=1):
+                    cands = [(str(sys_maps[sn][stem]), sn) for sn in valid_names]
+                    sp = str(src_map[stem]) if stem in src_map else None
+                    built_trials.append(
+                        build_mushra_trial(
+                            cands,
+                            source_path=sp,
+                            work_dir=self._mushra_tmp_dir,
+                            seed=None,
+                            trial_id=f"T{idx_u:02d}",
+                        )
+                    )
+                self._init_mushra_trials(built_trials)
+                return len(built_trials)
+
+            pairs: List[Tuple[Tuple[str, str], Tuple[str, str]]] = []
+            for stem in common:
+                for sa, sb in itertools.combinations(valid_names, 2):
+                    fa, fb = sys_maps[sa][stem], sys_maps[sb][stem]
+                    pairs.append(((str(fa), f"{sa}/{fa.name}"), (str(fb), f"{sb}/{fb.name}")))
+            self.set_eval_mode("ab")
+            self._init_trials(pairs)
+            return len(pairs)
+
+        items = list(single_items or [])
+        if len(items) < 2:
+            return 0
+        use_mode = preferred_blind_mode or ("mushra" if len(items) >= 4 else self.eval_mode)
+        if use_mode == "mushra":
+            mt = build_mushra_trial(
+                items,
+                source_path=single_source_path,
+                work_dir=self._mushra_tmp_dir,
+                seed=None,
+                trial_id="CMP01",
+            )
+            self._init_mushra_trials([mt])
+            return 1
+        pairs = list(itertools.combinations(items, 2))
+        self.set_eval_mode("ab")
+        self._init_trials(pairs)
+        return len(pairs)
 
     def _init_mushra_trials(self, trials_list: List[dict]) -> None:
         self.mushra_trials = []
@@ -569,10 +657,11 @@ class BlindCalibrationTab(QWidget):
         pk = import_real_competitor_pack(path_str)
         kind = pk.get("kind")
         if kind == "audio_pack_dir":
-            aligned = pk.get("aligned_trials") or []
+            aligned = list(pk.get("aligned_trials") or [])
             if not aligned:
                 QMessageBox.warning(self, tr("blind.btn_import_pack"), tr("blind.msg_nomatch_body"))
                 return pk
+            random.Random().shuffle(aligned)
             built_trials = []
             for idx_u, utt in enumerate(aligned[:15], start=1):
                 cands = [(p, sn) for sn, p in sorted((utt.get("systems") or {}).items())]
@@ -581,8 +670,8 @@ class BlindCalibrationTab(QWidget):
                         cands,
                         source_path=utt.get("source_path"),
                         work_dir=self._mushra_tmp_dir,
-                        seed=42 + idx_u * 17,
-                        trial_id=f"PK{idx_u:02d}_{utt.get('utterance_id', '')}",
+                        seed=None,
+                        trial_id=f"PK{idx_u:02d}",
                     )
                 )
             self._init_mushra_trials(built_trials)

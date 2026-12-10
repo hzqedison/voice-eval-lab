@@ -6159,6 +6159,78 @@ class TestVCEvalCore(unittest.TestCase):
         finally:
             set_ui_language(prev_ui)
 
+    def test_v0480_sidebar_4step_quality_workflow_and_blind_randomization(self) -> None:
+        """Sidebar 4-unit navigation, 4-step Quality Evaluation pipeline, true MUSHRA randomization & anti-spoiler."""
+        import copy
+        import numpy as np
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        from vc_eval.blind_web import export_mushra_web_pack
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.mushra import build_mushra_trial
+
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            # 1. Sidebar 4 units + 4-step Quality Eval pipeline across 4 languages
+            for lang in ("zh", "en", "ja", "ko"):
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c, initial_page=6)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                self.assertEqual(len(win.nav_btns), 4)
+                self.assertTrue(win.stepper_bar.isVisible())
+                self.assertEqual(win.stack.currentIndex(), 6)
+
+                # Step through 4 steps of Quality Eval
+                for step_i, exp_idx in ((0, 6), (1, 2), (2, 7), (3, 1)):
+                    win._on_quality_step_clicked(step_i)
+                    app.processEvents()
+                    self.assertEqual(win.stack.currentIndex(), exp_idx)
+                    self.assertTrue(win.stepper_bar.isVisible())
+
+                # Non-quality sidebar units hide the 4-step stepper bar
+                for nav_k, exp_idx in (("history", 3), ("models", 4), ("wizard", 5)):
+                    win._on_sidebar_nav(nav_k)
+                    app.processEvents()
+                    self.assertEqual(win.stack.currentIndex(), exp_idx)
+                    self.assertFalse(win.stepper_bar.isVisible())
+
+                win.close()
+
+            # 2. MUSHRA default true randomization (seed=None) & Web MUSHRA per-listener JS shuffle
+            with tempfile.TemporaryDirectory() as td_s:
+                td = Path(td_s)
+                sr = 16000
+                t = np.linspace(0, 0.4, int(sr * 0.4), endpoint=False, dtype=np.float32)
+                cands = []
+                sys_dirs = {}
+                for idx in range(5):
+                    sdir = td / f"Sys{idx}"
+                    sdir.mkdir()
+                    fp = sdir / "clip01.wav"
+                    sf.write(str(fp), (0.2 * np.sin(2 * np.pi * (220 + idx * 40) * t)).astype(np.float32), sr)
+                    cands.append((str(fp), f"Sys{idx}"))
+                    sys_dirs[f"Sys{idx}"] = str(sdir)
+
+                orders = {
+                    tuple(st["system"] for st in build_mushra_trial(cands, work_dir=td / "w", include_hidden_anchor=False)["stimuli"])
+                    for _ in range(12)
+                }
+                self.assertGreater(len(orders), 1, "build_mushra_trial(seed=None) should produce randomized orders")
+
+                exp = export_mushra_web_pack(sys_dirs, str(td / "web"), ui_lang="zh")
+                html = Path(exp["html_path"]).read_text(encoding="utf-8")
+                self.assertIn("shuffleArr(RAW_PACK.trials)", html)
+                self.assertIn("shuffleArr(t.stimuli)", html)
+        finally:
+            set_ui_language(prev_ui)
+
 
 if __name__ == "__main__":
     unittest.main()
