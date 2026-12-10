@@ -1078,7 +1078,8 @@ class VCEvalMainWindow(QMainWindow):
         tl.addLayout(brand_wrap)
         tl.addStretch(1)
 
-        # Right status pills: Optional New-Release Pill + Global Weight Pill + Model Cache Pill + UI Language
+        # Right status pills: Optional New-Release Pill + Model Pill (Models unit only) + UI Language
+        # Weight pill is mounted inside QualityStepperBar so TopBar stays clean and uncluttered.
         self.btn_update_pill = QPushButton("")
         self.btn_update_pill.setFixedHeight(26)
         self.btn_update_pill.setCursor(Qt.PointingHandCursor)
@@ -1098,6 +1099,7 @@ class VCEvalMainWindow(QMainWindow):
         self.lbl_model_pill.setObjectName("StatusPillWarn")
         self.lbl_model_pill.setCursor(Qt.PointingHandCursor)
         self.lbl_model_pill.mousePressEvent = lambda _e: self._switch_page(4)
+        self.lbl_model_pill.setVisible(False)
         QTimer.singleShot(60, self._refresh_model_pill)
 
         self.cmb_ui_lang = QComboBox()
@@ -1111,7 +1113,6 @@ class VCEvalMainWindow(QMainWindow):
         self.cmb_ui_lang.currentIndexChanged.connect(self._on_ui_lang_changed)
 
         tl.addWidget(self.btn_update_pill)
-        tl.addWidget(self.btn_weight_pill)
         tl.addWidget(self.lbl_model_pill)
         tl.addWidget(self.cmb_ui_lang)
         main_lay.addWidget(topbar)
@@ -1165,11 +1166,13 @@ class VCEvalMainWindow(QMainWindow):
         self._quality_step = 0
         self._quality_max_step = 0
         self._quality_material_mode = "batch"  # "batch" | "single"
+        self._workflow_clean_mode = active_page in (6, 7)
 
         self.stepper_bar = QualityStepperBar()
-        self.stepper_bar.setFixedHeight(36)
+        self.stepper_bar.setFixedHeight(38)
         self.stepper_bar.step_clicked.connect(self._on_quality_step_clicked)
         self.stepper_bar.report_view_requested.connect(self._wf_switch_report_view)
+        self.stepper_bar.mount_weight_pill(self.btn_weight_pill)
         rl.addWidget(self.stepper_bar)
 
         # ===== Main Stacked Pages (0..5 preserved for full compatibility; 6=Step1 Import, 7=Step3 Eval&Calib, all lazy 1..7) =====
@@ -1310,6 +1313,7 @@ class VCEvalMainWindow(QMainWindow):
             w.reveal_blind_requested.connect(self._wf_reveal_blind_calib)
             w.apply_calib_requested.connect(self._wf_apply_blind_calib)
             w.apply_preset_requested.connect(self._wf_apply_quick_preset)
+            w.btn_open_weights_dlg.clicked.connect(self._open_rules_and_weights_dialog)
         else:
             return self._loaded_tabs[0]
 
@@ -1695,7 +1699,7 @@ class VCEvalMainWindow(QMainWindow):
         if not bt.btn_reveal.isEnabled():
             self._refresh_step3_context()
             return
-        bt._reveal_and_calibrate()
+        bt._start_reveal_and_calibrate()
         if bt.worker is not None and bt.worker.isRunning():
             self.wf_eval_calib.set_running(15, tr("wf.eval_running"))
             bt.worker.progress.connect(lambda p, m: self.wf_eval_calib.set_running(p, m))
@@ -1706,7 +1710,7 @@ class VCEvalMainWindow(QMainWindow):
     def _wf_apply_blind_calib(self) -> None:
         bt = self.tab_blind
         if bt.last_fit:
-            bt._apply_weights()
+            bt._apply_calibrated_weights()
             self._refresh_weight_pill()
             self._refresh_step3_context()
 
@@ -1757,15 +1761,26 @@ class VCEvalMainWindow(QMainWindow):
             self.lbl_unit_title.setText(self._nav_specs[active_unit][2])
 
         in_quality = active_unit == 0
+        if hasattr(self, "lbl_model_pill"):
+            self.lbl_model_pill.setVisible(active_unit == 2)
         if hasattr(self, "stepper_bar"):
             self.stepper_bar.setVisible(in_quality)
         if in_quality:
+            if index in (6, 7):
+                self._workflow_clean_mode = True
             step_map = {6: 0, 2: 1, 7: 2, 0: 3, 1: 3}
             self._quality_step = step_map.get(index, 0)
             self._quality_max_step = max(self._quality_max_step, self._quality_step)
             rep_view = "batch" if index == 1 else ("single" if index == 0 else "")
             if hasattr(self, "stepper_bar"):
                 self.stepper_bar.set_step_state(self._quality_step, self._quality_max_step, report_view=rep_view)
+            clean = bool(getattr(self, "_workflow_clean_mode", False))
+            if index == 2 and 2 in self._loaded_tabs:
+                self._loaded_tabs[2].set_workflow_mode(clean)
+            elif index == 1 and 1 in self._loaded_tabs:
+                self._loaded_tabs[1].set_report_only_mode(clean)
+            elif index == 0 and clean and not getattr(self.tab_compare, "_sidebar_collapsed", False):
+                self.tab_compare.toggle_sidebar()
             if index == 7:
                 self._refresh_step3_context()
             elif index == 6 and 6 in self._loaded_tabs:

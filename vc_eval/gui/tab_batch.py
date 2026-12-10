@@ -215,7 +215,8 @@ class BatchTab(QWidget):
         lay.addWidget(self.folder_list)
 
         # Optional Source Dir & Texts TSV
-        opt_card = QFrame()
+        self.opt_card = QFrame()
+        opt_card = self.opt_card
         opt_card.setObjectName("Card")
         ol = QVBoxLayout(opt_card)
         ol.setContentsMargins(14, 12, 14, 12)
@@ -628,6 +629,18 @@ class BatchTab(QWidget):
         if texts_csv and Path(texts_csv).is_file():
             self.inp_texts.setText(str(Path(texts_csv).resolve()))
         self.lbl_status.setText(tr("batch.status_from_wiz", n=len(systems)))
+
+    def set_report_only_mode(self, enabled: bool) -> None:
+        """Hide duplicate import/start controls when displayed as Step 4 (Final Report) in the 4-step workflow."""
+        en = bool(enabled)
+        self.folder_list.setVisible(not en)
+        self.opt_card.setVisible(not en)
+        self.btn_run.setVisible(not en)
+        self.btn_cancel.setVisible(not en)
+        if en and not (self.worker and self.worker.isRunning()):
+            self.progress.setVisible(False)
+        else:
+            self.progress.setVisible(True)
 
     def _open_dir(self) -> None:
         open_in_file_manager(ROOT_DIR / "results")

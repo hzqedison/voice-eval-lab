@@ -97,10 +97,15 @@ class QualityStepperBar(QFrame):
         self.lbl_mode_badge.setStyleSheet(
             "background:#F1F3F4; color:#3C4043; border-radius:11px; padding:3px 10px; font-size:11.5px; font-weight:600;"
         )
+        self._lay = lay
         lay.addWidget(self.btn_blind_next)
         lay.addWidget(self.btn_view_batch)
         lay.addWidget(self.btn_view_single)
         lay.addWidget(self.lbl_mode_badge)
+
+    def mount_weight_pill(self, widget: QWidget) -> None:
+        """Embed the live weight & rules pill directly inside the Quality Evaluation stepper bar."""
+        self._lay.addWidget(widget)
 
     def set_step_state(self, active_step: int, max_reached: int = 0, report_view: str = "") -> None:
         for i, btn in enumerate(self.step_btns):
@@ -721,8 +726,10 @@ class WorkflowEvalCalibPage(QWidget):
         # Summary Status Card
         sum_card = QFrame()
         sum_card.setObjectName("SubtleCard")
-        sl = QVBoxLayout(sum_card)
-        sl.setContentsMargins(14, 12, 14, 12)
+        s_outer = QHBoxLayout(sum_card)
+        s_outer.setContentsMargins(14, 12, 14, 12)
+        s_outer.setSpacing(10)
+        sl = QVBoxLayout()
         sl.setSpacing(6)
         self.lbl_mat_info = QLabel("")
         self.lbl_mat_info.setStyleSheet("font-weight:600; color:#202124;")
@@ -732,6 +739,11 @@ class WorkflowEvalCalibPage(QWidget):
         self.lbl_blind_info.setWordWrap(True)
         sl.addWidget(self.lbl_mat_info)
         sl.addWidget(self.lbl_blind_info)
+        s_outer.addLayout(sl, 1)
+        self.btn_open_weights_dlg = QPushButton(tr("guide.tab_weights"))
+        self.btn_open_weights_dlg.setObjectName("MiniBtn")
+        self.btn_open_weights_dlg.setFixedHeight(30)
+        s_outer.addWidget(self.btn_open_weights_dlg)
         lay.addWidget(sum_card)
 
         # Action Control Card
