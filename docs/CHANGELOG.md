@@ -8,6 +8,21 @@
 
 ---
 
+## [v0.48.0] - 2026-12-10
+
+### GitHub Storefront Overhaul: Ultra-Clean Root Layout (34 -> 14 Items), Releases-First README & Refreshed UI Showcase
+- **Repository Root Slimming (`34 -> 14` Top-Level Entries, `-59%` Visual Noise)**:
+  - Consolidated all 6 non-default multilingual READMEs into `docs/i18n/` (keeping only the primary `README.md` in root; removed duplicate `README_ZH.md`).
+  - Moved `CHANGELOG.md` and `THIRD_PARTY_LICENSES.md` into `docs/`, moved `CONTRIBUTING.md` into GitHub-native `.github/CONTRIBUTING.md`, and removed the placeholder `sample_audio/` directory (auto-created on demand & ignored via `.gitignore`).
+  - Unified `launcher/`, `tools/`, `setup.ps1`, `setup_mac.sh`, `run_easy.py`, `eval_vc.py`, `calibrate.py`, and macOS `VoiceEvalLab.app` template under `scripts/` (moving `fit_weights_from_votes` cleanly into `vc_eval/human_aligner.py`).
+  - Untracked compiled Windows `.exe` binaries from Git root (distributed automatically via `.github/workflows/release.yml` in **GitHub Releases** portable ZIPs, and auto-built locally by `scripts/setup.ps1`).
+- **Flagship README Storefront & Refreshed `v0.48` Showcase Screenshots (`README.md`, `docs/i18n/`, `docs/ARCHITECTURE_AND_CLI.md`, `docs/images/`)**:
+  - Redesigned `README.md` and `docs/i18n/README_*.md` for instant above-the-fold clarity with a prominent **GitHub Releases 1-Click Download** callout, concise 3-tier engine matrix (`11 Core Elite ~4.96 GB`), and offloaded deep CLI/CI/plugin developer reference into `docs/ARCHITECTURE_AND_CLI.md`.
+  - Regenerated all 14 sanitized `zh` & `en` showcase screenshots reflecting the slim `11/11 Core Ready` pill, 5-chip Model Cache filter + 1-click legacy purge, and `App Update` center.
+  - Added permanent `test_v0480_clean_github_root_and_storefront_links` regression guard enforcing `<= 15` tracked root entries, zero tracked root `.exe` binaries, and 100% valid cross-language/image/doc links.
+
+---
+
 ## [v0.47.0] - 2026-12-10
 
 ### GitHub Releases Dual-Channel Auto-Updater, Offline ZIP Import & Automated Release Pipeline

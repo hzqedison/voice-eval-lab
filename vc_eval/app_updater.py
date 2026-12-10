@@ -374,7 +374,7 @@ def _detect_common_zip_prefix(names: Sequence[str]) -> str:
     if len(tops) == 1:
         top = next(iter(tops))
         # Do not strip if the lone top folder IS a real repo subfolder like `vc_eval`
-        if top not in {"vc_eval", "assets", "docs", "launcher", "tests", "VoiceEvalLab.app"}:
+        if top not in {"vc_eval", "assets", "docs", "scripts", "launcher", "tests", "VoiceEvalLab.app"}:
             return top + "/"
     return ""
 

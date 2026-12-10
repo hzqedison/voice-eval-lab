@@ -9,9 +9,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from vc_eval.audio_io import AUDIO_EXTS
 
-ROOT = Path(__file__).resolve().parent
 INBOX = ROOT / "sample_audio"
 RESULTS = ROOT / "results"
 
@@ -91,7 +94,7 @@ def main() -> None:
 
     cmd = [
         sys.executable,
-        str(ROOT / "eval_vc.py"),
+        str(ROOT / "scripts" / "eval_vc.py"),
         "compare",
         *[str(f) for f in vc_files],
         "--names",

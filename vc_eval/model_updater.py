@@ -271,9 +271,10 @@ def pull_repo_update() -> Dict[str, Any]:
         return {"ok": False, "message": f"拉取失败：\n{(pull.stderr or pull.stdout).strip()}"}
 
     if sys.platform == "win32":
-        build_ps1 = ROOT_DIR / "launcher" / "build_exe.ps1"
-        if build_ps1.exists():
-            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(build_ps1)], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=20, creationflags=flags)
+        for cand in (ROOT_DIR / "scripts" / "launcher" / "build_exe.ps1", ROOT_DIR / "launcher" / "build_exe.ps1"):
+            if cand.exists():
+                subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(cand)], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=20, creationflags=flags)
+                break
     return {"ok": True, "message": f"仓库已同步至最新！如新增了引擎依赖，请运行 setup 脚本刷新环境。\n\n{pull.stdout.strip()}"}
 
 

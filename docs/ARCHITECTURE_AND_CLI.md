@@ -1,0 +1,93 @@
+# Voice Eval Lab — Architecture, CLI, Plugins & CI Reference
+
+> Companion technical guide to the main [`README.md`](../README.md). Covers full CLI commands, 14 global speech profiles, VoIP link simulation, plugin authoring, and CI release regression gates.
+
+---
+
+## 1. Repository Layout
+
+```text
+voice-eval-lab/
+├── .github/                  # GitHub Actions auto-release workflow + CONTRIBUTING.md
+├── assets/                   # App icons (.png/.ico/.icns) & Material 3 UI vector glyphs
+├── docs/
+│   ├── i18n/                 # Multilingual READMEs (EN / JA / KO / RU / PT / ES)
+│   ├── images/               # Sanitized EN & ZH showcase screenshots
+│   ├── ARCHITECTURE_AND_CLI.md
+│   ├── AUDIO_ACQUISITION_SOP_ZH.md
+│   ├── CHANGELOG.md
+│   └── THIRD_PARTY_LICENSES.md
+├── scripts/
+│   ├── launcher/             # Windows native .exe launcher C# source & csc.exe builder
+│   ├── macos/                # macOS VoiceEvalLab.app bundle template
+│   ├── tools/                # Corpus builder, blind H5 exporter, loopback capture & screenshot tool
+│   ├── eval_vc.py            # Main headless CLI (compare / batch / ci-gate)
+│   ├── calibrate.py          # Human blind A/B & MUSHRA self-evolution CLI
+│   ├── run_easy.py           # Zero-arg folder inbox quick runner
+│   ├── setup.ps1             # Windows one-click environment + launcher setup
+│   └── setup_mac.sh          # macOS (Apple Silicon & Intel) one-click setup
+├── tests/                    # Full offline deterministic & 4-lang GUI integrity suite
+├── vc_eval/                  # Core Python package (21 engine plugins, scoring, GUI, updater)
+├── config.yaml               # Default weights, De-ID gate, penalty caps & 11 Core Elite defaults
+├── gui_app.py                # Desktop workstation entry point
+└── requirements.txt          # Python runtime dependencies
+```
+
+---
+
+## 2. 14 Global Speech Profiles & Real PyAV `libopus` VoIP Simulation
+
+- **14 Native Speech Profiles**: `zh`, `en`, `ja`, `ko`, `ru` (`ё/е` normalized), `pt`, `es`, `fr`, `de`, `id`, `vi`, `th` (Thai character-level CER), `ar` (Arabic orthographic normalization), and `global` (30+ languages via unified `Qwen3-ASR 0.6B-hf`, 99+ via optional legacy Whisper).
+- **S1–S8 Stress Corpus**: Shouting (`S1`), mechanical keyboard (`S2`), whisper (`S3`), laughter (`S4`), rapid speech (`S5`), BGM bleed (`S6`), plosives (`S7`), and pure noise/keyboard anti-hallucination (`S8_noise_only`).
+- **Real `libopus` VoIP Profiles**:
+  - `discord_64k`, `discord_32k`, `discord_32k_loss5` (Gilbert-Elliott 5% burst packet loss PLC)
+  - `game_voip_24k`, `game_voip_24k_loss10` (10% burst packet loss PLC)
+  - `live_48k` (TikTok / Douyin live streaming chain)
+
+---
+
+## 3. CLI & CI Release Regression Gate
+
+```bash
+# Single comparison with Fast-5 screening or real Discord 32k VoIP simulation
+.venv/bin/python scripts/eval_vc.py --lang en --voip discord_32k compare ours_en.mp3 comp_en.mp3 --source src_en.wav --names Ours Comp
+
+# Multi-product Batch Benchmark (Excel + Condition/Bucket Matrix + Paired Wilcoxon + Pareto Frontier + Badcase Slices + HTML Battle Report)
+.venv/bin/python scripts/eval_vc.py --lang en batch --system Cand=./data/ours --system Base=./data/base --source-dir ./data/source
+
+# Human Self-Evolution via ITU MUSHRA or Competitor Pack Import (Group-CV OOF Promotion Gate)
+.venv/bin/python scripts/calibrate.py --eval-csv results/batch_scores.csv --mushra ./mushra_votes.json --evolve
+.venv/bin/python scripts/calibrate.py --eval-csv results/batch_scores.csv --import-pack ./competitor_pack/ --evolve
+
+# Automated CI Release Regression Gate (exits non-zero if target system drops beyond threshold)
+.venv/bin/python scripts/eval_vc.py ci-gate --baseline results/history/run_old.json --current results/history/run_new.json --max-drop 0.05
+
+# Export Serverless Multilingual H5 Blind / MUSHRA Listening Test
+.venv/bin/python scripts/tools/export_blind_web.py export --system Ours=./data/ours --system Comp=./data/comp --out ./blind_web_out
+
+# Build S1-S8 Gaming Stress Corpus or Fetch Google FLEURS Native Dry Speech
+.venv/bin/python scripts/tools/build_gaming_corpus.py fetch --lang en --count 10 --out ./sample_audio/raw_en
+
+# Run Full Offline Deterministic & 6-Tab x 4-Language Native Qt UI Integrity Test Suite
+.venv/Scripts/python.exe -m unittest discover -s tests -v
+```
+
+---
+
+## 4. Pluggable Engine Architecture (Add Engine #22 in 1 File)
+
+1. Subclass [`BaseEnginePlugin`](../vc_eval/engines/base.py) in a new file under [`vc_eval/engines/`](../vc_eval/engines/) (auto-discovered via `pkgutil`).
+2. Declare its `EngineSpec` (`key`, `name`, `source_type`, `score_columns`, `supports_cuda`, `presets`).
+3. Assign its tier in [`vc_eval/engines/__init__.py`](../vc_eval/engines/__init__.py) (`CORE_ENGINE_KEYS` / `SPECIALTY_ENGINE_KEYS` / `LEGACY_ENGINE_KEYS`) and register sub-weights in [`config.yaml`](../config.yaml).
+4. Add 4-language display metadata in [`vc_eval/i18n.py`](../vc_eval/i18n.py).
+
+The desktop GUI, Global Weight Transparency Dashboard, Model Cache Manager, CLI, and HTML Battle Reports automatically discover and render the new engine.
+
+---
+
+## 5. Zero System-Drive Pollution & Offline Team Cache Packs
+
+All model weights are strictly isolated inside `<project_root>/models_cache/` (never touching `~/.cache` or `C:\Users\...\`).
+- **New users** download only the **11 Core Elite models (~4.96 GB)** by default.
+- **Team migration**: use **Model Cache -> Export Offline Pack** (`models_cache.zip`) to share the exact verified model bundle offline across teammates.
+- **Desktop Auto-Updater**: portable ZIP upgrades verify `SHA256SUMS.txt`, reject ZipSlip, preserve `models_cache/`, `results/`, `.venv/`, and `config.yaml`, and leave unchanged `.exe` launchers untouched.

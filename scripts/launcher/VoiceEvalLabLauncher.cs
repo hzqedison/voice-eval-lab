@@ -19,7 +19,11 @@ namespace VoiceEvalLab
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string venvPythonw = Path.Combine(baseDir, ".venv", "Scripts", "pythonw.exe");
             string guiScript = Path.Combine(baseDir, "gui_app.py");
-            string setupScript = Path.Combine(baseDir, "setup.ps1");
+            string setupScript = Path.Combine(baseDir, "scripts", "setup.ps1");
+            if (!File.Exists(setupScript))
+            {
+                setupScript = Path.Combine(baseDir, "setup.ps1");
+            }
 
             if (!File.Exists(guiScript))
             {

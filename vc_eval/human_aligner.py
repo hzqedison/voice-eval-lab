@@ -731,3 +731,24 @@ def suggest_active_blind_pairs(
 
     candidates.sort(key=lambda x: (-x["info_score"], x["left_name"], x["right_name"]))
     return candidates[: max(1, int(top_k))]
+
+
+def fit_weights_from_votes(
+    eval_records: List[dict],
+    votes: List[Tuple[str, str, str]],
+    cfg: dict,
+    region: str = "global",
+    persist: bool = False,
+    inter_rater_kappa: float | None = None,
+    inter_rater_ac2: float | None = None,
+) -> dict:
+    """Pure-Python callable shared by CLI (`scripts/calibrate.py`) and PySide6 GUI blind-calibration tab."""
+    return evolve_alignment_profile(
+        eval_records=eval_records,
+        votes=votes,
+        cfg=cfg,
+        region=region,
+        persist=persist,
+        inter_rater_kappa=inter_rater_kappa,
+        inter_rater_ac2=inter_rater_ac2,
+    )

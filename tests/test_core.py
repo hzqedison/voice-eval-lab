@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from calibrate import fit_weights_from_votes
+from vc_eval.human_aligner import fit_weights_from_votes
 from vc_eval.audio_io import (
     compute_dsp_stats,
     ensure_playable_audio_path,
@@ -243,14 +243,15 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertIn("local_version", entry)
             self.assertIn("ready", entry)
 
-        # Cross-platform Windows + macOS launchers and icons exist
-        self.assertTrue((ROOT / "VoiceEvalLab.exe").is_file())
+        # Cross-platform Windows launcher source/builder + macOS bundle template & icons exist under scripts/
+        self.assertTrue((ROOT / "scripts" / "launcher" / "VoiceEvalLabLauncher.cs").is_file())
+        self.assertTrue((ROOT / "scripts" / "launcher" / "build_exe.ps1").is_file())
         self.assertTrue((ROOT / "assets" / "voice_eval_lab.ico").is_file())
         self.assertTrue((ROOT / "assets" / "voice_eval_lab.icns").is_file())
-        self.assertTrue((ROOT / "setup_mac.sh").is_file())
-        self.assertTrue((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").is_file())
-        self.assertTrue((ROOT / "VoiceEvalLab.app" / "Contents" / "MacOS" / "VoiceEvalLab").is_file())
-        self.assertTrue((ROOT / "VoiceEvalLab.app" / "Contents" / "Resources" / "VoiceEvalLab.icns").is_file())
+        self.assertTrue((ROOT / "scripts" / "setup_mac.sh").is_file())
+        self.assertTrue((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").is_file())
+        self.assertTrue((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "MacOS" / "VoiceEvalLab").is_file())
+        self.assertTrue((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Resources" / "VoiceEvalLab.icns").is_file())
 
     def test_perceptual_tail_active_ratio_and_safe_alias(self) -> None:
         from vc_eval.audio_io import chunk_active_ratio
@@ -316,10 +317,9 @@ class TestVCEvalCore(unittest.TestCase):
         finally:
             set_ui_language(prev)
 
-        # Ensure sample_audio/README.txt exists and no legacy Chinese inbox folder remains
-        self.assertTrue((ROOT / "sample_audio" / "README.txt").is_file())
+        # Ensure root storefront README, i18n EN README, and EN/ZH showcase screenshots exist
         self.assertTrue((ROOT / "README.md").is_file())
-        self.assertTrue((ROOT / "README_ZH.md").is_file())
+        self.assertTrue((ROOT / "docs" / "i18n" / "README_EN.md").is_file())
         self.assertTrue((ROOT / "docs" / "images" / "en" / "01_compare_overview.png").is_file())
         self.assertTrue((ROOT / "docs" / "images" / "zh" / "01_compare_overview.png").is_file())
 
@@ -545,13 +545,15 @@ class TestVCEvalCore(unittest.TestCase):
     def test_wizard_exe_and_tab_smoke(self) -> None:
         import copy
         import os
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         os.environ["VC_EVAL_NO_SPLASH"] = "1"
         from PySide6.QtWidgets import QApplication
         from gui_app import VCEvalMainWindow
         from vc_eval.i18n import get_ui_language, set_ui_language, tr
 
-        self.assertTrue((ROOT / "VoiceTestWizard.exe").is_file())
+        self.assertTrue((ROOT / "scripts" / "launcher" / "VoiceEvalLabLauncher.cs").is_file())
+        self.assertIn("WIZARD_ENTRY", (ROOT / "scripts" / "launcher" / "VoiceEvalLabLauncher.cs").read_text(encoding="utf-8"))
 
         prev_ui = get_ui_language()
         try:
@@ -724,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.47.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.47.0")
-        plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.47.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.47.0")
+        # 1. Version 0.48.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.48.0")
+        plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.48.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.48.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -1434,7 +1436,7 @@ class TestVCEvalCore(unittest.TestCase):
             set_ui_language(prev_ui)
 
     def test_v0170_multilingual_github_readmes(self) -> None:
-        """v0.17.0: Default README.md is Chinese and every supported UI/speech language has a valid README."""
+        """v0.17.0 / v0.48.0: Sole root README.md (Chinese) + clean docs/i18n/ localized READMEs with valid relative assets & switcher links."""
         import re
         import vc_eval
         from vc_eval.engines.base import LANGUAGE_PROFILES
@@ -1444,26 +1446,29 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertEqual(codes, {"zh", "en", "ja", "ko", "ru", "pt", "es", "fr", "de", "id", "vi", "th", "ar"})
 
         readme_codes = {"zh", "en", "ja", "ko", "ru", "pt", "es"}
-        readme_files = {c: (ROOT / "README.md" if c == "zh" else ROOT / f"README_{c.upper()}.md") for c in readme_codes}
-        readme_files["zh_alias"] = ROOT / "README_ZH.md"
+        readme_files = {
+            c: (ROOT / "README.md" if c == "zh" else ROOT / "docs" / "i18n" / f"README_{c.upper()}.md")
+            for c in readme_codes
+        }
 
         default_txt = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("插件化多引擎", default_txt)
+        self.assertIn("多引擎", default_txt)
         self.assertIn("**简体中文**", default_txt)
-        self.assertEqual(default_txt, (ROOT / "README_ZH.md").read_text(encoding="utf-8"))
+        self.assertFalse((ROOT / "README_ZH.md").exists(), "Duplicate README_ZH.md should not clutter repo root")
 
-        expected_links = ["README.md"] + [f"README_{c.upper()}.md" for c in sorted(readme_codes) if c != "zh"]
         for key, path in readme_files.items():
             self.assertTrue(path.is_file(), f"Missing README for {key}: {path}")
             self.assertTrue(path.name.isascii(), f"Non-ASCII README name: {path.name}")
             txt = path.read_text(encoding="utf-8")
-            self.assertIn(f"v{vc_eval.__version__}", txt, f"Version mismatch in {path.name}")
-            for link in expected_links:
-                if link == path.name or (key in ("zh", "zh_alias") and link == "README.md"):
+            self.assertIn(f"v{vc_eval.__version__}", txt, f"Version mismatch in {path}")
+            for other in sorted(readme_codes):
+                if other == key:
                     continue
-                self.assertIn(link, txt, f"Missing switcher link {link} in {path.name}")
+                target_name = "README.md" if other == "zh" else f"README_{other.upper()}.md"
+                self.assertIn(target_name, txt, f"Missing switcher link {target_name} in {path}")
             for img_rel in re.findall(r'<img\s+src="([^"]+)"', txt):
-                self.assertTrue((ROOT / img_rel).is_file(), f"Broken image in {path.name}: {img_rel}")
+                resolved_img = (path.parent / img_rel).resolve()
+                self.assertTrue(resolved_img.is_file(), f"Broken image in {path}: {img_rel} -> {resolved_img}")
 
     def test_v0180_authenticity_wavlm_sv_and_target_voice_slot(self) -> None:
         """v0.18.0: 13 engines (authenticity + wavlm_sv), Target Reference Voice slot, and new R&D rules."""
@@ -6158,6 +6163,55 @@ class TestVCEvalCore(unittest.TestCase):
                 win.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0480_clean_github_root_and_storefront_links(self) -> None:
+        """v0.48.0: Keep GitHub root ultra-clean (<=15 tracked items, zero root .exe/extra READMEs) & validate all local storefront links."""
+        import re
+        import subprocess
+
+        # 1. Tracked top-level Git entries stay ultra-clean (<=15 items, down from 34!)
+        proc = subprocess.run(
+            ["git", "ls-files"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(proc.returncode, 0)
+        tracked_files = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+        top_entries = {p.split("/", 1)[0] for p in tracked_files}
+        self.assertLessEqual(
+            len(top_entries),
+            15,
+            f"GitHub root has too many top-level items ({len(top_entries)}): {sorted(top_entries)}",
+        )
+        self.assertFalse(any(p.endswith(".exe") for p in tracked_files), "Compiled .exe binaries must ship via GitHub Releases, not Git root")
+        self.assertFalse(any(p.startswith("README_") for p in tracked_files), "Non-default README_*.md must live under docs/i18n/")
+        self.assertTrue((ROOT / "docs" / "CHANGELOG.md").is_file())
+        self.assertTrue((ROOT / "docs" / "THIRD_PARTY_LICENSES.md").is_file())
+        self.assertTrue((ROOT / "docs" / "ARCHITECTURE_AND_CLI.md").is_file())
+        self.assertTrue((ROOT / ".github" / "CONTRIBUTING.md").is_file())
+
+        # 2. Validate every local markdown link across README.md, docs/i18n/README_*.md & docs/ARCHITECTURE_AND_CLI.md
+        md_docs = [ROOT / "README.md", ROOT / "docs" / "ARCHITECTURE_AND_CLI.md"] + sorted((ROOT / "docs" / "i18n").glob("README_*.md"))
+        link_re = re.compile(r"\]\(([^)]+)\)")
+        for md_p in md_docs:
+            txt = md_p.read_text(encoding="utf-8")
+            if md_p.name.startswith("README"):
+                self.assertIn("releases/latest", txt, f"Missing GitHub Releases CTA in {md_p}")
+            for raw_target in link_re.findall(txt):
+                target = raw_target.strip().split("#", 1)[0]
+                if not target or target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                resolved = (md_p.parent / target).resolve()
+                self.assertTrue(resolved.exists(), f"Broken local link `{raw_target}` in {md_p} -> {resolved}")
+
+        # 3. Moved CLI scripts resolve ROOT_DIR cleanly via --help without import errors
+        for script_rel in ("scripts/eval_vc.py", "scripts/calibrate.py", "scripts/tools/build_gaming_corpus.py", "scripts/tools/export_blind_web.py"):
+            sp = ROOT / script_rel
+            self.assertTrue(sp.is_file(), f"Missing script: {sp}")
+            res = subprocess.run([sys.executable, str(sp), "--help"], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
+            self.assertEqual(res.returncode, 0, f"{script_rel} --help failed: {res.stderr}")
 
 
 if __name__ == "__main__":

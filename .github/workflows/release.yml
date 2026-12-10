@@ -47,10 +47,10 @@ jobs:
           "version=$pyVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Packaging Voice Eval Lab $tag (version $pyVer)"
 
-      - name: Rebuild clean Windows native launchers (.exe)
+      - name: Build clean Windows native launchers (.exe)
         shell: pwsh
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File launcher/build_exe.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/launcher/build_exe.ps1
 
       - name: Package Windows Portable & macOS ZIP bundles + SHA256SUMS.txt
         shell: pwsh
@@ -61,29 +61,27 @@ jobs:
 
           $commonItems = @(
             "vc_eval",
-            "launcher",
+            "scripts",
             "assets",
             "docs",
             "gui_app.py",
-            "eval_vc.py",
-            "calibrate.py",
             "config.yaml",
             "requirements.txt",
-            "CHANGELOG.md",
-            "LICENSE",
-            "THIRD_PARTY_LICENSES.md",
-            "CONTRIBUTING.md"
+            "README.md",
+            "LICENSE"
           )
-          $readmeFiles = Get-ChildItem -File -Filter "README*.md" | ForEach-Object { $_.Name }
 
-          function Build-Bundle([string]$bundleName, [string[]]$extraItems) {
+          function Build-Bundle([string]$bundleName, [string[]]$extraRootItems, [bool]$includeMacApp) {
             $stageRoot = Join-Path $distDir $bundleName
             New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
-            foreach ($item in ($commonItems + $readmeFiles + $extraItems)) {
+            foreach ($item in ($commonItems + $extraRootItems)) {
               if (Test-Path $item) {
                 $dst = Join-Path $stageRoot $item
                 Copy-Item -Path $item -Destination $dst -Recurse -Force
               }
+            }
+            if ($includeMacApp -and (Test-Path "scripts\macos\VoiceEvalLab.app")) {
+              Copy-Item -Path "scripts\macos\VoiceEvalLab.app" -Destination (Join-Path $stageRoot "VoiceEvalLab.app") -Recurse -Force
             }
             # Clean any accidental caches
             Get-ChildItem -Path $stageRoot -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
@@ -95,15 +93,11 @@ jobs:
             return $zipPath
           }
 
-          $winZip = Build-Bundle -bundleName "VoiceEvalLab-$tag-Windows-Portable" -extraItems @(
+          $winZip = Build-Bundle -bundleName "VoiceEvalLab-$tag-Windows-Portable" -extraRootItems @(
             "VoiceEvalLab.exe",
-            "VoiceTestWizard.exe",
-            "setup.ps1"
-          )
-          $macZip = Build-Bundle -bundleName "VoiceEvalLab-$tag-macOS" -extraItems @(
-            "VoiceEvalLab.app",
-            "setup_mac.sh"
-          )
+            "VoiceTestWizard.exe"
+          ) -includeMacApp $false
+          $macZip = Build-Bundle -bundleName "VoiceEvalLab-$tag-macOS" -extraRootItems @() -includeMacApp $true
 
           $sumsPath = Join-Path $distDir "SHA256SUMS.txt"
           $sumLines = @()
@@ -122,10 +116,10 @@ jobs:
           python -c @"
           import re
           from pathlib import Path
-          txt = Path('CHANGELOG.md').read_text(encoding='utf-8')
+          txt = Path('docs/CHANGELOG.md').read_text(encoding='utf-8')
           tag = '$tag'
           m = re.search(rf'^## \[{re.escape(tag)}\].*?(?=^## \[v|\Z)', txt, flags=re.M | re.S)
-          notes = m.group(0).strip() if m else f'Voice Eval Lab {tag} Release\n\nSee CHANGELOG.md for details.'
+          notes = m.group(0).strip() if m else f'Voice Eval Lab {tag} Release\n\nSee docs/CHANGELOG.md for details.'
           Path('dist_release/RELEASE_NOTES.md').write_text(notes + '\n', encoding='utf-8')
           "@
 

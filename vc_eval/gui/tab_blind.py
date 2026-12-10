@@ -33,10 +33,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from calibrate import fit_weights_from_votes
 from ..blind_web import export_mushra_web_pack
 from ..engine import ROOT_DIR
-from ..human_aligner import suggest_active_blind_pairs
+from ..human_aligner import fit_weights_from_votes, suggest_active_blind_pairs
 from ..i18n import get_ui_language, tr
 from ..mushra import (
     build_mushra_trial,

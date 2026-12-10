@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Voice Eval Lab — macOS (Apple Silicon M1/M2/M3/M4 & Intel) one-click setup script.
-# Usage: bash setup_mac.sh [--mirror]
+# Usage: bash scripts/setup_mac.sh [--mirror]
 
 set -euo pipefail
-ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 USE_MIRROR=0
@@ -106,8 +106,11 @@ fi
 
 echo ""
 echo "=== 6. 配置 macOS 原生启动包 VoiceEvalLab.app ==="
+if [ ! -d "$ROOT_DIR/VoiceEvalLab.app" ] && [ -d "$ROOT_DIR/scripts/macos/VoiceEvalLab.app" ]; then
+  cp -R "$ROOT_DIR/scripts/macos/VoiceEvalLab.app" "$ROOT_DIR/VoiceEvalLab.app"
+fi
 chmod +x "$ROOT_DIR/VoiceEvalLab.app/Contents/MacOS/VoiceEvalLab" || true
-chmod +x "$ROOT_DIR/setup_mac.sh" || true
+chmod +x "$ROOT_DIR/scripts/setup_mac.sh" || true
 if [ -f "$ROOT_DIR/assets/voice_eval_lab.icns" ]; then
   mkdir -p "$ROOT_DIR/VoiceEvalLab.app/Contents/Resources"
   cp "$ROOT_DIR/assets/voice_eval_lab.icns" "$ROOT_DIR/VoiceEvalLab.app/Contents/Resources/VoiceEvalLab.icns"

@@ -6,7 +6,10 @@ cd "$APP_DIR"
 
 VENV_PY="$APP_DIR/.venv/bin/python"
 GUI_PY="$APP_DIR/gui_app.py"
-SETUP_SH="$APP_DIR/setup_mac.sh"
+SETUP_SH="$APP_DIR/scripts/setup_mac.sh"
+if [ ! -f "$SETUP_SH" ] && [ -f "$APP_DIR/setup_mac.sh" ]; then
+  SETUP_SH="$APP_DIR/setup_mac.sh"
+fi
 
 if [ ! -f "$GUI_PY" ]; then
   osascript -e 'display alert "Voice Eval Lab" message "未找到主程序 gui_app.py，请确认 VoiceEvalLab.app 位于项目根目录。" as critical'

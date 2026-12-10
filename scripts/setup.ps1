@@ -8,7 +8,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
 
 function Test-UrlOk([string]$Url, [int]$TimeoutSec = 4) {
     try {
@@ -141,9 +142,9 @@ if (-not (Test-Path $dnsFile)) {
 }
 
 Write-Host "`n=== 7. 生成/更新原生启动器 VoiceEvalLab.exe ===" -ForegroundColor Cyan
-if (Test-Path ".\launcher\build_exe.ps1") {
+if (Test-Path ".\scripts\launcher\build_exe.ps1") {
     try {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File ".\launcher\build_exe.ps1"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\launcher\build_exe.ps1"
     } catch {
         Write-Host "[提示] VoiceEvalLab.exe 重建跳过: $_" -ForegroundColor Yellow
     }

@@ -5,8 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 import pandas as pd
 import yaml
@@ -23,8 +28,6 @@ from vc_eval.history import evaluate_regression_gate
 from vc_eval.i18n import resolve_speech_language
 from vc_eval.report import export_artifacts, print_console_summary
 from vc_eval.voip_sim import VOIP_PROFILES
-
-ROOT_DIR = Path(__file__).resolve().parent
 
 
 def _load_texts_file(path: str) -> Dict[str, str]:

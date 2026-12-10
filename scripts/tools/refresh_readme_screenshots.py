@@ -1,7 +1,7 @@
 """Regenerate sanitized EN & ZH desktop screenshots in `docs/images/` for GitHub READMEs.
 
 Always run with native Qt platform plugin (NEVER `QT_QPA_PLATFORM=offscreen`, which lacks CJK fonts):
-    $env:VC_EVAL_NO_SPLASH='1'; .venv/Scripts/python tools/refresh_readme_screenshots.py
+    $env:VC_EVAL_NO_SPLASH='1'; .venv/Scripts/python scripts/tools/refresh_readme_screenshots.py
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from unittest import mock
 import numpy as np
 import yaml
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
+ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
@@ -124,6 +124,9 @@ def _sanitized_model_statuses() -> List[Dict[str, Any]]:
         "speech_bert": 378.4,
         "speaker": 27.5,
         "wavlm_sv": 378.4,
+        "redimnet2": 62.4,
+        "qwen3_asr": 1536.0,
+        "aasist3": 84.5,
         "emotion": 1069.3,
         "sing_pitch": 0.0,
     }
@@ -170,6 +173,9 @@ def _sanitized_manifest() -> Dict[str, Dict[str, Any]]:
         "speech_bert": "feb593a6",
         "speaker": "v2.0.2",
         "wavlm_sv": "feb593a6",
+        "redimnet2": "a4c19e02",
+        "qwen3_asr": "c72e1140",
+        "aasist3": "d91b5f08",
         "emotion": "master",
         "sing_pitch": "built-in DSP",
     }
@@ -226,7 +232,7 @@ def _build_showcase_results(audio_paths: Dict[str, Path], cfg: dict, ui_lang: st
             "wavlm_consistency_mean": 0.96, "wavlm_consistency_min": 0.93,
             "emotion_label": "愉悦/happy", "emotion_consistency": 0.91,
         },
-        asr_text="欢迎使用十八引擎自进化语音评测实验室，全面对齐人耳真实听感。" if is_zh else "Welcome to Voice Eval Lab eighteen-engine self-evolving studio aligned with human ears.",
+        asr_text="欢迎使用 Voice Eval Lab 自进化多引擎语音评测实验室，全面对齐人耳真实听感。" if is_zh else "Welcome to Voice Eval Lab self-evolving multi-engine studio aligned with human ears.",
         timelines={
             "utmos": [{"start": 0.0, "end": 4.0, "score": 4.48}, {"start": 4.0, "end": 8.0, "score": 4.52}, {"start": 8.0, "end": 12.0, "score": 4.41}, {"start": 12.0, "end": 16.0, "score": 4.43}],
             "clarity": [{"start": float(k) * 0.5, "end": float(k + 1) * 0.5, "score": 4.35, "mid_hnr": 3.2, "smear_pct": 0.0} for k in range(32)],
@@ -270,7 +276,7 @@ def _build_showcase_results(audio_paths: Dict[str, Path], cfg: dict, ui_lang: st
             "prosody_f0_corr": 0.876, "prosody_energy_corr": 0.84,
             "emotion_label": "愉悦/happy", "emotion_src_sim": 0.892,
         },
-        asr_text="欢迎使用十八引擎自进化语音评测实验室，全面对齐人耳真实听感。" if is_zh else "Welcome to Voice Eval Lab eighteen-engine self-evolving studio aligned with human ears.",
+        asr_text="欢迎使用 Voice Eval Lab 自进化多引擎语音评测实验室，全面对齐人耳真实听感。" if is_zh else "Welcome to Voice Eval Lab self-evolving multi-engine studio aligned with human ears.",
         timelines={
             "utmos": [{"start": 0.0, "end": 4.0, "score": 4.22}, {"start": 4.0, "end": 8.0, "score": 4.31}, {"start": 8.0, "end": 12.0, "score": 4.18}, {"start": 12.0, "end": 16.0, "score": 4.25}],
             "clarity": [{"start": float(k) * 0.5, "end": float(k + 1) * 0.5, "score": 4.1, "mid_hnr": 2.3, "smear_pct": 0.0} for k in range(32)],
@@ -507,6 +513,11 @@ def main() -> None:
         mock.patch.object(tab_env_mod, "inspect_models_status", side_effect=_sanitized_model_statuses),
         mock.patch.object(tab_env_mod, "get_local_model_manifest", side_effect=_sanitized_manifest),
         mock.patch.object(tab_env_mod, "get_hardware_summary", side_effect=_sanitized_hw_summary),
+        mock.patch.object(
+            tab_env_mod,
+            "inspect_legacy_cache_reclaimable",
+            return_value={"total_mb": 4345.7, "entries": [{"key": "whisper", "name": "Whisper", "size_mb": 1852.7, "paths": []}]},
+        ),
         tempfile.TemporaryDirectory() as tmp,
     ):
         audio_paths = _synthesize_showcase_audio(Path(tmp))

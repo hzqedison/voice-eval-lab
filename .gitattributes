@@ -3,6 +3,7 @@
 *.sh text eol=lf
 *.command text eol=lf
 VoiceEvalLab.app/Contents/MacOS/VoiceEvalLab text eol=lf
+scripts/macos/VoiceEvalLab.app/Contents/MacOS/VoiceEvalLab text eol=lf
 *.exe binary
 *.ico binary
 *.icns binary

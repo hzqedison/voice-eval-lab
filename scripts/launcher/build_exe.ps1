@@ -6,7 +6,7 @@
   Uses built-in .NET Framework csc.exe so no Visual Studio / extra compiler is needed.
 #>
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $csFile = Join-Path $PSScriptRoot "VoiceEvalLabLauncher.cs"
 $icoFile = Join-Path $root "assets\voice_eval_lab.ico"
 

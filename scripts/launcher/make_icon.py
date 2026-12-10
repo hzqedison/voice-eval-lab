@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
 ASSETS.mkdir(parents=True, exist_ok=True)
 
@@ -72,7 +72,7 @@ def main() -> None:
     )
     # Build native macOS .icns (Retina 512x512 + scaled iconset)
     base.save(icns_path, format="ICNS", sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512)])
-    mac_res = ROOT / "VoiceEvalLab.app" / "Contents" / "Resources"
+    mac_res = ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Resources"
     mac_res.mkdir(parents=True, exist_ok=True)
     (mac_res / "VoiceEvalLab.icns").write_bytes(icns_path.read_bytes())
     print(f"Generated {ico_path} ({ico_path.stat().st_size} B), {icns_path} ({icns_path.stat().st_size} B), and {png_path}")

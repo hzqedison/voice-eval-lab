@@ -7,33 +7,18 @@ SRCC/Kendall-Tau correlation diagnostics, and persistent self-evolution logs.
 from __future__ import annotations
 
 import argparse
+import sys
+from pathlib import Path
 from typing import List, Tuple
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 import pandas as pd
 import yaml
 
-from vc_eval.human_aligner import DIM_COLS, evolve_alignment_profile  # noqa: F401
-
-
-def fit_weights_from_votes(
-    eval_records: List[dict],
-    votes: List[Tuple[str, str, str]],
-    cfg: dict,
-    region: str = "global",
-    persist: bool = False,
-    inter_rater_kappa: float | None = None,
-    inter_rater_ac2: float | None = None,
-) -> dict:
-    """Pure-Python callable shared by CLI and PySide6 GUI blind-calibration tab."""
-    return evolve_alignment_profile(
-        eval_records=eval_records,
-        votes=votes,
-        cfg=cfg,
-        region=region,
-        persist=persist,
-        inter_rater_kappa=inter_rater_kappa,
-        inter_rater_ac2=inter_rater_ac2,
-    )
+from vc_eval.human_aligner import DIM_COLS, evolve_alignment_profile, fit_weights_from_votes  # noqa: F401
 
 
 def main() -> None:
