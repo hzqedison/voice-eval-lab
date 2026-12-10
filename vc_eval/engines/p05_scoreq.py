@@ -41,28 +41,26 @@ class SCOREQPlugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
-        from ..accelerator import get_precision_mode_from_ctx
+        from ..accelerator import detect_accelerators, get_precision_mode_from_ctx
         from ..metrics_scoreq import SCOREQMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         pm = get_precision_mode_from_ctx(ctx)
-        m, retained = get_or_load_model(
+        is_dml = detect_accelerators().get("onnx_accelerator") == "directml"
+        with acquire_cached_model(
             f"scoreq|onnx|{pm}",
             lambda: SCOREQMetric(precision_mode=pm),
-            est_mb=240,
-            on_gpu=False,
+            est_mb=650 if is_dml else 240,
+            on_gpu=bool(is_dml),
             mode=get_cache_mode_from_ctx(ctx),
-        )
-        try:
+            gpu_device="cuda:0" if is_dml else "",
+        ) as m:
             for a, r in zip(ctx.audios, ctx.results):
                 ctx.check_cancel()
                 out = m.evaluate(a.waveform_16k)
                 tl = out.pop("_timeline", [])
                 r.raw_metrics.update(out)
                 r.timelines["scoreq"] = list(tl)
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

@@ -27,11 +27,12 @@ def main() -> None:
     parser.add_argument("--blind-csv", default=None, help="双盲 CSV（列: sample_a, sample_b, human_winner[A/B/TIE]）")
     parser.add_argument("--mushra", default=None, help="MUSHRA 0-100 导出 JSON/目录或分析 JSON")
     parser.add_argument("--import-pack", default=None, help="导入竞品对比包 / 听测 JSON/CSV 目录进行自进化")
-    parser.add_argument("--config", default="config.yaml", help="原配置文件路径")
+    parser.add_argument("--config", default=str(ROOT_DIR / "config.yaml"), help="原配置文件路径")
     parser.add_argument("--out", default="config_calibrated.yaml", help="校准后配置文件")
     parser.add_argument("--region", default="global", help="地区/市场标签 (global | us_eu | jp_kr | cn | sea)")
     parser.add_argument("--blind-analysis", default=None, help="可选：blind_analysis.json 路径（读取 Gwet's AC2 / Fleiss' Kappa 防止分裂投票误晋升）")
     parser.add_argument("--persist-bank", action="store_true", help="将本批投票追加到持久化人耳票仓并记录自进化日志")
+    parser.add_argument("--evolve", action="store_true", help="运行全量自进化画像拟合（自动持久化投票并输出相关性诊断）")
     parser.add_argument("--force", action="store_true", help="即使晋级门禁为 HOLD 也强制写出配置文件")
     args = parser.parse_args()
 
@@ -66,15 +67,26 @@ def main() -> None:
         votes.extend(pk.get("votes") or [])
     if not votes:
         raise SystemExit("必须提供 --blind-csv、--mushra 或包含投票的 --import-pack。")
-    out = fit_weights_from_votes(
-        eval_df.to_dict(orient="records"),
-        votes,
-        cfg,
-        region=args.region,
-        persist=bool(args.persist_bank),
-        inter_rater_kappa=kappa_val,
-        inter_rater_ac2=ac2_val,
-    )
+    if args.evolve:
+        out = evolve_alignment_profile(
+            eval_df.to_dict(orient="records"),
+            votes,
+            cfg,
+            region=args.region,
+            persist=True,
+            inter_rater_kappa=kappa_val,
+            inter_rater_ac2=ac2_val,
+        )
+    else:
+        out = fit_weights_from_votes(
+            eval_df.to_dict(orient="records"),
+            votes,
+            cfg,
+            region=args.region,
+            persist=bool(args.persist_bank),
+            inter_rater_kappa=kappa_val,
+            inter_rater_ac2=ac2_val,
+        )
 
     print(f"成功匹配 {out['matched_pairs']} 组双盲样本对 (Region: {out['region']})\n")
     print("=== 各开源引擎与人工双盲一致率 & SRCC ===")

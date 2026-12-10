@@ -30,7 +30,7 @@ class WavLMSVPlugin(BaseEnginePlugin):
         org="Microsoft",
         upstream_repo="microsoft/wavlm-base-plus-sv",
         order=85,
-        default_enabled=True,
+        default_enabled=False,
         languages=("all",),
         language_badge="全球通用",
         source_type="huggingface",
@@ -52,7 +52,7 @@ class WavLMSVPlugin(BaseEnginePlugin):
                 tooltip="微软 WavLM-Base-Plus-SV 全球多语声纹模型：跨语种评估变声稳定性、去原声彻底度与目标音色相似度。",
             ),
         ),
-        presets=("all", "standard"),
+        presets=(),
         supports_cuda=True,
         supports_mps=True,
     )

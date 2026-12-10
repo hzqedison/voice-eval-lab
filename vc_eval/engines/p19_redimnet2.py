@@ -57,19 +57,20 @@ class ReDimNet2Plugin(BaseEnginePlugin):
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
-        from ..accelerator import get_precision_mode_from_ctx
+        from ..accelerator import detect_accelerators, get_precision_mode_from_ctx
         from ..metrics_redimnet2 import ReDimNet2SpeakerMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         pm = get_precision_mode_from_ctx(ctx)
-        m, retained = get_or_load_model(
+        is_dml = detect_accelerators().get("onnx_accelerator") == "directml"
+        with acquire_cached_model(
             f"redimnet2|onnx|{pm}",
             lambda: ReDimNet2SpeakerMetric(precision_mode=pm),
-            est_mb=180,
-            on_gpu=False,
+            est_mb=260 if is_dml else 180,
+            on_gpu=bool(is_dml),
             mode=get_cache_mode_from_ctx(ctx),
-        )
-        try:
+            gpu_device="cuda:0" if is_dml else "",
+        ) as m:
             emb_cache: Dict[str, Optional[np.ndarray]] = {}
             for it in ctx.eval_items:
                 for ref_key in ("source_path", "target_path"):
@@ -85,10 +86,11 @@ class ReDimNet2Plugin(BaseEnginePlugin):
                 tgt_p = str(Path(str(it["target_path"])).resolve()) if it.get("target_path") else None
                 src_emb = emb_cache.get(src_p) if (src_p and not r.is_source) else None
                 tgt_emb = emb_cache.get(tgt_p) if (tgt_p and not r.is_source) else None
-                r.raw_metrics.update(m.evaluate(a.waveform_16k, src_emb=src_emb, tgt_emb=tgt_emb))
-        finally:
-            if not retained:
-                del m
+                out = m.evaluate(a.waveform_16k, src_emb=src_emb, tgt_emb=tgt_emb)
+                tl = out.pop("_timeline", [])
+                r.raw_metrics.update(out)
+                if tl:
+                    r.timelines["redimnet2"] = list(tl)
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics
@@ -121,14 +123,20 @@ class ReDimNet2Plugin(BaseEnginePlugin):
             score = _weighted_avg([(0.60, self_score), (0.40, deid_score)])
         return {"redimnet2": score}
 
-    def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
+    def check_diagnostics(self, result: SampleEvalResult, cfg: Optional[dict] = None) -> List[str]:
         m = result.raw_metrics
         out: List[str] = []
         if result.is_source:
             return out
+        rt = (cfg or {}).get("runtime", {}) if isinstance(cfg, dict) else {}
+        is_singing = str(rt.get("content_type", "speech")).lower() == "singing"
+        deid_cfg = (cfg or {}).get("deid_gate", {}) if isinstance(cfg, dict) else {}
+        gate_enabled = bool(deid_cfg.get("enabled", True)) and str(deid_cfg.get("mode", "standard")).lower() != "mild_beautify"
+        headroom = float((cfg or {}).get("singing", {}).get("deid_headroom", 0.06)) if (isinstance(cfg, dict) and is_singing) else 0.0
+        rdm_thr = float(deid_cfg.get("redimnet2_mild", 0.55)) + headroom
         src_sim = m.get("redimnet2_src_sim")
         tgt_sim = m.get("redimnet2_tgt_sim")
-        if src_sim is not None and float(src_sim) >= 0.55:
+        if gate_enabled and src_sim is not None and float(src_sim) >= rdm_thr:
             out.append(f"ReDimNet2 检出原声声纹漏底 (原声相似度={float(src_sim):.3f})")
         if tgt_sim is not None and float(tgt_sim) < 0.42:
             out.append(f"ReDimNet2 检出与目标参考音色贴合度偏低 (目标相似度={float(tgt_sim):.3f})")

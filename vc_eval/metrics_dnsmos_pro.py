@@ -10,6 +10,7 @@ import numpy as np
 import torch
 
 from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
+from .audio_io import chunk_active_ratio
 
 
 def _chunk_for_dnsmos_pro(wav: np.ndarray, sr: int = 16000) -> List[Tuple[float, float, np.ndarray]]:
@@ -28,10 +29,19 @@ def _chunk_for_dnsmos_pro(wav: np.ndarray, sr: int = 16000) -> List[Tuple[float,
     if len(starts) > 10:
         idxs = np.linspace(0, len(starts) - 1, 10, dtype=int)
         starts = [starts[i] for i in idxs]
-    return [
-        (round(st / float(sr), 2), round((st + target_len) / float(sr), 2), wav[st : st + target_len].astype(np.float32))
-        for st in starts
-    ]
+    active: List[Tuple[float, float, np.ndarray]] = []
+    for st in starts:
+        seg = wav[st : st + target_len].astype(np.float32)
+        if chunk_active_ratio(seg, sr=sr) >= 0.25:
+            active.append((round(st / float(sr), 2), round((st + target_len) / float(sr), 2), seg))
+    if not active:
+        best_st = max(starts, key=lambda s: float(np.mean(wav[s : s + target_len] ** 2)))
+        active.append((
+            round(best_st / float(sr), 2),
+            round((best_st + target_len) / float(sr), 2),
+            wav[best_st : best_st + target_len].astype(np.float32),
+        ))
+    return active
 
 
 class DNSMOSProMetric:
@@ -39,6 +49,12 @@ class DNSMOSProMetric:
 
     def __init__(self, weight_path: str | Path, device: str = "cpu", precision_mode: str = PRECISION_FAST) -> None:
         wp = Path(weight_path)
+        if not wp.is_file() or wp.stat().st_size < 100_000:
+            from .model_updater import sync_engine_update
+            from .net_env import get_dnsmos_pro_weight_path
+
+            sync_engine_update("dnsmos_pro", allow_mirror_fallback=True)
+            wp = Path(get_dnsmos_pro_weight_path())
         if not wp.is_file():
             raise FileNotFoundError(f"Missing DNSMOS Pro weight at {wp}")
         self.device = resolve_torch_device(device, allow_mps=True)

@@ -45,9 +45,14 @@ PROTECTED_TOP_LEVEL = frozenset({
     "__pycache__",
     ".pytest_cache",
     ".mypy_cache",
+    "captured",
+    "captured_live",
+    "captured_imports",
+    "sample_audio",
 })
 PROTECTED_FILES = frozenset({
     "config.yaml",
+    "config_calibrated.yaml",
     ".user_prefs.json",
 })
 LAUNCHER_EXES = frozenset({
@@ -295,8 +300,10 @@ def check_github_release_update(
         "published_at": str(payload.get("published_at") or ""),
         "html_url": str(payload.get("html_url") or web_url),
         "asset_name": str((asset or {}).get("name") or ""),
+        "raw_asset_url": raw_asset_url,
         "asset_url": apply_github_mirror(raw_asset_url, mirror_prefix),
         "asset_size_mb": round(float((asset or {}).get("size") or 0) / (1024 * 1024), 2),
+        "raw_checksums_url": raw_csum_url,
         "checksums_url": apply_github_mirror(raw_csum_url, mirror_prefix) if raw_csum_url else "",
     })
 
@@ -393,6 +400,7 @@ def write_launcher_swap_script(
     script_path = script_dir / "_apply_launcher_swap.cmd"
     lines = [
         "@echo off",
+        "chcp 65001 >nul",
         "setlocal",
         "ping 127.0.0.1 -n 2 >nul",
         f'cd /d "{root}"',
@@ -487,6 +495,12 @@ def apply_portable_zip_update(
             tmp_out = target.with_name(f".{target.name}.upd_tmp")
             tmp_out.write_bytes(data)
             os.replace(tmp_out, target)
+            if os.name != "nt":
+                unix_mode = (int(getattr(m, "external_attr", 0)) >> 16) & 0o777
+                if unix_mode & 0o111:
+                    os.chmod(target, unix_mode | 0o644)
+                elif rel.endswith(".sh") or rel.endswith("VoiceEvalLab.app/Contents/MacOS/VoiceEvalLab"):
+                    os.chmod(target, 0o755)
             updated_files += 1
 
             if progress_cb and (idx % 12 == 0 or idx + 1 == total):
@@ -518,6 +532,7 @@ def apply_portable_zip_update(
 
 def _run_incremental_pip_sync(root_dir: Path, progress_cb: Optional[Callable[[int, str], None]] = None) -> Tuple[bool, str]:
     """Run incremental `pip install -r requirements.txt` inside `.venv` when requirements changed."""
+    sanitize_dead_local_proxies()
     root = Path(root_dir).resolve()
     req_file = root / "requirements.txt"
     if not req_file.is_file():
@@ -531,15 +546,28 @@ def _run_incremental_pip_sync(root_dir: Path, progress_cb: Optional[Callable[[in
     if progress_cb:
         progress_cb(97, "Syncing updated Python dependencies (pip)...")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cmd_base = [py_exe, "-m", "pip", "install", "-r", str(req_file), "--disable-pip-version-check"]
+    env = os.environ.copy()
     try:
         proc = subprocess.run(
-            [py_exe, "-m", "pip", "install", "-r", str(req_file), "--disable-pip-version-check"],
+            cmd_base,
             cwd=str(root),
+            env=env,
             capture_output=True,
             text=True,
             timeout=300,
             creationflags=flags,
         )
+        if proc.returncode != 0:
+            proc = subprocess.run(
+                cmd_base + ["-i", "https://pypi.tuna.tsinghua.edu.cn/simple"],
+                cwd=str(root),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+                creationflags=flags,
+            )
         if proc.returncode != 0:
             return False, (proc.stderr or proc.stdout).strip()[-500:]
         return True, "Python dependencies synced."
@@ -575,7 +603,7 @@ def perform_app_update(
             progress_cb(25, "Running git pull --ff-only origin main...")
         req_path = root / "requirements.txt"
         req_before = compute_file_sha256(req_path) if req_path.is_file() else ""
-        pull_res = pull_repo_update()
+        pull_res = pull_repo_update(root_dir=root)
         if not pull_res.get("ok"):
             return {"ok": False, "channel": "git", "message": pull_res.get("message", "git pull failed.")}
         req_after = compute_file_sha256(req_path) if req_path.is_file() else ""
@@ -595,15 +623,14 @@ def perform_app_update(
 
     # Path 3: Portable ZIP Release download + SHA-256 verify + safe extract (Channel B)
     info = release_info or check_github_release_update(mirror_prefix=mirror_prefix, root_dir=root)
-    asset_url = str(info.get("asset_url") or "").strip()
-    if not asset_url:
+    base_asset_url = str(info.get("raw_asset_url") or info.get("asset_url") or "").strip()
+    if not base_asset_url:
         return {
             "ok": False,
             "channel": "portable",
             "message": "No downloadable Release ZIP asset found. Please download manually from GitHub Releases.",
         }
-    if mirror_prefix:
-        asset_url = apply_github_mirror(asset_url, mirror_prefix)
+    asset_url = apply_github_mirror(base_asset_url, mirror_prefix) if mirror_prefix else str(info.get("asset_url") or base_asset_url).strip()
 
     tmp_dir = root / "results" / "_update_tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
@@ -611,10 +638,13 @@ def perform_app_update(
     dst_zip = tmp_dir / zip_name
 
     expected_sha: Optional[str] = None
-    csum_url = str(info.get("checksums_url") or "").strip()
+    base_csum_url = str(info.get("raw_checksums_url") or info.get("checksums_url") or "").strip()
+    csum_url = (
+        apply_github_mirror(base_csum_url, mirror_prefix)
+        if (base_csum_url and mirror_prefix)
+        else str(info.get("checksums_url") or base_csum_url).strip()
+    )
     if csum_url:
-        if mirror_prefix:
-            csum_url = apply_github_mirror(csum_url, mirror_prefix)
         try:
             if progress_cb:
                 progress_cb(3, "Fetching SHA256SUMS.txt...")
@@ -623,6 +653,13 @@ def perform_app_update(
             expected_sha = csum_map.get(zip_name)
         except Exception:
             expected_sha = None
+        if not expected_sha:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            return {
+                "ok": False,
+                "channel": "portable",
+                "message": "Failed to fetch or verify SHA256SUMS.txt for update archive; aborted for safety.",
+            }
 
     try:
         download_release_asset(asset_url, dst_zip, progress_cb=progress_cb)

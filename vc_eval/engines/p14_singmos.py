@@ -51,29 +51,24 @@ class SingMOSPlugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_singmos import SingMOSMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model, pin_cached_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         dev = ctx.effective_device(self.spec)
         ck = f"singmos|{dev}"
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             ck,
             lambda: SingMOSMetric(device=dev),
             est_mb=1200,
             on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
             gpu_device=dev,
-        )
-        try:
-            with pin_cached_model(ck):
-                for a, r in zip(ctx.audios, ctx.results):
-                    ctx.check_cancel()
-                    out = m.evaluate(a.waveform_16k)
-                    tl = out.pop("_timeline", [])
-                    r.raw_metrics.update(out)
-                    r.timelines["singmos"] = list(tl)
-        finally:
-            if not retained:
-                del m
+        ) as m:
+            for a, r in zip(ctx.audios, ctx.results):
+                ctx.check_cancel()
+                out = m.evaluate(a.waveform_16k)
+                tl = out.pop("_timeline", [])
+                r.raw_metrics.update(out)
+                r.timelines["singmos"] = list(tl)
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

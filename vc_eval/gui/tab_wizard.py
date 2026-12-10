@@ -1226,6 +1226,8 @@ class TestWizardTab(QWidget):
         self.tbl_sim_tracks.setCellWidget(row, 0, chk_wrap)
 
         cmb_role = QComboBox()
+        cmb_role.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        cmb_role.setMinimumContentsLength(6)
         cmb_role.addItem(tr("wiz.s2_role_src"), True)
         cmb_role.addItem(tr("wiz.s2_role_vc"), False)
         cmb_role.setCurrentIndex(0 if is_source else 1)
@@ -1703,7 +1705,7 @@ class TestWizardTab(QWidget):
         d_bat = QLabel(tr("wiz.s3_card_batch_desc"))
         d_bat.setObjectName("SubHint")
         d_bat.setWordWrap(True)
-        self.btn_go_batch = QPushButton(tr("wiz.s3_btn_go_batch" if False else "wiz.s3_btn_go"))
+        self.btn_go_batch = QPushButton(tr("wiz.s3_btn_go"))
         self.btn_go_batch.setObjectName("TonalBtn")
         self.btn_go_batch.setFixedHeight(42)
         self.btn_go_batch.clicked.connect(self._emit_send_to_batch)
@@ -1733,7 +1735,9 @@ class TestWizardTab(QWidget):
         foot_row = QHBoxLayout()
         btn_open_cap = QPushButton(tr("wiz.s3_btn_open"))
         btn_open_cap.setObjectName("MiniBtn")
-        btn_open_cap.clicked.connect(lambda: open_in_file_manager(ROOT_DIR / "captured"))
+        btn_open_cap.clicked.connect(
+            lambda: open_in_file_manager(self._active_source_dir_for_eval() or (ROOT_DIR / "captured"))
+        )
         btn_go_step4 = QPushButton(tr("wiz.s3_btn_go_blind"))
         btn_go_step4.setObjectName("MiniBtn")
         btn_go_step4.clicked.connect(lambda: self._goto_step(3))
@@ -1918,6 +1922,8 @@ class TestWizardTab(QWidget):
         r1.addWidget(self.inp_web_title, 2)
         r1.addWidget(QLabel(tr("wiz.s4_lang_lbl")))
         self.cmb_web_lang = QComboBox()
+        self.cmb_web_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_web_lang.setMinimumContentsLength(8)
         for c, lbl in [("en", "English"), ("ru", "Русский"), ("pt", "Português (BR)"), ("zh", "简体中文")]:
             self.cmb_web_lang.addItem(lbl, c)
         r1.addWidget(self.cmb_web_lang)
@@ -2069,13 +2075,23 @@ class TestWizardTab(QWidget):
             rows_html = []
             for ps in res["pair_summaries"]:
                 if ps["significant_p05"]:
-                    sig = "<b style='color:#137333;'>✓ p &lt; 0.05</b>"
+                    sig = f"<b style='color:#137333;'>{tr('wiz.s4_ana_sig')}</b>"
                 else:
-                    sig = "<span style='color:#B06000;'>n.s. (need more samples)</span>"
+                    sig = f"<span style='color:#B06000;'>{tr('wiz.s4_ana_ns')}</span>"
                 rows_html.append(
-                    f"<li><b>{ps['sys_a']} vs {ps['sys_b']}</b>: {ps['a_wins']} W / {ps['b_wins']} L / {ps['ties']} T | "
-                    f"{ps['sys_a']} net win rate <b>{ps['a_win_rate_pct']:.1f}%</b> · <code>p={ps['p_value']:.4f}</code> · {sig}<br>"
-                    f"<span style='color:#5F6368;font-size:12px;'>{ps['sys_a']}={ps['a_flaw_tags']} | {ps['sys_b']}={ps['b_flaw_tags']}</span></li>"
+                    "<li>"
+                    + tr(
+                        "wiz.s4_ana_row",
+                        sys_a=ps["sys_a"],
+                        sys_b=ps["sys_b"],
+                        a_wins=ps["a_wins"],
+                        b_wins=ps["b_wins"],
+                        ties=ps["ties"],
+                        win_rate=ps["a_win_rate_pct"],
+                        pval=ps["p_value"],
+                        sig=sig,
+                    )
+                    + f"<br><span style='color:#5F6368;font-size:12px;'>{ps['sys_a']}={ps['a_flaw_tags']} | {ps['sys_b']}={ps['b_flaw_tags']}</span></li>"
                 )
             self.txt_ana_out.setHtml(
                 f"<p><b>Valid Responses: {res['valid_participants']} / {res['total_participants']}</b> (filtered spam: {res['filtered_spam']}) · Lang: <code>{res['language_breakdown']}</code></p>"

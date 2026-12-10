@@ -480,11 +480,15 @@ def evolve_alignment_profile(
         w_up = str(winner).strip().upper()
         y_val = 1 if w_up == "A" else (-1 if w_up == "B" else 0)
         ys.append(y_val)
-        X_diffs.append([
-            float(ra.get(col) if ra.get(col) is not None and not pd.isna(ra.get(col)) else 3.0)
-            - float(rb.get(col) if rb.get(col) is not None and not pd.isna(rb.get(col)) else 3.0)
-            for _, col, _ in DIM_COLS
-        ])
+        val_a = []
+        val_b = []
+        for _, col, _ in DIM_COLS:
+            va_r, vb_r = ra.get(col), rb.get(col)
+            if va_r is not None and not pd.isna(va_r) and vb_r is not None and not pd.isna(vb_r):
+                val_a.append(float(va_r) - float(vb_r))
+            else:
+                val_a.append(0.0)
+        X_diffs.append(val_a)
         for k, col, _ in engine_cols:
             va, vb = ra.get(col), rb.get(col)
             if va is not None and vb is not None and not pd.isna(va) and not pd.isna(vb):
@@ -502,7 +506,13 @@ def evolve_alignment_profile(
 
     X = np.array(X_diffs, dtype=np.float64)
     y = np.array(ys, dtype=np.int64)
-    w0 = np.array([float(cfg["weights"][k]) for k, _, _ in DIM_COLS], dtype=np.float64)
+    is_singing = str((cfg.get("runtime", {}) if isinstance(cfg, dict) else {}).get("content_type", "speech")).lower() == "singing"
+    w_src = (
+        {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
+        if (is_singing and cfg.get("weights") == {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20})
+        else cfg["weights"]
+    )
+    w0 = np.array([float(w_src[k]) for k, _, _ in DIM_COLS], dtype=np.float64)
 
     dim_accs = {
         label: round(_alignment(X[:, idx], y, margin=0.02) * 100.0, 1)
@@ -530,11 +540,17 @@ def evolve_alignment_profile(
     human_vec = [elo_map.get(nm, 1500.0) for nm in sample_names]
 
     def _score_with_w(rec: dict, wv: np.ndarray) -> float:
-        vals = [
-            float(rec.get(col) if rec.get(col) is not None and not pd.isna(rec.get(col)) else 3.0)
-            for _, col, _ in DIM_COLS
+        parts = [
+            (float(wv[idx]), float(rec.get(col)))
+            for idx, (_, col, _) in enumerate(DIM_COLS)
+            if rec.get(col) is not None and not pd.isna(rec.get(col))
         ]
-        return float(np.dot(vals, wv))
+        w_tot = sum(w for w, _ in parts)
+        raw = (sum(w * v for w, v in parts) / w_tot) if w_tot > 0 else 3.0
+        cap = rec.get("dsp_deid_gate_cap")
+        if cap is not None and not pd.isna(cap):
+            raw = min(raw, float(cap))
+        return float(raw)
 
     corr_before = compute_rank_correlations([_score_with_w(matched_recs[nm], w0) for nm in sample_names], human_vec)
     corr_after = compute_rank_correlations([_score_with_w(matched_recs[nm], w_opt) for nm in sample_names], human_vec)
@@ -662,7 +678,7 @@ def suggest_active_blind_pairs(
             seen_pairs.add(tuple(sorted([str(a), str(b)])))
             seen_pairs.add(tuple(sorted([Path(str(a)).name, Path(str(b)).name])))
 
-    eng_keys = [k for k in (vcs[0].keys()) if k.startswith("eng_")]
+    eng_keys = sorted({k for r in vcs for k in r.keys() if k.startswith("eng_")})
     dim_cols = [col for _, col, _ in DIM_COLS]
     candidates: List[Dict[str, Any]] = []
     for i in range(len(vcs)):

@@ -55,19 +55,18 @@ class Emotion2VecPlugin(BaseEnginePlugin):
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_emotion import Emotion2VecMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         dev = ctx.effective_device(self.spec)
         pm = get_precision_mode_from_ctx(ctx)
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             f"emotion|{dev}|{pm}",
             lambda: Emotion2VecMetric(device=dev, precision_mode=pm),
             est_mb=550,
             on_gpu=dev.startswith("cuda"),
             mode=get_cache_mode_from_ctx(ctx),
             gpu_device=dev,
-        )
-        try:
+        ) as m:
             src_emb_cache: Dict[str, Optional[np.ndarray]] = {}
             for it in ctx.eval_items:
                 sp = it.get("source_path")
@@ -82,9 +81,6 @@ class Emotion2VecPlugin(BaseEnginePlugin):
                 src_emb = src_emb_cache.get(src_p) if (src_p and not r.is_source) else None
                 emo_out = m.evaluate(a.wav16k_path, a.waveform_16k, src_emb=src_emb)
                 r.raw_metrics.update(emo_out)
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

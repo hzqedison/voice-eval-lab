@@ -1,0 +1,129 @@
+name: PR Quality & Hygiene Gate
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: pr-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene-and-static-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyYAML
+        run: python -m pip install --disable-pip-version-check pyyaml
+
+      - name: Run static compile, YAML, repo hygiene & 4-lang i18n parity check
+        run: |
+          python - <<'PY'
+          import py_compile
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+          import yaml
+
+          root = Path('.').resolve()
+
+          # 1. Compile all tracked/workspace Python files
+          py_files = [root / 'gui_app.py']
+          for sub in ('vc_eval', 'scripts', 'tests'):
+              if (root / sub).exists():
+                  py_files.extend(sorted((root / sub).rglob('*.py')))
+          for pf in py_files:
+              py_compile.compile(str(pf), doraise=True)
+          print(f'py_compile OK: {len(py_files)} files')
+
+          # 2. Validate YAML syntax for config.yaml & workflows
+          yaml_files = [root / 'config.yaml'] + sorted((root / '.github' / 'workflows').glob('*.yml'))
+          for yf in yaml_files:
+              doc = yaml.safe_load(yf.read_text(encoding='utf-8'))
+              assert isinstance(doc, dict), f'Invalid YAML mapping: {yf}'
+          print(f'YAML syntax OK: {len(yaml_files)} files')
+
+          # 3. Git repo hygiene (<=15 top entries, zero .exe, pure ASCII paths, valid storefront links)
+          tracked = subprocess.check_output(['git', 'ls-files'], cwd=str(root), text=True).splitlines()
+          tracked = [t.strip() for t in tracked if t.strip()]
+          top_entries = {t.split('/', 1)[0] for t in tracked}
+          assert len(top_entries) <= 15, f'Too many root items ({len(top_entries)}): {sorted(top_entries)}'
+          assert not any(t.lower().endswith('.exe') for t in tracked), 'Compiled .exe binaries must not be committed to Git'
+          assert not any(t.startswith('README_') for t in tracked), 'Non-default README_*.md must live under docs/i18n/'
+          non_ascii = [t for t in tracked if any(ord(c) > 127 for c in t)]
+          assert not non_ascii, f'Non-ASCII tracked filenames found: {non_ascii}'
+
+          md_docs = [root / 'README.md', root / 'docs' / 'ARCHITECTURE_AND_CLI.md'] + sorted((root / 'docs' / 'i18n').glob('README_*.md'))
+          link_re = re.compile(r'\]\(([^)]+)\)')
+          for md_p in md_docs:
+              if not md_p.is_file():
+                  continue
+              txt = md_p.read_text(encoding='utf-8')
+              for raw_target in link_re.findall(txt):
+                  target = raw_target.strip().split('#', 1)[0]
+                  if not target or target.startswith(('http://', 'https://', 'mailto:')):
+                      continue
+                  resolved = (md_p.parent / target).resolve()
+                  assert resolved.exists(), f'Broken link `{raw_target}` in {md_p} -> {resolved}'
+          print(f'Repo hygiene OK: {len(top_entries)} root entries, {len(tracked)} pure-ASCII tracked files')
+
+          # 4. Verify 4-language i18n parity
+          sys.path.insert(0, str(root))
+          from vc_eval.i18n import TRANSLATIONS
+          langs = ('en', 'zh', 'ja', 'ko')
+          base_keys = set(TRANSLATIONS['en'].keys())
+          for lg in langs:
+              cur_keys = set(TRANSLATIONS[lg].keys())
+              missing = sorted(base_keys - cur_keys)
+              extra = sorted(cur_keys - base_keys)
+              assert not missing and not extra, f'i18n parity mismatch for {lg}: missing={missing}, extra={extra}'
+          print(f'4-lang i18n parity OK: {len(base_keys)} keys each')
+
+          # 5. Verify import torch precedes PySide6 in gui_app.py
+          gui_lines = (root / 'gui_app.py').read_text(encoding='utf-8').splitlines()
+          torch_ln = next((i for i, l in enumerate(gui_lines, 1) if re.match(r'^(?:from|import)\s+torch\b', l.strip())), 0)
+          pyside_ln = next((i for i, l in enumerate(gui_lines, 1) if re.match(r'^(?:from|import)\s+PySide6\b', l.strip())), 0)
+          assert 0 < torch_ln < pyside_ln, f'import torch ({torch_ln}) must appear before PySide6 ({pyside_ln}) in gui_app.py'
+          print(f'Windows DLL import order OK: torch@{torch_ln} < PySide6@{pyside_ln}')
+          PY
+
+  windows-unit-and-gui-gate:
+    runs-on: windows-latest
+    env:
+      VC_EVAL_NO_UPDATE_CHECK: '1'
+      VC_EVAL_NO_SPLASH: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Install CPU PyTorch & project dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt
+
+      - name: Run full Windows unit & GUI regression suite
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -v

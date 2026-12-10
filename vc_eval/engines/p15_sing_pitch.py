@@ -93,8 +93,8 @@ class SingingPitchPlugin(BaseEnginePlugin):
                 else 0.0
             )
             scale_pen = (
-                min(1.2, (float(scale_dev) - 22.0) * 0.06)
-                if (scale_dev is not None and float(scale_dev) > 22.0)
+                min(1.2, (float(scale_dev) - 13.0) * 0.10)
+                if (scale_dev is not None and float(scale_dev) > 13.0)
                 else 0.0
             )
             score = float(np.clip(4.8 - brk_v * 0.24 - max(0.0, jitter - 0.12) * 3.0 - flat_pen - scale_pen, 1.0, 5.0))

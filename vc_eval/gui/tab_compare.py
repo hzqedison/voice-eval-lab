@@ -261,7 +261,9 @@ class CompareTab(QWidget):
         # 5. Collapsible Drawer: Optional Reference Text & Hotwords
         self.sec_text = CollapsibleSection(tr("cmp.sec_text"), expanded=False)
         self.txt_ref = QTextEdit()
-        self.txt_ref.setPlaceholderText(tr("cmp.ref_other"))
+        self.txt_ref.setPlaceholderText(
+            tr("cmp.ref_zh") if init_lang == "zh" else (tr("cmp.ref_en") if init_lang == "en" else tr("cmp.ref_other"))
+        )
         self.txt_ref.setFixedHeight(58)
         self.inp_hotwords = QLineEdit()
         self.inp_hotwords.setPlaceholderText(tr("cmp.hotwords_ph"))
@@ -420,7 +422,9 @@ class CompareTab(QWidget):
         self._sync_engine_count_label()
 
         # Compact Whisper Tier + VoIP Link Sim inside collapsible Engines drawer (0 sidebar width bloat)
-        tier_row = QHBoxLayout()
+        self._whisper_tier_host = QWidget()
+        tier_row = QHBoxLayout(self._whisper_tier_host)
+        tier_row.setContentsMargins(0, 0, 0, 0)
         tier_row.setSpacing(6)
         lbl_wt = QLabel(tr("cmp.whisper_tier_lbl"))
         lbl_wt.setStyleSheet("color:#5F6368;font-size:11.5px;")
@@ -436,7 +440,9 @@ class CompareTab(QWidget):
                 break
         tier_row.addWidget(lbl_wt)
         tier_row.addWidget(self.cmb_whisper_tier, 1)
-        self.sec_engines.body_layout.addLayout(tier_row)
+        self.sec_engines.body_layout.addWidget(self._whisper_tier_host)
+        cb_wh0 = self.engine_checks.get("whisper")
+        self._whisper_tier_host.setVisible(bool(cb_wh0 and cb_wh0.isChecked() and cb_wh0.isEnabled()))
 
         voip_row = QHBoxLayout()
         voip_row.setSpacing(6)
@@ -1020,19 +1026,29 @@ class CompareTab(QWidget):
         for k, b in self._eng_flt_btns.items():
             b.setChecked(k == flt_key)
             b.setObjectName("TonalBtn" if k == flt_key else "MiniBtn")
+            b.style().unpolish(b)
             b.style().polish(b)
+            b.update()
         self._render_engine_breakdown_table()
 
     def _sync_engine_count_label(self) -> None:
         rec_map = get_default_engines_for_language(self.get_language(), preset="all", content_type=self.get_content_type())
         rec_total = max(1, sum(1 for v in rec_map.values() if v))
         checked = sum(1 for cb in self.engine_checks.values() if cb.isChecked() and cb.isEnabled())
+        non_rec_checked = any(
+            (cb.isChecked() and cb.isEnabled()) and not bool(rec_map.get(k, False))
+            for k, cb in self.engine_checks.items()
+        )
+        disp_total = len(self.engine_checks) if (checked > rec_total or non_rec_checked) else rec_total
         is_optimal = all(
             (cb.isChecked() and cb.isEnabled()) == bool(rec_map.get(k, False))
             for k, cb in self.engine_checks.items()
         )
         key = "cmp.sec_engines_full" if is_optimal else "cmp.sec_engines"
-        self.sec_engines.set_title(tr(key, checked=checked, total=rec_total))
+        self.sec_engines.set_title(tr(key, checked=checked, total=disp_total))
+        if hasattr(self, "_whisper_tier_host"):
+            cb_wh = self.engine_checks.get("whisper")
+            self._whisper_tier_host.setVisible(bool(cb_wh and cb_wh.isChecked() and cb_wh.isEnabled()))
         if hasattr(self, "btn_config_engines"):
             self.btn_config_engines.setText(tr("cmp.btn_config_engines", n=len(self.engine_checks), checked=checked))
         self.engines_changed.emit(self.get_selected_engines())
@@ -1078,7 +1094,7 @@ class CompareTab(QWidget):
         lang = self.get_language()
         self.cfg.setdefault("runtime", {})["language"] = lang
         self._sync_asr_routing_ui()
-        self._select_preset("singing" if self.get_content_type() == "singing" else "all")
+        self._sync_engine_count_label()
         # Update reference text placeholder hint
         if lang == "zh":
             self.txt_ref.setPlaceholderText(tr("cmp.ref_zh"))
@@ -1610,6 +1626,21 @@ class CompareTab(QWidget):
                 meta_items.append(tr("diag.meta_auth", v=float(m["auth_real_prob"]) * 100.0))
             if m.get("aasist3_bonafide_prob") is not None:
                 meta_items.append(tr("diag.meta_aasist3", v=float(m["aasist3_bonafide_prob"]) * 100.0))
+            if m.get("singmos_mos") is not None:
+                meta_items.append(f"SingMOS <b>{float(m['singmos_mos']):.2f}</b>")
+            if m.get("sing_rpa_50c") is not None:
+                srpa = float(m["sing_rpa_50c"])
+                s_rmse = m.get("sing_f0_rmse_st")
+                s_brk = m.get("sing_break_pct")
+                s_shift = m.get("sing_octave_shift_st")
+                sp_parts = [f"RPA±50c <b>{srpa:.1f}%</b>"]
+                if s_rmse is not None:
+                    sp_parts.append(f"F0-RMSE {float(s_rmse):.2f}st")
+                if s_brk is not None:
+                    sp_parts.append(f"Break {float(s_brk):.1f}%")
+                if s_shift is not None:
+                    sp_parts.append(f"Key {float(s_shift):+.0f}st")
+                meta_items.append(" · ".join(sp_parts))
             if m.get("prosody_f0_corr") is not None:
                 meta_items.append(tr("diag.meta_f0corr", v=float(m["prosody_f0_corr"])))
             if m.get("emotion_label"):
@@ -1635,7 +1666,7 @@ class CompareTab(QWidget):
                 )
                 html_parts.append(f"<p><b>{tr('diag.diff_label')}</b> {diff_html}</p>")
 
-            anoms = detect_timeline_anomalies(r)
+            anoms = detect_timeline_anomalies(r, content_type=self.get_content_type())
             loc_diags = localize_diagnostics(r.diagnostics) if r.diagnostics else []
             if loc_diags:
                 d_li = "".join(f"<li style='color:#C5221F;'>{html_lib.escape(str(d))}</li>" for d in loc_diags)
@@ -1724,6 +1755,8 @@ class CompareTab(QWidget):
 
         if not getattr(self, "_eng_matrix_vertical", True):
             # Horizontal fallback table
+            if display_rows:
+                cols = [c for c in cols if any(r.engine_scores.get(c.key) is not None for r in display_rows)] or cols
             loc_cols = [tr_score_col(c.key, c.header, c.tooltip) for c in cols]
             self.tbl_eng.setColumnCount(1 + len(cols))
             self.tbl_eng.setHorizontalHeaderLabels([tr("cmp.eng_sample_col")] + [h for h, _ in loc_cols])

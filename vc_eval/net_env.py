@@ -115,9 +115,20 @@ def local_hf_offline_guard(enabled: bool = True) -> Iterator[None]:
                     else:
                         os.environ[k] = val
                 hf_consts = sys.modules.get("huggingface_hub.constants")
-                if hf_consts is not None and prev_hf_const is not None:
+                if hf_consts is not None and hasattr(hf_consts, "HF_HUB_OFFLINE"):
                     try:
-                        hf_consts.HF_HUB_OFFLINE = prev_hf_const
+                        prev_val = prev_env.get("HF_HUB_OFFLINE")
+                        if prev_hf_const is not None and prev_val is not None:
+                            hf_consts.HF_HUB_OFFLINE = prev_hf_const
+                        else:
+                            hf_consts.HF_HUB_OFFLINE = str(prev_val or "").strip().lower() in ("1", "true", "yes", "on")
+                    except Exception:
+                        pass
+                tf_hub = sys.modules.get("transformers.utils.hub")
+                if tf_hub is not None and hasattr(tf_hub, "_is_offline_mode"):
+                    try:
+                        prev_tf = prev_env.get("TRANSFORMERS_OFFLINE") or prev_env.get("HF_HUB_OFFLINE")
+                        tf_hub._is_offline_mode = str(prev_tf or "").strip().lower() in ("1", "true", "yes", "on")
                     except Exception:
                         pass
 
@@ -129,10 +140,11 @@ def configure_local_model_cache() -> Path:
     ms_dir = MODELS_CACHE_DIR / "modelscope"
     torch_dir = MODELS_CACHE_DIR / "torch"
     dns_dir = MODELS_CACHE_DIR / "dnsmos"
+    dns_pro_dir = MODELS_CACHE_DIR / "dnsmos_pro"
     nisqa_dir = MODELS_CACHE_DIR / "nisqa"
     singmos_dir = MODELS_CACHE_DIR / "singmos"
 
-    for d in (hf_hub, ms_dir, torch_dir, dns_dir, nisqa_dir, singmos_dir):
+    for d in (hf_hub, ms_dir, torch_dir, dns_dir, dns_pro_dir, nisqa_dir, singmos_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     os.environ["HF_HOME"] = str(hf_dir)
@@ -171,8 +183,11 @@ def get_nisqa_weight_path(filename: str = "nisqa.tar") -> Path:
     primary = MODELS_CACHE_DIR / "nisqa" / filename
     if primary.exists():
         return primary
-    legacy = ROOT_DIR / "vendor" / "NISQA" / "weights" / filename
-    return legacy if legacy.exists() else primary
+    if filename != "nisqa_tts.tar":
+        legacy = ROOT_DIR / "vendor" / "NISQA" / "weights" / filename
+        if legacy.exists():
+            return legacy
+    return primary
 
 
 def get_singmos_weight_path(filename: str = "singmos_pro.pth") -> Path:
@@ -513,10 +528,18 @@ def _dir_size_mb(path: Path | None) -> float:
     if path.is_file():
         return round(path.stat().st_size / (1024 * 1024), 1)
     total = 0
+    seen_real: set = set()
     for f in path.rglob("*"):
-        if f.is_file():
+        if f.is_file() and ".locks" not in f.parts:
             try:
-                total += f.stat().st_size
+                rp = f.resolve()
+            except OSError:
+                rp = f
+            if rp in seen_real:
+                continue
+            seen_real.add(rp)
+            try:
+                total += rp.stat().st_size
             except OSError:
                 pass
     return round(total / (1024 * 1024), 1)
@@ -561,13 +584,29 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
             if d is not None:
                 g1 = cs.get("glob", "*")
                 g2 = cs.get("alt_glob")
-                ready = any(d.rglob(g1)) or (bool(g2) and any(d.rglob(g2)))
+                has_main = any(f.is_file() and f.stat().st_size > 0 for f in d.rglob(g1)) or (
+                    bool(g2) and any(f.is_file() and f.stat().st_size > 0 for f in d.rglob(g2))
+                )
+                if has_main and spec.key == "utmos":
+                    sub_ok = True
+                    for sub_dir in ("models--facebook--wav2vec2-base", "models--timm--tf_efficientnetv2_s.in21k_ft_in1k"):
+                        sd = _find_first(hf_hub, sub_dir)
+                        if sd is None or not any(
+                            f.is_file() and f.stat().st_size > 0
+                            for f in sd.rglob("*")
+                            if f.suffix in (".safetensors", ".bin")
+                        ):
+                            sub_ok = False
+                            break
+                    ready = sub_ok
+                else:
+                    ready = has_main
         elif stype == "modelscope":
             fallback_path = ms_dir
             d = _find_first(ms_dir, cs.get("ms_glob", "")) if cs.get("ms_glob") else None
             target_path = d
             if d is not None:
-                ready = any(d.rglob(cs.get("glob", "*")))
+                ready = any(f.is_file() and f.stat().st_size > 0 for f in d.rglob(cs.get("glob", "*")))
         elif stype == "github_file":
             lk = cs.get("local_kind")
             if lk == "dnsmos":

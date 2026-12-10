@@ -91,19 +91,24 @@ def export_badcase_bundle(
     idx_seq = 0
     for r in vcs:
         anoms = list(detect_timeline_anomalies(r))
-        # Fallback to lowest UTMOS/clarity window if no formal threshold alert tripped
+        # Fallback to lowest UTMOSv2 / SingMOS / AASIST3 window if no formal threshold alert tripped
         if not anoms:
-            ut_tl = r.timelines.get("utmos") or []
-            if ut_tl:
-                worst = min(ut_tl, key=lambda x: x.get("score", 5.0))
-                anoms = [{
-                    "time_range": f"{worst['start']:.1f}s-{worst['end']:.1f}s",
-                    "start_sec": float(worst["start"]),
-                    "end_sec": float(worst["end"]),
-                    "type": "Lowest Window (UTMOSv2)",
-                    "value": round(float(worst.get("score", 0.0)), 3),
-                    "hint": "Worst segment of this clip by sliding-window naturalness",
-                }]
+            picked_fb = None
+            for fb_key, fb_type in (("utmos", "Lowest Window (UTMOSv2)"), ("singmos", "Lowest Window (SingMOS-Pro)"), ("aasist3", "Lowest Window (AASIST3)")):
+                tl_fb = r.timelines.get(fb_key) or []
+                if tl_fb:
+                    worst = min(tl_fb, key=lambda x: float(x.get("score", x.get("bonafide_prob", 5.0))))
+                    picked_fb = {
+                        "time_range": f"{float(worst['start']):.1f}s-{float(worst['end']):.1f}s",
+                        "start_sec": float(worst["start"]),
+                        "end_sec": float(worst["end"]),
+                        "type": fb_type,
+                        "value": round(float(worst.get("score", worst.get("bonafide_prob", 0.0))), 3),
+                        "hint": "Worst segment of this clip by sliding-window score",
+                    }
+                    break
+            if picked_fb is not None:
+                anoms = [picked_fb]
             else:
                 dur = float(r.dsp.get("duration_sec") or 2.0)
                 anoms = [{

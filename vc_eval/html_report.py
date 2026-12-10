@@ -133,13 +133,20 @@ def build_interactive_html_report(
     voip = str(cfg.get("runtime", {}).get("voip_profile", "none"))
     src_rows = [r for r in results if r.is_source]
     vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
+    ctype = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
     summary = generate_plain_summary(results, cfg)
-    cols = get_score_columns()
-    n_plugins = len(get_all_plugins())
+    all_plugins = get_all_plugins()
+    all_rows = src_rows + vc_ranked
+    cols = [c for c in get_score_columns() if any(r.engine_scores.get(c.key) is not None for r in all_rows)]
+    if not cols:
+        cols = get_score_columns()
+    active_keys = {c.key for c in cols}
+    n_active = len([p for p in all_plugins if any(c.key in active_keys for c in p.spec.score_columns)]) or len(all_plugins)
+    n_plugins = len(all_plugins)
 
-    t_title = f"Voice Eval Lab Battle Report ({n_plugins} Engines)"
+    t_title = f"Voice Eval Lab Battle Report ({n_active} Active / {n_plugins} Registered)"
     t_sub = (
-        f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} · Speech Lang: {lang_eval} · VoIP Link: {voip}"
+        f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} · Domain: {ctype} · Speech Lang: {lang_eval} · VoIP Link: {voip}"
         + (f" · Ref Text: {html_lib.escape(ref_text[:60])}" if ref_text else "")
     )
 
@@ -274,7 +281,7 @@ def build_interactive_html_report(
     if embed_audio:
         for idx, r in enumerate((src_rows[:1] + vc_ranked[:5])):
             uri = _encode_audio_data_uri(r.path, max_sec=max_embed_sec) if r.path else None
-            anoms = detect_timeline_anomalies(r)[:6]
+            anoms = detect_timeline_anomalies(r, content_type=ctype)[:6]
             aid = f"aud_{idx}"
             pills = "".join(
                 f"<button class='anom-btn' onclick=\"seekPlay('{aid}', {float(a.get('start_sec', 0.0)):.2f})\">"
@@ -365,7 +372,7 @@ def build_interactive_html_report(
     </div>
   </div>
   <div class="card">
-    <h2>{n_plugins}-Engine Normalized Heatmap (1.0 - 5.0)</h2>
+    <h2>{n_active}-Engine Normalized Heatmap (1.0 - 5.0)</h2>
     <table>
       <thead><tr><th>Sample</th>{eng_headers}</tr></thead>
       <tbody>{''.join(eng_rows_html)}</tbody>

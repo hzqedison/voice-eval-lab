@@ -53,24 +53,20 @@ class DNSMOSPlugin(BaseEnginePlugin):
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_dnsmos import DNSMOSMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         wp = str(get_dnsmos_weight_path())
         pm = get_precision_mode_from_ctx(ctx)
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             f"dnsmos|{wp}|{pm}",
             lambda: DNSMOSMetric(wp, precision_mode=pm),
             est_mb=60,
             on_gpu=False,
             mode=get_cache_mode_from_ctx(ctx),
-        )
-        try:
+        ) as m:
             for a, r in zip(ctx.audios, ctx.results):
                 ctx.check_cancel()
                 r.raw_metrics.update(m.evaluate(a.waveform_16k))
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

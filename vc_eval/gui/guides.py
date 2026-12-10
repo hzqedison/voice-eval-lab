@@ -48,7 +48,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
                 [
                     ("4 组加权比例", "固定 30% / 30% / 20% / 20%", "<b>实时更新</b>为拟合权重（单项限定 5%–55%）"),
                     ("综合总分与排名", "按通用默认比重汇总", "<b>瞬间无重跑重算</b>总分、S/A/B/C 与排名"),
-                    ("15 引擎 / 4 维度单科分", "客观测量值", "<span style='color:#137333;'><b>完全不变</b></span>，绝不篡改客观测量分"),
+                    ("21 引擎（11 核心精锐）单科分", "客观测量值", "<span style='color:#137333;'><b>完全不变</b></span>，绝不篡改客观测量分"),
                     ("默认 config.yaml", "基准默认值", "<span style='color:#137333;'><b>不覆盖</b></span>，仅存 config_calibrated.yaml；权重调优页可一键恢复"),
                 ],
             )
@@ -96,7 +96,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
                     ("点【保存为默认权重】", "持久化到 config.yaml，下次启动沿用", "<b>是</b>"),
                 ],
             )
-            + f"<div style='{_TIP_STYLE}'><b>提示：</b>切换底部播放设备下拉框可随时切换耳机/音响；所有权重变化都<b>不会修改</b> 13 个引擎单科测量分。</div>"
+            + f"<div style='{_TIP_STYLE}'><b>提示：</b>切换底部播放设备下拉框可随时切换耳机/音响；所有权重变化都<b>不会修改</b>各引擎单科测量分。</div>"
         ),
     },
     "batch": {
@@ -141,7 +141,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
     },
     "models": {
         "title": "模型缓存 & 离线迁移 · 使用说明与效果对照",
-        "subtitle": "查看 15 个引擎本地缓存、切换国内镜像加速与团队一键打包分发",
+        "subtitle": "查看 21 个引擎（11 核心精锐 + 3 专项 + 7 归档）本地缓存、切换国内镜像加速与团队一键打包分发",
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>集中管理本机所有开源模型权重，默认锁版本保证 <code>0.0000</code> 确定性复现与断网本地秒跑。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 常用操作：</b></p>"
@@ -179,7 +179,7 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
                 [
                     ("4-Group Weight Mix", "Fixed 30% / 30% / 20% / 20%", "<b>Live-updated</b> fitted percentages (5%–55% bounds)"),
                     ("Composite Score & Rank", "Scored with default weights", "<b>Instant zero-rerun recompute</b> of totals & S/A/B/C ranks"),
-                    ("15 Engines & 4 Group Scores", "Raw model measurements", "<span style='color:#137333;'><b>Unchanged</b></span> — objective sub-scores stay untouched"),
+                    ("21 Engines (11 Core Elite) & 4 Groups", "Raw model measurements", "<span style='color:#137333;'><b>Unchanged</b></span> — objective sub-scores stay untouched"),
                     ("Default config.yaml", "Factory baseline", "<span style='color:#137333;'><b>Not overwritten</b></span> (saved to config_calibrated.yaml; 1-click Reset)"),
                 ],
             )
@@ -259,7 +259,7 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
         "title": "Model Cache & Offline Pack · Quick Guide",
         "subtitle": "Manage local model weights, mirror speed selection & zero-download team sync",
         "html": (
-            "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Keep all 15 models locally cached & version-pinned for offline zero-drift reproducibility.</p>"
+            "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Keep all 21 registered models (11 Core Elite + 3 Specialty + 7 Archived) locally cached & version-pinned for offline zero-drift reproducibility.</p>"
             + _table(
                 ("State", "Startup & Eval Behavior", "Network Needed"),
                 [
@@ -283,7 +283,7 @@ _JA_GUIDES: Dict[str, Dict[str, str]] = {
                 [
                     ("4 軸の重み比率", "固定 30% / 30% / 20% / 20%", "聴感にフィットした比率（5%–55%）へ更新"),
                     ("総合点・順位", "既定比率で集計", "<b>再推論なし</b>で即座にスコア・順位を再計算"),
-                    ("15 エンジン素点・config.yaml", "測定値 / 基準値", "<span style='color:#137333;'><b>変更なし</b></span>（config_calibrated.yaml へ別保存）"),
+                    ("21 エンジン素点・config.yaml", "測定値 / 基準値", "<span style='color:#137333;'><b>変更なし</b></span>（config_calibrated.yaml へ別保存）"),
                 ],
             )
         ),
@@ -340,7 +340,7 @@ _JA_GUIDES: Dict[str, Dict[str, str]] = {
     },
     "models": {
         "title": "モデルキャッシュ & オフライン配布 · 使い方",
-        "subtitle": "15 エンジンのローカルキャッシュ・国内ミラー切替・オフライン配布パック",
+        "subtitle": "21 エンジンのローカルキャッシュ・国内ミラー切替・オフライン配布パック",
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 目的：</b>モデル重みをバージョン固定でローカル管理し、オフラインでも 0.0000 決定論的再現を保証します。<b>エクスポート</b>した zip を他 PC で<b>インポート</b>すれば即座に全モデル準備完了になります。</p>"
         ),
@@ -358,7 +358,7 @@ _KO_GUIDES: Dict[str, Dict[str, str]] = {
                 [
                     ("4축 가중치 비율", "고정 30% / 30% / 20% / 20%", "피팅된 비율(5%–55%)로 즉시 업데이트"),
                     ("종합 점수 및 순위", "기본 가중치 합산", "<b>재실행 없이 0초</b>로 총점·순위 재계산"),
-                    ("15개 엔진 원점수·config.yaml", "객관 측정값 / 기본 설정", "<span style='color:#137333;'><b>변경 없음</b></span> (config_calibrated.yaml 에 별도 저장)"),
+                    ("21개 엔진 원점수·config.yaml", "객관 측정값 / 기본 설정", "<span style='color:#137333;'><b>변경 없음</b></span> (config_calibrated.yaml 에 별도 저장)"),
                 ],
             )
         ),
@@ -408,7 +408,7 @@ _KO_GUIDES: Dict[str, Dict[str, str]] = {
     },
     "models": {
         "title": "모델 캐시 & 오프라인 팩 · 사용법",
-        "subtitle": "15개 엔진 로컬 캐시 관리 · 미러 전환 · 팀 오프라인 배포",
+        "subtitle": "21개 엔진 로컬 캐시 관리 · 미러 전환 · 팀 오프라인 배포",
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 목적:</b> 모든 모델 가중치를 버전 고정으로 관리해 오프라인에서도 0.0000 결정론적 재현성을 유지합니다.</p>"
         ),

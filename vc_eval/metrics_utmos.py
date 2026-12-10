@@ -25,27 +25,9 @@ import numpy as np
 import soundfile as sf
 import torch
 
-from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
+from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device, unsafe_torch_load_guard
 from .audio_io import chunk_active_ratio
 from .net_env import get_optimal_inference_profile
-
-_TORCH_LOAD_PATCH_LOCK = threading.RLock()
-
-
-@contextlib.contextmanager
-def _torch_load_compat():
-    with _TORCH_LOAD_PATCH_LOCK:
-        orig_load = torch.load
-
-        def _patched_load(*p_args, **p_kwargs):
-            p_kwargs.setdefault("weights_only", False)
-            return orig_load(*p_args, **p_kwargs)
-
-        torch.load = _patched_load
-        try:
-            yield
-        finally:
-            torch.load = orig_load
 
 
 @contextlib.contextmanager
@@ -170,7 +152,7 @@ class UTMOSv2Metric:
                 repo_id="sarulab-speech/UTMOSv2",
                 filename="fold0_s42_best_model.pth",
             )
-        with _torch_load_compat():
+        with unsafe_torch_load_guard():
             self.model = utmosv2.create_model(
                 pretrained=True,
                 checkpoint_path=ckpt_path,

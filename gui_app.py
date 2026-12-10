@@ -136,7 +136,7 @@ from vc_eval.i18n import (  # noqa: E402
     resolve_ui_language,
     set_ui_language,
     tr,
-    tr_metric_guide_items,
+    tr_metric_guide_entries,
     tr_score_col,
 )
 
@@ -347,6 +347,8 @@ class ScoringRulesAndWeightsDialog(QDialog):
         lbl_dgm = QLabel(tr("guide.deid_mode_lbl"))
         lbl_dgm.setStyleSheet("font-weight:600; color:#3C4043;")
         self.cmb_deid_mode = QComboBox()
+        self.cmb_deid_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_deid_mode.setMinimumContentsLength(12)
         self.cmb_deid_mode.addItem(tr("guide.deid_mode_std"), "standard")
         self.cmb_deid_mode.addItem(tr("guide.deid_mode_mild"), "mild_beautify")
         cur_dgm = str(dg_cfg.get("mode", "standard") or "standard").strip().lower()
@@ -484,7 +486,16 @@ class ScoringRulesAndWeightsDialog(QDialog):
                     it.setFont(f)
                 self.tbl_eff.setItem(i, c_i, it)
 
-        self.lbl_eff_note.setText(tr("guide.eff_note", g3_dsp=bd["g3_acoustic_clarity_total_pct"]))
+        g3_asr_pct = 0 if not bd.get("g3_has_asr") else (35 if bd.get("content_type") == "singing" else 60)
+        g3_dsp_pct = 100 - g3_asr_pct
+        self.lbl_eff_note.setText(
+            tr(
+                "guide.eff_note",
+                g3_asr=g3_asr_pct,
+                g3_dsp_pct=g3_dsp_pct,
+                g3_dsp=bd["g3_acoustic_clarity_total_pct"],
+            )
+        )
 
         # Tab 2 HTML: Grades + Exact Perceptual Veto Rules
         grade_rows = "".join(
@@ -538,10 +549,10 @@ class ScoringRulesAndWeightsDialog(QDialog):
         else:
             evo_html = tr("guide.evo_empty")
 
-        en_map = {r["header"]: r["enabled"] for r in rows}
+        en_map = {r["col_key"]: r["enabled"] for r in rows}
         tip_rows = []
-        for k, v in tr_metric_guide_items():
-            is_on = en_map.get(k)
+        for ck, k, v in tr_metric_guide_entries():
+            is_on = en_map.get(ck) if ck else None
             if is_on is True:
                 b = f"<span style='background:#E6F4EA;color:#137333;padding:1px 6px;border-radius:8px;font-size:11px;font-weight:600;'>{tr('guide.status_on')}</span> "
             elif is_on is False:
@@ -871,6 +882,17 @@ class AppUpdateDialog(QDialog):
                 root_dir=ROOT_DIR,
                 swap_script=res.get("swap_script") or None,
             )
+            mw = self.parent()
+            if mw is not None:
+                try:
+                    if hasattr(mw, "_stop_all_background_activity"):
+                        mw._stop_all_background_activity()
+                    srv = getattr(mw, "_single_instance_server", None)
+                    if srv is not None:
+                        srv.close()
+                        mw._single_instance_server = None
+                except Exception:
+                    pass
             self.accept()
             app = QApplication.instance()
             if app is not None and self.restarted:
@@ -937,12 +959,21 @@ class VCEvalMainWindow(QMainWindow):
                 except Exception:
                     pass
 
+        blind_tab = loaded.get(2)
+        if blind_tab is not None and hasattr(blind_tab, "cleanup"):
+            try:
+                blind_tab.cleanup()
+            except Exception:
+                pass
+
         for idx_tab, worker_attr, cancel_method in (
             (0, "worker", "request_cancel"),
             (1, "worker", "request_cancel"),
             (2, "worker", "request_cancel"),
             (4, "sync_worker", None),
             (4, "check_worker", None),
+            (4, "pack_worker", None),
+            (4, "turbo_worker", None),
             (5, "_cap_worker", "request_cancel"),
             (5, "_fetch_worker", None),
             (5, "_build_worker", None),
@@ -961,6 +992,32 @@ class VCEvalMainWindow(QMainWindow):
         upd_w = getattr(self, "_update_check_worker", None)
         if upd_w is not None and upd_w.isRunning():
             upd_w.wait(350)
+
+    def _has_active_background_workers(self) -> bool:
+        loaded = getattr(self, "_loaded_tabs", {})
+        wiz = loaded.get(5)
+        if wiz is not None:
+            if getattr(wiz, "_rec_stream", None) is not None or bool(getattr(wiz, "_live_running", False)):
+                return True
+        for idx_tab, worker_attr in (
+            (0, "worker"),
+            (1, "worker"),
+            (2, "worker"),
+            (4, "sync_worker"),
+            (4, "check_worker"),
+            (4, "pack_worker"),
+            (4, "turbo_worker"),
+            (5, "_cap_worker"),
+            (5, "_fetch_worker"),
+            (5, "_build_worker"),
+            (5, "_probe_worker"),
+            (5, "_blind_worker"),
+        ):
+            tab = loaded.get(idx_tab)
+            w = getattr(tab, worker_attr, None) if tab is not None else None
+            if w is not None and w.isRunning():
+                return True
+        return False
 
     def closeEvent(self, event) -> None:
         self._closing = True
@@ -1027,12 +1084,17 @@ class VCEvalMainWindow(QMainWindow):
                         if k == Qt.Key_Space:
                             self.player_bar.toggle_play()
                             return True
-                        if k in (Qt.Key_A, Qt.Key_1):
-                            self.tab_blind.play_or_toggle_side("left")
-                            return True
-                        if k in (Qt.Key_B, Qt.Key_2):
-                            self.tab_blind.play_or_toggle_side("right")
-                            return True
+                        if getattr(self.tab_blind, "eval_mode", "ab") == "mushra":
+                            if Qt.Key_1 <= k <= Qt.Key_9:
+                                self.tab_blind.play_mushra_index(k - Qt.Key_0)
+                                return True
+                        else:
+                            if k in (Qt.Key_A, Qt.Key_1):
+                                self.tab_blind.play_or_toggle_side("left")
+                                return True
+                            if k in (Qt.Key_B, Qt.Key_2):
+                                self.tab_blind.play_or_toggle_side("right")
+                                return True
                         if k == Qt.Key_Left and self.tab_blind.btn_prev.isEnabled():
                             self.tab_blind._goto(self.tab_blind.cur_idx - 1)
                             return True
@@ -1112,6 +1174,8 @@ class VCEvalMainWindow(QMainWindow):
 
         self.cmb_ui_lang = QComboBox()
         self.cmb_ui_lang.setObjectName("TopLangCombo")
+        self.cmb_ui_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_ui_lang.setMinimumContentsLength(6)
         self.cmb_ui_lang.setFixedHeight(28)
         self.cmb_ui_lang.setFixedWidth(104)
         self.cmb_ui_lang.addItem(tr("top.lang_auto"), "auto")
@@ -1210,6 +1274,8 @@ class VCEvalMainWindow(QMainWindow):
                 get_engines_fn=self.tab_compare.get_selected_engines,
                 get_language_fn=self.tab_compare.get_language,
                 get_content_type_fn=self.tab_compare.get_content_type,
+                get_voip_profile_fn=self.tab_compare.get_voip_profile,
+                get_whisper_model_fn=self.tab_compare.get_whisper_model,
             )
             w.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
             w.toggle_play_requested.connect(self.player_bar.toggle_play)
@@ -1396,6 +1462,10 @@ class VCEvalMainWindow(QMainWindow):
         new_pref = str(self.cmb_ui_lang.currentData() or "auto").strip().lower()
         if new_pref == self._ui_lang_pref:
             return
+        if self._has_active_background_workers():
+            self._sync_ui_lang_combo()
+            QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("top.lang_switch_busy"))
+            return
         self._ui_lang_pref = new_pref
         self.cfg.setdefault("runtime", {})["ui_language"] = new_pref
         try:
@@ -1411,6 +1481,12 @@ class VCEvalMainWindow(QMainWindow):
         cur_page = self.stack.currentIndex()
         prev_results = list(self.tab_compare.results)
         prev_src = self.tab_compare.source_card.file_path
+        prev_target = self.tab_compare.target_card.file_path
+        prev_ref_txt = self.tab_compare.txt_ref.toPlainText()
+        prev_hotwords = self.tab_compare.inp_hotwords.text()
+        prev_engines = self.tab_compare.get_selected_engines()
+        prev_voip = self.tab_compare.get_voip_profile()
+        prev_whisper = self.tab_compare.get_whisper_model()
         prev_items = [p for p, _ in self.tab_compare.vc_list.get_items()]
         prev_sub = self.tab_compare.res_tabs.currentIndex()
         prev_weights = self.tab_compare.get_current_weights()
@@ -1420,12 +1496,16 @@ class VCEvalMainWindow(QMainWindow):
         prev_dev_id = self.player_bar.get_output_device_id()
         prev_blind_loaded = 2 in getattr(self, "_loaded_tabs", {})
         if prev_blind_loaded:
+            prev_blind_mode = self.tab_blind.eval_mode
             prev_blind_trials = list(self.tab_blind.trials)
+            prev_mushra_trials = list(self.tab_blind.mushra_trials)
             prev_blind_idx = self.tab_blind.cur_idx
             prev_blind_cache = dict(self.tab_blind.eval_cache)
             prev_blind_fit = self.tab_blind.last_fit
         else:
+            prev_blind_mode = "ab"
             prev_blind_trials = []
+            prev_mushra_trials = []
             prev_blind_idx = 0
             prev_blind_cache = {}
             prev_blind_fit = None
@@ -1448,23 +1528,49 @@ class VCEvalMainWindow(QMainWindow):
             self.tab_compare.cmb_content_type.blockSignals(True)
             self.tab_compare.cmb_content_type.setCurrentIndex(c_idx)
             self.tab_compare.cmb_content_type.blockSignals(False)
-            self.tab_compare._select_preset("singing" if prev_ctype == "singing" else "all")
+        for ek, cb in self.tab_compare.engine_checks.items():
+            if ek in prev_engines:
+                cb.blockSignals(True)
+                cb.setChecked(bool(prev_engines[ek]) and cb.isEnabled())
+                cb.blockSignals(False)
+        if hasattr(self.tab_compare, "cmb_voip_profile"):
+            vi = self.tab_compare.cmb_voip_profile.findData(prev_voip)
+            if vi >= 0:
+                self.tab_compare.cmb_voip_profile.setCurrentIndex(vi)
+        if hasattr(self.tab_compare, "cmb_whisper_tier"):
+            wi = self.tab_compare.cmb_whisper_tier.findData(prev_whisper)
+            if wi >= 0:
+                self.tab_compare.cmb_whisper_tier.setCurrentIndex(wi)
+        if prev_ref_txt:
+            self.tab_compare.txt_ref.setPlainText(prev_ref_txt)
+        if prev_hotwords:
+            self.tab_compare.inp_hotwords.setText(prev_hotwords)
         self.tab_compare._sync_asr_routing_ui()
+        self.tab_compare._sync_engine_count_label()
         self.tab_compare.apply_external_weights(prev_weights, source=prev_w_src)
         if prev_dev_id:
             self.player_bar.set_output_device(prev_dev_id)
         if prev_blind_cache:
             self.tab_blind.eval_cache.update(prev_blind_cache)
-        if prev_blind_trials:
+        if prev_blind_mode == "mushra" and prev_mushra_trials:
+            self.tab_blind.mushra_trials = prev_mushra_trials
+            self.tab_blind.set_eval_mode("mushra")
+            self.tab_blind._refresh_mushra_table(revealed=bool(prev_blind_fit))
+            self.tab_blind._goto(prev_blind_idx)
+        elif prev_blind_trials:
             self.tab_blind.trials = prev_blind_trials
             self.tab_blind.cur_idx = prev_blind_idx
             self.tab_blind._refresh_trials_table(revealed=bool(prev_blind_fit))
             self.tab_blind._goto(prev_blind_idx)
+        elif prev_blind_mode == "mushra":
+            self.tab_blind.set_eval_mode("mushra")
         if prev_blind_fit:
             self.tab_blind.last_fit = prev_blind_fit
             self.tab_blind._finish_calibration()
         if prev_src:
             self.tab_compare.source_card.set_file(prev_src)
+        if prev_target:
+            self.tab_compare.target_card.set_file(prev_target)
         if prev_items:
             self.tab_compare.vc_list.add_paths(prev_items)
         if prev_results:
@@ -1534,7 +1640,9 @@ class VCEvalMainWindow(QMainWindow):
                 )
             )
             self.lbl_model_pill.setObjectName("StatusPillReady" if ready == total else "StatusPillWarn")
+            self.lbl_model_pill.style().unpolish(self.lbl_model_pill)
             self.lbl_model_pill.style().polish(self.lbl_model_pill)
+            self.lbl_model_pill.update()
         except Exception:
             pass
 

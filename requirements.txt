@@ -22,10 +22,10 @@ jiwer
 requests
 Pillow
 huggingface_hub
-transformers
+transformers>=5.27.0
 funasr
 modelscope
 PySide6
-audiobox_aesthetics
+# Optional (archived legacy): audiobox_aesthetics
 distillmos
-git+https://github.com/sarulab-speech/UTMOSv2.git
+utmosv2 @ https://github.com/sarulab-speech/UTMOSv2/archive/refs/heads/main.zip

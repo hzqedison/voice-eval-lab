@@ -261,19 +261,20 @@ def check_repo_update(timeout: int = 8) -> Dict[str, Any]:
     return res
 
 
-def pull_repo_update() -> Dict[str, Any]:
+def pull_repo_update(root_dir: Path = ROOT_DIR) -> Dict[str, Any]:
+    root = Path(root_dir).resolve()
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    st = subprocess.run(["git", "status", "--porcelain"], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=8, creationflags=flags)
+    st = subprocess.run(["git", "status", "--porcelain"], cwd=str(root), capture_output=True, text=True, timeout=8, creationflags=flags)
     if st.stdout.strip():
         return {"ok": False, "message": "检测到本地有未提交的代码改动，为防覆盖已取消自动拉取；请先提交或暂存后再更新。"}
-    pull = subprocess.run(["git", "pull", "--ff-only", "origin", "main"], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=30, creationflags=flags)
+    pull = subprocess.run(["git", "pull", "--ff-only", "origin", "main"], cwd=str(root), capture_output=True, text=True, timeout=30, creationflags=flags)
     if pull.returncode != 0:
         return {"ok": False, "message": f"拉取失败：\n{(pull.stderr or pull.stdout).strip()}"}
 
     if sys.platform == "win32":
-        for cand in (ROOT_DIR / "scripts" / "launcher" / "build_exe.ps1", ROOT_DIR / "launcher" / "build_exe.ps1"):
+        for cand in (root / "scripts" / "launcher" / "build_exe.ps1", root / "launcher" / "build_exe.ps1"):
             if cand.exists():
-                subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(cand)], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=20, creationflags=flags)
+                subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(cand)], cwd=str(root), capture_output=True, text=True, timeout=20, creationflags=flags)
                 break
     return {"ok": True, "message": f"仓库已同步至最新！如新增了引擎依赖，请运行 setup 脚本刷新环境。\n\n{pull.stdout.strip()}"}
 
@@ -464,6 +465,17 @@ def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Option
             cache_dir=hf_cache,
             endpoint=endpoint,
         )
+        if key == "utmos":
+            # Pre-fetch hidden UTMOSv2 backbone sub-repos so first offline evaluation never fails
+            for sub_repo in ("facebook/wav2vec2-base", "timm/tf_efficientnetv2_s.in21k_ft_in1k"):
+                snapshot_download(
+                    repo_id=sub_repo,
+                    cache_dir=hf_cache,
+                    local_files_only=False,
+                    ignore_patterns=["*.h5", "*.msgpack", "*.ot", "flax_model*", "tf_model*"],
+                    max_workers=4,
+                    endpoint=endpoint,
+                )
     elif key in {"whisper", "qwen3_asr"}:
         snapshot_download(
             repo_id=spec["repo_id"],
@@ -597,7 +609,16 @@ def sync_engine_update(key: str, allow_mirror_fallback: bool = True) -> str:
         return f"{spec['name']} 已同步至 {latest_tag}"
 
     if stype == "github_file":
-        dst = _resolve_github_weight_path(spec)
+        lk = str(spec.get("local_kind") or "")
+        if lk == "dnsmos":
+            dst = MODELS_CACHE_DIR / "dnsmos" / "sig_bak_ovr.onnx"
+        elif lk == "dnsmos_pro":
+            dst = MODELS_CACHE_DIR / "dnsmos_pro" / (spec.get("filename") or "model_best.pt")
+        elif lk == "singmos":
+            dst = MODELS_CACHE_DIR / "singmos" / (spec.get("filename") or "singmos_pro.pth")
+        else:
+            fn = str(spec.get("filename") or Path(str(spec.get("gh_path") or "nisqa.tar")).name)
+            dst = MODELS_CACHE_DIR / "nisqa" / fn
         dst.parent.mkdir(parents=True, exist_ok=True)
         urls = list(spec["download_urls"])
         if (os.environ.get("HF_ENDPOINT") or "").rstrip("/") == HF_MIRROR_ENDPOINT:
@@ -684,8 +705,71 @@ def _dir_or_file_bytes(path: Path) -> int:
     if path.is_file():
         return int(path.stat().st_size)
     if path.is_dir():
-        return sum(int(f.stat().st_size) for f in path.rglob("*") if f.is_file())
+        total = 0
+        seen: Set[Path] = set()
+        for f in path.rglob("*"):
+            if f.is_file() and ".locks" not in f.parts:
+                try:
+                    rp = f.resolve()
+                except OSError:
+                    rp = f
+                if rp in seen:
+                    continue
+                seen.add(rp)
+                try:
+                    total += int(rp.stat().st_size)
+                except OSError:
+                    pass
+        return total
     return 0
+
+
+def _collect_referenced_hf_blobs(cache_root: Path, exclude_dirs: Optional[Set[Path]] = None) -> Set[Path]:
+    """Return resolved target Paths of every blob file referenced by kept `huggingface/hub/models--*` repos."""
+    hub_dir = cache_root / "huggingface" / "hub"
+    refs: Set[Path] = set()
+    if not hub_dir.is_dir():
+        return refs
+    excl = {p.resolve() for p in (exclude_dirs or set())}
+    for mdir in hub_dir.iterdir():
+        if not mdir.is_dir() or not mdir.name.startswith("models--"):
+            continue
+        if _is_same_or_nested(mdir.resolve(), excl):
+            continue
+        for f in mdir.rglob("*"):
+            if (f.is_file() or f.is_symlink()) and ".locks" not in f.parts:
+                try:
+                    refs.add(f.resolve())
+                except OSError:
+                    pass
+    return refs
+
+
+def _find_orphan_hf_blobs(cache_root: Path, exclude_dirs: Optional[Set[Path]] = None) -> List[Path]:
+    """Locate unreferenced real files in `huggingface/hub/blobs` left behind by older legacy cleanups."""
+    blobs_dir = cache_root / "huggingface" / "hub" / "blobs"
+    if not blobs_dir.is_dir():
+        return []
+    refs = _collect_referenced_hf_blobs(cache_root, exclude_dirs=exclude_dirs)
+    orphans: List[Path] = []
+    for f in sorted(blobs_dir.rglob("*")):
+        if not f.is_file() or f.name.startswith("."):
+            continue
+        if f.suffix == ".refs":
+            target_blob = f.with_suffix("")
+            try:
+                if target_blob.resolve() in refs or target_blob in refs:
+                    continue
+            except OSError:
+                pass
+        try:
+            rp = f.resolve()
+            rp.relative_to(cache_root)
+        except (ValueError, OSError):
+            continue
+        if rp not in refs and rp.stat().st_size > 0:
+            orphans.append(f)
+    return orphans
 
 
 def _collect_engine_cache_paths(key: str, spec: Dict[str, Any], cache_root: Path) -> List[Path]:
@@ -787,6 +871,21 @@ def inspect_legacy_cache_reclaimable(cache_root: Optional[Path] = None) -> Dict[
                 "paths": [str(x) for x in own_paths],
             })
 
+    legacy_dirs: Set[Path] = set()
+    for ent in entries:
+        for xp in ent.get("paths") or []:
+            legacy_dirs.add(Path(xp))
+    orphans = _find_orphan_hf_blobs(root, exclude_dirs=legacy_dirs)
+    orphan_bytes = sum(int(o.stat().st_size) for o in orphans if o.exists())
+    if orphan_bytes > 0 and orphans:
+        total_bytes += orphan_bytes
+        entries.append({
+            "key": "hf_orphan_blobs",
+            "name": "HF 孤儿缓存块（已删旧模型残留）",
+            "size_mb": round(orphan_bytes / (1024 * 1024), 1),
+            "paths": [str(o) for o in orphans],
+        })
+
     return {
         "total_mb": round(total_bytes / (1024 * 1024), 1),
         "entries": entries,
@@ -797,9 +896,13 @@ def purge_legacy_model_caches(
     keys: Optional[Sequence[str]] = None,
     cache_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Safely delete cached weights for archived legacy engines inside `models_cache/` only."""
+    """Safely delete cached weights for archived legacy engines + orphan HF blobs inside `models_cache/` only."""
     root = Path(cache_root or MODELS_CACHE_DIR).resolve()
-    allow_keys = set(LEGACY_ENGINE_KEYS) if keys is None else (set(keys) & set(LEGACY_ENGINE_KEYS))
+    allow_keys = (
+        (set(LEGACY_ENGINE_KEYS) | {"hf_orphan_blobs"})
+        if keys is None
+        else ((set(keys) & set(LEGACY_ENGINE_KEYS)) | {"hf_orphan_blobs"})
+    )
     scan = inspect_legacy_cache_reclaimable(cache_root=root)
 
     freed_bytes = 0
@@ -869,11 +972,34 @@ def export_models_cache_pack(
     dst.parent.mkdir(parents=True, exist_ok=True)
     skip_suffixes = (".tmp", ".incomplete", ".lock")
 
-    files = [
-        f
-        for f in sorted(cache_root.rglob("*"))
-        if f.is_file() and f.name != ".write_probe" and not f.name.endswith(skip_suffixes)
-    ]
+    hub_dir = (cache_root / "huggingface" / "hub").resolve()
+    hub_blobs_dir = (hub_dir / "blobs").resolve()
+    snapshot_targets: Set[Path] = set()
+    if hub_dir.is_dir():
+        for sf_p in hub_dir.glob("models--*/snapshots/**/*"):
+            if sf_p.is_file() or sf_p.is_symlink():
+                try:
+                    snapshot_targets.add(sf_p.resolve())
+                except OSError:
+                    pass
+    files: List[Path] = []
+    seen_export: Set[Path] = set()
+    for f in sorted(cache_root.rglob("*")):
+        if not f.is_file() or f.name == ".write_probe" or f.name.endswith(skip_suffixes) or ".locks" in f.parts:
+            continue
+        abs_f = Path(os.path.abspath(str(f)))
+        if _is_same_or_nested(abs_f, {hub_blobs_dir}):
+            continue
+        try:
+            rp = f.resolve()
+        except OSError:
+            rp = f
+        if hub_dir.is_dir() and "blobs" in abs_f.parts and _is_same_or_nested(abs_f, {hub_dir}) and rp in snapshot_targets:
+            continue
+        if rp in seen_export:
+            continue
+        seen_export.add(rp)
+        files.append(f)
     total_bytes = sum(f.stat().st_size for f in files)
     written_bytes = 0
 
@@ -946,15 +1072,24 @@ def import_models_cache_pack(
 
     invalidate_models_status_cache()
     statuses = inspect_models_status()
+    core_ok = sum(1 for s in statuses if s.get("ready") and s["key"] in CORE_ENGINE_KEYS)
+    spec_ok = sum(1 for s in statuses if s.get("ready") and s["key"] in SPECIALTY_ENGINE_KEYS)
     ready_cnt = sum(1 for s in statuses if s.get("ready"))
     elapsed = round(time.perf_counter() - t0, 2)
     if progress_cb:
-        progress_cb(100, f"离线模型包导入完成：{ready_cnt}/{len(statuses)} 个引擎已就绪")
+        progress_cb(
+            100,
+            f"离线模型包导入完成：核心 {core_ok}/{len(CORE_ENGINE_KEYS)} · 专项 {spec_ok}/{len(SPECIALTY_ENGINE_KEYS)}",
+        )
     return {
         "file_count": extracted_files,
         "total_mb": round(extracted_bytes / (1024 * 1024), 1),
         "elapsed_sec": elapsed,
         "ready_count": ready_cnt,
+        "core_ready": core_ok,
+        "core_total": len(CORE_ENGINE_KEYS),
+        "specialty_ready": spec_ok,
+        "specialty_total": len(SPECIALTY_ENGINE_KEYS),
         "total_engines": len(statuses),
     }
 

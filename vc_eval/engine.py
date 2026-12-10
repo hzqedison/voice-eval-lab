@@ -309,9 +309,12 @@ class SerialMultiEngineEvaluator:
 
             audios: List[AudioData] = [pair[0] for pair in prepped]
             results: List[SampleEvalResult] = [pair[1] for pair in prepped]
-            audio_by_resolved: Dict[str, AudioData] = {
-                str(Path(str(it["path"])).resolve()): a for it, a in zip(eval_items, audios)
-            }
+            audio_by_resolved: Dict[str, AudioData] = {}
+            for it, a in zip(eval_items, audios):
+                res_p = str(Path(str(it["path"])).resolve())
+                if self.voip_profile == "none" or bool(it.get("is_source", False)):
+                    if res_p not in audio_by_resolved or bool(it.get("is_source", False)):
+                        audio_by_resolved[res_p] = a
 
             extra_refs: List[str] = []
             for it in eval_items:
@@ -336,6 +339,14 @@ class SerialMultiEngineEvaluator:
             ]
             eval_cache = get_eval_cache() if self.enable_eval_cache else None
             ui_lang = str(get_ui_language() or "en")
+            manifest_map: Dict[str, Dict[str, object]] = {}
+            try:
+                from .model_updater import get_local_model_manifest
+
+                manifest_map = get_local_model_manifest()
+            except Exception:
+                manifest_map = {}
+            sing_align_mode = str((self.cfg.get("singing") or {}).get("pitch_align_mode", "auto") or "auto").strip().lower()
             any_uncached = any(
                 self.engines.get(p.spec.key, False) and not self._status_map.get(p.spec.key, False)
                 for p in active_plugins
@@ -347,6 +358,7 @@ class SerialMultiEngineEvaluator:
                 sp = str(Path(str(it["source_path"])).resolve()) if it.get("source_path") else None
                 tp = str(Path(str(it["target_path"])).resolve()) if it.get("target_path") else None
                 eff_ref_txt = it.get("ref_text") or auto_ref_override
+                mf_ver = str((manifest_map.get(plugin_key) or {}).get("local_version") or "")
                 return build_eval_cache_key(
                     plugin_key=plugin_key,
                     audio_digest=item_digests[idx_item],
@@ -362,6 +374,8 @@ class SerialMultiEngineEvaluator:
                     device=str(self.device),
                     audio48k_digest=item_digests_48k[idx_item] if plugin_key in {"nisqa", "nisqa_tts"} else None,
                     ui_language=ui_lang if plugin_key in {"asr", "whisper", "qwen3_asr"} else None,
+                    model_fingerprint=mf_ver or None,
+                    extra_tag=f"pam={sing_align_mode}" if plugin_key == "sing_pitch" else None,
                 )
 
             results_lock = threading.Lock()
@@ -389,14 +403,15 @@ class SerialMultiEngineEvaluator:
                         }
                     )
 
-                cached_src_txt = ""
-                if pkey in {"asr", "whisper", "qwen3_asr"}:
+                is_asr_stage = pkey in {"asr", "whisper", "qwen3_asr"}
+                stage_src_txt = ""
+                if is_asr_stage:
                     with results_lock:
-                        cached_src_txt = next(
+                        stage_src_txt = next(
                             (
-                                str(rs.asr_text).strip()
+                                str(rs.raw_metrics.get(f"{pkey}_text") or rs.asr_text or "").strip()
                                 for rs in results
-                                if rs.is_source and str(rs.asr_text or "").strip()
+                                if rs.is_source and str(rs.raw_metrics.get(f"{pkey}_text") or rs.asr_text or "").strip()
                             ),
                             "",
                         )
@@ -404,11 +419,15 @@ class SerialMultiEngineEvaluator:
                 miss_indices: List[int] = []
                 hits = 0
                 cache_keys: Dict[int, str] = {}
-                for i_item in range(len(eval_items)):
+                src_first_order = (
+                    [i for i in range(len(eval_items)) if results[i].is_source]
+                    + [i for i in range(len(eval_items)) if not results[i].is_source]
+                )
+                for i_item in src_first_order:
                     if eval_cache is not None:
                         auto_ref_here = (
-                            cached_src_txt
-                            if (pkey in {"asr", "whisper", "qwen3_asr"} and not results[i_item].is_source and not eval_items[i_item].get("ref_text"))
+                            stage_src_txt
+                            if (is_asr_stage and not results[i_item].is_source and not eval_items[i_item].get("ref_text"))
                             else None
                         )
                         ck = _item_cache_key(pkey, i_item, auto_ref_override=auto_ref_here)
@@ -424,6 +443,10 @@ class SerialMultiEngineEvaluator:
                                     target_r.asr_text = str(cached_payload["asr_text"])
                                 if cached_payload.get("asr_diff") and not target_r.asr_diff:
                                     target_r.asr_diff = list(cached_payload["asr_diff"])
+                                if is_asr_stage and target_r.is_source:
+                                    hit_src = str(cached_payload.get("asr_text") or target_r.asr_text or "").strip()
+                                    if hit_src:
+                                        stage_src_txt = hit_src
                             hits += 1
                             continue
                     miss_indices.append(i_item)
@@ -451,12 +474,14 @@ class SerialMultiEngineEvaluator:
                         )
                     return
 
-                # Always build isolated per-stage result shadows on misses so we know exact delta keys & stay thread-safe
+                # Keep original item order for non-ASR stages, or source-first for ASR stages
+                if not is_asr_stage:
+                    miss_indices.sort()
                 sub_items = [dict(eval_items[i]) for i in miss_indices]
-                if pkey in {"asr", "whisper", "qwen3_asr"} and cached_src_txt:
+                if is_asr_stage and stage_src_txt:
                     for si in sub_items:
                         if not si.get("is_source") and not si.get("ref_text"):
-                            si["_auto_src_ref"] = cached_src_txt
+                            si["_auto_src_ref"] = stage_src_txt
                 sub_audios = [audios[i] for i in miss_indices]
                 sub_shadows: List[SampleEvalResult] = []
                 for i in miss_indices:
@@ -510,12 +535,18 @@ class SerialMultiEngineEvaluator:
                             raise
 
                     # Merge shadow delta into live results + persist per-sample cache payloads incrementally
-                    live_src_txt = cached_src_txt
-                    if pkey in {"asr", "whisper", "qwen3_asr"} and not live_src_txt:
+                    live_src_txt = stage_src_txt
+                    if is_asr_stage and not live_src_txt:
                         live_src_txt = next(
                             (str(sh.asr_text).strip() for sh in sub_shadows if sh.is_source and str(sh.asr_text or "").strip()),
                             "",
                         )
+                    if is_asr_stage and not live_src_txt:
+                        with results_lock:
+                            live_src_txt = next(
+                                (str(rs.asr_text).strip() for rs in results if rs.is_source and str(rs.asr_text or "").strip()),
+                                "",
+                            )
                     with results_lock:
                         for i_orig, sh in zip(miss_indices, sub_shadows):
                             target_r = results[i_orig]
@@ -527,9 +558,19 @@ class SerialMultiEngineEvaluator:
                             if sh.asr_diff and not target_r.asr_diff:
                                 target_r.asr_diff = list(sh.asr_diff)
                             if eval_cache is not None and i_orig in cache_keys:
+                                needs_auto_ref = bool(
+                                    is_asr_stage
+                                    and not target_r.is_source
+                                    and not eval_items[i_orig].get("ref_text")
+                                    and eval_items[i_orig].get("source_path")
+                                )
+                                has_source_item = any(rs.is_source for rs in results)
+                                # Never persist broken empty-ref ASR metrics when a Mode 1 source transcript was expected
+                                if needs_auto_ref and not live_src_txt and has_source_item:
+                                    continue
                                 eff_auto_ref = (
                                     live_src_txt
-                                    if (pkey in {"asr", "whisper", "qwen3_asr"} and not target_r.is_source and not eval_items[i_orig].get("ref_text") and live_src_txt)
+                                    if (is_asr_stage and not target_r.is_source and not eval_items[i_orig].get("ref_text") and live_src_txt)
                                     else None
                                 )
                                 store_key = (
@@ -609,8 +650,9 @@ class SerialMultiEngineEvaluator:
                     gpu_plugins = [p for p in active_plugins if p.spec.supports_mps]
                 else:
                     # Heavy DirectML ONNX engines share the same physical WDDM GPU as CUDA;
-                    # schedule them sequentially in the GPU lane to avoid WDDM VRAM thrashing.
-                    dml_heavy = {"aasist3", "redimnet2"} if self.accel_info.get("onnx_accelerator") == "directml" else set()
+                    # schedule ALL of them sequentially in the GPU lane so two DirectML sessions
+                    # never thrash WDDM VRAM or hit the DirectML C++ heap concurrently.
+                    dml_heavy = {"scoreq", "redimnet2", "aasist3"} if self.accel_info.get("onnx_accelerator") == "directml" else set()
                     cpu_plugins = [p for p in active_plugins if not p.spec.supports_cuda and p.spec.key not in dml_heavy]
                     gpu_plugins = [p for p in active_plugins if p.spec.supports_cuda or p.spec.key in dml_heavy]
             else:

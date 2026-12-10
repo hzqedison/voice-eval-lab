@@ -111,30 +111,42 @@ def build_markdown_report(
     from .engines import get_all_plugins, get_score_columns
 
     is_zh = get_ui_language() == "zh"
-    plugins = get_all_plugins()
-    n_plugins = len(plugins)
+    all_plugins = get_all_plugins()
+    all_rows = list(results)
+    cols = [c for c in get_score_columns() if any(r.engine_scores.get(c.key) is not None for r in all_rows)]
+    if not cols:
+        cols = get_score_columns()
+    active_keys = {c.key for c in cols}
+    active_plugins = [p for p in all_plugins if any(c.key in active_keys for c in p.spec.score_columns)] or all_plugins
+    n_active = len(active_plugins)
+    n_reg = len(all_plugins)
     eff_title = title or (
-        f"实时变声 {n_plugins} 引擎客观标准化测评报告" if is_zh else f"Voice Eval Lab {n_plugins}-Engine Objective Benchmark Report"
+        f"实时变声 {n_active} 引擎客观标准化测评报告" if is_zh else f"Voice Eval Lab {n_active}-Engine Objective Benchmark Report"
     )
     src_rows = [r for r in results if r.is_source]
     vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
     summary = generate_plain_summary(results, cfg)
-    w = cfg.get("weights", {})
+    ctype = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
+    w = (
+        {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
+        if ctype == "singing"
+        else cfg.get("weights", {})
+    )
     lang = resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto")))
     voip = str(cfg.get("runtime", {}).get("voip_profile", "none"))
     if is_zh:
         mode_str = "模式一：原声基准 vs 多变声对比" if (source_path or src_rows) else "模式二：多变声直接 PK"
-        eng_names = " + ".join(p.spec.name for p in plugins)
+        eng_names = " + ".join(p.spec.name for p in active_plugins)
     else:
         mode_str = "Mode 1: Source Reference vs Converted Samples" if (source_path or src_rows) else "Mode 2: Direct A/B Comparison"
-        eng_names = " + ".join(p.spec.key for p in plugins)
+        eng_names = " + ".join(p.spec.key for p in active_plugins)
 
     lines: List[str] = [
         f"# {eff_title}",
         "",
         f"- **{'生成时间' if is_zh else 'Generated'}**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        f"- **{'对比模式' if is_zh else 'Mode'}**: {mode_str} · **{'测评语种' if is_zh else 'Language'}**: `{lang}` · **VoIP**: `{voip}`",
-        f"- **{'已注册评测引擎' if is_zh else 'Registered Engines'} ({n_plugins})**: {eng_names}",
+        f"- **{'对比模式' if is_zh else 'Mode'}**: {mode_str} · **{'领域' if is_zh else 'Domain'}**: `{ctype}` · **{'测评语种' if is_zh else 'Language'}**: `{lang}` · **VoIP**: `{voip}`",
+        f"- **{'本次启用引擎' if is_zh else 'Active Engines'} ({n_active} Active / {n_reg} Registered)**: {eng_names}",
         f"- **{'参考文本' if is_zh else 'Reference Text'}**: {'Yes' if ref_text else 'Auto ASR / Signal clarity'}",
         "",
         "## " + ("一、一句话结论（易懂摘要）" if is_zh else "1. Executive Verdict"),
@@ -187,10 +199,9 @@ def build_markdown_report(
             diff_str = f"{row['diff']:+.4f}" if row["diff"] is not None else "N/A"
             lines.append(f"| {row['dim']} | {_fmt(row['a'])} | {_fmt(row['b'])} | {diff_str} | **{row['winner']}** |")
 
-    cols = get_score_columns()
     lines += [
         "",
-        f"## {'四、开源引擎归一化得分全景' if is_zh else '4. Per-Engine Normalized Scores'} ({n_plugins} Engines)",
+        f"## {'四、开源引擎归一化得分全景' if is_zh else '4. Per-Engine Normalized Scores'} ({n_active} Active Engines)",
         "",
         "| Sample | " + " | ".join(c.header for c in cols) + " |",
         "| :--- | " + " | ".join(":---:" for _ in cols) + " |",
@@ -213,11 +224,12 @@ def build_markdown_report(
             m.get("whisper_err") if m.get("whisper_err") is not None else m.get("qwen3_asr_err")
         )
         err_s = f"{float(err)*100:.2f}%" if err is not None else "N/A"
+        src_sim_rep = m.get("src_speaker_sim") if m.get("src_speaker_sim") is not None else m.get("redimnet2_src_sim")
         lines.append(
             f"| {r.name} | {dsp.get('duration_sec', 'N/A')} | {_fmt(m.get('utmosv2_mos'),3)} | "
             f"{_fmt(m.get('distillmos_mos'),3)} | {_fmt(m.get('dnsmos_pro_mos'),3)} | "
             f"{_fmt(m.get('nisqa_mos'),3)} | {_fmt(m.get('dns_ovr'),3)} | {_fmt(m.get('squim_stoi'),3)} | "
-            f"{err_s} | {_fmt(m.get('src_speaker_sim'),3)} | {_fmt(dsp.get('metallic_harshness_index'),1)} | "
+            f"{err_s} | {_fmt(src_sim_rep,3)} | {_fmt(dsp.get('metallic_harshness_index'),1)} | "
             f"{dsp.get('pitch_glitch_count', 0)} | {dsp.get('chunk_click_count', 0)} |"
         )
 

@@ -254,6 +254,7 @@ class BatchTab(QWidget):
         self.cmb_voip.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_voip.setMinimumContentsLength(8)
         for v_code, v_key in (
+            ("follow_compare", "batch.voip_follow"),
             ("none", "cmp.voip_none"),
             ("discord_32k", "cmp.voip_discord32"),
             ("discord_64k", "cmp.voip_discord64"),
@@ -428,13 +429,15 @@ class BatchTab(QWidget):
 
         lang = self.get_language_fn()
         ctype = self.get_content_type_fn()
-        voip_p = str(self.cmb_voip.currentData() or self.get_voip_profile_fn() or "none")
+        raw_voip = str(self.cmb_voip.currentData() or "follow_compare")
+        voip_p = str(self.get_voip_profile_fn() or "none") if raw_voip == "follow_compare" else raw_voip
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
         run_cfg.setdefault("runtime", {})["language"] = lang
         run_cfg.setdefault("runtime", {})["content_type"] = ctype
         run_cfg.setdefault("runtime", {})["voip_profile"] = voip_p
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
+        self._last_batch_runtime = dict(run_cfg["runtime"])
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.btn_export_badcases.setEnabled(False)
@@ -468,7 +471,16 @@ class BatchTab(QWidget):
 
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
-        run_cfg.setdefault("runtime", {})["voip_profile"] = str(self.cmb_voip.currentData() or "none")
+        if getattr(self, "_last_batch_runtime", None):
+            run_cfg.setdefault("runtime", {}).update(self._last_batch_runtime)
+        else:
+            raw_voip = str(self.cmb_voip.currentData() or "follow_compare")
+            run_cfg.setdefault("runtime", {})["voip_profile"] = (
+                str(self.get_voip_profile_fn() or "none") if raw_voip == "follow_compare" else raw_voip
+            )
+            run_cfg["runtime"]["language"] = self.get_language_fn()
+            run_cfg["runtime"]["content_type"] = self.get_content_type_fn()
+            run_cfg["runtime"]["whisper_model"] = self.get_whisper_model_fn()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         sys_dirs = {name: folder for name, folder in self.folder_list.get_systems()}
         analytics = build_batch_analytics(results, system_dirs=sys_dirs)
@@ -487,7 +499,7 @@ class BatchTab(QWidget):
 
         summary_rows = analytics.get("system_summary", [])
         pd.DataFrame(summary_rows).to_csv(
-            str(ROOT_DIR / "results" / f"批量竞品对标_{stamp}_产品均值汇总.csv"),
+            str(ROOT_DIR / "results" / tr("batch.csv_summary_filename", stamp=stamp)),
             index=False,
             encoding="utf-8-sig",
         )
@@ -533,10 +545,10 @@ class BatchTab(QWidget):
                 rows.append((f"Lang:{lng}", mp))
         for gen, mp in (analytics.get("gender_matrix") or {}).items():
             if gen != "U":
-                rows.append((f"Sex:{gen}", mp))
+                rows.append((f"{tr('batch.slice_sex')}:{gen}", mp))
 
         self.tbl_matrix.setColumnCount(1 + len(sys_names))
-        self.tbl_matrix.setHorizontalHeaderLabels(["Slice"] + sys_names)
+        self.tbl_matrix.setHorizontalHeaderLabels([tr("batch.col_slice")] + sys_names)
         self.tbl_matrix.setRowCount(len(rows))
         self.lbl_matrix_hint.setVisible(len(rows) == 0)
         for ri, (slice_lbl, mp) in enumerate(rows):
@@ -574,9 +586,9 @@ class BatchTab(QWidget):
             front = sorted([p for p in with_lat if p.get("is_pareto")], key=lambda z: float(z["avg_latency_ms"]))
             if len(front) >= 2:
                 ax.plot([float(p["avg_latency_ms"]) for p in front], [float(p["total_score"]) for p in front], "--", color="#047857", linewidth=1.4)
-            ax.set_xlabel("End-to-End Latency (ms · Lower is better)")
-            ax.set_ylabel("Composite Quality (0-5 · Higher is better)")
-            ax.set_title("Quality × Latency × CPU Pareto Frontier (★ = Non-dominated)")
+            ax.set_xlabel(tr("batch.pareto_xlabel_lat"))
+            ax.set_ylabel(tr("batch.pareto_ylabel_qual"))
+            ax.set_title(tr("batch.pareto_title_lat"))
         else:
             self.lbl_pareto_hint.setVisible(True)
             rows = analytics.get("system_summary") or []
@@ -586,9 +598,9 @@ class BatchTab(QWidget):
                 ax.scatter(xs, ys, s=140, c="#1A73E8", alpha=0.82, edgecolors="#202124")
                 for r, x, y in zip(rows, xs, ys):
                     ax.annotate(f"{r['system']} ({r['total_score']:.2f})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9)
-                ax.set_xlabel("Acoustic & Denoise Score")
-                ax.set_ylabel("Naturalness & Perceptual Score")
-                ax.set_title("System Quality Positioning")
+                ax.set_xlabel(tr("batch.pareto_xlabel_aco"))
+                ax.set_ylabel(tr("batch.pareto_ylabel_nat"))
+                ax.set_title(tr("batch.pareto_title_pos"))
         ax.grid(True, linestyle=":", alpha=0.45)
         self.pareto_fig.tight_layout()
         self.pareto_canvas.draw_idle()

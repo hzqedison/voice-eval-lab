@@ -43,10 +43,10 @@ runtime:
 
 # 4 大能力组综合权重（合计 1.00，避免同质化模型重复计票）
 weights:
-  naturalness: 0.30       # G1: 自然度与听感质感（UTMOSv2 + NISQA-TTS + Audiobox + AI拟真 + SCOREQ）
-  acoustic: 0.30          # G2: 声学重建与抗噪洁净（NISQA v2 + DNSMOS + SQUIM）
-  intelligibility: 0.20   # G3: 清晰度与不吞字（中文 Paraformer / 海外 Whisper / SIG+STOI）
-  stability: 0.20         # G4: 音色稳定、去原声/目标匹配、韵律与情感保真（CAM++ + WavLM-SV + F0 + emotion2vec+）
+  naturalness: 0.30       # G1: 自然度与听感质感（UTMOSv2 + DistillMOS + SCOREQ + 专项 AASIST3/SingMOS）
+  acoustic: 0.30          # G2: 声学重建与抗噪洁净（NISQA v2 + DNSMOS + DNSMOS Pro + SQUIM）
+  intelligibility: 0.20   # G3: 清晰度与不吞字（Qwen3-ASR 0.6B 多语方言 + 声学清脆度 SIG+STOI+MidHNR）
+  stability: 0.20         # G4: 音色稳定、去原声/目标匹配、韵律与情感保真（CAM++ + ReDimNet2 + F0 + emotion2vec+）
 
 # 组内多项目融合子权重
 sub_weights:
@@ -89,6 +89,7 @@ sub_weights_singing:
   g1_distillmos: 0.04
   g1_nisqa_tts: 0.00
   g1_authenticity: 0.00
+  g1_aasist3: 0.00
   g4_sing_pitch: 0.48
   g4_redimnet2: 0.20
   g4_campp: 0.16

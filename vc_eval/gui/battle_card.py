@@ -463,13 +463,15 @@ def render_comparison_card_pixmap(
             act_txt = str(rec.get("action", ""))
 
             p.setFont(f_small)
-            tw = min(92, QFontMetrics(f_small).horizontalAdvance(tag_txt) + 14)
+            fm_small = QFontMetrics(f_small)
+            max_tw = max(92, min(190, int(ins_w * 0.42)))
+            tw = min(max_tw, fm_small.horizontalAdvance(tag_txt) + 14)
             tr_box = QRectF(ins_x + 14, iy, tw, 18)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(bg_c))
             p.drawRoundedRect(tr_box, 5.0, 5.0)
             p.setPen(QColor(fg_c))
-            p.drawText(tr_box, Qt.AlignCenter, tag_txt)
+            p.drawText(tr_box, Qt.AlignCenter, fm_small.elidedText(tag_txt, Qt.ElideRight, int(tw - 6)))
 
             p.setFont(f_td_bold)
             p.setPen(QColor("#202124"))

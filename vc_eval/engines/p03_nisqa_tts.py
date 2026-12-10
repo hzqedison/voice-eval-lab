@@ -20,7 +20,7 @@ class NISQATTSPlugin(BaseEnginePlugin):
         org="德国柏林工业大学 (TU Berlin)",
         upstream_repo="gabrielmittag/NISQA",
         order=30,
-        default_enabled=True,
+        default_enabled=False,
         languages=("all",),
         language_badge="多语(英语强)",
         source_type="github_file",
@@ -46,32 +46,29 @@ class NISQATTSPlugin(BaseEnginePlugin):
                 tooltip="专攻合成/变声语音的自然度模型，对机械朗读感和声码器伪影敏感。",
             ),
         ),
-        presets=("all", "standard"),
+        presets=(),
         supports_cuda=True,
         supports_mps=False,
     )
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_nisqa_tts import NISQATTSMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
+        dev = ctx.effective_device(self.spec)
         wp = str(get_nisqa_weight_path("nisqa_tts.tar"))
-        m, retained = get_or_load_model(
-            f"nisqa_tts|{wp}",
-            lambda: NISQATTSMetric(str(ROOT_DIR / "vendor" / "NISQA"), weights_path=wp),
-            est_mb=180,
-            on_gpu=ctx.effective_device(self.spec).startswith("cuda"),
+        with acquire_cached_model(
+            f"nisqa_tts|{wp}|{dev}",
+            lambda: NISQATTSMetric(str(ROOT_DIR / "vendor" / "NISQA"), weights_path=wp, device=dev),
+            est_mb=1,
+            on_gpu=False,
             mode=get_cache_mode_from_ctx(ctx),
-        )
-        try:
+        ) as m:
             ntmap = m.evaluate_batch([a.wav48k_path for a in ctx.audios])
             for a, r in zip(ctx.audios, ctx.results):
                 key = str(Path(a.wav48k_path).resolve())
                 if key in ntmap:
                     r.raw_metrics.update(ntmap[key])
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         v = result.raw_metrics.get("nisqa_tts_mos")

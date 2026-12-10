@@ -304,7 +304,24 @@ def chunk_active_ratio(chunk: np.ndarray, sr: int = 16000, rms_thresh: float = 0
 
 def compute_dsp_stats(audio: AudioData, edge_window_sec: float = 1.5) -> dict:
     """Compute 100% deterministic acoustic DSP diagnostics (loudness, clipping, head/tail noise)."""
-    wav = audio.waveform_16k
+    wav = np.asarray(audio.waveform_16k, dtype=np.float32).reshape(-1)
+    if wav.size == 0:
+        return {
+            "orig_sr": int(audio.orig_sr),
+            "duration_sec": float(audio.duration_sec),
+            "rms_db": -100.0,
+            "active_rms_db": -100.0,
+            "peak_db": -100.0,
+            "clip_pct": 0.0,
+            "noise_floor_db": -100.0,
+            "speech_ratio_pct": 0.0,
+            "hf_glitch_per_10s": 0.0,
+            "head_lead_sec": 0.0,
+            "head_noise_peak_db": -90.0,
+            "tail_trail_sec": 0.0,
+            "tail_noise_peak_db": -90.0,
+            "edge_flags": [],
+        }
     sr = 16000
     eps = 1e-10
 

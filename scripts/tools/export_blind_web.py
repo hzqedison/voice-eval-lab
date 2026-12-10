@@ -68,7 +68,7 @@ def cmd_analyze(args: argparse.Namespace) -> None:
         )
     print(f"\n  Report Markdown  : {res['report_md']}")
     print(f"  Calibrate CSV    : {res['calibrate_csv']}")
-    print("  Next step: Run `python calibrate.py --eval-csv <batch_csv> --blind-csv " + res["calibrate_csv"] + "`")
+    print("  Next step: Run `python scripts/calibrate.py --eval-csv <batch_csv> --blind-csv " + res["calibrate_csv"] + "`")
     print("=" * 70)
 
 

@@ -63,17 +63,17 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_prosody import compute_prosody_preservation
         from ..metrics_speaker import SpeakerCAMPP
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         dev = ctx.effective_device(self.spec)
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             f"speaker|{dev}",
             lambda: SpeakerCAMPP(device=dev),
             est_mb=220,
             on_gpu=dev.startswith("cuda"),
             mode=get_cache_mode_from_ctx(ctx),
-        )
-        try:
+            gpu_device=dev,
+        ) as m:
             emb_cache: Dict[str, np.ndarray] = {}
             for it in ctx.eval_items:
                 for ref_key in ("source_path", "target_path"):
@@ -95,9 +95,6 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
                 r.timelines["timbre"] = list(tl_spk)
                 src_wav = ctx.audio_by_resolved[src_p].waveform_16k if (src_p and not r.is_source and src_p in ctx.audio_by_resolved) else None
                 r.raw_metrics.update(compute_prosody_preservation(a.waveform_16k, src_wav))
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics
@@ -133,18 +130,24 @@ class SpeakerCAMPPPlugin(BaseEnginePlugin):
 
         return {"campp": e_campp, "prosody": e_prosody}
 
-    def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
+    def check_diagnostics(self, result: SampleEvalResult, cfg: Optional[dict] = None) -> List[str]:
         m = result.raw_metrics
         out: List[str] = []
         src_sim = m.get("src_speaker_sim")
         tgt_sim = m.get("tgt_speaker_sim")
         self_min = m.get("timbre_consistency_min")
-        if src_sim is not None and not result.is_source and float(src_sim) > 0.55:
+        rt = (cfg or {}).get("runtime", {}) if isinstance(cfg, dict) else {}
+        is_singing = str(rt.get("content_type", "speech")).lower() == "singing"
+        deid_cfg = (cfg or {}).get("deid_gate", {}) if isinstance(cfg, dict) else {}
+        gate_enabled = bool(deid_cfg.get("enabled", True)) and str(deid_cfg.get("mode", "standard")).lower() != "mild_beautify"
+        headroom = float((cfg or {}).get("singing", {}).get("deid_headroom", 0.06)) if (isinstance(cfg, dict) and is_singing) else 0.0
+        cam_thr = float(deid_cfg.get("campp_mild", 0.58)) + headroom
+        if gate_enabled and src_sim is not None and not result.is_source and float(src_sim) >= cam_thr:
             out.append(f"疑似漏原声 (原声声纹相似度={float(src_sim):.3f})")
         if tgt_sim is not None and not result.is_source and float(tgt_sim) < 0.50:
             out.append(f"与目标参考音色相似度偏低 (CAM++ 目标相似度={float(tgt_sim):.3f})")
         if self_min is not None and float(self_min) < 0.65:
             out.append(f"中途音色波动较大 (段内最低一致性={float(self_min):.3f})")
-        if m.get("prosody_f0_corr") is not None and not result.is_source and float(m["prosody_f0_corr"]) < 0.42:
+        if not is_singing and m.get("prosody_f0_corr") is not None and not result.is_source and float(m["prosody_f0_corr"]) < 0.42:
             out.append(f"语调/声调偏离原声，疑似洋腔或语调失真 (F0 相关性={float(m['prosody_f0_corr']):.2f})")
         return out

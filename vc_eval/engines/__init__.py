@@ -110,7 +110,7 @@ def get_default_engines_for_language(
     """
     lang = (language or "zh").lower()
     ctype = (content_type or "speech").lower()
-    is_singing = (preset == "singing") or (ctype == "singing" and preset == "all")
+    is_singing = (preset == "singing") or (ctype == "singing" and preset in ("all", "flagship", "standard"))
     out: Dict[str, bool] = {}
     for p in get_all_plugins():
         k = p.spec.key
@@ -128,6 +128,8 @@ def get_default_engines_for_language(
                 "redimnet2",
                 "emotion",
             }
+            if preset == "flagship" and k == "aasist3":
+                in_preset = True
         elif preset == "flagship":
             in_preset = (k in CORE_ENGINE_KEYS) or (k == "aasist3")
         elif preset == "fast":

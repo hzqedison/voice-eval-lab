@@ -1,4 +1,4 @@
-"""Deterministic 8-Engine Voice Conversion Benchmark CLI (shares core with PySide6 GUI)."""
+"""Deterministic Multi-Engine Voice Conversion Benchmark CLI (shares core with PySide6 GUI)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from vc_eval.audio_io import AUDIO_EXTS
 from vc_eval.badcase_miner import export_badcase_bundle
 from vc_eval.batch_analytics import build_batch_analytics, export_batch_analytics_files, parse_sample_metadata
 from vc_eval.engine import SerialMultiEngineEvaluator
-from vc_eval.engines import LANGUAGE_PROFILES, get_default_engines_for_language
+from vc_eval.engines import LANGUAGE_PROFILES, get_all_plugins, get_default_engines_for_language
 from vc_eval.history import evaluate_regression_gate
 from vc_eval.i18n import resolve_speech_language
 from vc_eval.report import export_artifacts, print_console_summary
@@ -47,7 +47,20 @@ def _load_texts_file(path: str) -> Dict[str, str]:
     return mapping
 
 
-def _selected_engines_from_preset(preset: Optional[str], cfg: dict) -> Optional[Dict[str, bool]]:
+def _selected_engines_from_preset(
+    preset: Optional[str],
+    cfg: dict,
+    engines_csv: Optional[str] = None,
+) -> Optional[Dict[str, bool]]:
+    if engines_csv:
+        all_keys = [p.spec.key for p in get_all_plugins()]
+        valid = set(all_keys)
+        req = [x.strip() for x in str(engines_csv).split(",") if x.strip()]
+        unknown = [x for x in req if x not in valid]
+        if unknown:
+            raise SystemExit(f"Unknown engine key(s): {', '.join(unknown)}. Available: {', '.join(sorted(valid))}")
+        req_set = set(req)
+        return {k: (k in req_set) for k in all_keys}
     if not preset:
         return None
     rt = cfg.get("runtime", {})
@@ -101,7 +114,11 @@ def run_compare(args: argparse.Namespace, cfg: dict) -> None:
         for f, n in zip(args.files, names)
     ]
 
-    sel_eng = _selected_engines_from_preset(getattr(args, "preset", None), cfg)
+    sel_eng = _selected_engines_from_preset(
+        getattr(args, "preset", None),
+        cfg,
+        engines_csv=getattr(args, "engines", None),
+    )
     evaluator = SerialMultiEngineEvaluator(cfg, selected_engines=sel_eng, language=cfg.get("runtime", {}).get("language", "zh"))
     results = evaluator.evaluate_items(items, include_source_baseline=bool(args.source))
     print_console_summary(results, cfg)
@@ -134,8 +151,11 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
 
     source_map: Dict[str, str] = {}
     if args.source_dir:
-        for f in Path(args.source_dir).rglob("*"):
+        src_root = Path(args.source_dir).resolve()
+        for f in src_root.rglob("*"):
             if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
+                rel_src = str(f.relative_to(src_root)).replace("\\", "/")
+                source_map[rel_src] = str(f.resolve())
                 source_map[f.stem] = str(f.resolve())
                 source_map[f.name] = str(f.resolve())
 
@@ -163,7 +183,11 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
     if not items:
         raise SystemExit("未在指定目录中找到任何音频文件。")
 
-    sel_eng = _selected_engines_from_preset(getattr(args, "preset", None), cfg)
+    sel_eng = _selected_engines_from_preset(
+        getattr(args, "preset", None),
+        cfg,
+        engines_csv=getattr(args, "engines", None),
+    )
     evaluator = SerialMultiEngineEvaluator(cfg, selected_engines=sel_eng, language=cfg.get("runtime", {}).get("language", "zh"))
     results = evaluator.evaluate_items(items, include_source_baseline=False)
 
@@ -187,27 +211,23 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
         )
         if bool(non_s8_mask.any()):
             vc_df = vc_df[non_s8_mask]
-    grp_cols = [
-        c
-        for c in [
-            "total_score",
-            "dim_naturalness",
-            "dim_acoustic",
-            "dim_intelligibility",
-            "dim_stability",
-            "eng_utmos",
-            "eng_distillmos",
-            "eng_dnsmos_pro",
-            "eng_speech_bert",
-            "eng_audiobox",
-            "eng_nisqa",
-            "eng_dnsmos",
-            "eng_squim",
-            "asr_cer",
-            "src_speaker_sim",
-        ]
-        if c in vc_df.columns
+    base_cols = [
+        "total_score",
+        "dim_naturalness",
+        "dim_acoustic",
+        "dim_intelligibility",
+        "dim_stability",
     ]
+    eng_cols = [
+        c
+        for c in vc_df.columns
+        if str(c).startswith("eng_") and vc_df[c].notna().any()
+    ]
+    extra_cols = ["asr_cer", "qwen3_asr_err", "src_speaker_sim", "redimnet2_src_sim"]
+    grp_cols: List[str] = []
+    for c in base_cols + eng_cols + extra_cols:
+        if c in vc_df.columns and c not in grp_cols:
+            grp_cols.append(c)
     summary = vc_df.groupby("group")[grp_cols].mean().round(4).sort_values("total_score", ascending=False)
     print("\n=== 各产品批量语音测试集均值汇总（100% 确定性 · 已隔离 S8 纯噪样本） ===")
     print(summary.to_string())
@@ -231,8 +251,30 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
     _post_eval_actions(args, results, out_files, analytics=analytics)
 
 
+def run_ci_gate(args: argparse.Namespace) -> None:
+    base_doc = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+    curr_doc = json.loads(Path(args.current).read_text(encoding="utf-8"))
+    gate = evaluate_regression_gate(
+        baseline=base_doc,
+        current=curr_doc,
+        max_drop=float(args.max_drop),
+        max_dim_drop=float(args.max_dim_drop),
+        max_latency_ms=args.max_latency_ms,
+        target_system=args.target_system,
+    )
+    if args.out:
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(gate, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(gate["summary_md"])
+    if not gate["passed"]:
+        raise SystemExit(2)
+
+
 def _add_shared_post_args(subparser: argparse.ArgumentParser) -> None:
     subparser.add_argument("--preset", default=None, choices=["all", "standard", "flagship", "fast", "singing"], help="引擎档位 (standard=黄金均衡 | flagship=旗舰全开)")
+    subparser.add_argument("--domain", default=None, choices=["speech", "singing"], help="评测领域 (speech=说话 | singing=唱歌)")
+    subparser.add_argument("--engines", default=None, help="逗号分隔的自定义引擎 key 列表 (覆盖 --preset)")
     subparser.add_argument("--export-badcases", action="store_true", help="自动裁切并导出 Top-K 坏例片段诊断包")
     subparser.add_argument("--badcase-topk", type=int, default=5, help="每个样本导出的坏例窗口数量")
     subparser.add_argument("--baseline", default=None, help="基线快照路径 (ai_debug.json 或 analytics.json) 用于 CI 防劣化门禁")
@@ -278,7 +320,20 @@ def main() -> None:
     p_bat.add_argument("--prefix", default="batch_report", help="报告文件名前缀")
     _add_shared_post_args(p_bat)
 
+    p_gate = sub.add_parser("ci-gate", help="独立 CI 回归门禁对比（对比 baseline 与 current JSON）")
+    p_gate.add_argument("--baseline", required=True, help="基线快照 JSON (ai_debug.json 或 analytics.json)")
+    p_gate.add_argument("--current", required=True, help="当前待检快照 JSON (ai_debug.json 或 analytics.json)")
+    p_gate.add_argument("--max-drop", type=float, default=0.05, help="总分最大允许回退阈值")
+    p_gate.add_argument("--max-dim-drop", type=float, default=0.08, help="单维度/单工况最大允许回退阈值")
+    p_gate.add_argument("--max-latency-ms", type=float, default=None, help="端到端延迟上限预算 (ms)")
+    p_gate.add_argument("--target-system", default=None, help="门禁检查的目标产品名称")
+    p_gate.add_argument("--out", default=None, help="可选：输出门禁结果 JSON 路径")
+
     args = parser.parse_args()
+    if args.cmd == "ci-gate":
+        run_ci_gate(args)
+        return
+
     with open(args.config, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     if args.device:
@@ -291,6 +346,10 @@ def main() -> None:
         cfg.setdefault("runtime", {})["whisper_model"] = args.whisper_model
     if getattr(args, "no_cache", False):
         cfg.setdefault("runtime", {})["enable_eval_cache"] = False
+    if getattr(args, "domain", None):
+        cfg.setdefault("runtime", {})["content_type"] = args.domain
+    elif getattr(args, "preset", None) == "singing":
+        cfg.setdefault("runtime", {})["content_type"] = "singing"
 
     if args.cmd == "compare":
         run_compare(args, cfg)

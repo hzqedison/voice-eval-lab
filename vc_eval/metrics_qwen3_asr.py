@@ -24,6 +24,7 @@ QWEN3_LANG_MAP: Dict[str, Optional[str]] = {
     "en": "English",
     "ja": "Japanese",
     "ko": "Korean",
+    "yue": "Cantonese",
     "ru": "Russian",
     "pt": "Portuguese",
     "pt-br": "Portuguese",
@@ -42,11 +43,13 @@ def _clean_qwen3_transcript(raw_text: str, processor: Any = None) -> str:
     txt = str(raw_text or "").strip()
     if not txt:
         return ""
-    if processor is not None and hasattr(processor, "parse_output") and "<asr_text>" in txt:
+    if processor is not None and hasattr(processor, "parse_output"):
         try:
             parsed = processor.parse_output(txt)
             if isinstance(parsed, dict) and parsed.get("transcription"):
                 return str(parsed["transcription"]).strip()
+            if isinstance(parsed, str) and parsed.strip():
+                txt = parsed.strip()
         except Exception:
             pass
     if "<asr_text>" in txt:
@@ -66,13 +69,19 @@ class Qwen3ASRMetric:
         configure_local_model_cache()
         from transformers import Qwen3ASRForConditionalGeneration, Qwen3ASRProcessor
 
+        from .accelerator import detect_accelerators
+
         self.device = resolve_torch_device(device, allow_mps=True)
         self.repo_id = repo_id
         self.precision_mode = precision_mode
 
         load_dtype = torch.float32
+        accel = detect_accelerators()
         if self.precision_mode == PRECISION_FAST and self.device.startswith("cuda"):
-            load_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+            if accel.get("cuda_bf16_ok"):
+                load_dtype = torch.bfloat16
+            elif accel.get("cuda_fp16_ok"):
+                load_dtype = torch.float16
         elif self.precision_mode == PRECISION_FAST and self.device == "mps":
             load_dtype = torch.float16
         self._load_dtype = load_dtype
@@ -135,7 +144,11 @@ class Qwen3ASRMetric:
                 return_tensors="pt",
             )
             inputs = {
-                k: (v.to(self.device) if hasattr(v, "to") else v)
+                k: (
+                    v.to(device=self.device, dtype=self._load_dtype)
+                    if (hasattr(v, "to") and torch.is_floating_point(v))
+                    else (v.to(self.device) if hasattr(v, "to") else v)
+                )
                 for k, v in inputs.items()
             }
             in_len = int(inputs["input_ids"].shape[1]) if "input_ids" in inputs else 0
@@ -166,7 +179,7 @@ class Qwen3ASRMetric:
         hyp = self.transcribe(waveform_16k, language=language, hotwords=hotwords)
         err_rate: Optional[float] = None
         diffs: List[str] = []
-        kind = "CER" if (language or "zh").lower() in {"zh", "ja", "ko", "th"} else "WER"
+        kind = "CER" if (language or "zh").lower() in {"zh", "yue", "ja", "ko", "th"} else "WER"
         if ref_text and ref_text.strip():
             err_rate, diffs, kind = compute_wer_or_cer_diff(ref_text, hyp, language=language)
         return {

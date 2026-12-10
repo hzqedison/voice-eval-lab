@@ -19,7 +19,7 @@ import platform
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import torch
 
@@ -28,6 +28,61 @@ PRECISION_STRICT = "strict_fp32"
 
 _ACCEL_CACHE_LOCK = threading.Lock()
 _ACCEL_CACHE: Optional[Dict[str, Any]] = None
+_DML_EXEC_LOCK = threading.RLock()
+_TORCH_LOAD_GUARD_LOCK = threading.RLock()
+_TORCH_LOAD_GUARD_DEPTH = 0
+_TORCH_LOAD_ORIG: Any = None
+
+
+class _LockedOnnxSession:
+    """Thread-safe wrapper serializing DirectML ONNX Runtime heap calls across threads."""
+
+    def __init__(self, session: Any, lock: threading.RLock) -> None:
+        self._sess = session
+        self._lock = lock
+
+    def run(self, *args, **kwargs):
+        with self._lock:
+            return self._sess.run(*args, **kwargs)
+
+    def get_inputs(self):
+        with self._lock:
+            return self._sess.get_inputs()
+
+    def get_outputs(self):
+        with self._lock:
+            return self._sess.get_outputs()
+
+    def get_providers(self):
+        with self._lock:
+            return self._sess.get_providers()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._sess, name)
+
+
+@contextlib.contextmanager
+def unsafe_torch_load_guard() -> Iterator[None]:
+    """Process-wide reentrant guard allowing legacy weights_only=False checkpoints cleanly."""
+    global _TORCH_LOAD_GUARD_DEPTH, _TORCH_LOAD_ORIG
+    with _TORCH_LOAD_GUARD_LOCK:
+        if _TORCH_LOAD_GUARD_DEPTH == 0:
+            _TORCH_LOAD_ORIG = torch.load
+
+            def _patched_load(*p_args, **p_kwargs):
+                p_kwargs.setdefault("weights_only", False)
+                return _TORCH_LOAD_ORIG(*p_args, **p_kwargs)
+
+            torch.load = _patched_load
+        _TORCH_LOAD_GUARD_DEPTH += 1
+    try:
+        yield
+    finally:
+        with _TORCH_LOAD_GUARD_LOCK:
+            _TORCH_LOAD_GUARD_DEPTH = max(0, _TORCH_LOAD_GUARD_DEPTH - 1)
+            if _TORCH_LOAD_GUARD_DEPTH == 0 and _TORCH_LOAD_ORIG is not None:
+                torch.load = _TORCH_LOAD_ORIG
+                _TORCH_LOAD_ORIG = None
 
 
 def configure_macos_mps_env() -> None:
@@ -302,19 +357,23 @@ def create_onnx_session(
 
     providers = get_onnx_providers(prefer_accelerator=prefer_accelerator, precision_mode=precision_mode)
     use_accel = len(providers) > 1
+    has_dml = any((p[0] if isinstance(p, tuple) else p) == "DmlExecutionProvider" for p in providers)
     if use_accel:
         try:
-            sess = ort.InferenceSession(mpath, sess_options=_build_opts(True), providers=providers)
-            if probe_input is not None:
-                sess.run(None, probe_input)
-            active = (sess.get_providers() or ["CPUExecutionProvider"])[0]
-            return sess, str(active)
+            with (_DML_EXEC_LOCK if has_dml else contextlib.nullcontext()):
+                sess = ort.InferenceSession(mpath, sess_options=_build_opts(True), providers=providers)
+                if probe_input is not None:
+                    sess.run(None, probe_input)
+                active = str((sess.get_providers() or ["CPUExecutionProvider"])[0])
+            if active == "DmlExecutionProvider":
+                return _LockedOnnxSession(sess, _DML_EXEC_LOCK), active
+            return sess, active
         except Exception:
             pass
 
     sess = ort.InferenceSession(mpath, sess_options=_build_opts(False), providers=["CPUExecutionProvider"])
-    active = (sess.get_providers() or ["CPUExecutionProvider"])[0]
-    return sess, str(active)
+    active = str((sess.get_providers() or ["CPUExecutionProvider"])[0])
+    return sess, active
 
 
 def enable_fast_math_backends(precision_mode: str = PRECISION_FAST) -> None:
@@ -348,18 +407,26 @@ def amp_autocast(device: str, precision_mode: str = PRECISION_FAST):
         yield
         return
 
+    cm: Any = contextlib.nullcontext()
     dev = str(device or "cpu").lower()
     if dev.startswith("cuda") and torch.cuda.is_available():
         info = detect_accelerators()
         if info.get("cuda_fp16_ok"):
-            with torch.amp.autocast("cuda", dtype=torch.float16):
-                yield
-            return
+            cm = torch.amp.autocast("cuda", dtype=torch.float16)
     elif dev == "mps" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
         try:
-            with torch.amp.autocast("mps", dtype=torch.float16):
-                yield
-            return
+            cm = torch.amp.autocast("mps", dtype=torch.float16)
+            cm.__enter__()
         except Exception:
-            pass
-    yield
+            cm = None
+        if cm is not None:
+            try:
+                yield
+            finally:
+                cm.__exit__(None, None, None)
+            return
+        yield
+        return
+
+    with cm:
+        yield

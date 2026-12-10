@@ -42,7 +42,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     print(f"Done! Saved {res['fetched_clips']} native clips -> {res['out_dir']}")
     print(f"  Manifest : {res['manifest_csv']}")
     print(f"  Texts    : {res['texts_csv']}")
-    print(f"Next step: run `python tools/build_gaming_corpus.py build --input {res['out_dir']} --out ./sample_audio/corpus/{args.lang} --lang {args.lang}`")
+    print(f"Next step: run `python scripts/tools/build_gaming_corpus.py build --input {res['out_dir']} --out ./sample_audio/corpus/{args.lang} --lang {args.lang}`")
 
 
 def cmd_build(args: argparse.Namespace) -> None:
@@ -59,7 +59,7 @@ def cmd_build(args: argparse.Namespace) -> None:
     print(f"Built 4-condition gaming corpus ({args.lang}) from {res['input_files']} dry files -> {res['generated_clips']} WAV clips")
     print(f"  Corpus Dir : {res['out_dir']} (S1_clean / S2_keyboard / S3_shout / S4_fast)")
     print(f"  Manifest   : {res['manifest_csv']}")
-    print(f"  Texts CSV  : {res['texts_csv']} (pass to `eval_vc.py batch --texts`)")
+    print(f"  Texts CSV  : {res['texts_csv']} (pass to `scripts/eval_vc.py batch --texts`)")
     print("=" * 68)
 
 

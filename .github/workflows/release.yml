@@ -52,6 +52,22 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/launcher/build_exe.ps1
 
+      - name: Stage lightweight NISQA Python source (without weights) for gitless portable bundles
+        shell: pwsh
+        run: |
+          $nisqaZip = Join-Path $env:TEMP "nisqa_src.zip"
+          $nisqaTmp = Join-Path $env:TEMP "nisqa_src_extract"
+          Invoke-WebRequest -Uri "https://github.com/gabrielmittag/NISQA/archive/refs/heads/main.zip" -OutFile $nisqaZip -UseBasicParsing -TimeoutSec 45
+          Remove-Item -Recurse -Force $nisqaTmp -ErrorAction SilentlyContinue
+          Expand-Archive -Path $nisqaZip -DestinationPath $nisqaTmp -Force
+          $srcRoot = Get-ChildItem -Path $nisqaTmp -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path "vendor\NISQA" | Out-Null
+          Copy-Item -Path (Join-Path $srcRoot.FullName "nisqa") -Destination "vendor\NISQA\nisqa" -Recurse -Force
+          if (Test-Path (Join-Path $srcRoot.FullName "LICENSE")) {
+            Copy-Item -Path (Join-Path $srcRoot.FullName "LICENSE") -Destination "vendor\NISQA\LICENSE" -Force
+          }
+          Remove-Item -Recurse -Force $nisqaTmp, $nisqaZip -ErrorAction SilentlyContinue
+
       - name: Package Windows Portable & macOS ZIP bundles + SHA256SUMS.txt
         shell: pwsh
         run: |
@@ -62,6 +78,7 @@ jobs:
           $commonItems = @(
             "vc_eval",
             "scripts",
+            "vendor",
             "assets",
             "docs",
             "gui_app.py",
@@ -88,7 +105,25 @@ jobs:
             Get-ChildItem -Path $stageRoot -Recurse -File -Filter "*.pyc" | Remove-Item -Force -ErrorAction SilentlyContinue
 
             $zipPath = Join-Path $distDir "$bundleName.zip"
-            Compress-Archive -Path $stageRoot -DestinationPath $zipPath -CompressionLevel Optimal -Force
+            python -c @"
+          import os, zipfile
+          from pathlib import Path
+          stage = Path(r'$stageRoot')
+          out_zip = Path(r'$zipPath')
+          prefix = stage.name
+          with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for fp in sorted(stage.rglob('*')):
+                  if fp.is_dir():
+                      continue
+                  rel = fp.relative_to(stage).as_posix()
+                  arcname = f'{prefix}/{rel}'
+                  zi = zipfile.ZipInfo(arcname)
+                  zi.create_system = 3
+                  is_exec = rel.endswith('.sh') or '/Contents/MacOS/' in f'/{rel}'
+                  zi.external_attr = ((0o100755 if is_exec else 0o100644) << 16)
+                  zi.compress_type = zipfile.ZIP_DEFLATED
+                  zf.writestr(zi, fp.read_bytes())
+          "@
             Remove-Item -Path $stageRoot -Recurse -Force
             return $zipPath
           }

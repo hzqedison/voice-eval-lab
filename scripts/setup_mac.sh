@@ -75,7 +75,7 @@ VENV_PIP="$ROOT_DIR/.venv/bin/pip"
 "$VENV_PY" -m pip install --upgrade pip setuptools wheel "${PIP_ARGS[@]}"
 
 echo ""
-echo "=== 4. 安装 PyTorch（Apple Silicon 自动开启 MPS GPU + CoreML ANE NPU 加速）与 18 引擎依赖 ==="
+echo "=== 4. 安装 PyTorch（Apple Silicon 自动开启 MPS GPU + CoreML ANE NPU 加速）与 21 引擎（默认 11 核心精锐）依赖 ==="
 "$VENV_PIP" install torch torchaudio torchvision "${PIP_ARGS[@]}"
 "$VENV_PIP" install -r requirements.txt "${PIP_ARGS[@]}"
 
@@ -85,17 +85,36 @@ mkdir -p vendor models_cache/dnsmos models_cache/nisqa
 
 if [ ! -f "vendor/NISQA/nisqa/NISQA_model.py" ]; then
   rm -rf vendor/NISQA
-  git clone --depth 1 https://github.com/gabrielmittag/NISQA.git vendor/NISQA \
-    || git clone --depth 1 https://ghfast.top/https://github.com/gabrielmittag/NISQA.git vendor/NISQA \
-    || echo "[警告] NISQA 拉取失败，请检查网络后重试。"
-  rm -rf vendor/NISQA/.git
+  CLONED=0
+  if command -v git >/dev/null 2>&1; then
+    (git clone --depth 1 https://github.com/gabrielmittag/NISQA.git vendor/NISQA \
+      || git clone --depth 1 https://ghfast.top/https://github.com/gabrielmittag/NISQA.git vendor/NISQA) && CLONED=1 || true
+    rm -rf vendor/NISQA/.git
+  fi
+  if [ "$CLONED" -eq 0 ]; then
+    TMP_N_ZIP="/tmp/vc_nisqa_main.zip"
+    TMP_N_DIR="/tmp/vc_nisqa_extract"
+    rm -rf "$TMP_N_ZIP" "$TMP_N_DIR"
+    if curl -fL --max-time 45 -o "$TMP_N_ZIP" "https://github.com/gabrielmittag/NISQA/archive/refs/heads/main.zip" \
+      || curl -fL --max-time 45 -o "$TMP_N_ZIP" "https://ghfast.top/https://github.com/gabrielmittag/NISQA/archive/refs/heads/main.zip"; then
+      mkdir -p "$TMP_N_DIR"
+      unzip -q "$TMP_N_ZIP" -d "$TMP_N_DIR"
+      SUB_DIR="$(find "$TMP_N_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+      if [ -n "$SUB_DIR" ] && [ -f "$SUB_DIR/nisqa/NISQA_model.py" ]; then
+        mv "$SUB_DIR" vendor/NISQA
+        CLONED=1
+      fi
+    fi
+    rm -rf "$TMP_N_ZIP" "$TMP_N_DIR"
+  fi
+  if [ "$CLONED" -eq 0 ]; then
+    echo "[警告] NISQA 拉取失败，请检查网络后重试。"
+  fi
 fi
 
-for wf in nisqa.tar nisqa_tts.tar; do
-  if [ -f "vendor/NISQA/weights/$wf" ] && [ ! -f "models_cache/nisqa/$wf" ]; then
-    cp "vendor/NISQA/weights/$wf" "models_cache/nisqa/$wf"
-  fi
-done
+if [ -f "vendor/NISQA/weights/nisqa.tar" ] && [ ! -f "models_cache/nisqa/nisqa.tar" ]; then
+  cp "vendor/NISQA/weights/nisqa.tar" "models_cache/nisqa/nisqa.tar"
+fi
 
 DNS_FILE="models_cache/dnsmos/sig_bak_ovr.onnx"
 if [ ! -f "$DNS_FILE" ]; then
@@ -119,7 +138,7 @@ xattr -cr "$ROOT_DIR/VoiceEvalLab.app" 2>/dev/null || true
 
 echo ""
 echo "=== 7. 自检环境与核心单元测试 ==="
-"$VENV_PY" -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, audiobox_aesthetics, transformers; from vc_eval.accelerator import detect_accelerators; acc = detect_accelerators(); print('OK! torch:', torch.__version__, 'accel:', acc['summary_badge'], 'providers:', acc['ort_providers'])"
+"$VENV_PY" -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, distillmos, transformers; from vc_eval.accelerator import detect_accelerators; acc = detect_accelerators(); print('OK! torch:', torch.__version__, 'accel:', acc['summary_badge'], 'providers:', acc['ort_providers'])"
 if [ -f "tests/test_core.py" ]; then
   "$VENV_PY" -m unittest discover -s tests -q
 fi

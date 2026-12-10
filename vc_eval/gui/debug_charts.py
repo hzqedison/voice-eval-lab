@@ -278,6 +278,8 @@ class TimelineChartWidget(QWidget):
 
         # Hidden internal target selector kept synchronized for state & test compatibility
         self.cmb_play_target = QComboBox()
+        self.cmb_play_target.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_play_target.setMinimumContentsLength(8)
         self.cmb_play_target.setVisible(False)
         self.cmb_play_target.activated.connect(lambda _idx: self.switch_to_sample_name(self.cmb_play_target.currentText()))
 
@@ -1954,10 +1956,14 @@ class SpectrogramCompareWidget(QWidget):
         bar = QHBoxLayout()
         bar.addWidget(QLabel(tr("mel.sample_a")))
         self.cmb_a = QComboBox()
+        self.cmb_a.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_a.setMinimumContentsLength(10)
         self.cmb_a.setMinimumWidth(150)
         bar.addWidget(self.cmb_a)
         bar.addWidget(QLabel(tr("mel.sample_b")))
         self.cmb_b = QComboBox()
+        self.cmb_b.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_b.setMinimumContentsLength(10)
         self.cmb_b.setMinimumWidth(150)
         bar.addWidget(self.cmb_b)
         btn_draw = QPushButton(tr("mel.refresh"))

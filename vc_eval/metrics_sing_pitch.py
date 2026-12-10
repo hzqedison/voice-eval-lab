@@ -266,7 +266,7 @@ def compute_singing_pitch_metrics(
                     # while partial/wobbly off-key singing stays octave-aligned and gets caught!
                     best_semi = best_oct
                     best_semi_med = best_oct_med
-                    for cand_s in range(-18, 19):
+                    for cand_s in range(-24, 25):
                         med = float(np.median(np.abs((vc_co - float(cand_s)) - src_co)))
                         if med < best_semi_med:
                             best_semi_med = med

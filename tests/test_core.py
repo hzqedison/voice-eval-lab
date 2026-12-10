@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.50.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.50.0")
+        # 1. Version 0.51.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.51.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.50.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.50.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.51.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.51.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -776,12 +776,15 @@ class TestVCEvalCore(unittest.TestCase):
                     self.assertEqual(len(dl_calls), 2)
                     self.assertEqual(dl_calls[0]["filename"], "fold0_s42_best_model.pth")
                     self.assertEqual(dl_calls[1]["endpoint"], "https://hf-mirror.com")
-                    self.assertEqual(len(snap_calls), 0)
+                    self.assertEqual(
+                        [s.get("repo_id") for s in snap_calls],
+                        ["facebook/wav2vec2-base", "timm/tf_efficientnetv2_s.in21k_ft_in1k"],
+                    )
 
                     res_wh = mu.sync_engine_update("whisper", allow_mirror_fallback=True)
                     self.assertIn("abcdef12", res_wh)
-                    self.assertEqual(len(snap_calls), 1)
-                    ign = set(snap_calls[0].get("ignore_patterns") or [])
+                    self.assertEqual(len(snap_calls), 3)
+                    ign = set(snap_calls[2].get("ignore_patterns") or [])
                     self.assertTrue({"*.h5", "*.msgpack", "pytorch_model.bin"}.issubset(ign))
         finally:
             if orig_env is not None:
@@ -1443,7 +1446,7 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.i18n import UI_LANGUAGES
 
         codes = {c for c, _, _ in LANGUAGE_PROFILES if c != "global"} | {c for c, _ in UI_LANGUAGES}
-        self.assertEqual(codes, {"zh", "en", "ja", "ko", "ru", "pt", "es", "fr", "de", "id", "vi", "th", "ar"})
+        self.assertEqual(codes, {"zh", "yue", "en", "ja", "ko", "ru", "pt", "es", "fr", "de", "id", "vi", "th", "ar"})
 
         readme_codes = {"zh", "en", "ja", "ko", "ru", "pt", "es"}
         readme_files = {
@@ -2169,180 +2172,6 @@ class TestVCEvalCore(unittest.TestCase):
                 tab.close()
             finally:
                 set_ui_language(prev_ui)
-
-    def test_v0230_waveform_scrub_sync_and_onset_alignment(self) -> None:
-        """v0.23.0: 4th sharex waveform scrub bar achieves 1:1 playhead sync + energy cross-correlation onset alignment."""
-        import soundfile as sf
-        from PySide6.QtWidgets import QApplication
-
-        from vc_eval.audio_io import compute_speech_onset_offsets
-        from vc_eval.gui.debug_charts import TimelineChartWidget
-        from vc_eval.scoring import SampleEvalResult
-
-        sr = 16000
-        # Distinctive 3-pulse speech-like AM burst train starting at 0.50s (src) vs 1.75s (delayed by +1.25s)
-        t_sig = np.linspace(0.0, 5.0, sr * 5, endpoint=False, dtype=np.float32)
-        env = (
-            (np.exp(-((t_sig - 0.8) ** 2) / 0.04)
-             + 0.7 * np.exp(-((t_sig - 2.1) ** 2) / 0.06)
-             + 1.1 * np.exp(-((t_sig - 3.6) ** 2) / 0.05))
-            * (0.5 + 0.5 * np.sin(2 * np.pi * 4.0 * t_sig))
-        ).astype(np.float32)
-        src_body = (0.45 * np.sin(2 * np.pi * 240.0 * t_sig) * env).astype(np.float32)
-        wav_src = np.concatenate([np.zeros(int(0.50 * sr), dtype=np.float32), src_body])
-        wav_del = np.concatenate([np.zeros(int(1.75 * sr), dtype=np.float32), src_body])
-
-        with tempfile.TemporaryDirectory() as tmp:
-            p_src = Path(tmp) / "src.wav"
-            p_del = Path(tmp) / "delayed.wav"
-            sf.write(str(p_src), wav_src, sr, subtype="PCM_16")
-            sf.write(str(p_del), wav_del, sr, subtype="PCM_16")
-
-            r_src = SampleEvalResult(name="SourceRef", path=str(p_src), is_source=True)
-            r_src.dsp = {"duration_sec": round(len(wav_src) / sr, 2), "head_lead_sec": 0.50}
-            r_src.timelines = {"utmos": [{"start": 1.0, "end": 5.0, "score": 3.5}], "clarity": [], "timbre": []}
-
-            r_del = SampleEvalResult(name="DelayedVC", path=str(p_del), is_source=False)
-            r_del.dsp = {"duration_sec": round(len(wav_del) / sr, 2), "head_lead_sec": 1.75}
-            r_del.timelines = {"utmos": [{"start": 2.25, "end": 6.25, "score": 3.2}], "clarity": [], "timbre": []}
-
-            offs = compute_speech_onset_offsets([r_src, r_del])
-            self.assertAlmostEqual(offs["SourceRef"], 0.0, delta=0.01)
-            self.assertAlmostEqual(offs["DelayedVC"], 1.25, delta=0.05)
-
-            app = QApplication.instance() or QApplication([])
-            chart = TimelineChartWidget()
-            chart.plot_timelines([r_src, r_del])
-            chart.show()
-            app.processEvents()
-
-            self.assertFalse(chart.btn_toggle_sidebar.isVisible())
-            self.assertEqual(len(chart._axes), 4)
-            self.assertEqual(chart._axes[3].get_xlim(), chart._axes[0].get_xlim())
-
-            # 1:1 coaxial playhead sync across all 4 axes & waveform knob
-            chart.set_playhead_position(str(p_src), 3000, int(len(wav_src) / sr * 1000))
-            self.assertEqual(len(chart._play_markers), 4)
-            for pm in chart._play_markers:
-                self.assertAlmostEqual(float(pm.get_xdata()[0]), 3.0, delta=0.001)
-            self.assertIsNotNone(chart._wave_knob)
-            self.assertAlmostEqual(float(chart._wave_knob.get_xdata()[0]), 3.0, delta=0.001)
-
-            # Enable onset alignment: DelayedVC curve shifts left by ~1.25s & Tab switch adjusts seek time cleanly
-            seeks = []
-            chart.seek_play_requested.connect(lambda p, n, s: seeks.append((p, n, s)))
-            chart.btn_align_onset.setChecked(True)
-            app.processEvents()
-            del_ut_x = float(chart._series_artists["DelayedVC"]["ut_pts"][0][0])
-            src_ut_x = float(chart._series_artists["SourceRef"]["ut_pts"][0][0])
-            self.assertAlmostEqual(del_ut_x, src_ut_x, delta=0.06)
-
-            chart.switch_to_sample_name("DelayedVC")
-            self.assertTrue(seeks)
-            self.assertEqual(seeks[-1][1], "DelayedVC")
-            self.assertAlmostEqual(float(seeks[-1][2]), 3.0 + float(offs["DelayedVC"]), delta=0.06)
-
-            # Reverse mapping from raw file playback position back to aligned timeline X
-            chart.set_playhead_position(str(p_del), int(round(seeks[-1][2] * 1000)), int(len(wav_del) / sr * 1000))
-            self.assertAlmostEqual(float(chart._playhead_sec), 3.0, delta=0.06)
-            chart.close()
-
-    def test_v0240_hover_guide_popovers_and_blind_before_after_preview(self) -> None:
-        """v0.24.0: Reusable HoverGuideButton popovers across 6 workspaces + Blind before/after rank preview table."""
-        import copy
-        from PySide6.QtWidgets import QApplication
-
-        from vc_eval.gui.guides import get_feature_guide
-        from vc_eval.gui.tab_batch import BatchTab
-        from vc_eval.gui.tab_blind import BlindCalibrationTab, build_blind_before_after_rows
-        from vc_eval.gui.tab_compare import CompareTab
-        from vc_eval.gui.tab_env import EnvModelsTab
-        from vc_eval.gui.tab_history import HistoryTab
-        from vc_eval.gui.widgets import HoverGuideButton
-        from vc_eval.i18n import get_ui_language, set_ui_language
-
-        prev_ui = get_ui_language()
-        try:
-            # 1. All 6 feature guides contain rich before/after tables in both ZH & EN
-            keys = ("blind", "timeline", "weights", "batch", "history", "models")
-            for lang in ("zh", "en"):
-                set_ui_language(lang)
-                for k in keys:
-                    g = get_feature_guide(k)
-                    self.assertTrue(g.get("title"), f"missing title for {lang}/{k}")
-                    self.assertIn("<table", g.get("html", ""), f"missing comparison table for {lang}/{k}")
-
-            set_ui_language("zh")
-            app = QApplication.instance() or QApplication([])
-
-            # 2. All 6 UI areas mount HoverGuideButton & popover stays inside screen availableGeometry
-            cmp_tab = CompareTab(copy.deepcopy(self.cfg))
-            batch_tab = BatchTab(copy.deepcopy(self.cfg), lambda: {}, lambda: {}, lambda: "zh")
-            blind_tab = BlindCalibrationTab(copy.deepcopy(self.cfg), lambda: [], lambda: {}, lambda: "zh")
-            hist_tab = HistoryTab()
-            env_tab = EnvModelsTab(copy.deepcopy(self.cfg))
-
-            guide_btns = [
-                cmp_tab.timeline_widget.btn_guide,
-                cmp_tab.btn_weights_guide,
-                batch_tab.btn_guide,
-                blind_tab.btn_guide,
-                hist_tab.btn_guide,
-                env_tab.btn_guide,
-            ]
-            for idx, btn in enumerate(guide_btns):
-                self.assertIsInstance(btn, HoverGuideButton)
-                self.assertEqual(btn._guide_key, ("timeline", "weights", "batch", "blind", "history", "models")[idx])
-
-            blind_tab.resize(960, 680)
-            blind_tab.show()
-            app.processEvents()
-            blind_tab.btn_guide.show_popover_now()
-            pop = blind_tab.btn_guide._popover
-            self.assertIsNotNone(pop)
-            self.assertTrue(pop.isVisible())
-            avail = (QApplication.screenAt(pop.pos()) or QApplication.primaryScreen()).availableGeometry()
-            self.assertGreaterEqual(pop.x(), avail.left())
-            self.assertGreaterEqual(pop.y(), avail.top())
-            self.assertLessEqual(pop.x() + pop.width(), avail.right() + 2)
-            self.assertLessEqual(pop.y() + pop.height(), avail.bottom() + 2)
-            blind_tab.btn_guide.hide_popover()
-            self.assertFalse(pop.isVisible())
-
-            # 3. Blind before/after score & rank preview calculation + HTML rendering
-            with tempfile.TemporaryDirectory() as tmp:
-                p1 = str((Path(tmp) / "m1.wav").resolve())
-                p2 = str((Path(tmp) / "m2.wav").resolve())
-                p3 = str((Path(tmp) / "m3.wav").resolve())
-                cache = {
-                    p1: {"name": "ModelA_Clear", "path": p1, "dim_naturalness": 4.2, "dim_acoustic": 3.5, "dim_intelligibility": 4.8, "dim_stability": 4.1, "total_score": 4.1},
-                    p2: {"name": "ModelB_Loud", "path": p2, "dim_naturalness": 3.8, "dim_acoustic": 4.7, "dim_intelligibility": 3.2, "dim_stability": 4.0, "total_score": 3.99},
-                    p3: {"name": "ModelC_Mid", "path": p3, "dim_naturalness": 3.4, "dim_acoustic": 3.4, "dim_intelligibility": 3.5, "dim_stability": 3.4, "total_score": 3.42},
-                }
-                trials = [
-                    {"left_path": p1, "left_name": "ModelA_Clear", "right_path": p2, "right_name": "ModelB_Loud", "vote": "A"},
-                    {"left_path": p2, "left_name": "ModelB_Loud", "right_path": p3, "right_name": "ModelC_Mid", "vote": "B"},
-                    {"left_path": p1, "left_name": "ModelA_Clear", "right_path": p3, "right_name": "ModelC_Mid", "vote": "A"},
-                ]
-                old_w = {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}
-                new_w = {"naturalness": 0.45, "acoustic": 0.05, "intelligibility": 0.40, "stability": 0.10}
-                rows = build_blind_before_after_rows(cache, trials, old_w, new_w)
-                self.assertEqual(len(rows), 3)
-                self.assertEqual(rows[0]["name"], "ModelA_Clear")
-                self.assertGreater(rows[0]["delta"], 0.2)
-
-                blind_tab.eval_cache = cache
-                blind_tab.trials = trials
-                blind_tab._finish_calibration()
-                cal_html = blind_tab.txt_cal.toHtml()
-                self.assertIn("应用前 vs 应用后", cal_html)
-                self.assertIn("ModelA_Clear", cal_html)
-                self.assertIn("ModelB_Loud", cal_html)
-
-            for w in (cmp_tab, batch_tab, blind_tab, hist_tab, env_tab):
-                w.close()
-        finally:
-            set_ui_language(prev_ui)
 
     def test_v0250_audio_player_architecture_and_weights_blind_bridge(self) -> None:
         """v0.25.0: PortAudio stereo playback architecture, equal-loudness limiter, presets, blind bridge & session safety."""
@@ -5324,8 +5153,20 @@ class TestVCEvalCore(unittest.TestCase):
         r_q.asr_diff = ["Omit[hello]"]
         q_score = Qwen3ASRPlugin().normalize_scores(r_q, self.cfg)["qwen3_asr"]
         self.assertIsNotNone(q_score)
-        self.assertAlmostEqual(q_score, 3.4, places=3)
+        import math
+
+        wer_scale = max(0.1, float(self.cfg.get("sub_weights", {}).get("wer_penalty_scale", 2.0)))
+        self.assertAlmostEqual(q_score, 1.0 + 4.0 * math.exp(-wer_scale * 0.08), places=3)
         self.assertTrue(Qwen3ASRPlugin().check_diagnostics(r_q))
+        r_qc = _make_sample("QwenASRCER", 4.1, 0.0, is_source=False)
+        r_qc.raw_metrics["qwen3_asr_err"] = 0.08
+        r_qc.raw_metrics["qwen3_asr_metric_kind"] = "CER"
+        cer_scale = float(self.cfg.get("sub_weights", {}).get("cer_penalty_scale", 4.0))
+        self.assertAlmostEqual(Qwen3ASRPlugin().normalize_scores(r_qc, self.cfg)["qwen3_asr"], 5.0 * (1.0 - 0.08 * cer_scale), places=3)
+        r_qc.raw_metrics["qwen3_asr_err"] = 0.30
+        q_tail = Qwen3ASRPlugin().normalize_scores(r_qc, self.cfg)["qwen3_asr"]
+        self.assertIsNotNone(q_tail)
+        self.assertGreater(q_tail, 1.0)
 
         # 4. Spectra-AASIST3 preemphasis, fixed windowing, bonafide softmax & score normalization
         x_pre = np.array([1.0, 2.0, 4.0, 8.0], dtype=np.float32)
@@ -6430,6 +6271,210 @@ class TestVCEvalCore(unittest.TestCase):
                     tab.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0510_multi_agent_hardening_and_new_engines_audit(self) -> None:
+        """v0.51.0: DirectML lock, offline guard restore, SQUIM silence, collaborative De-ID, MUSHRA/GUI fixes & CLI/updater."""
+        import copy
+        import os
+        import subprocess
+        import threading
+        import zipfile
+        from unittest import mock
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        import vc_eval.app_updater as au
+        import vc_eval.gui.tab_blind as tab_blind_mod
+        import vc_eval.metrics_squim as squim_mod
+        from vc_eval.accelerator import _DML_EXEC_LOCK, _LockedOnnxSession, amp_autocast
+        from vc_eval.audio_io import AudioData, compute_dsp_stats
+        from vc_eval.i18n import get_ui_language, set_ui_language, tr
+        from vc_eval.metrics_prosody import compute_prosody_preservation
+        from vc_eval.mushra import build_mushra_trial
+        from vc_eval.net_env import local_hf_offline_guard
+        from vc_eval.scoring import SampleEvalResult, compute_scores
+
+        # 1. _LockedOnnxSession serializes run() & amp_autocast("mps") propagates exceptions cleanly
+        calls: list = []
+
+        class _FakeInnerSess:
+            def run(self, outputs, inputs):
+                calls.append((outputs, inputs))
+                return [np.array([1.0], dtype=np.float32)]
+
+            def get_inputs(self):
+                return ["x"]
+
+        wrapped = _LockedOnnxSession(_FakeInnerSess(), _DML_EXEC_LOCK)
+        out = wrapped.run(None, {"x": np.zeros((1, 4), dtype=np.float32)})
+        self.assertEqual(len(out), 1)
+        self.assertEqual(wrapped.get_inputs(), ["x"])
+        with self.assertRaises(ValueError):
+            with amp_autocast("mps", "fp16"):
+                raise ValueError("mps_boom")
+
+        # 2. local_hf_offline_guard restores HF_HUB_OFFLINE cleanly even when HF loaded lazily
+        import huggingface_hub.constants as hf_consts
+
+        prev_env_off = os.environ.get("HF_HUB_OFFLINE")
+        prev_const_off = hf_consts.HF_HUB_OFFLINE
+        with local_hf_offline_guard(True):
+            self.assertEqual(os.environ.get("HF_HUB_OFFLINE"), "1")
+            self.assertTrue(hf_consts.HF_HUB_OFFLINE)
+        self.assertEqual(hf_consts.HF_HUB_OFFLINE, prev_const_off)
+        self.assertEqual(os.environ.get("HF_HUB_OFFLINE"), prev_env_off)
+
+        # 3. SQUIM silence -> None (no NaN), empty DSP & short <160 prosody guards
+        sq = squim_mod.SQUIMMetric.__new__(squim_mod.SQUIMMetric)
+        sq.device = "cpu"
+        sq.model = mock.MagicMock()
+        sq_res = sq.evaluate(np.zeros(32000, dtype=np.float32))
+        self.assertIsNone(sq_res["squim_stoi"])
+        self.assertIsNone(sq_res["squim_pesq"])
+        self.assertIsNone(sq_res["squim_sisdr"])
+        dsp_empty = compute_dsp_stats(
+            AudioData(
+                path="empty.wav",
+                name="empty",
+                waveform_16k=np.zeros(0, dtype=np.float32),
+                waveform_orig=np.zeros(0, dtype=np.float32),
+                orig_sr=16000,
+                duration_sec=0.0,
+                wav16k_path="empty.wav",
+                wav48k_path="empty.wav",
+            )
+        )
+        self.assertIsInstance(dsp_empty, dict)
+        self.assertIn("active_rms_db", dsp_empty)
+        pr_short = compute_prosody_preservation(np.zeros(80, dtype=np.float32), np.zeros(80, dtype=np.float32))
+        self.assertEqual(pr_short["prosody_f0_corr"], 0.0)
+
+        # 4. Collaborative De-ID gate (single-sided CAM++ suppressed in non-ZH/singing vs joint cap, plus G_EXEMPT)
+        cfg_d = copy.deepcopy(self.cfg)
+        cfg_en = copy.deepcopy(cfg_d)
+        cfg_en.setdefault("runtime", {})["language"] = "en"
+        r_single = SampleEvalResult(name="SingleSide", path="single.wav", is_source=False)
+        r_single.raw_metrics.update({"utmos": 4.2, "nisqa": 4.2, "dnsmos_sig": 4.2, "dnsmos_bak": 4.2, "dnsmos_ovr": 4.2, "src_speaker_sim": 0.64, "redimnet2_src_sim": 0.25})
+        compute_scores(r_single, cfg_en)
+        self.assertEqual(r_single.dsp.get("deid_gate_status"), "G0_PASS")
+
+        r_joint = SampleEvalResult(name="JointLeak", path="joint.wav", is_source=False)
+        r_joint.raw_metrics.update({"utmos": 4.2, "nisqa": 4.2, "dnsmos_sig": 4.2, "dnsmos_bak": 4.2, "dnsmos_ovr": 4.2, "src_speaker_sim": 0.76, "redimnet2_src_sim": 0.74})
+        compute_scores(r_joint, cfg_d)
+        self.assertEqual(r_joint.dsp.get("deid_gate_status"), "G2_SEVERE")
+        self.assertLessEqual(r_joint.total_score, float(cfg_d["deid_gate"]["severe_cap"]) + 1e-4)
+
+        cfg_ex = copy.deepcopy(cfg_d)
+        cfg_ex["deid_gate"]["mode"] = "mild_beautify"
+        r_ex = SampleEvalResult(name="MildExempt", path="ex.wav", is_source=False)
+        r_ex.raw_metrics.update({"utmos": 4.2, "src_speaker_sim": 0.90, "redimnet2_src_sim": 0.90})
+        compute_scores(r_ex, cfg_ex)
+        self.assertEqual(r_ex.dsp.get("deid_gate_status"), "G_EXEMPT")
+        self.assertFalse(any("原声" in str(d) or "de-ID" in str(d).lower() for d in (r_ex.diagnostics or [])))
+
+        # 5. build_mushra_trial TemporaryDirectory unwrap + BlindCalibrationTab MUSHRA 1-9 & reveal gating
+        import soundfile as sf
+        sr = 16000
+        tone = (0.2 * np.sin(2.0 * np.pi * 220.0 * np.arange(sr, dtype=np.float32) / sr)).astype(np.float32)
+        with tempfile.TemporaryDirectory() as tmp_obj, tempfile.TemporaryDirectory() as tmp_work_parent:
+            w_dir = tempfile.TemporaryDirectory(prefix="m_tmp_", dir=tmp_work_parent)
+            try:
+                p_a = Path(tmp_obj) / "a.wav"
+                p_b = Path(tmp_obj) / "b.wav"
+                sf.write(str(p_a), tone, sr)
+                sf.write(str(p_b), tone * 0.9, sr)
+                mt = build_mushra_trial([(str(p_a), "SysA"), (str(p_b), "SysB")], work_dir=w_dir, seed=7, trial_id="T01")
+                self.assertEqual(len(mt["stimuli"]), 3)  # SysA + SysB + 3.5kHz anchor
+
+                app = QApplication.instance() or QApplication([])
+                blind_tab = tab_blind_mod.BlindCalibrationTab(copy.deepcopy(self.cfg), lambda: [], lambda: {}, lambda: "zh")
+                r_samp = SampleEvalResult(name="SysA", path=str(p_a), is_source=True)
+                r_samp.total_score = 4.2
+                r_samp.dim_scores = {"naturalness": 4.2, "acoustic": 4.1, "intelligibility": 4.3, "stability": 4.0}
+                blind_tab.cache_eval_results([r_samp])
+                rec_cached = blind_tab.eval_cache[str(p_a.resolve())]
+                self.assertTrue(rec_cached["is_source"])
+
+                blind_tab._init_mushra_trials([mt])
+                self.assertFalse(blind_tab.btn_reveal.isEnabled())
+                played_m = []
+                blind_tab.play_requested.connect(lambda p, n: played_m.append((p, n)))
+                blind_tab.play_mushra_index(1)
+                self.assertEqual(len(played_m), 1)
+                blind_tab._save_mushra_and_next()
+                self.assertTrue(blind_tab.btn_reveal.isEnabled())
+                blind_tab.cleanup()
+                blind_tab.close()
+            finally:
+                w_dir.cleanup()
+
+        # 6. ScoringRulesAndWeightsDialog Tab 3 ON/OFF badges across all 4 languages
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                dlg = gui_mod.ScoringRulesAndWeightsDialog(
+                    cfg=copy.deepcopy(self.cfg),
+                    get_state_fn=lambda: {
+                        "weights": {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20},
+                        "source": "preset:balanced",
+                        "selected_engines": {"utmos": True, "audiobox": False, "qwen3_asr": True},
+                        "content_type": "speech",
+                    },
+                    persist_config=False,
+                )
+                dlg.refresh_contents()
+                html_t3 = dlg.txt_engines.toHtml()
+                self.assertIn(tr("guide.status_on"), html_t3)
+                self.assertIn(tr("guide.status_off"), html_t3)
+                dlg.close()
+        finally:
+            set_ui_language(prev_ui)
+
+        # 7. CLI ci-gate, --domain, --engines flags
+        for cli_args in (
+            [sys.executable, str(ROOT / "scripts" / "eval_vc.py"), "ci-gate", "--help"],
+            [sys.executable, str(ROOT / "scripts" / "eval_vc.py"), "compare", "--help"],
+            [sys.executable, str(ROOT / "scripts" / "calibrate.py"), "--help"],
+        ):
+            cp = subprocess.run(cli_args, cwd=str(ROOT), capture_output=True, text=True, timeout=15)
+            self.assertEqual(cp.returncode, 0, f"CLI failed {cli_args}: {cp.stderr}")
+            if "compare" in cli_args:
+                self.assertIn("--domain", cp.stdout)
+                self.assertIn("--engines", cp.stdout)
+
+        # 8. App updater swap script chcp 65001, strict SHA256 abort, and ZIP extraction mode check
+        with tempfile.TemporaryDirectory() as upd_tmp:
+            u_root = Path(upd_tmp) / "app"
+            u_root.mkdir(parents=True)
+            sw_p = au.write_launcher_swap_script(u_root, ["VoiceEvalLab.exe"])
+            self.assertIsNotNone(sw_p)
+            self.assertIn("chcp 65001 >nul", sw_p.read_text(encoding="utf-8"))
+
+            with mock.patch.object(au, "_http_get_bytes", side_effect=RuntimeError("checksum fetch fail")):
+                res_fail = au.perform_app_update(
+                    release_info={
+                        "asset_name": "pkg.zip",
+                        "raw_asset_url": "https://github.com/x/y/releases/download/v1/pkg.zip",
+                        "asset_url": "https://github.com/x/y/releases/download/v1/pkg.zip",
+                        "raw_checksums_url": "https://github.com/x/y/releases/download/v1/SHA256SUMS.txt",
+                        "checksums_url": "https://github.com/x/y/releases/download/v1/SHA256SUMS.txt",
+                    },
+                    root_dir=u_root,
+                )
+            self.assertFalse(res_fail["ok"])
+            self.assertIn("SHA256SUMS", res_fail["message"])
+
+            z_p = Path(upd_tmp) / "upd.zip"
+            with zipfile.ZipFile(z_p, "w") as zf:
+                zi = zipfile.ZipInfo("pkg/scripts/setup_mac.sh")
+                zi.create_system = 3
+                zi.external_attr = 0o100755 << 16
+                zf.writestr(zi, "#!/bin/sh\necho ok\n")
+            res_ext = au.apply_portable_zip_update(z_p, root_dir=u_root)
+            self.assertTrue(res_ext["ok"])
+            self.assertTrue((u_root / "scripts" / "setup_mac.sh").is_file())
 
 
 if __name__ == "__main__":

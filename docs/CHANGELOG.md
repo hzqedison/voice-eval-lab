@@ -8,6 +8,26 @@
 
 ---
 
+## [v0.51.0] - 2026-12-10
+
+### Multi-Agent Full-Stack Hardening: DirectML Concurrency Fix, Engine Alignment, Blind/MUSHRA & CLI/Updater Upgrade
+- **Windows DirectML Concurrency & Cache/Offline Guard Fixes (`vc_eval/accelerator.py`, `vc_eval/runtime_cache.py`, `vc_eval/net_env.py`, `vc_eval/engine.py`)**:
+  - Added global `_DML_EXEC_LOCK` and `_LockedOnnxSession` around DirectML ONNX Runtime session creation, probing, and `.run()` calls plus sequential scheduling for GPU ONNX stages (`scoreq`, `redimnet2`, `aasist3`) under `directml`, eliminating native `0xc0000374` (`STATUS_HEAP_CORRUPTION`) crashes during parallel CPU/GPU execution.
+  - Migrated all engine stages to atomic `acquire_cached_model()` pinning with raised CPU resident standby headroom (`1600 MB`) and explicit DirectML VRAM tracking; switched all `torch.load` compat shims to a single reentrant `unsafe_torch_load_guard()`; fixed `amp_autocast("mps")` exception propagation.
+  - Fixed `local_hf_offline_guard` to restore `hf_consts.HF_HUB_OFFLINE` and `transformers.utils.hub._is_offline_mode` even when `huggingface_hub` was lazily imported inside the guard; pre-synced UTMOSv2 `wav2vec2-base` and `timm` backbones; excluded `.huggingface-shared-blobs` and active `.refs` from orphan cleanup and skipped `hub/blobs/` symlinks during offline pack ZIP export.
+- **Engine, Mode 1 ASR & Collaborative De-ID Hardening (`vc_eval/metrics_*.py`, `vc_eval/engines/`, `vc_eval/scoring.py`, `vc_eval/human_aligner.py`, `vc_eval/diagnostics_ai.py`)**:
+  - Fixed Mode 1 cross-run eval cache key poisoning so source clean transcripts always resolve before VC scoring; kept clean source audio separate from VoIP degradation; fixed `Qwen3ASRMetric` FP16/BF16 dtype alignment, Pascal compute capability fallback, `processor.parse_output()`, Cantonese `yue` routing, and exponential WER/CER scoring parity; hardened `SQUIMMetric`, `audio_io.compute_dsp_stats`, `metrics_prosody.py`, `NISQA`/`NISQA-TTS` short-clip & silence safety, and `SingPitchMetric` `±24 st` wide-range search.
+  - Upgraded `deid_gate` with `CAM++` + `ReDimNet2` collaborative anti-false-cap protection, exempted `G_EXEMPT` from de-ID alerts, synchronized `g1_aasist3: 0.00` in singing weights, updated AI debug logs & human aligner telemetry for all 21 models, and aligned `Tab_Env` selective sync filters (`include_specialty`, `lang_only` limited to `legacy`).
+- **GUI, MUSHRA, i18n & Crash-Prevention Polish (`vc_eval/mushra.py`, `vc_eval/gui/`, `gui_app.py`, `vc_eval/i18n.py`)**:
+  - Unwrapped `TemporaryDirectory.name` cleanly in `BlindCalibrationTab` & `mushra.py`; added `play_mushra_index()` for keys `1–9`, `cleanup()`, accurate `btn_reveal` gating, VoIP/Whisper passthrough, and missing `is_source` cache metadata.
+  - Hardened `VCEvalMainWindow`: added `_has_active_background_workers()` guard & full MUSHRA/engine/reference state preservation across live UI language switches, fixed `AppUpdateDialog` cleanup before restart, added `unpolish()` before `polish()`, fixed `ScoringRulesAndWeightsDialog` Tab 3 ON/OFF badges via `col_key` in all 4 languages, widened `BattleCard` tag pills, filtered empty columns in horizontal engine breakdown, and completed 4-language (`en`/`zh`/`ja`/`ko`) i18n keys including `lang.yue` & localized Batch/Blind/Wizard views.
+- **CLI, Updater, Release CI & Documentation (`scripts/`, `vc_eval/app_updater.py`, `.github/workflows/release.yml`, `requirements.txt`, `docs/`)**:
+  - Added `eval_vc.py ci-gate`, `--domain`, `--engines`, and `calibrate.py --evolve`; updated portable updater with strict `SHA256SUMS.txt` abort guards, protected capture/calibrated paths, `chcp 65001 >nul`, POSIX `+x` permission restoration, dead-proxy cleanup, and PyPI mirror retry.
+  - Upgraded `.github/workflows/release.yml` to bundle gitless `vendor/NISQA/nisqa` source and preserve Unix `+x` bits via Python `zipfile`; updated `requirements.txt` (`transformers>=5.27.0`, HTTP ZIP `utmosv2`), `setup.ps1`/`setup_mac.sh`, and `THIRD_PARTY_LICENSES.md` (all 21 engines).
+  - Added `.github/workflows/pr_check.yml` automated PR quality gate (`py_compile`, YAML syntax, root hygiene `<=15` items, 4-language i18n parity, `torch`-before-`PySide6` DLL order, and full Windows unit/GUI regression suite).
+
+---
+
 ## [v0.50.0] - 2026-12-10
 
 ### Model Cache UX Clarity: Active-14 Default View, Archived/Deprecated Badges & Zero-Confusion Missing Counter

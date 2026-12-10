@@ -136,9 +136,13 @@ def compute_prosody_preservation(
     """Compare pitch contour & loudness dynamics between converted speech and source speech."""
     if src_wav_16k is None:
         return {"prosody_f0_corr": None, "prosody_energy_corr": None}
+    vc_arr = np.asarray(vc_wav_16k, dtype=np.float32).reshape(-1)
+    src_arr = np.asarray(src_wav_16k, dtype=np.float32).reshape(-1)
+    if vc_arr.size < 160 or src_arr.size < 160:
+        return {"prosody_f0_corr": 0.0, "prosody_energy_corr": 0.0}
 
-    vc_f0, vc_en = _extract_prosody_features(vc_wav_16k)
-    src_f0, src_en = _extract_prosody_features(src_wav_16k)
+    vc_f0, vc_en = _extract_prosody_features(vc_arr)
+    src_f0, src_en = _extract_prosody_features(src_arr)
 
     if len(vc_en) < 8 or len(src_en) < 8:
         return {"prosody_f0_corr": 0.0, "prosody_energy_corr": 0.0}

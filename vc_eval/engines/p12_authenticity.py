@@ -18,7 +18,7 @@ class AuthenticityPlugin(BaseEnginePlugin):
         org="MelodyMachine",
         upstream_repo="MelodyMachine/Deepfake-audio-detection-V2",
         order=42,
-        default_enabled=True,
+        default_enabled=False,
         languages=("all",),
         language_badge="全球通用",
         source_type="huggingface",
@@ -39,7 +39,7 @@ class AuthenticityPlugin(BaseEnginePlugin):
                 tooltip="MelodyMachine Wav2Vec2 语音真伪鉴别模型：检测声码器机械感、合成味与局部伪影（100% 为纯真人听感）。",
             ),
         ),
-        presets=("all", "standard"),
+        presets=(),
         supports_cuda=True,
         supports_mps=True,
     )

@@ -46,6 +46,7 @@ WHISPER_LANG_MAP = {
     "de": "german",
     "ja": "japanese",
     "ko": "korean",
+    "yue": "chinese",
     "id": "indonesian",
     "vi": "vietnamese",
     "th": "thai",
@@ -54,7 +55,7 @@ WHISPER_LANG_MAP = {
     "global": None,
 }
 
-CJK_LANGS = {"zh", "ja", "ko", "th"}
+CJK_LANGS = {"zh", "yue", "ja", "ko", "th"}
 
 
 def _norm_words(text: str, language: str = "en") -> List[str]:
@@ -89,7 +90,7 @@ def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") 
     is_cjk = lang in CJK_LANGS or (
         lang == "global" and sum(
             1 for ch in ref_text
-            if ("\u4e00" <= ch <= "\u9fff") or ("\u3040" <= ch <= "\u30ff") or ("\u0e00" <= ch <= "\u0e7f")
+            if ("\u4e00" <= ch <= "\u9fff") or ("\u3040" <= ch <= "\u30ff") or ("\uac00" <= ch <= "\ud7af") or ("\u0e00" <= ch <= "\u0e7f")
         ) > len(ref_text) * 0.25
     )
 

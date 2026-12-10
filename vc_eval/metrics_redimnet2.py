@@ -146,31 +146,37 @@ class ReDimNet2SpeakerMetric:
         hop_samples = int(2.0 * sr)
         min_tail = int(1.0 * sr)
         sims: List[float] = []
+        timeline: List[Dict[str, float]] = []
         if wav.size > int(4.5 * sr):
-            chunks: List[np.ndarray] = []
+            chunks: List[tuple] = []
             for s in range(0, wav.size, hop_samples):
-                chunk = wav[s : min(wav.size, s + win_samples)]
+                ed = min(wav.size, s + win_samples)
+                chunk = wav[s:ed]
                 if chunk.size < min_tail:
                     continue
                 if chunk_active_ratio(chunk, sr=sr) >= 0.25:
-                    chunks.append(chunk)
+                    chunks.append((round(s / float(sr), 2), round(ed / float(sr), 2), chunk))
                 if s + win_samples >= wav.size or len(chunks) >= 10:
                     break
-            for ch in chunks:
+            for st_s, ed_s, ch in chunks:
                 ce = self._encode_segment(ch, sr=sr)
                 if ce is not None:
-                    sims.append(float(np.clip(np.dot(ce, full_emb), -1.0, 1.0)))
+                    sim_v = float(np.clip(np.dot(ce, full_emb), -1.0, 1.0))
+                    sims.append(sim_v)
+                    timeline.append({"start": st_s, "end": ed_s, "sim": round(sim_v, 4)})
 
         if sims:
             cons_mean = float(np.mean(sims))
             cons_min = float(np.min(sims))
         else:
-            cons_mean = 1.0
-            cons_min = 1.0
+            # Conservative baseline matching CAM++ on clips <= 4.5s so short sentences aren't auto-maxed to 5.0
+            cons_mean = 0.80
+            cons_min = 0.80
 
         out: Dict[str, Any] = {
             "redimnet2_consistency_mean": round(cons_mean, 4),
             "redimnet2_consistency_min": round(cons_min, 4),
+            "_timeline": timeline,
         }
         if src_emb is not None:
             out["redimnet2_src_sim"] = round(float(np.clip(np.dot(full_emb, src_emb), -1.0, 1.0)), 4)

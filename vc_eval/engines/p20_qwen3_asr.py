@@ -18,7 +18,7 @@ class Qwen3ASRPlugin(BaseEnginePlugin):
         org="Alibaba Qwen (Transformers)",
         upstream_repo="Qwen/Qwen3-ASR-0.6B-hf",
         order=77,
-        default_enabled=False,
+        default_enabled=True,
         languages=("all",),
         language_badge="30语种+22方言",
         source_type="huggingface",
@@ -39,7 +39,7 @@ class Qwen3ASRPlugin(BaseEnginePlugin):
                 tooltip="阿里 Qwen3-ASR-0.6B（2026 新一代多语与方言 ASR）：统一覆盖 30+ 语种、22 种中文方言及中英混读，支持热词提示，精准捕捉变声吞字与口音错字。",
             ),
         ),
-        presets=("flagship",),
+        presets=("all", "standard", "flagship", "singing"),
         supports_cuda=True,
         supports_mps=True,
     )
@@ -47,19 +47,18 @@ class Qwen3ASRPlugin(BaseEnginePlugin):
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_qwen3_asr import Qwen3ASRMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         dev = ctx.effective_device(self.spec)
         pm = get_precision_mode_from_ctx(ctx)
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             f"qwen3_asr|{dev}|{pm}",
             lambda: Qwen3ASRMetric(device=dev, precision_mode=pm),
             est_mb=1850,
             on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
             gpu_device=dev,
-        )
-        try:
+        ) as m:
             auto_src_ref: Optional[str] = None
             for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
                 ctx.check_cancel()
@@ -87,20 +86,31 @@ class Qwen3ASRPlugin(BaseEnginePlugin):
                     auto_src_ref = q_text.strip()
                 if not manual_ref and eff_ref:
                     r.raw_metrics["qwen3_asr_ref_mode"] = "source_asr"
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         err = result.raw_metrics.get("qwen3_asr_err")
         if err is None:
             return {"qwen3_asr": None}
-        scale = float(cfg.get("sub_weights", {}).get("cer_penalty_scale", 4.0))
-        return {"qwen3_asr": round(float(np.clip(5.0 * (1.0 - float(err) * scale), 1.0, 5.0)), 4)}
+        kind = str(result.raw_metrics.get("qwen3_asr_metric_kind") or "CER").upper()
+        sw = cfg.get("sub_weights", {}) if isinstance(cfg, dict) else {}
+        e = max(0.0, float(err))
+        if kind == "CER":
+            scale = float(sw.get("cer_penalty_scale", 4.0))
+            if e <= 0.15:
+                val = 5.0 * (1.0 - e * scale)
+            else:
+                s_edge = max(1.0, 5.0 * (1.0 - 0.15 * scale))
+                val = 1.0 + (s_edge - 1.0) * float(np.exp(-4.5 * (e - 0.15)))
+        else:
+            scale = float(sw.get("wer_penalty_scale", 2.0))
+            val = 1.0 + 4.0 * float(np.exp(-max(0.1, scale) * e))
+        return {"qwen3_asr": round(float(np.clip(val, 1.0, 5.0)), 4)}
 
-    def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
+    def check_diagnostics(self, result: SampleEvalResult, cfg: Optional[dict] = None) -> List[str]:
         err = result.raw_metrics.get("qwen3_asr_err")
-        if err is not None and float(err) > 0.03:
+        is_singing = str(((cfg or {}).get("runtime", {}) if isinstance(cfg, dict) else {}).get("content_type", "speech")).lower() == "singing"
+        thr = 0.25 if is_singing else 0.03
+        if err is not None and float(err) > thr:
             kind = result.raw_metrics.get("qwen3_asr_metric_kind") or "CER"
             return [f"Qwen3-ASR 检出咬字/吞字偏差 ({kind}={float(err)*100:.1f}%): {'；'.join(result.asr_diff[:5])}"]
         return []

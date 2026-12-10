@@ -310,14 +310,14 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.sec_text": "Reference Text && Hotwords (Optional)",
         "cmp.ref_zh": "Paste Chinese reference transcript for exact character error rate (CER)...",
         "cmp.ref_en": "Paste English reference transcript for exact word error rate (WER)...",
-        "cmp.ref_other": "Optional: Paste reference transcript to compute Whisper WER/CER...",
+        "cmp.ref_other": "Optional: Paste reference transcript to compute Qwen3-ASR / Whisper WER/CER...",
         "cmp.hotwords_ph": "Domain hotwords (space-separated)",
         "cmp.sec_engines": "Engines · {checked}/{total} Selected",
         "cmp.sec_engines_full": "Engines · {checked}/{total} (Optimal)",
         "cmp.preset_all": "Recommended",
         "cmp.preset_std": "Classic 8",
         "cmp.preset_fast": "Fast 4",
-        "cmp.eng_hint": "Auto-matched to Speech Lang above; no need to force-check all 18.",
+        "cmp.eng_hint": "Auto-matched to Speech Lang above (11 Core Elite ready; toggle Specialty if needed).",
         "cmp.asr_section": "Speech ASR (auto-matched to language)",
         "cmp.asr_rec_tag": " (Recommended)",
         "cmp.asr_zh_only_tag": " (Chinese only)",
@@ -786,7 +786,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wiz.s3_btn_open": "Open Captured Folder (perf_latency.csv)",
         "wiz.s3_sum_html": (
             "<div style='line-height:160%;'>"
-            "• <b>Routed Language:</b> {lang} (non-ZH auto-switches from FunASR to Whisper WER/CER)<br>"
+            "• <b>Routed Language:</b> {lang} (Qwen3-ASR 0.6B unified 30+ language & 22-dialect WER/CER)<br>"
             "• <b>Source Corpus Dir:</b> {cdir}<br>"
             "• <b>Transcripts CSV:</b> {texts}<br>"
             "• <b>Captured Products ({n}):</b><br>{lines}"
@@ -882,6 +882,26 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lang.th": "Thai (th)",
         "lang.ar": "Arabic (ar)",
         "lang.global": "Multilingual / Global",
+        "lang.yue": "Cantonese (yue)",
+        "env.orphan_blobs": "Orphan HuggingFace cache blobs ({mb})",
+        "top.lang_switch_busy": "Evaluation or download is currently running. Please wait or stop before switching UI language.",
+        "blind.mushra_stimuli_cnt": "{n} stimuli",
+        "blind.q_done": "Done",
+        "blind.dlg_import_pack_prompt": "Select Competitor Folder or MUSHRA/Blind JSON/CSV\n\n[Yes] = Directory (ours/ + competitor/)\n[No] = MUSHRA / Blind JSON or CSV file",
+        "blind.mushra_lb_hdr": "MUSHRA 0–100 Leaderboard",
+        "batch.voip_follow": "Follow Compare Tab",
+        "batch.csv_summary_filename": "batch_benchmark_{stamp}_summary.csv",
+        "batch.col_slice": "Slice",
+        "batch.slice_sex": "Sex",
+        "batch.pareto_xlabel_lat": "End-to-End Latency (ms · Lower is better)",
+        "batch.pareto_ylabel_qual": "Composite Quality (0–5 · Higher is better)",
+        "batch.pareto_title_lat": "Quality × Latency × CPU Pareto Frontier (★ = Non-dominated)",
+        "batch.pareto_xlabel_aco": "Acoustic & Denoise Score",
+        "batch.pareto_ylabel_nat": "Naturalness & Perceptual Score",
+        "batch.pareto_title_pos": "System Quality Positioning",
+        "wiz.s4_ana_sig": "✓ p &lt; 0.05",
+        "wiz.s4_ana_ns": "n.s. (need more samples)",
+        "wiz.s4_ana_row": "<b>{sys_a} vs {sys_b}</b>: {a_wins} W / {b_wins} L / {ties} T | {sys_a} net win rate <b>{win_rate:.1f}%</b> · <code>p={pval:.4f}</code> · {sig}",
         # v0.32.0 Flagship / VoIP / Regional / Self-Evolution / Analytics
         "cmp.preset_flagship": "Flagship",
         "cmp.whisper_tier_lbl": "Whisper Tier:",
@@ -1059,7 +1079,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.active_state_line": "Active Profile: <b>{src}</b> &nbsp;·&nbsp; Domain: <b>{ctype}</b> &nbsp;·&nbsp; Active Engines: <b>{en}/{tot}</b>",
         "guide.quick_presets_lbl": "Quick Switch Weight Preset (applies globally in real time):",
         "guide.tbl_eff_hdrs": "Dimension|Engine Metric|Status|In-Group %|Total Share %",
-        "guide.eff_note": "Note: Effective Total Share re-normalizes dynamically based on currently checked engines. Inside Intelligibility (G3), ASR accounts for 60% and DSP Vocal Clarity (SIG/STOI/MidHNR) accounts for 40% ({g3_dsp:.1f}% of Total).",
+        "guide.eff_note": "Note: Effective Total Share re-normalizes dynamically based on currently checked engines (e.g. Core 11 vs Fast 5 vs Flagship 12). Inside Intelligibility (G3), ASR accounts for {g3_asr}% and DSP Vocal Clarity (SIG/STOI/MidHNR) accounts for {g3_dsp_pct}% ({g3_dsp:.1f}% of Total).",
         "guide.status_on": "ON",
         "guide.status_off": "OFF",
         "guide.btn_go_sliders": "Fine-Tune Sliders ↗",
@@ -1265,7 +1285,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.sec_text": "参考文案与热词（可选）",
         "cmp.ref_zh": "粘贴中文原文案可精确检测吞字与错音 (CER)...",
         "cmp.ref_en": "Paste English reference transcript for exact word error rate (WER)...",
-        "cmp.ref_other": "可选：粘贴对应语种参考文本，自动启用 Whisper 词/字错率核查...",
+        "cmp.ref_other": "可选：粘贴对应语种参考文本，自动启用 Qwen3-ASR / Whisper 词字错率核查...",
         "cmp.hotwords_ph": "专有名词热词（空格分隔）",
         "cmp.sec_engines": "评测引擎 · 已选 {checked}/{total}",
         "cmp.sec_engines_full": "评测引擎 · 已选 {checked}/{total}（已按语种满配）",
@@ -1828,6 +1848,26 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lang.th": "泰语 (th)",
         "lang.ar": "阿拉伯语 (ar)",
         "lang.global": "海外多语 (global)",
+        "lang.yue": "粤语 (yue)",
+        "env.orphan_blobs": "孤立的 HuggingFace 残余碎片缓存 ({mb})",
+        "top.lang_switch_busy": "当前有评测、采集或下载任务正在运行，请等待完成或停止后再切换界面语言。",
+        "blind.mushra_stimuli_cnt": "{n} 条试听样本",
+        "blind.q_done": "已完成",
+        "blind.dlg_import_pack_prompt": "选择竞品对比目录或 MUSHRA / 盲测 JSON/CSV 文件\n\n[是] = 目录结构 (ours/ + competitor/)\n[否] = MUSHRA / 盲测 JSON 或 CSV 文件",
+        "blind.mushra_lb_hdr": "MUSHRA 0–100 盲测排行榜",
+        "batch.voip_follow": "跟随【对比评测】",
+        "batch.csv_summary_filename": "批量竞品对标_{stamp}_产品均值汇总.csv",
+        "batch.col_slice": "切片维度",
+        "batch.slice_sex": "性别",
+        "batch.pareto_xlabel_lat": "端到端延迟 (ms · 越低越好)",
+        "batch.pareto_ylabel_qual": "综合质量分 (0–5 · 越高越好)",
+        "batch.pareto_title_lat": "质量 × 延迟 × CPU 帕累托前沿 (★ = 最优非支配解)",
+        "batch.pareto_xlabel_aco": "声学与抗噪得分",
+        "batch.pareto_ylabel_nat": "自然度与听感得分",
+        "batch.pareto_title_pos": "各系统听感定位象限",
+        "wiz.s4_ana_sig": "✓ p &lt; 0.05",
+        "wiz.s4_ana_ns": "暂不显著 (需更多样本)",
+        "wiz.s4_ana_row": "<b>{sys_a} vs {sys_b}</b>: {a_wins} 胜 / {b_wins} 负 / {ties} 平 | {sys_a} 净胜率 <b>{win_rate:.1f}%</b> · <code>p={pval:.4f}</code> · {sig}",
         "cmp.preset_flagship": "旗舰全开",
         "cmp.whisper_tier_lbl": "Whisper 档:",
         "cmp.whisper_small": "small (轻量)",
@@ -2004,7 +2044,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.active_state_line": "当前权重来源：<b>{src}</b> &nbsp;·&nbsp; 评测领域：<b>{ctype}</b> &nbsp;·&nbsp; 已开引擎：<b>{en}/{tot}</b>",
         "guide.quick_presets_lbl": "一键切换场景/区域权重预设（实时全局生效并重算分数）：",
         "guide.tbl_eff_hdrs": "能力维度|评测引擎指标|当前状态|组内占比|占总分真实比例",
-        "guide.eff_note": "说明：「占总分真实比例」会随你实际勾选的引擎（如推荐 15 项 vs Fast 5 vs 旗舰 18）实时重新归一化；其中清晰度组 (G3) 由 ASR (60%) 与声学人声清晰度 SIG/STOI/MidHNR (40%) 构成（声学清晰度当前占总分 {g3_dsp:.1f}%）。",
+        "guide.eff_note": "说明：「占总分真实比例」会随你实际勾选的引擎（如核心 11 项 vs Fast 5 vs 旗舰 12）实时重新归一化；当前清晰度组 (G3) 由 ASR ({g3_asr}%) 与声学人声清晰度 SIG/STOI/MidHNR ({g3_dsp_pct}%) 构成（声学清晰度当前占总分 {g3_dsp:.1f}%）。",
         "guide.status_on": "已开启",
         "guide.status_off": "未开启",
         "guide.btn_go_sliders": "去细调滑块 ↗",
@@ -2206,7 +2246,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.sec_text": "参照テキスト・ホットワード（任意）",
         "cmp.ref_zh": "中国語スクリプトを貼り付けると文字誤り率 (CER) を精査できます...",
         "cmp.ref_en": "英語スクリプトを貼り付けると単語誤り率 (WER) を測定します...",
-        "cmp.ref_other": "任意：参照テキストを貼り付けて Whisper WER/CER を算出...",
+        "cmp.ref_other": "任意：参照テキストを貼り付けて Qwen3-ASR / Whisper WER/CER を算出...",
         "cmp.hotwords_ph": "ホットワード（スペース区切り）",
         "cmp.sec_engines": "評価エンジン · {checked}/{total} 選択中",
         "cmp.sec_engines_full": "評価エンジン · {checked}/{total}（言語最適フル）",
@@ -2740,7 +2780,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wiz.s3_clip_lbl": "対象テイク：",
         "wiz.s3_play_src": "▶ 原音",
         "wiz.s3_card_cmp_title": "🎯 1クリック詳細比較（おすすめ）",
-        "wiz.s3_card_cmp_desc": "選択中のテイク（原音＋各製品）を【比較評価】タブへ送り、18エンジンレーダー・時系列波形・Tab A/B 切替を即表示します。",
+        "wiz.s3_card_cmp_desc": "選択中のテイク（原音＋各製品）を【比較評価】タブへ送り、21エンジンレーダー・時系列波形・Tab A/B 切替を即表示します。",
         "wiz.s3_btn_go_compare": "🚀 【比較評価】へ送る",
         "wiz.s3_card_batch_title": "📊 全テイク一括ベンチ",
         "wiz.s3_card_batch_desc": "収録フォルダ全体を【一括ベンチ】へ送り、複数発話の平均・下位20%スコアを集計します。",
@@ -2765,6 +2805,26 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lang.th": "タイ語 (th)",
         "lang.ar": "アラビア語 (ar)",
         "lang.global": "多言語 / グローバル",
+        "lang.yue": "広東語 (yue)",
+        "env.orphan_blobs": "未参照 HuggingFace キャッシュ断片 ({mb})",
+        "top.lang_switch_busy": "現在評価またはダウンロードが実行中です。完了または停止後に言語を切り替えてください。",
+        "blind.mushra_stimuli_cnt": "{n} 件の刺激",
+        "blind.q_done": "完了",
+        "blind.dlg_import_pack_prompt": "競合比較フォルダまたは MUSHRA/投票 JSON/CSV を選択\n\n[はい] = フォルダ構成 (ours/ + competitor/)\n[いいえ] = MUSHRA / 投票 JSON または CSV",
+        "blind.mushra_lb_hdr": "MUSHRA 0–100 ランキング",
+        "batch.voip_follow": "比較タブに連動",
+        "batch.csv_summary_filename": "batch_benchmark_{stamp}_summary.csv",
+        "batch.col_slice": "スライス",
+        "batch.slice_sex": "性別",
+        "batch.pareto_xlabel_lat": "遅延 (ms · 低いほど良)",
+        "batch.pareto_ylabel_qual": "総合品質スコア (0–5 · 高いほど良)",
+        "batch.pareto_title_lat": "品質 × 遅延 × CPU パレート最適 (★ = 非劣解)",
+        "batch.pareto_xlabel_aco": "音響・耐雑音スコア",
+        "batch.pareto_ylabel_nat": "自然さ・聴感スコア",
+        "batch.pareto_title_pos": "システム別品質ポジショニング",
+        "wiz.s4_ana_sig": "✓ p &lt; 0.05",
+        "wiz.s4_ana_ns": "有意差なし (サンプル追加推奨)",
+        "wiz.s4_ana_row": "<b>{sys_a} vs {sys_b}</b>: {a_wins} 勝 / {b_wins} 敗 / {ties} 分 | {sys_a} 純勝率 <b>{win_rate:.1f}%</b> · <code>p={pval:.4f}</code> · {sig}",
         "cmp.preset_flagship": "最高精度",
         "cmp.whisper_tier_lbl": "Whisper:",
         "cmp.whisper_small": "whisper-small (高速)",
@@ -2941,7 +3001,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.active_state_line": "適用状態：<b>{src}</b> &nbsp;·&nbsp; 領域：<b>{ctype}</b> &nbsp;·&nbsp; 有効エンジン：<b>{en}/{tot}</b>",
         "guide.quick_presets_lbl": "プリセットを即時切替（全画面へ即反映）：",
         "guide.tbl_eff_hdrs": "次元|エンジン指標|状態|群内比率|総合寄与率",
-        "guide.eff_note": "注：有効化されたエンジンに応じて総合寄与率は自動正規化されます。明瞭度 (G3) は ASR 60% + DSP 音響明瞭度 40%（総合の {g3_dsp:.1f}%）で構成されます。",
+        "guide.eff_note": "注：有効化されたエンジンに応じて総合寄与率は自動正規化されます。明瞭度 (G3) は ASR {g3_asr}% + DSP 音響明瞭度 {g3_dsp_pct}%（総合の {g3_dsp:.1f}%）で構成されます。",
         "guide.status_on": "有効",
         "guide.status_off": "停止",
         "guide.btn_go_sliders": "スライダで微調整 ↗",
@@ -3143,7 +3203,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.sec_text": "참조 텍스트 및 핫워드 (선택)",
         "cmp.ref_zh": "중국어 기준 텍스트를 붙여넣으면 문자 오류율(CER)을 정밀 측정합니다...",
         "cmp.ref_en": "영어 기준 텍스트를 붙여넣으면 단어 오류율(WER)을 측정합니다...",
-        "cmp.ref_other": "선택: 기준 텍스트를 붙여넣어 Whisper WER/CER 계산...",
+        "cmp.ref_other": "선택: 기준 텍스트를 붙여넣어 Qwen3-ASR / Whisper WER/CER 계산...",
         "cmp.hotwords_ph": "전문 용어 핫워드 (공백 구분)",
         "cmp.sec_engines": "평가 엔진 · {checked}/{total} 선택됨",
         "cmp.sec_engines_full": "평가 엔진 · {checked}/{total} (언어 최적 전체)",
@@ -3677,7 +3737,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wiz.s3_clip_lbl": "비교 클립:",
         "wiz.s3_play_src": "▶ 원음 기준",
         "wiz.s3_card_cmp_title": "🎯 원클릭 정밀 비교 (초보자 추천)",
-        "wiz.s3_card_cmp_desc": "선택한 클립(원음 + 각 제품)을 [비교 평가]로 바로 보내 18엔진 레이더·타임라인·Tab A/B 전환을 즉시 확인합니다.",
+        "wiz.s3_card_cmp_desc": "선택한 클립(원음 + 각 제품)을 [비교 평가]로 바로 보내 21엔진 레이더·타임라인·Tab A/B 전환을 즉시 확인합니다.",
         "wiz.s3_btn_go_compare": "🚀 [비교 평가]로 바로 보내기",
         "wiz.s3_card_batch_title": "📊 전체 클립 배치 벤치마크",
         "wiz.s3_card_batch_desc": "녹음된 전체 폴더를 [배치 벤치]로 보내 여러 문장의 평균·하위 20% 점수를 집계합니다.",
@@ -3702,6 +3762,26 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lang.th": "태국어 (th)",
         "lang.ar": "아랍어 (ar)",
         "lang.global": "다국어 / 글로벌",
+        "lang.yue": "광둥어 (yue)",
+        "env.orphan_blobs": "미사용 HuggingFace 캐시 조각 ({mb})",
+        "top.lang_switch_busy": "현재 평가 또는 다운로드가 진행 중입니다. 완료되거나 중지한 후 인터페이스 언어를 전환하세요.",
+        "blind.mushra_stimuli_cnt": "{n}개 자극",
+        "blind.q_done": "완료",
+        "blind.dlg_import_pack_prompt": "경쟁사 비교 폴더 또는 MUSHRA/투표 JSON/CSV 선택\n\n[예] = 디렉터리 구조 (ours/ + competitor/)\n[아니오] = MUSHRA / 투표 JSON 또는 CSV 파일",
+        "blind.mushra_lb_hdr": "MUSHRA 0–100 리더보드",
+        "batch.voip_follow": "비교 탭 설정 따름",
+        "batch.csv_summary_filename": "batch_benchmark_{stamp}_summary.csv",
+        "batch.col_slice": "슬라이스",
+        "batch.slice_sex": "성별",
+        "batch.pareto_xlabel_lat": "종단 간 지연시간 (ms · 낮을수록 좋음)",
+        "batch.pareto_ylabel_qual": "종합 품질 점수 (0–5 · 높을수록 좋음)",
+        "batch.pareto_title_lat": "품질 × 지연 × CPU 파레토 프론티어 (★ = 비지배 해)",
+        "batch.pareto_xlabel_aco": "음향·노이즈 억제 점수",
+        "batch.pareto_ylabel_nat": "자연스러움·청감 점수",
+        "batch.pareto_title_pos": "시스템별 품질 포지셔닝",
+        "wiz.s4_ana_sig": "✓ p &lt; 0.05",
+        "wiz.s4_ana_ns": "유의하지 않음 (표본 추가 필요)",
+        "wiz.s4_ana_row": "<b>{sys_a} vs {sys_b}</b>: {a_wins}승 / {b_wins}패 / {ties}무 | {sys_a} 순승률 <b>{win_rate:.1f}%</b> · <code>p={pval:.4f}</code> · {sig}",
         "cmp.preset_flagship": "플래그십",
         "cmp.whisper_tier_lbl": "Whisper:",
         "cmp.whisper_small": "whisper-small (고속)",
@@ -3878,7 +3958,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "guide.active_state_line": "현재 적용: <b>{src}</b> &nbsp;·&nbsp; 영역: <b>{ctype}</b> &nbsp;·&nbsp; 활성 엔진: <b>{en}/{tot}</b>",
         "guide.quick_presets_lbl": "가중치 프리셋 빠른 전환 (전역 즉시 반영):",
         "guide.tbl_eff_hdrs": "차원|엔진 지표|상태|그룹 내 %|총점 비중 %",
-        "guide.eff_note": "참고: 활성화된 엔진 조합에 따라 총점 비중이 실시간 재정규화됩니다. 명료도(G3)는 ASR 60% + DSP 음향 명료도 40%(총점의 {g3_dsp:.1f}%)로 구성됩니다.",
+        "guide.eff_note": "참고: 활성화된 엔진 조합에 따라 총점 비중이 실시간 재정규화됩니다. 명료도(G3)는 ASR {g3_asr}% + DSP 음향 명료도 {g3_dsp_pct}%(총점의 {g3_dsp:.1f}%)로 구성됩니다.",
         "guide.status_on": "켜짐",
         "guide.status_off": "꺼짐",
         "guide.btn_go_sliders": "슬라이더 세부 조정 ↗",
@@ -4181,21 +4261,26 @@ def tr_score_col(key: str, default_header: str, default_tooltip: str) -> Tuple[s
     return bank.get(key, SCORE_COL_META["en"].get(key, (default_header, default_tooltip)))
 
 
-def tr_metric_guide_items() -> List[Tuple[str, str]]:
-    """Return localized (label, description) pairs for ScoringGuideDialog."""
+def tr_metric_guide_entries() -> List[Tuple[Optional[str], str, str]]:
+    """Return localized `(col_key_or_none, label, description)` entries for ScoringGuideDialog."""
     from .engines import get_all_plugins
 
-    items: List[Tuple[str, str]] = [
-        (tr("grp.naturalness"), tr("grp_desc.naturalness")),
-        (tr("grp.acoustic"), tr("grp_desc.acoustic")),
-        (tr("grp.intelligibility"), tr("grp_desc.intelligibility")),
-        (tr("grp.stability"), tr("grp_desc.stability")),
+    entries: List[Tuple[Optional[str], str, str]] = [
+        (None, tr("grp.naturalness"), tr("grp_desc.naturalness")),
+        (None, tr("grp.acoustic"), tr("grp_desc.acoustic")),
+        (None, tr("grp.intelligibility"), tr("grp_desc.intelligibility")),
+        (None, tr("grp.stability"), tr("grp_desc.stability")),
     ]
     for p in get_all_plugins():
         for col in p.spec.score_columns:
             hdr, tip = tr_score_col(col.key, col.header, col.tooltip)
-            items.append((hdr, tip))
-    return items
+            entries.append((col.key, hdr, tip))
+    return entries
+
+
+def tr_metric_guide_items() -> List[Tuple[str, str]]:
+    """Return localized (label, description) pairs for ScoringGuideDialog."""
+    return [(hdr, tip) for _ck, hdr, tip in tr_metric_guide_entries()]
 
 
 # Canonical Chinese diagnostics emitted by scoring.py / engines/p01..p15.py -> clean localization at render time

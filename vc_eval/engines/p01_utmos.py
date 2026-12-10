@@ -47,30 +47,25 @@ class UTMOSv2Plugin(BaseEnginePlugin):
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_utmos import UTMOSv2Metric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model, pin_cached_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         dev = ctx.effective_device(self.spec)
         pm = get_precision_mode_from_ctx(ctx)
         ck = f"utmos|{dev}|{ctx.seed}|{pm}"
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             ck,
             lambda: UTMOSv2Metric(device=dev, seed=ctx.seed, precision_mode=pm),
             est_mb=1350,
             on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
             gpu_device=dev,
-        )
-        try:
-            with pin_cached_model(ck):
-                ctx.check_cancel()
-                batch_outs = m.evaluate_batch([a.waveform_16k for a in ctx.audios])
-                for r, out in zip(ctx.results, batch_outs):
-                    tl = out.pop("_timeline", [])
-                    r.raw_metrics.update(out)
-                    r.timelines["utmos"] = list(tl)
-        finally:
-            if not retained:
-                del m
+        ) as m:
+            ctx.check_cancel()
+            batch_outs = m.evaluate_batch([a.waveform_16k for a in ctx.audios])
+            for r, out in zip(ctx.results, batch_outs):
+                tl = out.pop("_timeline", [])
+                r.raw_metrics.update(out)
+                r.timelines["utmos"] = list(tl)
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

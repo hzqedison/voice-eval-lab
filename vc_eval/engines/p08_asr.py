@@ -18,7 +18,7 @@ class FunASRZhPlugin(BaseEnginePlugin):
         org="阿里达摩院 (ModelScope)",
         upstream_repo="modelscope/FunASR",
         order=70,
-        default_enabled=True,
+        default_enabled=False,
         languages=("zh",),
         language_badge="仅中文",
         source_type="modelscope",
@@ -35,7 +35,7 @@ class FunASRZhPlugin(BaseEnginePlugin):
                 tooltip="达摩院 Paraformer-zh 中文识别字错率映射分（仅中文语境启用，支持热词），吞字越少分越高。",
             ),
         ),
-        presets=("all", "standard"),
+        presets=(),
         supports_cuda=True,
         supports_mps=False,
     )

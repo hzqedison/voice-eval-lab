@@ -93,10 +93,18 @@ def _cache_bytes_total(root: Path) -> int:
     total = 0
     if not root.exists():
         return 0
+    seen_real: set = set()
     for f in root.rglob("*"):
-        if f.is_file():
+        if f.is_file() and ".locks" not in f.parts:
             try:
-                total += f.stat().st_size
+                rp = f.resolve()
+            except OSError:
+                rp = f
+            if rp in seen_real:
+                continue
+            seen_real.add(rp)
+            try:
+                total += rp.stat().st_size
             except OSError:
                 pass
     return total
@@ -109,7 +117,9 @@ def _lane_bytes(lane_name: str) -> int:
         return _cache_bytes_total(MODELS_CACHE_DIR / "modelscope")
     return (
         _cache_bytes_total(MODELS_CACHE_DIR / "dnsmos")
+        + _cache_bytes_total(MODELS_CACHE_DIR / "dnsmos_pro")
         + _cache_bytes_total(MODELS_CACHE_DIR / "nisqa")
+        + _cache_bytes_total(MODELS_CACHE_DIR / "singmos")
         + _cache_bytes_total(MODELS_CACHE_DIR / "torch")
     )
 
@@ -726,7 +736,9 @@ class EnvModelsTab(QWidget):
         for fk, fb in self._flt_btns.items():
             fb.setChecked(fk == key)
             fb.setObjectName("TonalBtn" if fk == key else "MiniBtn")
+            fb.style().unpolish(fb)
             fb.style().polish(fb)
+            fb.update()
         self._apply_model_filter()
 
     def _apply_model_filter(self) -> None:
@@ -760,7 +772,15 @@ class EnvModelsTab(QWidget):
             self.refresh()
             return
         mb_label = f"{tot_mb / 1024.0:.2f} GB" if tot_mb >= 1024.0 else f"{tot_mb:.1f} MB"
-        lines = "\n".join(f"• {e['name']} ({e['size_mb']:.1f} MB)" for e in entries)
+        item_lines = []
+        for e in entries:
+            disp_e = (
+                tr("env.orphan_blobs")
+                if e["key"] == "hf_orphan_blobs"
+                else tr_engine_meta(e["key"], e["name"], "", "")[0]
+            )
+            item_lines.append(f"• {disp_e} ({e['size_mb']:.1f} MB)")
+        lines = "\n".join(item_lines)
         if (
             QMessageBox.question(
                 self,
@@ -869,12 +889,18 @@ class EnvModelsTab(QWidget):
         cur_flt = getattr(self, "_env_filter", "all")
         targets = filter_core_sync_targets(
             targets,
-            include_specialty=(cur_flt == "flagship"),
+            include_specialty=(cur_flt in {"flagship", "missing"}),
             include_legacy=(cur_flt == "legacy"),
         )
-        if self.chk_lang_only.isChecked() and targets:
+        if cur_flt == "legacy" and self.chk_lang_only.isChecked() and targets:
+            from ..engines import get_plugin
+
             speech_lang = resolve_speech_language(str(self.cfg.get("runtime", {}).get("language", "auto")))
-            targets = filter_targets_for_language(targets, speech_lang)
+            targets = [
+                k
+                for k in targets
+                if (get_plugin(k) is None or get_plugin(k).spec.supports_language(speech_lang))
+            ]
 
         if not targets:
             QMessageBox.information(
@@ -884,11 +910,12 @@ class EnvModelsTab(QWidget):
             )
             return
 
-        if updatable and (
+        actual_updatable = [k for k in targets if k in set(updatable)]
+        if actual_updatable and (
             QMessageBox.question(
                 self,
                 tr("env.msg_sync_upd_title"),
-                tr("env.msg_sync_upd_body", n=len(targets), upd=len(updatable)),
+                tr("env.msg_sync_upd_body", n=len(targets), upd=len(actual_updatable)),
             )
             != QMessageBox.Yes
         ):

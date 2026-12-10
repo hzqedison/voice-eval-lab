@@ -29,7 +29,7 @@
 在仓库根目录执行：
 
 ```powershell
-.\.venv\Scripts\python.exe tools/build_gaming_corpus.py script --lang zh --out ./sample_audio/recording_script_zh.md
+.\.venv\Scripts\python.exe scripts/tools/build_gaming_corpus.py script --lang zh --out ./sample_audio/recording_script_zh.md
 ```
 
 **照着台词录进 `sample_audio/raw_zh/`，共 12 个文件（每个约 10~15 秒，总耗时约 3 分钟）：**
@@ -53,28 +53,28 @@
 
 ```powershell
 # --mode split: 每条原声分配 1 个工况；如你已按上表真实录好 12 条，直接把文件夹当作母带即可
-.\.venv\Scripts\python.exe tools/build_gaming_corpus.py build --input ./sample_audio/raw_zh --out ./sample_audio/corpus/zh --lang zh --mode all
+.\.venv\Scripts\python.exe scripts/tools/build_gaming_corpus.py build --input ./sample_audio/raw_zh --out ./sample_audio/corpus/zh --lang zh --mode all
 ```
 
 ---
 
 ## 三、第 2、3 阶段（海外市场：英语 / 俄语 / 巴西葡语）—— 1 条命令全自动拿原生干声
 
-你完全不用自己去念英语、俄语或巴西葡语！执行下面命令行，直接从 Google 公开免版权多语真人数据集 `google/fleurs` 拉取地道原生母语者男/女干音（自带精确标准原文，算 Whisper WER 全靠它）：
+你完全不用自己去念英语、俄语或巴西葡语！执行下面命令行，直接从 Google 公开免版权多语真人数据集 `google/fleurs` 拉取地道原生母语者男/女干音（自带精确标准原文，算 Qwen3-ASR / Whisper WER 全靠它）：
 
 ```powershell
 # 1. 一键拉取 12 条地道英语原生男女干音 (8 男 + 4 女)
-.\.venv\Scripts\python.exe tools/build_gaming_corpus.py fetch --lang en --out ./sample_audio/raw/en --count 12
+.\.venv\Scripts\python.exe scripts/tools/build_gaming_corpus.py fetch --lang en --out ./sample_audio/raw/en --count 12
 # 自动合成 4 种游戏实战工况（安静 / 机械键盘 / 团战爆麦 / 极速报点）
-.\.venv\Scripts\python.exe tools/build_gaming_corpus.py build --input ./sample_audio/raw/en --out ./sample_audio/corpus/en --lang en --mode split
+.\.venv\Scripts\python.exe scripts/tools/build_gaming_corpus.py build --input ./sample_audio/raw/en --out ./sample_audio/corpus/en --lang en --mode split
 
 # 2. 俄罗斯战场（俄语 ru）
-.\.venv\Scripts\python.exe tools/build_gaming_corpus.py fetch --lang ru --out ./sample_audio/raw/ru --count 12
-.\.venv\Scripts\python.exe tools/build_gaming_corpus.py build --input ./sample_audio/raw/ru --out ./sample_audio/corpus/ru --lang ru --mode split
+.\.venv\Scripts\python.exe scripts/tools/build_gaming_corpus.py fetch --lang ru --out ./sample_audio/raw/ru --count 12
+.\.venv\Scripts\python.exe scripts/tools/build_gaming_corpus.py build --input ./sample_audio/raw/ru --out ./sample_audio/corpus/ru --lang ru --mode split
 
 # 3. 巴西战场（巴西葡语 pt）
-.\.venv\Scripts\python.exe tools/build_gaming_corpus.py fetch --lang pt --out ./sample_audio/raw/pt --count 12
-.\.venv\Scripts\python.exe tools/build_gaming_corpus.py build --input ./sample_audio/raw/pt --out ./sample_audio/corpus/pt --lang pt --mode split
+.\.venv\Scripts\python.exe scripts/tools/build_gaming_corpus.py fetch --lang pt --out ./sample_audio/raw/pt --count 12
+.\.venv\Scripts\python.exe scripts/tools/build_gaming_corpus.py build --input ./sample_audio/raw/pt --out ./sample_audio/corpus/pt --lang pt --mode split
 ```
 
 > 所有拉取的文件都会经过 `models_cache/` 缓存（不污染 C 盘），如果家里网络连 HuggingFace 较慢会自动切换国内镜像 `hf-mirror.com`。
@@ -87,7 +87,7 @@
 
 ### 1. 看一次本机设备编号（Windows 需安装免费 `VB-Cable`）
 ```powershell
-.\.venv\Scripts\python.exe tools/loopback_capture.py devices
+.\.venv\Scripts\python.exe scripts/tools/loopback_capture.py devices
 ```
 确认能看到 **`CABLE Input (VB-Audio Virtual Cable)`**（播放用）和各个产品的虚拟麦克风名称。
 
@@ -99,7 +99,7 @@
 ### 3. 一键跑完 1 款产品（单产品约 5~12 分钟）
 ```powershell
 # 采集自家产品（示例：测英语测试集）
-.\.venv\Scripts\python.exe tools/loopback_capture.py loopback `
+.\.venv\Scripts\python.exe scripts/tools/loopback_capture.py loopback `
   --corpus ./sample_audio/corpus/en `
   --play "CABLE Input" `
   --rec "<填写你自家虚拟麦名称>" `
@@ -108,7 +108,7 @@
   --process "<填写自家进程名关键字>"
 
 # 关掉自家产品 -> 只打开竞品（如 Voicemod / VoiceWave / MagicMic / Voice.ai）-> 改 --rec --out --name --process 再跑一次
-.\.venv\Scripts\python.exe tools/loopback_capture.py loopback `
+.\.venv\Scripts\python.exe scripts/tools/loopback_capture.py loopback `
   --corpus ./sample_audio/corpus/en `
   --play "CABLE Input" `
   --rec "Voicemod" `
@@ -124,7 +124,7 @@
 
 ### 方法 A：命令行直接对比整套测试集（推荐，自动对齐精确参考文本算 WER/CER）
 ```powershell
-.\.venv\Scripts\python.exe eval_vc.py --lang en batch `
+.\.venv\Scripts\python.exe scripts/eval_vc.py --lang en batch `
   --system ours=./captured/en/ours `
   --system voicemod=./captured/en/voicemod `
   --source-dir ./sample_audio/corpus/en `
@@ -142,7 +142,7 @@
 
 ### 1. 一键生成零后端多语双盲盲听网页（内置 EN / RU / PT-BR / ZH）
 ```powershell
-.\.venv\Scripts\python.exe tools/export_blind_web.py export `
+.\.venv\Scripts\python.exe scripts/tools/export_blind_web.py export `
   --system ours=./captured/en/ours `
   --system voicemod=./captured/en/voicemod `
   --source-dir ./sample_audio/corpus/en `
@@ -166,12 +166,12 @@
 
 ```powershell
 # 1) 自动踢掉未过质检锚点的刷子 + 双侧二项检验 p-value + 统计差评标签
-.\.venv\Scripts\python.exe tools/export_blind_web.py analyze `
+.\.venv\Scripts\python.exe scripts/tools/export_blind_web.py analyze `
   --key ./blind_study_en/answer_key.json `
   --responses ./blind_study_en/votes
 
 # 2) 用真实海外玩家的盲听结果校准 Voice Eval Lab 权重（核查哪些引擎最懂当地玩家耳朵）
-.\.venv\Scripts\python.exe calibrate.py `
+.\.venv\Scripts\python.exe scripts/calibrate.py `
   --eval-csv ./results/bench_en.csv `
   --blind-csv ./blind_study_en/blind_votes_for_calibrate.csv `
   --out ./config_calibrated_en.yaml

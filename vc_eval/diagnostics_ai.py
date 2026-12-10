@@ -272,11 +272,12 @@ def compute_vocal_clarity_profile(
     return dsp_out, clarity_tl
 
 
-def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
-    """Extract exact timestamped dips from sliding-window UTMOSv2, SCOREQ & CAM++ timelines."""
+def detect_timeline_anomalies(result: SampleEvalResult, content_type: str = "speech") -> List[Dict[str, Any]]:
+    """Extract exact timestamped dips from sliding-window UTMOSv2, SCOREQ, SingMOS, SingPitch, AASIST3 & speaker timelines."""
     from .i18n import get_ui_language
 
     is_zh = get_ui_language() == "zh"
+    is_singing = str(content_type or "speech").strip().lower() == "singing"
     anomalies: List[Dict[str, Any]] = []
     ut_tl = result.timelines.get("utmos") or []
     if len(ut_tl) >= 2:
@@ -403,8 +404,57 @@ def detect_timeline_anomalies(result: SampleEvalResult) -> List[Dict[str, Any]]:
             "hint": "2.4-6.5kHz 出现窄带共振峰刺或机械音色，建议排查声码器相位与高频阻尼" if is_zh else "Narrowband comb/ringing in 2.4-6.5kHz indicating metallic/robotic vocoder trace",
         })
 
-    # Pitch octave jumps / vocal cracks
-    for pg in (result.timelines.get("pitch_glitches") or []):
+    # SingMOS-Pro dips & wide-range singing pitch anomalies
+    sm_tl = result.timelines.get("singmos") or []
+    if sm_tl:
+        mean_sm = float(np.mean([float(p.get("score", 3.0)) for p in sm_tl]))
+        for pt in sm_tl:
+            sc = float(pt.get("score", 3.0))
+            drop = sc - mean_sm
+            if sc < 2.4 or (len(sm_tl) >= 2 and drop <= -0.50):
+                anomalies.append({
+                    "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
+                    "start_sec": float(pt["start"]),
+                    "end_sec": float(pt["end"]),
+                    "type": "歌声自然度骤降 (SingMOS-Pro)" if is_zh else "Singing Naturalness Dip (SingMOS-Pro)",
+                    "value": round(sc, 3),
+                    "delta_vs_mean": round(drop, 3),
+                    "hint": "该副歌/高音段出现电音、声码器断层或气息发抖" if is_zh else "Vocal vocoder break, metallic vibrato artifact, or breathiness in singing",
+                })
+
+    sp_tl = result.timelines.get("sing_pitch") or []
+    for pt in sp_tl:
+        err_st = pt.get("err_st")
+        is_brk = bool(pt.get("is_break"))
+        if is_brk or (err_st is not None and abs(float(err_st)) >= 1.2):
+            anomalies.append({
+                "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
+                "start_sec": float(pt["start"]),
+                "end_sec": float(pt["end"]),
+                "type": "歌声高音破音/跑调 (SingPitch)" if is_zh else "Singing Pitch Off-Key / Break (SingPitch)",
+                "value": f"{float(err_st or 0.0):+.2f} st" if err_st is not None else "Break",
+                "delta_vs_mean": None,
+                "hint": "歌唱音准偏离原曲音阶或出现假声换声断音" if is_zh else "Singing pitch drifted off melody/12-TET or suffered vocal register break",
+            })
+
+    # Spectra-AASIST3 anti-spoof / vocoder artifact dips
+    aa_tl = result.timelines.get("aasist3") or []
+    for pt in aa_tl:
+        prob = pt.get("bonafide_prob", pt.get("score"))
+        if prob is not None and float(prob) < 0.25:
+            pv = float(prob)
+            anomalies.append({
+                "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
+                "start_sec": float(pt["start"]),
+                "end_sec": float(pt["end"]),
+                "type": "声码器合成伪影 (AASIST3)" if is_zh else "Neural Vocoder Artifact (AASIST3)",
+                "value": f"{pv * 100:.1f}%",
+                "delta_vs_mean": None,
+                "hint": "ASVspoof 5 鉴伪器在该片段检出明显神经声码器相位/高频伪影" if is_zh else "ASVspoof 5 detector flagged strong neural vocoder phase/HF synthetic trace",
+            })
+
+    # Pitch octave jumps / vocal cracks (speech YIN 650Hz cap skipped in singing mode)
+    for pg in ([] if is_singing else (result.timelines.get("pitch_glitches") or [])):
         anomalies.append({
             "time_range": f"{_fmt_sec(pg['start'])}-{_fmt_sec(pg['end'])}",
             "start_sec": float(pg["start"]),
@@ -461,6 +511,7 @@ def build_ai_debug_payload(
             "raw_metric_deltas": raw_deltas,
         }
 
+    ctype_ai = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
     samples_data = []
     for r in src_rows + vc_ranked:
         samples_data.append({
@@ -476,7 +527,7 @@ def build_ai_debug_payload(
             "asr_transcription": r.asr_text,
             "asr_phoneme_diff": r.asr_diff,
             "diagnostics_alerts": r.diagnostics,
-            "timestamped_anomalies": detect_timeline_anomalies(r),
+            "timestamped_anomalies": detect_timeline_anomalies(r, content_type=ctype_ai),
             "timelines": r.timelines,
         })
 
@@ -484,13 +535,19 @@ def build_ai_debug_payload(
 
     manifest = get_local_model_manifest()
     model_versions = {k: v["local_version"] for k, v in manifest.items() if v.get("ready")}
+    eff_weights_ai = (
+        {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
+        if ctype_ai == "singing"
+        else cfg.get("weights", {})
+    )
 
     return {
         "schema_version": "vc-eval-ai-debug-v1",
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "mode": "source_vs_vcs" if (source_path or src_rows) else "vc_vs_vc",
+        "content_type": ctype_ai,
         "language": resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto"))),
-        "weights": cfg.get("weights", {}),
+        "weights": eff_weights_ai,
         "model_versions": model_versions,
         "reference_text": ref_text,
         "summary": summary,
@@ -558,18 +615,44 @@ def build_ai_debug_markdown(
         lines.append(f"- **底层原始指标**：`{json.dumps(s['raw_objective_metrics'], ensure_ascii=False)}`")
         rm = s["raw_objective_metrics"]
         extra_v18 = []
-        if rm.get("auth_real_prob") is not None:
+        if rm.get("aasist3_bonafide_prob") is not None:
+            extra_v18.append(
+                f"Spectra-AASIST3真人率 `{float(rm['aasist3_bonafide_prob']) * 100:.1f}%` (最低 `{float(rm.get('aasist3_bonafide_min', rm['aasist3_bonafide_prob'])) * 100:.1f}%`)"
+            )
+        elif rm.get("auth_real_prob") is not None:
             extra_v18.append(f"AI拟真度 `{float(rm['auth_real_prob']) * 100:.1f}%` (最低 `{float(rm.get('auth_real_min', rm['auth_real_prob'])) * 100:.1f}%`)")
+        if rm.get("redimnet2_consistency_mean") is not None:
+            extra_v18.append(f"ReDimNet2一致性 `{float(rm['redimnet2_consistency_mean']):.3f}`")
+        if rm.get("redimnet2_src_sim") is not None:
+            extra_v18.append(f"ReDimNet2原声 `{float(rm['redimnet2_src_sim']):.3f}`")
+        if rm.get("src_speaker_sim") is not None:
+            extra_v18.append(f"CAM++原声 `{float(rm['src_speaker_sim']):.3f}`")
         if rm.get("wavlm_consistency_mean") is not None:
-            extra_v18.append(f"WavLM段内一致性 `{float(rm['wavlm_consistency_mean']):.3f}`")
+            extra_v18.append(f"WavLM一致性 `{float(rm['wavlm_consistency_mean']):.3f}`")
         if rm.get("wavlm_src_sim") is not None:
             extra_v18.append(f"WavLM原声 `{float(rm['wavlm_src_sim']):.3f}`")
-        if rm.get("tgt_speaker_sim") is not None or rm.get("wavlm_tgt_sim") is not None:
-            t_cam = f"{float(rm['tgt_speaker_sim']):.3f}" if rm.get("tgt_speaker_sim") is not None else "N/A"
-            t_wlm = f"{float(rm['wavlm_tgt_sim']):.3f}" if rm.get("wavlm_tgt_sim") is not None else "N/A"
-            extra_v18.append(f"目标音色相似度 CAM++ `{t_cam}` / WavLM `{t_wlm}`")
+        if rm.get("tgt_speaker_sim") is not None or rm.get("redimnet2_tgt_sim") is not None or rm.get("wavlm_tgt_sim") is not None:
+            t_parts = []
+            if rm.get("tgt_speaker_sim") is not None:
+                t_parts.append(f"CAM++ `{float(rm['tgt_speaker_sim']):.3f}`")
+            if rm.get("redimnet2_tgt_sim") is not None:
+                t_parts.append(f"ReDimNet2 `{float(rm['redimnet2_tgt_sim']):.3f}`")
+            if rm.get("wavlm_tgt_sim") is not None:
+                t_parts.append(f"WavLM `{float(rm['wavlm_tgt_sim']):.3f}`")
+            extra_v18.append(f"目标音色 {' / '.join(t_parts)}")
+        if rm.get("singmos_mos") is not None or rm.get("sing_f0_rmse_st") is not None:
+            s_parts = []
+            if rm.get("singmos_mos") is not None:
+                s_parts.append(f"SingMOS `{float(rm['singmos_mos']):.2f}`")
+            if rm.get("sing_rpa_50c") is not None:
+                s_parts.append(f"RPA50c `{float(rm['sing_rpa_50c']):.1f}%`")
+            if rm.get("sing_f0_rmse_st") is not None:
+                s_parts.append(f"RMSE `{float(rm['sing_f0_rmse_st']):.2f}st`")
+            if rm.get("sing_octave_shift_st") is not None:
+                s_parts.append(f"移调 `{float(rm['sing_octave_shift_st']):+.0f}st`")
+            extra_v18.append(" · ".join(s_parts))
         if extra_v18:
-            lines.append(f"- **AI 拟真与跨语声纹 / 目标匹配**：{' | '.join(extra_v18)}")
+            lines.append(f"- **2026 核心/防伪/声纹/歌声核心遥测**：{' | '.join(extra_v18)}")
         dsp = s["dsp_and_spectral"]
         hf_g_str = f" | HF毛刺脉冲 `{dsp['hf_glitch_per_10s']}/10s`" if dsp.get("hf_glitch_per_10s") is not None else ""
         lines.append(

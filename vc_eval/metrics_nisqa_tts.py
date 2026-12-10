@@ -2,55 +2,60 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
 import sys
 import tempfile
 from pathlib import Path
 from typing import Dict, List
 
+import numpy as np
 import pandas as pd
-import torch
+import soundfile as sf
 
-
-@contextlib.contextmanager
-def _torch_load_compat():
-    orig_load = torch.load
-
-    def _patched_load(*p_args, **p_kwargs):
-        p_kwargs.setdefault("weights_only", False)
-        return orig_load(*p_args, **p_kwargs)
-
-    torch.load = _patched_load
-    try:
-        yield
-    finally:
-        torch.load = orig_load
+from .accelerator import unsafe_torch_load_guard
 
 
 class NISQATTSMetric:
     """Specialized NISQA checkpoint trained on TTS & voice synthesis naturalness."""
 
-    def __init__(self, nisqa_repo_dir: str, weights_path: str | None = None) -> None:
+    def __init__(self, nisqa_repo_dir: str, weights_path: str | None = None, device: str = "auto") -> None:
         self.repo_dir = str(Path(nisqa_repo_dir).resolve())
         if self.repo_dir not in sys.path:
             sys.path.insert(0, self.repo_dir)
         self.weights_path = weights_path or os.path.join(self.repo_dir, "weights", "nisqa_tts.tar")
+        self.device = str(device or "auto").strip().lower()
         if not os.path.exists(self.weights_path):
             raise FileNotFoundError(f"NISQA-TTS 权重不存在: {self.weights_path}")
 
-    def evaluate_batch(self, wav48k_paths: List[str]) -> Dict[str, Dict[str, float]]:
+    def _run_nisqa_paths(self, paths_and_keys: List[tuple]) -> Dict[str, Dict[str, float]]:
         from nisqa.NISQA_model import nisqaModel
 
-        if not wav48k_paths:
+        if not paths_and_keys:
             return {}
-
         with tempfile.TemporaryDirectory(prefix="vc_nisqa_tts_") as tmpdir:
-            csv_path = os.path.join(tmpdir, "files.csv")
-            df_in = pd.DataFrame({"deg": [str(Path(p).resolve()) for p in wav48k_paths]})
-            df_in.to_csv(csv_path, index=False)
+            deg_paths: List[str] = []
+            tmp_to_orig: Dict[str, str] = {}
+            for idx, (src_p, orig_key) in enumerate(paths_and_keys):
+                use_p = str(Path(src_p).resolve())
+                try:
+                    info = sf.info(use_p)
+                    min_frames = int(0.28 * max(8000, int(info.samplerate)))
+                    if info.frames < min_frames:
+                        wav, sr_f = sf.read(use_p, dtype="float32")
+                        pad_len = max(1, min_frames - len(wav))
+                        wav_p = np.pad(wav, (0, pad_len)) if wav.ndim == 1 else np.pad(wav, ((0, pad_len), (0, 0)))
+                        padded_path = os.path.join(tmpdir, f"pad_{idx}.wav")
+                        sf.write(padded_path, wav_p, sr_f, subtype="PCM_16")
+                        use_p = str(Path(padded_path).resolve())
+                except Exception:
+                    pass
+                deg_paths.append(use_p)
+                tmp_to_orig[use_p] = orig_key
 
-            args = {
+            csv_path = os.path.join(tmpdir, "files.csv")
+            pd.DataFrame({"deg": deg_paths}).to_csv(csv_path, index=False)
+
+            args: Dict[str, object] = {
                 "mode": "predict_csv",
                 "pretrained_model": self.weights_path,
                 "csv_file": csv_path,
@@ -62,12 +67,32 @@ class NISQATTSMetric:
                 "tr_num_workers": 0,
                 "ms_seg_length": 15,
             }
-            with _torch_load_compat():
+            if self.device == "cpu":
+                args["tr_device"] = "cpu"
+            elif self.device.startswith("cuda"):
+                args["tr_device"] = "cuda"
+            with unsafe_torch_load_guard():
                 model = nisqaModel(args)
-                df_out = model.predict()
+            df_out = model.predict()
 
         results: Dict[str, Dict[str, float]] = {}
         for _, row in df_out.iterrows():
-            key = str(Path(str(row["deg"])).resolve())
-            results[key] = {"nisqa_tts_mos": round(float(row["mos_pred"]), 4)}
+            raw_deg = str(Path(str(row["deg"])).resolve())
+            orig_k = tmp_to_orig.get(raw_deg, raw_deg)
+            results[orig_k] = {"nisqa_tts_mos": round(float(row["mos_pred"]), 4)}
         return results
+
+    def evaluate_batch(self, wav48k_paths: List[str]) -> Dict[str, Dict[str, float]]:
+        if not wav48k_paths:
+            return {}
+        pairs = [(p, str(Path(p).resolve())) for p in wav48k_paths]
+        try:
+            return self._run_nisqa_paths(pairs)
+        except Exception:
+            results: Dict[str, Dict[str, float]] = {}
+            for pair in pairs:
+                try:
+                    results.update(self._run_nisqa_paths([pair]))
+                except Exception:
+                    pass
+            return results

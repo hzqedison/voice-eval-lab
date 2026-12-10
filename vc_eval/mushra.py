@@ -82,7 +82,7 @@ def build_mushra_trial(
 ) -> Dict[str, Any]:
     """Build a randomized MUSHRA multi-stimulus trial containing candidates + hidden 3.5kHz (and optional 7kHz) anchor."""
     rng = random.Random(int(seed))
-    wdir = Path(work_dir) if work_dir else Path.cwd() / "results" / ".mushra_tmp"
+    wdir = Path(getattr(work_dir, "name", work_dir)) if work_dir else Path.cwd() / "results" / ".mushra_tmp"
     wdir.mkdir(parents=True, exist_ok=True)
 
     stimuli: List[Dict[str, Any]] = []

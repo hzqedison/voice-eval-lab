@@ -1002,7 +1002,7 @@ def analyze_blind_responses(
             "",
             "## Next Step: Calibrate Voice Eval Lab Objective Weights",
             "```bash",
-            f"python calibrate.py --eval-csv results/batch_report.csv --blind-csv {calib_csv} --out config_calibrated.yaml",
+            f"python scripts/calibrate.py --eval-csv results/batch_report.csv --blind-csv {calib_csv} --out config_calibrated.yaml",
             "```",
         ]
     )

@@ -6,7 +6,7 @@
 
 ```powershell
 # 1. 初始化独立虚拟环境与依赖
-.\setup.ps1
+.\scripts\setup.ps1
 
 # 2. 运行自动化核心单元测试（确认零回归）
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -15,12 +15,12 @@
 .\.venv\Scripts\python.exe gui_app.py
 ```
 
-## 2. 如何接入一个新的开源评测项目（第 9 个引擎）
+## 2. 如何接入一个新的开源评测项目（插件化引擎规范）
 
-`VC-Eval` 采用插件化串行架构，新增一个开源评测引擎只需 4 步：
+`Voice Eval Lab` 采用全插件化引擎架构，新增一个开源评测引擎只需 4 步：
 1. 在 `vc_eval/` 下新建 `metrics_<name>.py`，确保推理模式为 `eval()` + `torch.no_grad()` + 固定确定性滑窗（禁止任何无种子随机裁剪！）。
-2. 在 `vc_eval/engine.py` 的 `ENGINE_CATALOG` 中注册新引擎，并在 `SerialMultiEngineEvaluator.evaluate_items()` 中加入串行执行段与显存释放（`_release_vram()`）。
-3. 在 `vc_eval/scoring.py` 中将其原始分归一化到 `[1.0, 5.0]`，归入 4 大能力组之一，并在 `METRIC_TOOLTIPS` 补充通俗中文说明。
+2. 在 `vc_eval/engines/` 下新增 `pXX_<name>.py` 继承 `EnginePlugin`（声明 `EngineSpec`、`run_stage()` 与 `normalize_scores()`），并加入 `vc_eval/engines/__init__.py` 的注册清单，利用 `acquire_cached_model()` 接入双级显存/内存热池。
+3. 在 `config.yaml` 与 `vc_eval/scoring.py` 中将其加入对应能力组及子权重，并在 `vc_eval/i18n.py` 补齐 `en / zh / ja / ko` 4 语种说明。
 4. 在 `tests/test_core.py` 中补充计分与零漂移校验用例。
 
 ## 3. 提交规范（防止污染 GitHub 仓库）

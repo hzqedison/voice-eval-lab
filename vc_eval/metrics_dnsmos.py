@@ -31,6 +31,12 @@ class DNSMOSMetric:
         precision_mode: str = PRECISION_FAST,
         prefer_accelerator: bool = True,
     ) -> None:
+        if not os.path.exists(onnx_path) or os.path.getsize(onnx_path) < 100_000:
+            from .model_updater import sync_engine_update
+            from .net_env import get_dnsmos_weight_path
+
+            sync_engine_update("dnsmos", allow_mirror_fallback=True)
+            onnx_path = str(get_dnsmos_weight_path())
         if not os.path.exists(onnx_path):
             raise FileNotFoundError(f"DNSMOS ONNX 权重不存在: {onnx_path}")
         self.sess, self.active_provider = create_onnx_session(

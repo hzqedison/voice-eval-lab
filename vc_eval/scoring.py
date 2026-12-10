@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -10,17 +11,27 @@ import numpy as np
 
 
 def _clip(val: float, lo: float = 1.0, hi: float = 5.0) -> float:
-    return float(np.clip(val, lo, hi))
+    fv = float(val)
+    if not math.isfinite(fv):
+        return float(lo)
+    return float(np.clip(fv, lo, hi))
 
 
 def _scale_to_5(val: float, src_lo: float, src_hi: float) -> float:
-    if src_hi <= src_lo:
+    fv = float(val)
+    if not math.isfinite(fv) or src_hi <= src_lo:
         return 3.0
-    return _clip(1.0 + (val - src_lo) / (src_hi - src_lo) * 4.0)
+    return _clip(1.0 + (fv - src_lo) / (src_hi - src_lo) * 4.0)
 
 
 def _weighted_avg(parts: List[Tuple[float, Optional[float]]]) -> Optional[float]:
-    valid = [(w, float(v)) for w, v in parts if v is not None and w > 0]
+    valid = []
+    for w, v in parts:
+        if v is None or w <= 0:
+            continue
+        fv = float(v)
+        if math.isfinite(fv):
+            valid.append((float(w), fv))
     if not valid:
         return None
     wsum = sum(w for w, _ in valid)
@@ -28,10 +39,10 @@ def _weighted_avg(parts: List[Tuple[float, Optional[float]]]) -> Optional[float]
 
 
 GROUP_META = [
-    ("naturalness", "自然度与听感", "UTMOSv2 + NISQA-TTS + Audiobox + AI拟真 + SCOREQ"),
-    ("acoustic", "声学重建与抗噪", "NISQA v2 + DNSMOS P.835 + SQUIM"),
-    ("intelligibility", "清晰度与不吞字", "中文 Paraformer / 海外 Whisper / SIG+STOI"),
-    ("stability", "稳定·去原声·情感", "CAM++ + WavLM-SV + F0 韵律 + emotion2vec+"),
+    ("naturalness", "自然度与听感", "UTMOSv2 + DistillMOS + SCOREQ (+ AASIST3/SingMOS)"),
+    ("acoustic", "声学重建与抗噪", "NISQA v2 + DNSMOS P.835 + DNSMOS Pro + SQUIM"),
+    ("intelligibility", "清晰度与不吞字", "Qwen3-ASR 0.6B (30+语种/22方言) + SIG/STOI/MidHNR"),
+    ("stability", "稳定·去原声·情感", "CAM++ + ReDimNet2-B6 + F0 韵律 + emotion2vec+"),
 ]
 
 GROUP_LABELS = {k: name for k, name, _ in GROUP_META}
@@ -44,25 +55,32 @@ GRADE_BANDS = [
 ]
 
 METRIC_TOOLTIPS: Dict[str, str] = {
-    "自然度": "自然度与听感（30%）：融合 UTMOSv2 + NISQA-TTS + Meta Audiobox + AI拟真 + SCOREQ，越高越像真人、AI 合成味越少。",
-    "声学": "声学重建与抗噪（30%）：融合 NISQA v2 + 微软 DNSMOS + SQUIM，并叠加高频带宽截断、MidHNR 发糊、低频淤积与湿糊涂抹惩罚（杜绝过度降噪砍高频刷分）。",
-    "清晰": "清晰度与不吞字（20%）：统一采用 0.60×ASR 准确率 (中文 CER/海外 WER) + 0.40×声学清脆度 (SIG/STOI/MidHNR)，原声基准与变声采用同一把尺子。",
-    "稳定": "稳定/去原声/目标匹配/韵律/情感（20%）：CAM++ + WavLM-SV 跨语声纹稳定性 + 去原声/目标匹配 + F0 语调 + emotion2vec+ 情绪。",
+    "自然度": "自然度与听感（30%）：融合 UTMOSv2 + DistillMOS + SCOREQ（及专项 SingMOS-Pro / Spectra-AASIST3），越高越像真人、AI 合成味越少。",
+    "声学": "声学重建与抗噪（30%）：融合 NISQA v2 + 微软 DNSMOS + DNSMOS Pro + SQUIM，并叠加高频带宽截断、MidHNR 发糊、低频淤积与湿糊涂抹惩罚。",
+    "清晰": "清晰度与不吞字（20%）：说话评测 0.60×ASR + 0.40×声学清脆度；歌声评测 0.35×ASR + 0.65×声学清脆度。",
+    "稳定": "稳定/去原声/目标匹配/韵律/情感（20%）：CAM++ + ReDimNet2-B6 抗压缩声纹 + 去原声硬门控 + F0 语调/音准 + emotion2vec+ 情绪。",
     "综合总分": "4 大能力组加权总分（满分 5.0）：S >= 4.30 | A >= 3.85 | B >= 3.30 | C < 3.30。",
     "UTMOSv2": "东大 VoiceMOS 冠军自然度模型（全段 4s 均匀滑窗确定性均值），越低越有电音/机械味。",
-    "NISQA-TTS": "专攻合成/变声语音的自然度模型，对机械朗读感和声码器伪影敏感。",
-    "Audiobox": "Meta 2025 开源音频美学模型，综合制作质感 PQ 与听感愉悦度 CE。",
-    "AI拟真": "MelodyMachine Wav2Vec2 语音真伪鉴别模型：检测声码器机械感、合成味与局部伪影（100% 为纯真人听感）。",
+    "DistillMOS": "微软 XLS-R 蒸馏感知 MOS 模型：非英语/中文等跨语种自然度与人耳相关性极高。",
+    "NISQA-TTS": "专攻合成/变声语音的自然度模型（已归档旧版，可用 UTMOSv2/DistillMOS/SCOREQ 替代）。",
+    "Audiobox": "Meta 2025 开源音频美学模型 PQ/CE（已归档旧版）。",
+    "AI拟真": "MelodyMachine Wav2Vec2 鉴伪模型（已归档旧版，建议启用 Spectra-AASIST3）。",
+    "AASIST3鉴伪": "Spectra-AASIST3（ASVspoof 5 XLS-R + KAN 图注意力）：专抓新型声码器伪影与合成感。",
     "SCOREQ": "NeurIPS 对比学习音质评估（ONNX），跨域/跨语种泛化极稳，专抓传统回归 MOS 漏检的变声伪影。",
     "NISQA v2": "德国 TUB 多维通信音质模型，综合抗发闷(COL)、防卡顿(DIS)、抗底噪(NOI)与总分。",
     "DNSMOS": "微软实时语音通信降噪标准 (ITU-T P.835)，综合人声质量 SIG 与背景降噪 BAK。",
+    "DNSMOS Pro": "KTH/Interspeech 概率高斯 MOS 预测器，同步评估响度/失真均值与方差不确定度。",
     "SQUIM": "TorchAudio 无参考信号模型，综合估算 PESQ、可懂度 STOI 与信噪比 SI-SDR。",
-    "中文ASR": "达摩院 Paraformer-zh 中文识别字错率映射分（仅中文语境启用，支持热词）。",
-    "多语ASR": "OpenAI Whisper-small 99 语种识别：英语/欧美按词错率 WER，日韩按字错率 CER。",
+    "Qwen3-ASR": "阿里 Qwen3-ASR 0.6B：单模型统一覆盖 30+ 语种、22 种中文方言与热词，检出吞字与发音错漏。",
+    "中文ASR": "达摩院 Paraformer-zh 中文识别字错率映射分（已归档旧版）。",
+    "多语ASR": "OpenAI Whisper-small 99 语种识别（已归档旧版）。",
     "CAM++": "达摩院声纹模型：衡量段内音色稳不稳定 + 去原声彻底度 + 可选目标音色相似度。",
-    "WavLM声纹": "微软 WavLM-Base-Plus-SV 全球多语声纹模型：跨语种评估音色稳定度、去原声彻底度与目标音色贴合度。",
+    "ReDimNet2": "PalabraAI ReDimNet2-B6（2026 抗 VoIP 压缩跨语声纹）：精准识别音色稳定、去原声漏底与目标音色贴合。",
+    "WavLM声纹": "微软 WavLM-Base-Plus-SV 声纹模型（已归档旧版）。",
     "F0韵律": "跨性别归一化基频曲线与能量包络相关性：仅模式一有原声时计算，越高说明情绪起伏保留越好。",
     "情感保真": "emotion2vec+ 跨语种情感表征：模式一测原声情绪保留度，模式二测段内情绪连贯度（防棒读）。",
+    "歌声MOS": "SingMOS-Pro 歌声自然度基准，评估清唱/翻唱的连贯度与声码器伪影。",
+    "音准唱功": "65–1100Hz 宽域歌声 F0 与 ±12/24 半音自动移调对齐、12-TET 音准与高音破音检测。",
 }
 
 
@@ -150,7 +168,8 @@ def compute_effective_weight_breakdown(
     Mirrors `compute_scores()` exactly so GUI dashboards and reports show true effective weights
     for whatever subset of engines (Recommended 14, Fast 5, Flagship 15, Singing, Custom) is active.
     """
-    from .engines import get_all_plugins
+    from .engines import CORE_ENGINE_KEYS, get_all_plugins, get_default_engines_for_language
+    from .i18n import resolve_speech_language
 
     plugins = get_all_plugins()
     rt = cfg.get("runtime", {})
@@ -169,6 +188,7 @@ def compute_effective_weight_breakdown(
                 "g1_distillmos": 0.04,
                 "g1_nisqa_tts": 0.00,
                 "g1_authenticity": 0.00,
+                "g1_aasist3": 0.00,
                 "g4_sing_pitch": 0.48,
                 "g4_redimnet2": 0.20,
                 "g4_campp": 0.16,
@@ -178,6 +198,7 @@ def compute_effective_weight_breakdown(
             }
         else:
             sing_sw.setdefault("g1_distillmos", 0.04)
+            sing_sw.setdefault("g1_aasist3", 0.00)
             sing_sw.setdefault("g4_redimnet2", 0.20)
         sw.update(sing_sw)
 
@@ -190,16 +211,20 @@ def compute_effective_weight_breakdown(
     g_sum = sum(g_raw.values()) or 1.0
     group_weights = {g: round(g_raw[g] / g_sum, 4) for g in groups_order}
 
+    eff_lang = resolve_speech_language(str(rt.get("language", "auto")))
+    lang_defaults = get_default_engines_for_language(eff_lang, preset="all", content_type=ctype)
     cfg_eng = rt.get("engines", {})
     eff_sel: Dict[str, bool] = {}
     for p in plugins:
         k = p.spec.key
         if selected_engines is not None and k in selected_engines:
             eff_sel[k] = bool(selected_engines[k])
+        elif is_singing:
+            eff_sel[k] = bool(lang_defaults.get(k, k in CORE_ENGINE_KEYS))
         elif k in cfg_eng:
             eff_sel[k] = bool(cfg_eng[k])
         else:
-            eff_sel[k] = bool(p.spec.default_enabled)
+            eff_sel[k] = bool(lang_defaults.get(k, p.spec.default_enabled))
 
     # Sum active sub-weights per capability group
     group_sub_sums: Dict[str, float] = {g: 0.0 for g in groups_order}
@@ -309,6 +334,7 @@ def compute_scores(
                 "g1_distillmos": 0.04,
                 "g1_nisqa_tts": 0.00,
                 "g1_authenticity": 0.00,
+                "g1_aasist3": 0.00,
                 "g4_sing_pitch": 0.48,
                 "g4_redimnet2": 0.20,
                 "g4_campp": 0.16,
@@ -318,6 +344,7 @@ def compute_scores(
             }
         else:
             sing_sw.setdefault("g1_distillmos", 0.04)
+            sing_sw.setdefault("g1_aasist3", 0.00)
             sing_sw.setdefault("g4_redimnet2", 0.20)
         sw.update(sing_sw)
 
@@ -354,7 +381,8 @@ def compute_scores(
 
     wet_sec = result.dsp.get("wet_smear_sec")
     wet_pct = result.dsp.get("wet_smear_pct")
-    if wet_pct is not None and float(wet_pct) >= 10.0 and float(wet_sec or 0.0) >= 0.40:
+    wet_diag_thr = 35.0 if is_singing else 10.0
+    if wet_pct is not None and float(wet_pct) >= wet_diag_thr and float(wet_sec or 0.0) >= 0.40:
         diags.append(
             f"句首/换气处存在湿糊气声/痰音涂抹 ({float(wet_sec):.2f}s · 占发声 {float(wet_pct):.1f}%，建议收紧 UV/V 门控与吸气抑制)"
         )
@@ -414,7 +442,10 @@ def compute_scores(
             sub_w = float(sw.get(col.sub_weight_key, col.default_sub_weight))
             if col.group in group_parts:
                 group_parts[col.group].append((sub_w, val))
-        diags.extend(plugin.check_diagnostics(result))
+        try:
+            diags.extend(plugin.check_diagnostics(result, cfg=cfg))
+        except TypeError:
+            diags.extend(plugin.check_diagnostics(result))
 
     result.engine_scores = eng_scores
 
@@ -743,6 +774,18 @@ def compute_scores(
 
             rdm_sev = rdm_sim is not None and float(rdm_sim) >= rdm_severe
             rdm_mld = rdm_sim is not None and float(rdm_sim) >= rdm_mild
+
+            from .i18n import resolve_speech_language
+
+            eff_lang_dg = resolve_speech_language(str((cfg.get("runtime", {}) if isinstance(cfg, dict) else {}).get("language", "zh")))
+            if (is_singing or eff_lang_dg not in ("zh", "yue")) and cam_sim is not None and rdm_sim is not None:
+                if float(rdm_sim) < 0.35 and float(cam_sim) < campp_severe:
+                    cw_severe = False
+                    cw_mild = False
+            if cam_sim is not None and rdm_sim is not None:
+                if float(cam_sim) >= (campp_mild - 0.04) and float(rdm_sim) >= (rdm_mild - 0.04):
+                    cw_mild = True
+
             is_severe = cw_severe or rdm_sev
             is_mild = cw_mild or rdm_mld
             sim_parts: List[str] = []
@@ -1147,7 +1190,7 @@ def build_actionable_recommendations(
         or (rdm_spk is not None and float(rdm_spk) >= 0.50 + deid_rec_h)
         or ((not is_singing_rec or gate_st != "G0_PASS") and wlm_spk is not None and float(wlm_spk) >= 0.75 + deid_rec_h)
     )
-    if not target.is_source and deid_leak_hit and not (is_singing_rec and gate_st == "G0_PASS"):
+    if not target.is_source and gate_st != "G_EXEMPT" and deid_leak_hit and not (is_singing_rec and gate_st == "G0_PASS"):
         ev_parts_d: List[str] = []
         if src_spk is not None:
             ev_parts_d.append(f"CAM++ {float(src_spk):.3f}")
@@ -1488,8 +1531,11 @@ def build_actionable_recommendations(
                 from .i18n import tr
 
                 strength_notes.append(f"{tr(f'grp.{k}')} +{vt - vp:.2f}")
-    elif m.get("nisqa_tts_mos") is not None and float(m["nisqa_tts_mos"]) >= 4.0:
-        strength_notes.append(f"NISQA-TTS {float(m['nisqa_tts_mos']):.2f}")
+    elif any(m.get(mk) is not None and float(m[mk]) >= 4.0 for mk in ("utmosv2_mos", "distillmos_mos", "scoreq_mos", "singmos_mos", "nisqa_tts_mos")):
+        for mk, lbl in (("singmos_mos", "SingMOS"), ("utmosv2_mos", "UTMOSv2"), ("distillmos_mos", "DistillMOS"), ("scoreq_mos", "SCOREQ"), ("nisqa_tts_mos", "NISQA-TTS")):
+            if m.get(mk) is not None and float(m[mk]) >= 4.0:
+                strength_notes.append(f"{lbl} {float(m[mk]):.2f}")
+                break
 
     if strength_notes:
         if is_zh:
@@ -1580,15 +1626,27 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     if srcs:
         s0 = srcs[0]
         gap = s0.total_score - best.total_score
-        sim = best.raw_metrics.get("src_speaker_sim")
+        sim_candidates = [
+            float(v)
+            for v in (
+                best.raw_metrics.get("src_speaker_sim"),
+                best.raw_metrics.get("redimnet2_src_sim"),
+                best.raw_metrics.get("wavlm_src_sim"),
+            )
+            if v is not None
+        ]
+        eff_sim = max(sim_candidates) if sim_candidates else None
+        gate_b = str((best.dsp or {}).get("deid_gate_status") or best.raw_metrics.get("deid_gate_status") or "")
         deid_txt = ""
-        if sim is not None:
-            if sim < 0.25:
-                deid_txt = tr("sum.deid_full", sim=float(sim))
-            elif sim < 0.50:
-                deid_txt = tr("sum.deid_good", sim=float(sim))
+        if eff_sim is not None:
+            if gate_b in ("G1_MILD", "G2_SEVERE"):
+                deid_txt = tr("sum.deid_risk", sim=eff_sim)
+            elif eff_sim < 0.25:
+                deid_txt = tr("sum.deid_full", sim=eff_sim)
+            elif eff_sim < 0.50:
+                deid_txt = tr("sum.deid_good", sim=eff_sim)
             else:
-                deid_txt = tr("sum.deid_risk", sim=float(sim))
+                deid_txt = tr("sum.deid_risk", sim=eff_sim)
         bullets.append(tr("sum.src_ref", s=s0.total_score, gap=gap, deid=deid_txt))
 
     for fw in fairness_warnings:

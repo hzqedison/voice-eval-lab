@@ -22,7 +22,7 @@ class AudioboxPlugin(BaseEnginePlugin):
         org="Meta (Facebook Research)",
         upstream_repo="facebook/audiobox-aesthetics",
         order=40,
-        default_enabled=True,
+        default_enabled=False,
         languages=("all",),
         language_badge="全球通用",
         source_type="huggingface",
@@ -39,7 +39,7 @@ class AudioboxPlugin(BaseEnginePlugin):
                 tooltip="Meta 2025 开源音频美学模型，综合制作质感 PQ 与听感愉悦度 CE（全球通用）。",
             ),
         ),
-        presets=("all", "standard", "fast"),
+        presets=(),
         supports_cuda=True,
         supports_mps=True,
     )

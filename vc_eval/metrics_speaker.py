@@ -39,6 +39,19 @@ class SpeakerCAMPP:
             disable_log=True,
         )
 
+    def move_to_device(self, target_device: str) -> bool:
+        """Move FunASR CAM++ weights cleanly between VRAM and Host RAM."""
+        try:
+            inner = getattr(self.model, "model", None)
+            if inner is not None and hasattr(inner, "to"):
+                inner.to(target_device)
+            if hasattr(self.model, "kwargs") and isinstance(self.model.kwargs, dict):
+                self.model.kwargs["device"] = target_device
+            self.device = target_device
+            return True
+        except Exception:
+            return False
+
     def extract_embedding(self, wav16k_path: str) -> np.ndarray:
         res = self.model.generate(input=wav16k_path)
         if isinstance(res, list) and res:

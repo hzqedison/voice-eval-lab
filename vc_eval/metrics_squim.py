@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
+import math
 import numpy as np
 import torch
 
@@ -20,8 +21,10 @@ class SQUIMMetric:
         if device.startswith("cuda") and torch.cuda.is_available():
             self.model = self.model.to(device)
 
-    def evaluate(self, waveform_16k: np.ndarray) -> Dict[str, float]:
+    def evaluate(self, waveform_16k: np.ndarray) -> Dict[str, Optional[float]]:
         wav = np.asarray(waveform_16k, dtype=np.float32).reshape(-1)
+        if wav.size == 0 or float(np.sqrt(np.mean(wav ** 2))) < 1e-6:
+            return {"squim_stoi": None, "squim_pesq": None, "squim_sisdr": None}
         sr = 16000
         # Use deterministic 10s sliding windows (5s hop) to stay well within 8GB VRAM for long audio
         win = 10 * sr
@@ -47,14 +50,20 @@ class SQUIMMetric:
         stois, pesqs, sisdrs = [], [], []
         with torch.no_grad():
             for c in chunks:
+                if float(np.sqrt(np.mean(c ** 2))) < 1e-6:
+                    continue
                 t = torch.from_numpy(c).unsqueeze(0).to(self.device)
                 stoi_t, pesq_t, sisdr_t = self.model(t)
-                stois.append(float(np.clip(stoi_t.item(), 0.0, 1.0)))
-                pesqs.append(float(np.clip(pesq_t.item(), 1.0, 4.5)))
-                sisdrs.append(float(np.clip(sisdr_t.item(), -10.0, 35.0)))
+                sv, pv, dv = float(stoi_t.item()), float(pesq_t.item()), float(sisdr_t.item())
+                if math.isfinite(sv):
+                    stois.append(float(np.clip(sv, 0.0, 1.0)))
+                if math.isfinite(pv):
+                    pesqs.append(float(np.clip(pv, 1.0, 4.5)))
+                if math.isfinite(dv):
+                    sisdrs.append(float(np.clip(dv, -10.0, 35.0)))
 
         return {
-            "squim_stoi": round(float(np.mean(stois)), 4),
-            "squim_pesq": round(float(np.mean(pesqs)), 4),
-            "squim_sisdr": round(float(np.mean(sisdrs)), 4),
+            "squim_stoi": round(float(np.mean(stois)), 4) if stois else None,
+            "squim_pesq": round(float(np.mean(pesqs)), 4) if pesqs else None,
+            "squim_sisdr": round(float(np.mean(sisdrs)), 4) if sisdrs else None,
         }

@@ -148,6 +148,8 @@ class HistoryTab(QWidget):
         flt_row = QHBoxLayout()
         flt_row.setSpacing(6)
         self.cmb_trend_sample = QComboBox()
+        self.cmb_trend_sample.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_trend_sample.setMinimumContentsLength(10)
         self.cmb_trend_sample.setMinimumWidth(140)
         self.cmb_trend_sample.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.cmb_trend_sample.addItem(tr("hist.trend_all_samples"), "")

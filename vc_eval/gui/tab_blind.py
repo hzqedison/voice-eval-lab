@@ -108,13 +108,15 @@ class BlindCalibrationTab(QWidget):
     toggle_play_requested = Signal()
     weights_calibrated = Signal(dict)
 
-    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None) -> None:
+    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None, get_voip_profile_fn=None, get_whisper_model_fn=None) -> None:
         super().__init__(parent)
         self.cfg = cfg
         self.get_compare_items_fn = get_compare_items_fn
         self.get_engines_fn = get_engines_fn
         self.get_language_fn = get_language_fn or (lambda: "zh")
         self.get_content_type_fn = get_content_type_fn or (lambda: "speech")
+        self.get_voip_profile_fn = get_voip_profile_fn or (lambda: "off")
+        self.get_whisper_model_fn = get_whisper_model_fn or (lambda: "small")
 
         # Each trial: {left_path, left_name, right_path, right_name, vote: None|'A'|'B'|'TIE'}
         self.eval_mode: str = "ab"  # 'ab' | 'mushra'
@@ -137,6 +139,9 @@ class BlindCalibrationTab(QWidget):
                 "name": r.name,
                 "path": r.path,
                 "total_score": r.total_score,
+                "is_source": r.is_source,
+                "dsp_metallic_harshness_index": r.dsp.get("metallic_harshness_index"),
+                "dsp_deid_gate_cap": r.dsp.get("deid_gate_cap"),
             }
             for k, v in r.dim_scores.items():
                 rec[f"dim_{k}"] = v
@@ -432,7 +437,7 @@ class BlindCalibrationTab(QWidget):
             QMessageBox.warning(self, tr("blind.msg_need2_title"), tr("blind.msg_need2_body"))
             return
         if self.eval_mode == "mushra":
-            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir, seed=42, trial_id="CMP01")
+            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir.name, seed=42, trial_id="CMP01")
             self._init_mushra_trials([mt])
         else:
             pairs = list(itertools.combinations(items, 2))
@@ -464,13 +469,13 @@ class BlindCalibrationTab(QWidget):
                     key=lambda s: float(scores.get(s["id"], 0)),
                     default=None,
                 )
-                a_txt = f"{n_st} stimuli"
+                a_txt = tr("blind.mushra_stimuli_cnt", n=n_st)
                 b_txt = best_st["system"] if best_st else "-"
                 v_txt = f"{float(scores.get(best_st['id'], 0)):.0f}/100" if best_st else "-"
             else:
                 a_txt = f"MUSHRA ({n_st})"
                 b_txt = mt.get("trial_id", f"T{i+1}")
-                v_txt = "Done" if mt.get("rated") else tr("blind.unvoted")
+                v_txt = tr("blind.q_done") if mt.get("rated") else tr("blind.unvoted")
             for c, txt in enumerate([f"#{i+1}", a_txt, b_txt, v_txt]):
                 it = QTableWidgetItem(txt)
                 it.setFlags(it.flags() & ~Qt.ItemIsEditable)
@@ -551,7 +556,7 @@ class BlindCalibrationTab(QWidget):
         ans = QMessageBox.question(
             self,
             tr("blind.btn_import_pack"),
-            tr("blind.dlg_import_pack") + "\n\n[Yes] = Directory (ours/ + competitor/)\n[No] = MUSHRA / Blind JSON or CSV file",
+            tr("blind.dlg_import_pack_prompt"),
             QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
         )
         if ans == QMessageBox.Cancel:
@@ -579,7 +584,7 @@ class BlindCalibrationTab(QWidget):
                     build_mushra_trial(
                         cands,
                         source_path=utt.get("source_path"),
-                        work_dir=self._mushra_tmp_dir,
+                        work_dir=self._mushra_tmp_dir.name,
                         seed=42 + idx_u * 17,
                         trial_id=f"PK{idx_u:02d}_{utt.get('utterance_id', '')}",
                     )
@@ -709,13 +714,13 @@ class BlindCalibrationTab(QWidget):
                     "blind.q_status",
                     cur=self.cur_idx + 1,
                     total=len(self.mushra_trials),
-                    state=("Done" if mt.get("rated") else tr("blind.q_pending")),
+                    state=(tr("blind.q_done") if mt.get("rated") else tr("blind.q_pending")),
                     done=done_cnt,
                 )
             )
             self.btn_prev.setEnabled(self.cur_idx > 0)
             self.btn_next.setEnabled(self.cur_idx < len(self.mushra_trials) - 1)
-            self.btn_reveal.setEnabled(done_cnt > 0 or bool(self.mushra_trials))
+            self.btn_reveal.setEnabled(done_cnt > 0)
             if 0 <= self.cur_idx < self.tbl_trials.rowCount():
                 self.tbl_trials.blockSignals(True)
                 self.tbl_trials.selectRow(self.cur_idx)
@@ -772,8 +777,29 @@ class BlindCalibrationTab(QWidget):
             target_obj = "BlindPlayActiveBtn" if active else "TonalBtn"
             if btn.objectName() != target_obj:
                 btn.setObjectName(target_obj)
+                btn.style().unpolish(btn)
                 btn.style().polish(btn)
+                btn.update()
             btn.setText(act_txt if active else idle_txt)
+
+    def play_mushra_index(self, idx_1based: int) -> None:
+        if self.eval_mode != "mushra" or not self.mushra_trials:
+            return
+        if not (0 <= self.cur_idx < len(self.mushra_trials)):
+            return
+        mt = self.mushra_trials[self.cur_idx]
+        stimuli = mt.get("stimuli") or []
+        pos = idx_1based - 1
+        if 0 <= pos < len(stimuli):
+            st = stimuli[pos]
+            lbl = st.get("blind_label") or f"S{idx_1based}"
+            self.play_requested.emit(st["path"], lbl)
+
+    def cleanup(self) -> None:
+        try:
+            self._mushra_tmp_dir.cleanup()
+        except Exception:
+            pass
 
     def play_or_toggle_side(self, side: str) -> None:
         if not self.trials:
@@ -861,6 +887,8 @@ class BlindCalibrationTab(QWidget):
             run_cfg = copy.deepcopy(self.cfg)
             run_cfg.setdefault("runtime", {})["language"] = lang
             run_cfg.setdefault("runtime", {})["content_type"] = ctype
+            run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile_fn()
+            run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
             self.worker = EvalWorker(
                 run_cfg,
                 items,
@@ -916,6 +944,8 @@ class BlindCalibrationTab(QWidget):
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg.setdefault("runtime", {})["language"] = lang
         run_cfg.setdefault("runtime", {})["content_type"] = ctype
+        run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile_fn()
+        run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
         self.worker = EvalWorker(
             run_cfg,
             items,
@@ -992,7 +1022,7 @@ class BlindCalibrationTab(QWidget):
                 diag_warn += f"<p style='color:#B06000;'><b>[Flagged]</b> {f_items}</p>"
             self.txt_cal.setHtml(
                 f"<p><b>{scr_msg}</b></p>{diag_warn}"
-                f"<h3 style='color:#202124;'>MUSHRA 0–100 Leaderboard</h3><ul>{mos_lines}</ul>"
+                f"<h3 style='color:#202124;'>{tr('blind.mushra_lb_hdr')}</h3><ul>{mos_lines}</ul>"
                 f"<h3 style='color:#202124;'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
                 f"<h3 style='color:#202124;'>{tr('blind.res_h3')}</h3>"
                 f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}<br>{cv_line}</p>"

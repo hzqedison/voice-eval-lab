@@ -160,7 +160,7 @@ def get_resident_budget(
             "vram_gb": round(vg, 2),
             "max_gpu_mb": 2600,
             "max_gpu_models": 3,
-            "max_cpu_mb": 1200,
+            "max_cpu_mb": 1600,
             "max_cpu_models": 5,
             "max_ram_offload_mb": ram_offload_mb,
             "max_ram_offload_models": ram_offload_cnt,
@@ -191,7 +191,7 @@ def get_resident_budget(
             "unified_mps": True,
             "max_gpu_mb": 2200,
             "max_gpu_models": 3,
-            "max_cpu_mb": 1000,
+            "max_cpu_mb": 1600,
             "max_cpu_models": 5,
             "max_ram_offload_mb": 0,
             "max_ram_offload_models": 0,
@@ -202,7 +202,7 @@ def get_resident_budget(
         "vram_gb": round(vg, 2),
         "max_gpu_mb": 0,
         "max_gpu_models": 0,
-        "max_cpu_mb": 1000,
+        "max_cpu_mb": 1600,
         "max_cpu_models": 5,
         "max_ram_offload_mb": ram_offload_mb,
         "max_ram_offload_models": ram_offload_cnt,
@@ -288,6 +288,144 @@ class ModelResidentCache:
         if evicted:
             _clear_torch_cache()
 
+    def _get_or_load_internal(
+        self,
+        cache_key: str,
+        loader_fn: Callable[[], Any],
+        est_mb: int = 400,
+        on_gpu: bool = True,
+        mode: str = "auto",
+        gpu_device: str = "",
+        pin_on_return: bool = False,
+    ) -> Tuple[Any, bool, bool]:
+        """Return `(model, retained_by_cache, pinned_now)` atomically with optional lockless pin."""
+        budget = get_resident_budget(mode)
+        if budget["mode"] == "off":
+            return loader_fn(), False, False
+
+        eff_gpu_dev = str(gpu_device or "")
+        if on_gpu and not eff_gpu_dev:
+            for tok in str(cache_key).split("|"):
+                if tok.startswith("cuda") or tok == "mps":
+                    eff_gpu_dev = tok
+                    break
+
+        max_mb = int(budget["max_gpu_mb"] if on_gpu else budget["max_cpu_mb"])
+        max_cnt = int(budget["max_gpu_models"] if on_gpu else budget["max_cpu_models"])
+        ram_mb = int(budget.get("max_ram_offload_mb", 0))
+        ram_cnt = int(budget.get("max_ram_offload_models", 0))
+
+        if max_mb <= 0 or max_cnt <= 0 or est_mb > max_mb:
+            if on_gpu:
+                self.evict_gpu_models(keep_in_ram=ram_mb > 0)
+            return loader_fn(), False, False
+
+        with self._lock:
+            ent = self._entries.get(cache_key)
+            if ent is not None:
+                self._entries.move_to_end(cache_key)
+                ent.hits += 1
+                ent.last_used = time.monotonic()
+                if pin_on_return:
+                    ent.in_use += 1
+                self._hits += 1
+                return ent.model, True, pin_on_return
+
+            standby = self._ram_standby.pop(cache_key, None)
+            if standby is not None:
+                self._evict_pool_until(
+                    on_gpu=on_gpu,
+                    max_mb=max_mb,
+                    max_count=max_cnt - 1,
+                    reserve_mb=est_mb,
+                    ram_offload_mb=ram_mb,
+                    ram_offload_cnt=ram_cnt,
+                )
+                target_dev = eff_gpu_dev or standby.gpu_device or "cuda:0"
+                if _try_move_model_device(standby.model, target_dev):
+                    standby.on_gpu = bool(on_gpu)
+                    standby.gpu_device = target_dev
+                    standby.hits += 1
+                    standby.last_used = time.monotonic()
+                    if pin_on_return:
+                        standby.in_use += 1
+                    self._entries[cache_key] = standby
+                    self._hits += 1
+                    self._ram_restores += 1
+                    return standby.model, True, pin_on_return
+                try:
+                    del standby.model
+                except Exception:
+                    pass
+
+        self._evict_pool_with_lock(
+            on_gpu=on_gpu,
+            max_mb=max_mb,
+            max_count=max_cnt - 1,
+            reserve_mb=est_mb,
+            ram_offload_mb=ram_mb,
+            ram_offload_cnt=ram_cnt,
+        )
+        try:
+            model = loader_fn()
+        except Exception as exc:
+            if "out of memory" in str(exc).lower():
+                self.evict_gpu_models(keep_in_ram=False)
+                model = loader_fn()
+            else:
+                raise
+
+        with self._lock:
+            self._evict_pool_until(
+                on_gpu=on_gpu,
+                max_mb=max_mb,
+                max_count=max_cnt - 1,
+                reserve_mb=est_mb,
+                ram_offload_mb=ram_mb,
+                ram_offload_cnt=ram_cnt,
+            )
+            entry = _CacheEntry(cache_key, model, est_mb=est_mb, on_gpu=on_gpu, gpu_device=eff_gpu_dev)
+            if pin_on_return:
+                entry.in_use += 1
+            self._entries[cache_key] = entry
+            self._misses += 1
+            return model, True, pin_on_return
+
+    @contextlib.contextmanager
+    def acquire(
+        self,
+        cache_key: str,
+        loader_fn: Callable[[], Any],
+        est_mb: int = 400,
+        on_gpu: bool = True,
+        mode: str = "auto",
+        gpu_device: str = "",
+    ) -> Iterator[Any]:
+        """Atomically get/load and pin model during execution, then unpin/release cleanly."""
+        model, retained, pinned = self._get_or_load_internal(
+            cache_key,
+            loader_fn,
+            est_mb=est_mb,
+            on_gpu=on_gpu,
+            mode=mode,
+            gpu_device=gpu_device,
+            pin_on_return=True,
+        )
+        try:
+            yield model
+        finally:
+            if pinned:
+                with self._lock:
+                    ent = self._entries.get(cache_key)
+                    if ent is not None and ent.in_use > 0:
+                        ent.in_use -= 1
+            if not retained:
+                try:
+                    del model
+                except Exception:
+                    pass
+                gc.collect()
+
     @contextlib.contextmanager
     def pin(self, cache_key: str) -> Iterator[None]:
         """Pin a resident model during active inference so concurrent eviction cannot offload or delete it."""
@@ -331,95 +469,16 @@ class ModelResidentCache:
         gpu_device: str = "",
     ) -> Tuple[Any, bool]:
         """Return `(model, retained_by_cache)` with automatic GPU <-> Host-RAM hot restore."""
-        budget = get_resident_budget(mode)
-        if budget["mode"] == "off":
-            return loader_fn(), False
-
-        eff_gpu_dev = str(gpu_device or "")
-        if on_gpu and not eff_gpu_dev:
-            # Infer device from standard key suffix like "utmos|cuda:0|42" or "wavlm_sv|mps"
-            for tok in str(cache_key).split("|"):
-                if tok.startswith("cuda") or tok == "mps":
-                    eff_gpu_dev = tok
-                    break
-
-        max_mb = int(budget["max_gpu_mb"] if on_gpu else budget["max_cpu_mb"])
-        max_cnt = int(budget["max_gpu_models"] if on_gpu else budget["max_cpu_models"])
-        ram_mb = int(budget.get("max_ram_offload_mb", 0))
-        ram_cnt = int(budget.get("max_ram_offload_models", 0))
-
-        if max_mb <= 0 or max_cnt <= 0 or est_mb > max_mb:
-            if on_gpu:
-                self.evict_gpu_models(keep_in_ram=ram_mb > 0)
-            return loader_fn(), False
-
-        with self._lock:
-            ent = self._entries.get(cache_key)
-            if ent is not None:
-                self._entries.move_to_end(cache_key)
-                ent.hits += 1
-                ent.last_used = time.monotonic()
-                self._hits += 1
-                return ent.model, True
-
-            # Tier-2 check: Hot Standby in Host RAM -> move back to GPU in ~0.15s!
-            standby = self._ram_standby.pop(cache_key, None)
-            if standby is not None:
-                self._evict_pool_until(
-                    on_gpu=on_gpu,
-                    max_mb=max_mb,
-                    max_count=max_cnt - 1,
-                    reserve_mb=est_mb,
-                    ram_offload_mb=ram_mb,
-                    ram_offload_cnt=ram_cnt,
-                )
-                target_dev = eff_gpu_dev or standby.gpu_device or "cuda:0"
-                if _try_move_model_device(standby.model, target_dev):
-                    standby.on_gpu = bool(on_gpu)
-                    standby.gpu_device = target_dev
-                    standby.hits += 1
-                    standby.last_used = time.monotonic()
-                    self._entries[cache_key] = standby
-                    self._hits += 1
-                    self._ram_restores += 1
-                    return standby.model, True
-                try:
-                    del standby.model
-                except Exception:
-                    pass
-
-        # Load outside lock so CPU/ONNX & GPU loaders never serialize unnecessarily
-        self._evict_pool_with_lock(
+        model, retained, _ = self._get_or_load_internal(
+            cache_key,
+            loader_fn,
+            est_mb=est_mb,
             on_gpu=on_gpu,
-            max_mb=max_mb,
-            max_count=max_cnt - 1,
-            reserve_mb=est_mb,
-            ram_offload_mb=ram_mb,
-            ram_offload_cnt=ram_cnt,
+            mode=mode,
+            gpu_device=gpu_device,
+            pin_on_return=False,
         )
-        try:
-            model = loader_fn()
-        except Exception as exc:
-            if "out of memory" in str(exc).lower():
-                self.evict_gpu_models(keep_in_ram=False)
-                model = loader_fn()
-            else:
-                raise
-
-        with self._lock:
-            self._evict_pool_until(
-                on_gpu=on_gpu,
-                max_mb=max_mb,
-                max_count=max_cnt - 1,
-                reserve_mb=est_mb,
-                ram_offload_mb=ram_mb,
-                ram_offload_cnt=ram_cnt,
-            )
-            self._entries[cache_key] = _CacheEntry(
-                cache_key, model, est_mb=est_mb, on_gpu=on_gpu, gpu_device=eff_gpu_dev
-            )
-            self._misses += 1
-            return model, True
+        return model, retained
 
     def _evict_pool_with_lock(
         self,
@@ -503,6 +562,22 @@ def pin_cached_model(cache_key: str) -> Iterator[None]:
         yield
 
 
+@contextlib.contextmanager
+def acquire_cached_model(
+    cache_key: str,
+    loader_fn: Callable[[], Any],
+    est_mb: int = 400,
+    on_gpu: bool = True,
+    mode: str = "auto",
+    gpu_device: str = "",
+) -> Iterator[Any]:
+    """Atomically acquire, pin, and release a cached or ephemeral model."""
+    with _RESIDENT_CACHE.acquire(
+        cache_key, loader_fn, est_mb=est_mb, on_gpu=on_gpu, mode=mode, gpu_device=gpu_device
+    ) as model:
+        yield model
+
+
 def get_cache_mode_from_ctx(ctx: Any) -> str:
     cfg = getattr(ctx, "cfg", None) or {}
     return str(cfg.get("runtime", {}).get("model_cache_mode", "auto")).strip().lower() or "auto"
@@ -557,6 +632,7 @@ def build_eval_cache_key(
     audio48k_digest: Optional[str] = None,
     ui_language: Optional[str] = None,
     model_fingerprint: Optional[str] = None,
+    extra_tag: Optional[str] = None,
 ) -> str:
     """Build deterministic content-addressed key for an engine result on a sample."""
     pk = str(plugin_key).strip().lower()
@@ -573,12 +649,13 @@ def build_eval_cache_key(
         ver_tag = f"{CACHE_SCHEMA_VERSION}|{code_version}"
     mf_tag = f"|mf={model_fingerprint}" if model_fingerprint else ""
     d48_tag = f"|d48={audio48k_digest}" if audio48k_digest else ""
+    ex_tag = f"|ex={extra_tag}" if extra_tag else ""
     if pk in REFERENCE_FREE_PLUGINS:
-        raw = f"{ver_tag}|{pk}|{audio_digest}|{vp}|pm={pm}|dev={dev}{d48_tag}{mf_tag}"
+        raw = f"{ver_tag}|{pk}|{audio_digest}|{vp}|pm={pm}|dev={dev}{d48_tag}{mf_tag}{ex_tag}"
     else:
         ui_tag = f"|ui={ui_language}" if ui_language else ""
         raw = (
-            f"{ver_tag}|{pk}|{audio_digest}|{vp}|pm={pm}|dev={dev}{d48_tag}{mf_tag}{ui_tag}"
+            f"{ver_tag}|{pk}|{audio_digest}|{vp}|pm={pm}|dev={dev}{d48_tag}{mf_tag}{ui_tag}{ex_tag}"
             f"|lang={language}|wm={whisper_model}"
             f"|src={source_digest or ''}|tgt={target_digest or ''}|is_src={int(bool(is_source))}"
             f"|ref={(ref_text or '').strip()}|hw={(hotwords or '').strip()}"

@@ -51,6 +51,23 @@ if (-not $pyExe) {
 Write-Host "使用 Python: $pyExe" -ForegroundColor Green
 
 Write-Host "`n=== 2. 网络与国内镜像探测 ===" -ForegroundColor Cyan
+foreach ($pkey in @("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")) {
+    $pval = [Environment]::GetEnvironmentVariable($pkey, "Process")
+    if ($pval -match '^(?:https?|socks5h?)://(?:127\.0\.0\.1|localhost):(\d+)') {
+        $pport = [int]$Matches[1]
+        $reachable = $false
+        try {
+            $tcp = New-Object System.Net.Sockets.TcpClient
+            $ar = $tcp.BeginConnect("127.0.0.1", $pport, $null, $null)
+            $reachable = $ar.AsyncWaitHandle.WaitOne(400, $false) -and $tcp.Connected
+            $tcp.Close()
+        } catch {}
+        if (-not $reachable) {
+            Write-Host "[提示] 检测到失效本机代理 $pkey=$pval，已临时清理以防安装卡死。" -ForegroundColor Yellow
+            Remove-Item "Env:$pkey" -ErrorAction SilentlyContinue
+        }
+    }
+}
 $useMirror = $Mirror.IsPresent
 if (-not $useMirror) {
     if (-not (Test-UrlOk "https://huggingface.co" 3)) {
@@ -95,7 +112,7 @@ if ($hasGpu) {
     & $venvPip install torch torchaudio torchvision @pipMirrorArgs
 }
 
-Write-Host "`n=== 5. 安装 18 引擎（含 Windows DirectML GPU/NPU ONNX 加速）与 PySide6 桌面依赖 ===" -ForegroundColor Cyan
+Write-Host "`n=== 5. 安装 21 引擎（默认 11 核心精锐 + DirectML GPU/NPU ONNX 加速）与 PySide6 桌面依赖 ===" -ForegroundColor Cyan
 & $venvPip install -r requirements.txt @pipMirrorArgs
 
 Write-Host "`n=== 6. 拉取 NISQA v2 与微软 DNSMOS P.835 权重（统一存入 models_cache/） ===" -ForegroundColor Cyan
@@ -105,26 +122,47 @@ New-Item -ItemType Directory -Force -Path ".\models_cache\nisqa" | Out-Null
 
 if (-not (Test-Path ".\vendor\NISQA\nisqa\NISQA_model.py")) {
     if (Test-Path ".\vendor\NISQA") { Remove-Item -Recurse -Force ".\vendor\NISQA" }
-    $nisqaUrls = @(
-        "https://github.com/gabrielmittag/NISQA.git",
-        "https://ghfast.top/https://github.com/gabrielmittag/NISQA.git"
-    )
     $cloned = $false
-    foreach ($u in $nisqaUrls) {
-        try {
-            git clone --depth 1 $u .\vendor\NISQA
-            if (Test-Path ".\vendor\NISQA\weights\nisqa.tar") { $cloned = $true; break }
-        } catch {}
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $nisqaUrls = @(
+            "https://github.com/gabrielmittag/NISQA.git",
+            "https://ghfast.top/https://github.com/gabrielmittag/NISQA.git"
+        )
+        foreach ($u in $nisqaUrls) {
+            try {
+                git clone --depth 1 $u .\vendor\NISQA
+                if (Test-Path ".\vendor\NISQA\nisqa\NISQA_model.py") { $cloned = $true; break }
+            } catch {}
+        }
+    }
+    if (-not $cloned) {
+        $nisqaZip = Join-Path $env:TEMP "vc_nisqa_main.zip"
+        $nisqaEx = Join-Path $env:TEMP "vc_nisqa_extract"
+        foreach ($zu in @(
+            "https://github.com/gabrielmittag/NISQA/archive/refs/heads/main.zip",
+            "https://ghfast.top/https://github.com/gabrielmittag/NISQA/archive/refs/heads/main.zip"
+        )) {
+            try {
+                Invoke-WebRequest -Uri $zu -OutFile $nisqaZip -UseBasicParsing -TimeoutSec 45
+                Remove-Item -Recurse -Force $nisqaEx -ErrorAction SilentlyContinue
+                Expand-Archive -Path $nisqaZip -DestinationPath $nisqaEx -Force
+                $sub = Get-ChildItem -Path $nisqaEx -Directory | Select-Object -First 1
+                if ($sub -and (Test-Path (Join-Path $sub.FullName "nisqa\NISQA_model.py"))) {
+                    Copy-Item -Path $sub.FullName -Destination ".\vendor\NISQA" -Recurse -Force
+                    $cloned = $true
+                    break
+                }
+            } catch {}
+        }
+        Remove-Item -Recurse -Force $nisqaEx, $nisqaZip -ErrorAction SilentlyContinue
     }
     if (-not $cloned) { Write-Host "[警告] NISQA 拉取失败，可检查网络后重试。" -ForegroundColor Yellow }
     if (Test-Path ".\vendor\NISQA\.git") { Remove-Item -Recurse -Force ".\vendor\NISQA\.git" }
 }
-foreach ($wf in @("nisqa.tar", "nisqa_tts.tar")) {
-    $srcW = ".\vendor\NISQA\weights\$wf"
-    $dstW = ".\models_cache\nisqa\$wf"
-    if ((Test-Path $srcW) -and (-not (Test-Path $dstW))) {
-        Copy-Item -Path $srcW -Destination $dstW -Force
-    }
+$srcW = ".\vendor\NISQA\weights\nisqa.tar"
+$dstW = ".\models_cache\nisqa\nisqa.tar"
+if ((Test-Path $srcW) -and (-not (Test-Path $dstW))) {
+    Copy-Item -Path $srcW -Destination $dstW -Force
 }
 
 $dnsFile = ".\models_cache\dnsmos\sig_bak_ovr.onnx"
@@ -151,7 +189,7 @@ if (Test-Path ".\scripts\launcher\build_exe.ps1") {
 }
 
 Write-Host "`n=== 8. 自检环境与基础单元测试 ===" -ForegroundColor Cyan
-& $venvPy -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, audiobox_aesthetics; print('OK! torch:', torch.__version__, 'cuda:', torch.cuda.is_available())"
+& $venvPy -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, distillmos, transformers; print('OK! torch:', torch.__version__, 'cuda:', torch.cuda.is_available(), 'transformers:', transformers.__version__)"
 if (Test-Path ".\tests\test_core.py") {
     & $venvPy -m unittest discover -s tests -q
 }
