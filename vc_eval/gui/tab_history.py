@@ -130,8 +130,9 @@ class HistoryTab(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.ExtendedSelection)
         self.table.setAlternatingRowColors(True)
+        self.table.horizontalHeader().setMinimumSectionSize(50)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
-        for c, w in [(0, 134), (1, 108), (2, 134), (3, 56), (4, 78)]:
+        for c, w in [(0, 132), (1, 86), (2, 114), (3, 52), (4, 78)]:
             self.table.setColumnWidth(c, w)
         self.table.itemSelectionChanged.connect(self._on_select_single)
 

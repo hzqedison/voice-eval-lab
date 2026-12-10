@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.51.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.51.0")
+        # 1. Version 0.52.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.52.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.51.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.51.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.52.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.52.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -6475,6 +6475,215 @@ class TestVCEvalCore(unittest.TestCase):
             res_ext = au.apply_portable_zip_update(z_p, root_dir=u_root)
             self.assertTrue(res_ext["ok"])
             self.assertTrue((u_root / "scripts" / "setup_mac.sh").is_file())
+
+    def test_v0520_sidebar_4step_workflow_dual_blind_and_parity(self) -> None:
+        """v0.52.0: 4-unit collapsible sidebar, 4-step workflow, global pills, dual MUSHRA & true blind randomness."""
+        import copy
+        from unittest import mock
+
+        from PySide6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QFrame, QMessageBox
+
+        import gui_app as gui_mod
+        from vc_eval.blind_web import export_mushra_web_pack
+        from vc_eval.i18n import set_ui_language
+        from vc_eval.mushra import build_mushra_trial, screen_mushra_assessor
+
+        # 1. MUSHRA seed=42 determinism vs seed=None true randomness & 5-level screening
+        with tempfile.TemporaryDirectory() as tmp_d:
+            td = Path(tmp_d)
+            wav_a = td / "sys_alpha.wav"
+            wav_b = td / "sys_beta.wav"
+            wav_src = td / "source.wav"
+            for wp, fq in ((wav_a, 210.0), (wav_b, 330.0), (wav_src, 180.0)):
+                sr = 16000
+                t_arr = np.linspace(0.0, 0.5, sr // 2, endpoint=False)
+                sig = (0.25 * np.sin(2.0 * np.pi * fq * t_arr)).astype(np.float32)
+                import soundfile as sf
+
+                sf.write(str(wp), sig, sr)
+
+            t_det1 = build_mushra_trial([(str(wav_a), "Alpha"), (str(wav_b), "Beta")], source_path=str(wav_src), work_dir=tmp_d, seed=42, trial_id="D1")
+            t_det2 = build_mushra_trial([(str(wav_a), "Alpha"), (str(wav_b), "Beta")], source_path=str(wav_src), work_dir=tmp_d, seed=42, trial_id="D1")
+            self.assertEqual(
+                [x["id"] for x in t_det1["stimuli"]],
+                [x["id"] for x in t_det2["stimuli"]],
+            )
+            t_rand = build_mushra_trial([(str(wav_a), "Alpha"), (str(wav_b), "Beta")], source_path=str(wav_src), work_dir=tmp_d, seed=None, trial_id="R1")
+            self.assertGreaterEqual(len(t_rand["stimuli"]), 3)
+
+            # 5-level listener screening: accepts Ref=70 or 90 with Anchor=10; rejects inverted Anchor>Ref
+            ref_id = next(s["id"] for s in t_det1["stimuli"] if s["is_reference"])
+            anc_id = next(s["id"] for s in t_det1["stimuli"] if s["is_anchor"])
+            sys_ids = [s["id"] for s in t_det1["stimuli"] if not s["is_reference"] and not s["is_anchor"]]
+            ok_trial = dict(t_det1, scores={ref_id: 70.0, anc_id: 10.0, **{sid: 50.0 for sid in sys_ids}})
+            bad_trial = dict(t_det1, scores={ref_id: 30.0, anc_id: 70.0, **{sid: 50.0 for sid in sys_ids}})
+            scr_5_pass = screen_mushra_assessor([ok_trial], five_level_mode=True)
+            scr_100_fail = screen_mushra_assessor([ok_trial], five_level_mode=False)
+            scr_inv_fail = screen_mushra_assessor([bad_trial], five_level_mode=True)
+            self.assertTrue(scr_5_pass["accepted"])
+            self.assertFalse(scr_100_fail["accepted"])
+            self.assertFalse(scr_inv_fail["accepted"])
+
+            # 2. Web MUSHRA export: client-side shuffleArr, dual-mode toggle, and 4-language parity
+            dir_a = td / "SysA"
+            dir_b = td / "SysB"
+            dir_a.mkdir()
+            dir_b.mkdir()
+            for fn in ("u01.wav", "u02.wav"):
+                import shutil
+
+                shutil.copy2(wav_a, dir_a / fn)
+                shutil.copy2(wav_b, dir_b / fn)
+            out_web = td / "web_pack"
+            pack_res = export_mushra_web_pack(
+                system_dirs={"SysA": str(dir_a), "SysB": str(dir_b)},
+                out_dir=str(out_web),
+                ui_lang="ja",
+                rating_style="5level",
+                seed=None,
+            )
+            html_txt = Path(pack_res["html_path"]).read_text(encoding="utf-8")
+            self.assertIn("shuffleArr(RAW_PACK.trials)", html_txt)
+            self.assertIn('"rating_style": "5level"', html_txt)
+            self.assertIn("let ratingMode = PACK.rating_style", html_txt)
+            self.assertIn("原音リファレンス再生", html_txt)
+
+        # 3. GUI: 4-unit collapsible sidebar, global TopBar pills across ALL 4 units, 4-step workflow, Step 1 state & Step 4 auto-collapse
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp_gui:
+            tg = Path(tmp_gui)
+            s_a = tg / "ProdA"
+            s_b = tg / "ProdB"
+            s_a.mkdir()
+            s_b.mkdir()
+            import soundfile as sf
+
+            sr = 16000
+            sig = (0.2 * np.sin(2.0 * np.pi * 220.0 * np.linspace(0, 0.3, int(sr * 0.3)))).astype(np.float32)
+            for fn in ("c01.wav", "c02.wav"):
+                sf.write(str(s_a / fn), sig, sr)
+                sf.write(str(s_b / fn), sig * 0.9, sr)
+            single_clip = tg / "solo.wav"
+            sf.write(str(single_clip), sig, sr)
+
+            cfg_win = copy.deepcopy(self.cfg)
+            cfg_win.setdefault("runtime", {})["ui_language"] = "zh"
+            with mock.patch.object(gui_mod, "save_user_ui_language_pref"):
+                win = gui_mod.VCEvalMainWindow(cfg_win, initial_page=6)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                # Initial page 6 = Step 1 (Import Materials) inside sidebar unit 0
+                self.assertEqual(win.stack.currentIndex(), 6)
+                self.assertEqual(len(win.nav_btns), 4)
+                self.assertTrue(win.nav_btns[0].isChecked())
+                self.assertTrue(win.stepper_bar.isVisible())
+
+                # Collapsible sidebar 158 <-> 52 & global TopBar pills across ALL 4 units
+                self.assertEqual(win.nav_sidebar.width(), 158)
+                win._toggle_app_sidebar()
+                app.processEvents()
+                self.assertEqual(win.nav_sidebar.width(), 52)
+                win._toggle_app_sidebar()
+                app.processEvents()
+                self.assertEqual(win.nav_sidebar.width(), 158)
+
+                tb = win.findChild(QFrame, "TopBar")
+                self.assertIsNotNone(tb)
+                for page_target in (6, 3, 4, 5, 6):
+                    win._switch_page(page_target)
+                    app.processEvents()
+                    self.assertTrue(win.btn_weight_pill.isVisible(), f"weight pill hidden on page {page_target}")
+                    self.assertTrue(win.lbl_model_pill.isVisible(), f"model pill hidden on page {page_target}")
+                    self.assertLessEqual(tb.minimumSizeHint().width(), 1280)
+                    self.assertEqual(win.stepper_bar.isVisible(), page_target == 6)
+
+                # Step 1 controls across pages 6 & 7: SelectRows & QComboBox popup dead_tail <= 10px
+                self.assertEqual(win.wf_import.folder_box.table.selectionBehavior(), QAbstractItemView.SelectRows)
+                for p_idx in (6, 7):
+                    win._switch_page(p_idx)
+                    app.processEvents()
+                    w_page = win.stack.widget(p_idx)
+                    for cmb in w_page.findChildren(QComboBox):
+                        popup = cmb.view().parentWidget()
+                        if popup is not None:
+                            dead_tail = max(0, popup.height() - cmb.view().viewport().height())
+                            self.assertLessEqual(dead_tail, 10, f"Combo dead tail {dead_tail}px on page {p_idx}")
+
+                # Step 1: Flagship preset, target/ref/hotwords + Mode-2 auto-switch on single clip without source
+                win._switch_page(6)
+                app.processEvents()
+                win.wf_import.set_material_mode("single")
+                win.wf_import.single_vc_list.add_paths([str(single_clip), str(s_a / "c01.wav")])
+                win.wf_import.single_ref_txt.setPlainText("test ref")
+                win.wf_import.single_hotwords.setText("hotword")
+                fi = win.wf_import.cmb_preset.findData("flagship")
+                self.assertGreaterEqual(fi, 0)
+                win.wf_import.cmb_preset.setCurrentIndex(fi)
+                win.wf_import.sync_materials_to_underlying_tabs()
+                self.assertEqual(win.tab_compare.current_mode, 2)
+                self.assertEqual(win.tab_compare.txt_ref.toPlainText(), "test ref")
+                self.assertEqual(win.tab_compare.inp_hotwords.text(), "hotword")
+
+                # Switch to Batch mode, populate 2 folders, verify language switch preserves Step 1 + MUSHRA style
+                win.wf_import.load_batch_from_external([("ProdA", str(s_a)), ("ProdB", str(s_b))])
+                win._wf_goto_blind_step()
+                app.processEvents()
+                self.assertEqual(win.stack.currentIndex(), 2)
+                self.assertEqual(win.tab_blind.mushra_rating_style, "5level")
+                win.tab_blind.set_mushra_rating_style("slider100")
+                app.processEvents()
+
+                # Final trial Save emits blind_finished_requested -> Step 3
+                win.tab_blind.mushra_trials = win.tab_blind.mushra_trials[:1]
+                win.tab_blind.cur_idx = 0
+                win.tab_blind._goto(0)
+                win.tab_blind._save_mushra_and_next()
+                app.processEvents()
+                self.assertEqual(win.stack.currentIndex(), 7)
+
+                # Validation-abort guard on Step 3 MUST NOT lock btn_run_eval
+                win.wf_import.folder_box.clear_all()
+                with mock.patch.object(QMessageBox, "warning", return_value=QMessageBox.Ok):
+                    win._wf_start_machine_eval()
+                self.assertTrue(win.wf_eval.btn_run_eval.isEnabled())
+
+                # Re-populate batch, verify UI language switch preserves Step 1 & slider100 across 4 langs
+                win._switch_page(6)
+                win.wf_import.load_batch_from_external([("ProdA", str(s_a)), ("ProdB", str(s_b))])
+                for code in ("en", "ja", "ko", "zh"):
+                    li = win.cmb_ui_lang.findData(code)
+                    self.assertGreaterEqual(li, 0)
+                    win.cmb_ui_lang.setCurrentIndex(li)
+                    app.processEvents()
+                    self.assertEqual(len(win.wf_import.folder_box.get_systems()), 2)
+                    self.assertEqual(win.tab_blind.mushra_rating_style, "slider100")
+                    self.assertLessEqual(win.findChild(QFrame, "TopBar").minimumSizeHint().width(), 1280)
+
+                # Step 4 Single-Clip Report auto-collapses CompareTab sidebar while keeping expand button visible
+                win._wf_switch_report_view("single")
+                app.processEvents()
+                self.assertEqual(win.stack.currentIndex(), 0)
+                self.assertTrue(win.tab_compare._sidebar_collapsed)
+                self.assertTrue(win.tab_compare.btn_global_sidebar.isVisible())
+
+                # Anti-spoiler check on BlindCalibrationTab._load_active_disputed_pairs
+                pa_1 = str((s_a / "c01.wav").resolve())
+                pb_1 = str((s_b / "c01.wav").resolve())
+                win.tab_blind.eval_cache = {
+                    pa_1: {"path": pa_1, "name": "ProdA/c01.wav", "is_source": False, "total_score": 4.1, "dim_naturalness": 4.3, "dim_acoustic": 3.8, "eng_utmos": 4.2},
+                    pb_1: {"path": pb_1, "name": "ProdB/c01.wav", "is_source": False, "total_score": 4.05, "dim_naturalness": 3.7, "dim_acoustic": 4.3, "eng_utmos": 3.8},
+                }
+                with mock.patch.object(QMessageBox, "information", return_value=QMessageBox.Ok):
+                    win.tab_blind._load_active_disputed_pairs()
+                cal_plain = win.tab_blind.txt_cal.toPlainText()
+                self.assertIn("#1", cal_plain)
+                self.assertNotIn("ProdA", cal_plain)
+                self.assertNotIn("ProdB", cal_plain)
+
+                win.close()
+        set_ui_language("auto")
 
 
 if __name__ == "__main__":

@@ -518,7 +518,7 @@ class CompareTab(QWidget):
         kpi_bar = QFrame()
         kpi_bar.setObjectName("KpiBar")
         kl = QHBoxLayout(kpi_bar)
-        kl.setContentsMargins(20, 12, 20, 12)
+        kl.setContentsMargins(20, 8, 20, 8)
         kl.setSpacing(12)
 
         kpi_left = QVBoxLayout()
@@ -600,7 +600,7 @@ class CompareTab(QWidget):
         # --- Sub-tab 1: Resizable Vertical Splitter (Full-Width Ranking top + Radar & Tuning bottom) ---
         tab_ov = QWidget()
         ov_root = QVBoxLayout(tab_ov)
-        ov_root.setContentsMargins(14, 10, 14, 10)
+        ov_root.setContentsMargins(14, 6, 14, 6)
         ov_root.setSpacing(6)
 
         self._rank_expanded = False
@@ -668,7 +668,7 @@ class CompareTab(QWidget):
         ov_top_lay.addLayout(rank_bar)
 
         self.ov_bottom_wrap = QWidget()
-        self.ov_bottom_wrap.setMinimumHeight(210)
+        self.ov_bottom_wrap.setMinimumHeight(200)
         ov_bottom = QHBoxLayout(self.ov_bottom_wrap)
         ov_bottom.setContentsMargins(0, 4, 0, 0)
         ov_bottom.setSpacing(12)
@@ -677,7 +677,7 @@ class CompareTab(QWidget):
         radar_card.setObjectName("SubtleCard")
         radar_card.setMinimumWidth(330)
         radar_card.setMaximumWidth(425)
-        radar_card.setMinimumHeight(204)
+        radar_card.setMinimumHeight(184)
         rc_lay = QVBoxLayout(radar_card)
         rc_lay.setContentsMargins(6, 6, 6, 6)
         self.radar = RadarChartWidget()
@@ -685,7 +685,7 @@ class CompareTab(QWidget):
 
         self.insights_card = QFrame()
         self.insights_card.setObjectName("SubtleCard")
-        self.insights_card.setMinimumHeight(204)
+        self.insights_card.setMinimumHeight(184)
         ic_lay = QVBoxLayout(self.insights_card)
         ic_lay.setContentsMargins(12, 10, 12, 10)
         ic_lay.setSpacing(6)
@@ -1933,12 +1933,12 @@ class CompareTab(QWidget):
         self.tbl_rank.verticalHeader().setDefaultSectionSize(row_h)
         if self._rank_expanded:
             return
-        avail_h = max(460, self.ov_splitter.height())
+        avail_h = max(436, self.ov_splitter.height())
         hdr_h = max(30, self.tbl_rank.horizontalHeader().height())
         ideal_top = hdr_h + max(2, row_count) * row_h + 44
-        max_top = max(210, min(int(avail_h * 0.56), avail_h - 216))
+        max_top = max(224, min(int(avail_h * 0.56), avail_h - 208))
         top_h = max(160, min(ideal_top, max_top))
-        bot_h = max(210, avail_h - top_h - self.ov_splitter.handleWidth())
+        bot_h = max(200, avail_h - top_h - self.ov_splitter.handleWidth())
         self.ov_splitter.setSizes([top_h, bot_h])
 
     def toggle_expand_rank(self, expanded: Optional[bool] = None) -> None:
@@ -2057,7 +2057,11 @@ class CompareTab(QWidget):
                     self.radar.plot_results(self._rank_display_rows, highlight_name=hl)
 
     def toggle_sidebar(self) -> None:
-        self._sidebar_collapsed = not self._sidebar_collapsed
+        self.set_sidebar_collapsed(not self._sidebar_collapsed)
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        """Explicitly collapse or expand CompareTab's left parameter sidebar."""
+        self._sidebar_collapsed = bool(collapsed)
         self._sidebar.setVisible(not self._sidebar_collapsed)
         self.btn_global_sidebar.setText(tr("cmp.sidebar_expand") if self._sidebar_collapsed else tr("cmp.sidebar_collapse"))
         self.timeline_widget.set_sidebar_collapsed_state(self._sidebar_collapsed)

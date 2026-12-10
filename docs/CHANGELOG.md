@@ -8,6 +8,20 @@
 
 ---
 
+## [v0.52.0] - 2026-12-10
+
+### Guided 4-Step Quality Pipeline, Collapsible 4-Unit Sidebar & Dual-Mode Blind Listening (Enhanced Fusion of PR #1)
+- **Architectural Fusion with Full Regression & Bug Prevention (`gui_app.py`, `vc_eval/gui/workflow_pages.py`, `vc_eval/gui/styles.py`, `vc_eval/gui/tab_batch.py`, `vc_eval/gui/tab_compare.py`)**:
+  - Replaced the horizontal 6-tab bar with a collapsible left **AppNavSidebar** (`158px <-> 52px`, 4 core units: `Quality Eval`, `History`, `Model Manager`, `Material Studio`) while preserving all 4 right-side **TopBar** global status pills (`btn_update_pill`, `btn_weight_pill`, `lbl_model_pill`, `cmb_ui_lang`) across every unit.
+  - Added the 4-step **QualityStepperBar** & guided pipeline launching at Step 1 (`WorkflowImportPage`, unified Multi-Product Batch + Single-Clip Detail with Flagship (12), Customize 21 Engines..., Target Voice Reference, Reference Transcript / Hotwords, Video WAV extract, and auto Mode-2 switching when no source audio is provided) -> Step 2 (Double-Blind Listening) -> Step 3 (`WorkflowEvalCalibPage`, Machine Eval & Self-Evolution Weight Calibration with non-locking validation, Stop/Cancel support, failure diagnostics, and instant weight presets) -> Step 4 (`Final Report`, auto-collapsing `CompareTab`'s left sidebar and streamlining `BatchTab` with one-click Batch/Single switching).
+  - Kept `VCEvalMainWindow(..., initial_page: int = 0)` backward compatible for tests while defaulting desktop app startup in `main()` to Step 1 Guided Import (`initial_page=6`), and preserved Step 1 materials, workflow step progress, and blind rating mode across live UI language switches.
+- **True Double-Blind Randomization & Dual-Mode Desktop/Web MUSHRA (`vc_eval/gui/tab_blind.py`, `vc_eval/mushra.py`, `vc_eval/blind_web.py`, `vc_eval/i18n.py`)**:
+  - Added **5-Level Quick Rating (`10 / 30 / 50 / 70 / 90`)** by default with a 1-click toggle to **0–100 Precision Slider** on both Desktop (`BlindCalibrationTab`) and exported HTML (`export_mushra_web_pack`), paired with `five_level_mode=True` ITU-adapted listener screening in `screen_mushra_assessor()`.
+  - Enabled true randomization (`seed=None`) for interactive Desktop/Web MUSHRA sessions & shuffled utterance presentation (`PK01`, `WF01`) while preserving deterministic `seed=42` defaults on library APIs (`build_mushra_trial`, `export_mushra_web_pack`); added client-side per-listener `shuffleArr(trials)` & `shuffleArr(stimuli)` in Web MUSHRA packs plus 4-language (`en`/`zh`/`ja`/`ko`) parity across all new keys (`SelectRows`, `QComboBox` popup tail fixes, and paired `unpolish()`/`polish()`).
+  - Absorbed and upgraded UX concepts contributed by `@nemow0218-dotcom` in PR #1 (`feat/sidebar-workflow`).
+
+---
+
 ## [v0.51.0] - 2026-12-10
 
 ### Multi-Agent Full-Stack Hardening: DirectML Concurrency Fix, Engine Alignment, Blind/MUSHRA & CLI/Updater Upgrade

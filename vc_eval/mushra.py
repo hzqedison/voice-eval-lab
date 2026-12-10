@@ -74,14 +74,14 @@ def build_mushra_trial(
     items: List[Tuple[str, str]],
     source_path: Optional[str] = None,
     work_dir: Optional[str | Path] = None,
-    seed: int = 42,
+    seed: Optional[int] = 42,
     trial_id: str = "T01",
     include_hidden_anchor: bool = True,
     include_hidden_ref: bool = True,
     include_mid_anchor: bool = False,
 ) -> Dict[str, Any]:
     """Build a randomized MUSHRA multi-stimulus trial containing candidates + hidden 3.5kHz (and optional 7kHz) anchor."""
-    rng = random.Random(int(seed))
+    rng = random.Random() if seed is None else random.Random(int(seed))
     wdir = Path(getattr(work_dir, "name", work_dir)) if work_dir else Path.cwd() / "results" / ".mushra_tmp"
     wdir.mkdir(parents=True, exist_ok=True)
 
@@ -153,6 +153,7 @@ def screen_mushra_assessor(
     anchor_max: float = 60.0,
     ref_min: float = 80.0,
     min_std: float = 5.0,
+    five_level_mode: bool = False,
 ) -> Dict[str, Any]:
     """Apply ITU-R BS.1534 assessor post-screening on anchor/reference & rating spread."""
     anchor_scores: List[float] = []
@@ -180,15 +181,18 @@ def screen_mushra_assessor(
     ref_mean = round(float(np.mean(ref_scores)), 2) if ref_scores else None
     score_std = round(float(np.std(all_scores)), 2) if all_scores else 0.0
 
+    eff_ref_min = min(float(ref_min), 70.0) if five_level_mode else float(ref_min)
+    eff_href_cutoff = 70.0 if five_level_mode else 90.0
+
     if anch_mean is not None and anch_mean > float(anchor_max):
         reasons.append(f"anchor_too_high ({anch_mean:.1f} > {anchor_max:.0f})")
-    if ref_mean is not None and ref_mean < float(ref_min):
-        reasons.append(f"hidden_ref_too_low ({ref_mean:.1f} < {ref_min:.0f})")
-    # ITU-R BS.1534 per-trial hidden-reference screening: reject if >=4 href trials & >15% scored < 90
+    if ref_mean is not None and ref_mean < eff_ref_min:
+        reasons.append(f"hidden_ref_too_low ({ref_mean:.1f} < {eff_ref_min:.0f})")
+    # ITU-R BS.1534 per-trial hidden-reference screening (adapted to 70 "Good" cutoff in discrete 5-level mode)
     if len(ref_scores) >= 4:
-        below90_ratio = sum(1 for rv in ref_scores if rv < 90.0) / float(len(ref_scores))
-        if below90_ratio > 0.15:
-            reasons.append(f"itu_href_below_90_pct ({below90_ratio*100:.0f}% > 15%)")
+        below_ratio = sum(1 for rv in ref_scores if rv < eff_href_cutoff) / float(len(ref_scores))
+        if below_ratio > 0.15:
+            reasons.append(f"itu_href_below_{int(eff_href_cutoff)}_pct ({below_ratio*100:.0f}% > 15%)")
     if len(all_scores) >= 3 and score_std < float(min_std):
         reasons.append(f"flat_ratings_std ({score_std:.1f} < {min_std:.1f})")
 

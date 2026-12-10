@@ -1041,13 +1041,15 @@ def export_mushra_web_pack(
     source_dir: Optional[str] = None,
     title: str = "Voice Eval Lab MUSHRA ITU-R BS.1534 Benchmark",
     max_trials: int = 15,
-    seed: int = 42,
+    seed: Optional[int] = 42,
     ui_lang: str = "en",
+    rating_style: str = "5level",
 ) -> Dict[str, Any]:
     """Generate a self-contained static HTML5 ITU-R BS.1534 MUSHRA listening test pack."""
     from .mushra import build_mushra_trial
 
-    rng = random.Random(int(seed))
+    rng = random.Random() if seed is None else random.Random(int(seed))
+    eff_style = "slider100" if str(rating_style or "").strip().lower() == "slider100" else "5level"
     out_root = Path(out_dir).resolve()
     audio_dir = out_root / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
@@ -1073,7 +1075,7 @@ def export_mushra_web_pack(
             cands,
             source_path=sp,
             work_dir=anchor_tmp,
-            seed=seed + ti * 31,
+            seed=(None if seed is None else int(seed) + ti * 31),
             trial_id=tid,
             include_hidden_anchor=True,
             include_hidden_ref=bool(sp),
@@ -1133,7 +1135,10 @@ def export_mushra_web_pack(
         encoding="utf-8",
     )
 
-    data_json = json.dumps({"title": title, "ui_lang": ui_lang, "trials": public_trials}, ensure_ascii=False)
+    data_json = json.dumps(
+        {"title": title, "ui_lang": ui_lang, "rating_style": eff_style, "trials": public_trials},
+        ensure_ascii=False,
+    )
     html_code = f"""<!doctype html>
 <html lang="{ui_lang}">
 <head>
@@ -1141,22 +1146,61 @@ def export_mushra_web_pack(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
 <style>
-  body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; background: #F8F9FA; color: #202124; }}
+  body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 840px; margin: 24px auto; padding: 0 16px; background: #F8F9FA; color: #202124; }}
   .card {{ background: #fff; border: 1px solid #E0E0E0; border-radius: 12px; padding: 18px; margin-bottom: 16px; }}
-  .stim {{ display: grid; grid-template-columns: 110px 1fr 54px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #F1F3F4; }}
+  .stim {{ display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #F1F3F4; }}
+  .stim-slider {{ display: grid; grid-template-columns: 110px 1fr 54px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #F1F3F4; }}
+  .lvl-wrap {{ display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }}
+  .lvl-btn {{ background: #fff; color: #5F6368; border: 1px solid #DADCE0; border-radius: 8px; padding: 7px 6px; cursor: pointer; font-weight: 500; font-size: 12.5px; }}
+  .lvl-btn:hover {{ background: #F1F3F4; color: #202124; }}
+  .lvl-btn.active-10 {{ background: #FCE8E6; color: #C5221F; border-color: #F6AEA9; font-weight: 700; }}
+  .lvl-btn.active-30 {{ background: #FEF7E0; color: #B06000; border-color: #FDE293; font-weight: 700; }}
+  .lvl-btn.active-50 {{ background: #E8F0FE; color: #1967D2; border-color: #AECBFA; font-weight: 700; }}
+  .lvl-btn.active-70 {{ background: #E6F4EA; color: #137333; border-color: #A8DAB5; font-weight: 700; }}
+  .lvl-btn.active-90 {{ background: #1A73E8; color: #fff; border-color: #1A73E8; font-weight: 700; }}
   .btn {{ background: #1A73E8; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600; }}
   .btn-sec {{ background: #E8F0FE; color: #1967D2; border: none; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 600; }}
+  .btn-pill {{ background: #F1F3F4; color: #3C4043; border: 1px solid #DADCE0; border-radius: 14px; padding: 5px 11px; cursor: pointer; font-size: 12px; font-weight: 600; }}
   .scale {{ display:flex; justify-content:space-between; font-size:11px; color:#5F6368; margin: 4px 0 8px 120px; }}
 </style>
 </head>
 <body>
 <div class="card">
   <h2 style="margin:0 0 6px 0;">{title}</h2>
-  <p style="color:#5F6368;margin:0;font-size:13px;">ITU-R BS.1534 MUSHRA (0-100): rate naturalness, clarity &amp; zero metallic/vocoder harshness. Press keys 1-9 to audition stimuli.</p>
+  <p id="sub_desc" style="color:#5F6368;margin:0;font-size:13px;">ITU-R BS.1534 MUSHRA: rate naturalness, clarity &amp; zero metallic/vocoder harshness. Press keys 1-9 to audition stimuli.</p>
 </div>
 <div id="app" class="card"></div>
 <script>
-const PACK = {data_json};
+const RAW_PACK = {data_json};
+function shuffleArr(arr) {{
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {{
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }}
+  return a;
+}}
+// Randomize both trial order and stimulus order independently per listener
+const PACK = {{
+  title: RAW_PACK.title,
+  ui_lang: RAW_PACK.ui_lang,
+  rating_style: RAW_PACK.rating_style || '5level',
+  trials: shuffleArr(RAW_PACK.trials).map(t => ({{
+    ...t,
+    stimuli: shuffleArr(t.stimuli).map((s, si) => ({{ ...s, label: 'S' + (si + 1) }}))
+  }}))
+}};
+const WEB_L10N = {{
+  en: {{ lvl: ['Very Poor', 'Poor', 'Fair', 'Good', 'Excellent'], scale5: ['10 Very Poor', '30 Poor', '50 Fair', '70 Good', '90 Excellent'], scale100: ['0-20 Bad', '20-40 Poor', '40-60 Fair', '60-80 Good', '80-100 Excellent'], ref: 'Play Open Reference', prev: 'Prev', next: 'Next Trial', exp: 'Download MUSHRA JSON', toSlider: 'Switch: 0-100 Slider', to5: 'Switch: 5-Level Quick', alert: 'Please audition all stimuli (1-9) and rate before proceeding.' }},
+  zh: {{ lvl: ['极差', '较差', '中等', '较好', '极好'], scale5: ['10 极差', '30 较差', '50 中等', '70 较好', '90 极好'], scale100: ['0-20 极差', '20-40 较差', '40-60 一般', '60-80 良好', '80-100 极佳'], ref: '播放原声参考', prev: '上一题', next: '下一题', exp: '下载 MUSHRA 结果 JSON', toSlider: '切换：0-100 精评', to5: '切换：5 级快捷', alert: '请先试听所有音频（可按 1-9 键）并完成打分。' }},
+  ja: {{ lvl: ['極めて悪い', '悪い', '普通', '良い', '極めて良い'], scale5: ['10 極めて悪い', '30 悪い', '50 普通', '70 良い', '90 極めて良い'], scale100: ['0-20 不良', '20-40 やや不良', '40-60 普通', '60-80 良', '80-100 優'], ref: '原音リファレンス再生', prev: '前へ', next: '次へ', exp: 'MUSHRA JSON を保存', toSlider: '切替: 0-100 スライダ', to5: '切替: 5段階ボタン', alert: 'すべての音声を試聴（1-9キー）して評価してください。' }},
+  ko: {{ lvl: ['매우 나쁨', '나쁨', '보통', '좋음', '매우 좋음'], scale5: ['10 매우 나쁨', '30 나쁨', '50 보통', '70 좋음', '90 매우 좋음'], scale100: ['0-20 나쁨', '20-40 미흡', '40-60 보통', '60-80 좋음', '80-100 매우 좋음'], ref: '원본 레퍼런스 재생', prev: '이전', next: '다음 문제', exp: 'MUSHRA JSON 저장', toSlider: '전환: 0-100 슬라이더', to5: '전환: 5단계 빠른 평가', alert: '모든 음성을 청취(1-9 키)하고 채점을 완료해 주세요.' }}
+}};
+function getLoc() {{
+  const code = (PACK.ui_lang || 'en').toLowerCase().slice(0, 2);
+  return WEB_L10N[code] || WEB_L10N.en;
+}}
+let ratingMode = PACK.rating_style === 'slider100' ? 'slider100' : '5level';
 let idx = 0;
 const answers = {{}};
 const playedMap = {{}};
@@ -1166,12 +1210,25 @@ function playSrc(src, tid, sid) {{
   player.pause(); player.src = src; player.currentTime = 0; player.play();
   if (tid && sid) {{ playedMap[tid] = playedMap[tid] || {{}}; playedMap[tid][sid] = true; }}
 }}
+const LEVEL_VALS = [10, 30, 50, 70, 90];
+function pickLevel(tid, sid, val) {{
+  answers[tid] = answers[tid] || {{}};
+  answers[tid][sid] = Number(val);
+  touchedMap[tid] = touchedMap[tid] || {{}};
+  touchedMap[tid][sid] = true;
+  render();
+}}
 function markTouched(tid, sid, val) {{
   answers[tid] = answers[tid] || {{}};
   answers[tid][sid] = Number(val);
   touchedMap[tid] = touchedMap[tid] || {{}};
   touchedMap[tid][sid] = true;
-  document.getElementById('v_' + sid).innerText = val;
+  const el = document.getElementById('v_' + sid);
+  if (el) el.innerText = val;
+}}
+function toggleRatingMode() {{
+  ratingMode = ratingMode === '5level' ? 'slider100' : '5level';
+  render();
 }}
 function trialReady(t) {{
   const pm = playedMap[t.trial_id] || {{}};
@@ -1182,40 +1239,59 @@ function trialReady(t) {{
 }}
 function nextTrial() {{
   const t = PACK.trials[idx];
-  if (!trialReady(t)) {{ alert('Please audition all stimuli (1-9) and adjust sliders before proceeding.'); return; }}
+  if (!trialReady(t)) {{ alert(getLoc().alert); return; }}
   idx++; render();
 }}
 function render() {{
+  const loc = getLoc();
   const t = PACK.trials[idx];
   const sc = answers[t.trial_id] || {{}};
   answers[t.trial_id] = sc;
-  let html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+  const scales = ratingMode === '5level' ? loc.scale5 : loc.scale100;
+  const scaleHtml = scales.map(txt => `<span>${{txt}}</span>`).join('');
+  let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
     <strong>Trial ${{idx+1}} / ${{PACK.trials.length}} (${{t.trial_id}})</strong>
-    <div>${{t.ref_audio ? `<button class="btn-sec" onclick="playSrc('${{t.ref_audio}}')">Play Open Reference</button>` : ''}}</div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button class="btn-pill" onclick="toggleRatingMode()">${{ratingMode === '5level' ? loc.toSlider : loc.to5}}</button>
+      ${{t.ref_audio ? `<button class="btn-sec" onclick="playSrc('${{t.ref_audio}}')">${{loc.ref}}</button>` : ''}}
+    </div>
   </div>
-  <div class="scale"><span>0-20 Bad</span><span>20-40 Poor</span><span>40-60 Fair</span><span>60-80 Good</span><span>80-100 Excellent</span></div>`;
+  <div class="scale">${{scaleHtml}}</div>`;
   t.stimuli.forEach((s, si) => {{
     const val = sc[s.id] !== undefined ? sc[s.id] : 50;
     sc[s.id] = val;
-    html += `<div class="stim">
-      <button class="btn-sec" onclick="playSrc('${{s.audio}}','${{t.trial_id}}','${{s.id}}')">[${{si+1}}] ${{s.label}}</button>
-      <input type="range" min="0" max="100" value="${{val}}" oninput="markTouched('${{t.trial_id}}','${{s.id}}',this.value);">
-      <strong id="v_${{s.id}}" style="text-align:right;">${{val}}</strong>
-    </div>`;
+    if (ratingMode === '5level') {{
+      const nearest = LEVEL_VALS.reduce((a, b) => Math.abs(b - val) < Math.abs(a - val) ? b : a, 50);
+      const btns = LEVEL_VALS.map((lv, li) => {{
+        const cls = nearest === lv ? `lvl-btn active-${{lv}}` : 'lvl-btn';
+        return `<button class="${{cls}}" onclick="pickLevel('${{t.trial_id}}','${{s.id}}',${{lv}})">${{loc.lvl[li]}}</button>`;
+      }}).join('');
+      html += `<div class="stim">
+        <button class="btn-sec" onclick="playSrc('${{s.audio}}','${{t.trial_id}}','${{s.id}}')">[${{si+1}}] ${{s.label}}</button>
+        <div class="lvl-wrap">${{btns}}</div>
+      </div>`;
+    }} else {{
+      html += `<div class="stim-slider">
+        <button class="btn-sec" onclick="playSrc('${{s.audio}}','${{t.trial_id}}','${{s.id}}')">[${{si+1}}] ${{s.label}}</button>
+        <input type="range" min="0" max="100" value="${{val}}" oninput="markTouched('${{t.trial_id}}','${{s.id}}',this.value);">
+        <strong id="v_${{s.id}}" style="text-align:right;">${{val}}</strong>
+      </div>`;
+    }}
   }});
   html += `<div style="display:flex;justify-content:space-between;margin-top:14px;">
-    <button class="btn-sec" onclick="if(idx>0){{idx--;render();}}">Prev</button>
+    <button class="btn-sec" onclick="if(idx>0){{idx--;render();}}">${{loc.prev}}</button>
     <div>
-      ${{idx < PACK.trials.length - 1 ? `<button class="btn" onclick="nextTrial();">Next Trial</button>` : `<button class="btn" onclick="exportJson()">Download MUSHRA JSON</button>`}}
+      ${{idx < PACK.trials.length - 1 ? `<button class="btn" onclick="nextTrial();">${{loc.next}}</button>` : `<button class="btn" onclick="exportJson()">${{loc.exp}}</button>`}}
     </div>
   </div>`;
   document.getElementById('app').innerHTML = html;
 }}
 function exportJson() {{
   const t = PACK.trials[idx];
-  if (!trialReady(t)) {{ alert('Please audition all stimuli and rate this trial before exporting.'); return; }}
+  if (!trialReady(t)) {{ alert(getLoc().alert); return; }}
   const payload = {{
     format: 'mushra_bs1534_result_v1',
+    rating_style: ratingMode,
     ui_language: navigator.language || '{ui_lang}',
     ratings: PACK.trials.map(t => ({{ trial_id: t.trial_id, scores: answers[t.trial_id] || {{}} }}))
   }};
@@ -1291,7 +1367,10 @@ def analyze_mushra_web_results(
                 "stimuli": smeta["stimuli"],
                 "scores": rt.get("scores") or {},
             })
-        scr = screen_mushra_assessor(per_trial_enriched)
+        scr = screen_mushra_assessor(
+            per_trial_enriched,
+            five_level_mode=(str(pl.get("rating_style") or "").lower() == "5level"),
+        )
         if not scr["accepted"]:
             filtered_assessors += 1
             continue

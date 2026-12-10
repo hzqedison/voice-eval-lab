@@ -107,6 +107,9 @@ class BlindCalibrationTab(QWidget):
     play_requested = Signal(str, str)
     toggle_play_requested = Signal()
     weights_calibrated = Signal(dict)
+    blind_finished_requested = Signal()
+    calibration_completed = Signal(dict)
+    calibration_failed = Signal(str)
 
     def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None, get_voip_profile_fn=None, get_whisper_model_fn=None) -> None:
         super().__init__(parent)
@@ -120,9 +123,11 @@ class BlindCalibrationTab(QWidget):
 
         # Each trial: {left_path, left_name, right_path, right_name, vote: None|'A'|'B'|'TIE'}
         self.eval_mode: str = "ab"  # 'ab' | 'mushra'
+        self.mushra_rating_style: str = "5level"  # '5level' | 'slider100'
+        self._workflow_mode: bool = False
         self.trials: List[dict] = []
         self.mushra_trials: List[dict] = []
-        self._mushra_sliders: Dict[str, Tuple[QSlider, QLabel]] = {}
+        self._mushra_sliders: Dict[str, Tuple[object, QLabel]] = {}
         self._mushra_tmp_dir = tempfile.TemporaryDirectory(prefix="vc_mushra_gui_")
         self.cur_idx: int = 0
         self.eval_cache: Dict[str, dict] = {}
@@ -198,33 +203,33 @@ class BlindCalibrationTab(QWidget):
         sgl.addWidget(self.btn_mode_ab)
         sgl.addWidget(self.btn_mode_mushra)
 
-        btn_from_cmp = QPushButton(tr("blind.btn_from_cmp"))
-        btn_from_cmp.setObjectName("TonalBtn")
-        btn_from_cmp.clicked.connect(self._load_from_compare)
+        self.btn_from_cmp = QPushButton(tr("blind.btn_from_cmp"))
+        self.btn_from_cmp.setObjectName("TonalBtn")
+        self.btn_from_cmp.clicked.connect(self._load_from_compare)
         self.btn_active_pick = QPushButton(tr("blind.btn_active_pick"))
         self.btn_active_pick.setObjectName("MiniBtn")
         self.btn_active_pick.clicked.connect(self._load_active_disputed_pairs)
         self.btn_guide = HoverGuideButton("blind")
         tl1.addWidget(seg)
-        tl1.addWidget(btn_from_cmp)
+        tl1.addWidget(self.btn_from_cmp)
         tl1.addWidget(self.btn_active_pick)
         tl1.addStretch(1)
         tl1.addWidget(self.btn_guide)
 
         tl2 = QHBoxLayout()
         tl2.setSpacing(8)
-        lbl = QLabel(tr("blind.import_lbl"))
-        lbl.setObjectName("SectionTitle")
-        btn_from_dirs = QPushButton(tr("blind.btn_from_dirs"))
-        btn_from_dirs.clicked.connect(self._load_from_two_dirs)
+        self._lbl_import_row = QLabel(tr("blind.import_lbl"))
+        self._lbl_import_row.setObjectName("SectionTitle")
+        self.btn_from_dirs = QPushButton(tr("blind.btn_from_dirs"))
+        self.btn_from_dirs.clicked.connect(self._load_from_two_dirs)
         self.btn_import_pack = QPushButton(tr("blind.btn_import_pack"))
         self.btn_import_pack.setObjectName("MiniBtn")
         self.btn_import_pack.clicked.connect(self._import_competitor_pack_dialog)
         self.btn_export_web_mushra = QPushButton(tr("blind.mushra_export_web"))
         self.btn_export_web_mushra.setObjectName("MiniBtn")
         self.btn_export_web_mushra.clicked.connect(self._export_web_mushra_dialog)
-        tl2.addWidget(lbl)
-        tl2.addWidget(btn_from_dirs)
+        tl2.addWidget(self._lbl_import_row)
+        tl2.addWidget(self.btn_from_dirs)
         tl2.addWidget(self.btn_import_pack)
         tl2.addWidget(self.btn_export_web_mushra)
         tl2.addStretch(1)
@@ -313,15 +318,30 @@ class BlindCalibrationTab(QWidget):
         mu_l.setContentsMargins(0, 0, 0, 0)
         mu_l.setSpacing(6)
         mu_hdr = QHBoxLayout()
-        self.mushra_scale_lbl = QLabel(tr("blind.mushra_scale_lbl"))
+        self.mushra_scale_lbl = QLabel(tr("blind.mushra_scale_5"))
         self.mushra_scale_lbl.setObjectName("SubHint")
         self.mushra_scale_lbl.setWordWrap(True)
         self.mushra_scale_lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.btn_mushra_style_5 = QPushButton(tr("blind.mushra_style_5"))
+        self.btn_mushra_style_5.setObjectName("MiniBtn")
+        self.btn_mushra_style_5.setCheckable(True)
+        self.btn_mushra_style_5.setChecked(True)
+        self.btn_mushra_style_5.clicked.connect(lambda: self.set_mushra_rating_style("5level"))
+        self.btn_mushra_style_100 = QPushButton(tr("blind.mushra_style_100"))
+        self.btn_mushra_style_100.setObjectName("MiniBtn")
+        self.btn_mushra_style_100.setCheckable(True)
+        self._mushra_style_grp = QButtonGroup(self)
+        self._mushra_style_grp.setExclusive(True)
+        self._mushra_style_grp.addButton(self.btn_mushra_style_5)
+        self._mushra_style_grp.addButton(self.btn_mushra_style_100)
+        self.btn_mushra_style_100.clicked.connect(lambda: self.set_mushra_rating_style("slider100"))
         self.btn_mushra_ref = QPushButton(tr("blind.mushra_play_ref"))
         self.btn_mushra_ref.setObjectName("MiniBtn")
         self.btn_mushra_ref.setVisible(False)
         self.btn_mushra_ref.clicked.connect(self._play_mushra_reference)
         mu_hdr.addWidget(self.mushra_scale_lbl, 1)
+        mu_hdr.addWidget(self.btn_mushra_style_5)
+        mu_hdr.addWidget(self.btn_mushra_style_100)
         mu_hdr.addWidget(self.btn_mushra_ref)
         mu_l.addLayout(mu_hdr)
 
@@ -338,15 +358,15 @@ class BlindCalibrationTab(QWidget):
         mu_l.addWidget(self.mushra_scroll)
 
         mu_foot = QHBoxLayout()
-        lbl_mh = QLabel(tr("blind.mushra_hint"))
-        lbl_mh.setObjectName("SubHint")
-        lbl_mh.setWordWrap(True)
-        lbl_mh.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_mh = QLabel(tr("blind.mushra_hint_5"))
+        self.lbl_mh.setObjectName("SubHint")
+        self.lbl_mh.setWordWrap(True)
+        self.lbl_mh.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.btn_mushra_save_next = QPushButton(tr("blind.mushra_save_next"))
         self.btn_mushra_save_next.setObjectName("PrimaryBtn")
         self.btn_mushra_save_next.setFixedHeight(32)
         self.btn_mushra_save_next.clicked.connect(self._save_mushra_and_next)
-        mu_foot.addWidget(lbl_mh, 1)
+        mu_foot.addWidget(self.lbl_mh, 1)
         mu_foot.addWidget(self.btn_mushra_save_next)
         mu_l.addLayout(mu_foot)
         self.aud_stack.addWidget(mu_page)
@@ -356,7 +376,9 @@ class BlindCalibrationTab(QWidget):
         lay.addWidget(aud)
 
         # Reveal & Calibrate Action Row
-        act = QHBoxLayout()
+        self._reveal_bar = QWidget()
+        act = QHBoxLayout(self._reveal_bar)
+        act.setContentsMargins(0, 0, 0, 0)
         act.setSpacing(10)
         self.btn_reveal = QPushButton(tr("blind.btn_reveal"))
         self.btn_reveal.setObjectName("SuccessBtn")
@@ -372,7 +394,7 @@ class BlindCalibrationTab(QWidget):
         act.addWidget(self.btn_reveal)
         act.addWidget(self.btn_apply)
         act.addStretch(1)
-        lay.addLayout(act)
+        lay.addWidget(self._reveal_bar)
 
         self.progress = QProgressBar()
         self.progress.setVisible(False)
@@ -386,7 +408,7 @@ class BlindCalibrationTab(QWidget):
         self.tbl_trials.verticalHeader().setVisible(False)
         self.tbl_trials.verticalHeader().setDefaultSectionSize(34)
         self.tbl_trials.setAlternatingRowColors(True)
-        self.tbl_trials.setMinimumHeight(180)
+        self.tbl_trials.setMinimumHeight(225)
         self.tbl_trials.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_trials.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_trials.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -395,7 +417,7 @@ class BlindCalibrationTab(QWidget):
         self.tbl_trials.cellClicked.connect(lambda row, _col: self._goto(row))
 
         self.txt_cal = QTextBrowser()
-        self.txt_cal.setMinimumHeight(180)
+        self.txt_cal.setMinimumHeight(225)
         self.txt_cal.setHtml(tr("blind.idle_html"))
 
         bot.addWidget(self.tbl_trials, 1)
@@ -416,8 +438,37 @@ class BlindCalibrationTab(QWidget):
         self._init_trials(pairs)
         self.txt_cal.setHtml(
             f"<p style='color:#137333;font-weight:600;'>{tr('blind.active_picked', n=len(pairs))}</p>"
-            + "".join(f"<div style='font-size:12px;color:#5F6368;'>• {pk['left_name']} vs {pk['right_name']} ({pk['reason']})</div>" for pk in picks)
+            + "".join(
+                f"<div style='font-size:12px;color:#5F6368;'>• #{i+1} ({pk['reason']})</div>"
+                for i, pk in enumerate(picks)
+            )
         )
+
+    def set_workflow_mode(self, enabled: bool) -> None:
+        """Streamline BlindCalibrationTab when embedded inside Step 2 of the Quality pipeline."""
+        self._workflow_mode = bool(enabled)
+        self.btn_from_cmp.setVisible(not enabled)
+        self._lbl_import_row.setVisible(not enabled)
+        self.btn_from_dirs.setVisible(not enabled)
+        self._reveal_bar.setVisible(not enabled)
+
+    def set_mushra_rating_style(self, style: str) -> None:
+        """Toggle between 5-Level Quick Buttons ('5level') and 0-100 Precision Slider ('slider100')."""
+        s = "slider100" if str(style).strip().lower() == "slider100" else "5level"
+        self.mushra_rating_style = s
+        self.btn_mushra_style_5.blockSignals(True)
+        self.btn_mushra_style_100.blockSignals(True)
+        self.btn_mushra_style_5.setChecked(s == "5level")
+        self.btn_mushra_style_100.setChecked(s == "slider100")
+        self.btn_mushra_style_5.blockSignals(False)
+        self.btn_mushra_style_100.blockSignals(False)
+        for b in (self.btn_mushra_style_5, self.btn_mushra_style_100):
+            b.style().unpolish(b)
+            b.style().polish(b)
+        self.mushra_scale_lbl.setText(tr("blind.mushra_scale_5") if s == "5level" else tr("blind.mushra_scale_lbl"))
+        self.lbl_mh.setText(tr("blind.mushra_hint_5") if s == "5level" else tr("blind.mushra_hint"))
+        if self.eval_mode == "mushra":
+            self._render_current_mushra_sliders()
 
     def set_eval_mode(self, mode: str) -> None:
         m = "mushra" if str(mode).strip().lower() == "mushra" else "ab"
@@ -437,7 +488,7 @@ class BlindCalibrationTab(QWidget):
             QMessageBox.warning(self, tr("blind.msg_need2_title"), tr("blind.msg_need2_body"))
             return
         if self.eval_mode == "mushra":
-            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir.name, seed=42, trial_id="CMP01")
+            mt = build_mushra_trial(items, work_dir=self._mushra_tmp_dir.name, seed=None, trial_id="CMP01")
             self._init_mushra_trials([mt])
         else:
             pairs = list(itertools.combinations(items, 2))
@@ -499,40 +550,90 @@ class BlindCalibrationTab(QWidget):
         mt = self.mushra_trials[self.cur_idx]
         self.btn_mushra_ref.setVisible(bool(mt.get("source_path")))
         scores = mt.setdefault("scores", {})
+        five_tiers = (
+            (10, "blind.lvl_1"),
+            (30, "blind.lvl_2"),
+            (50, "blind.lvl_3"),
+            (70, "blind.lvl_4"),
+            (90, "blind.lvl_5"),
+        )
         for idx_s, st in enumerate(mt.get("stimuli") or [], start=1):
             row_w = QWidget()
-            row_w.setFixedHeight(34)
+            row_w.setFixedHeight(36)
             row_w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             rl = QHBoxLayout(row_w)
             rl.setContentsMargins(2, 2, 2, 2)
-            rl.setSpacing(8)
+            rl.setSpacing(6)
             sid = st["id"]
             lbl_tag = st.get("blind_label") or f"S{idx_s}"
             btn_p = QPushButton(f"▶ [{idx_s}] {lbl_tag}")
             btn_p.setObjectName("TonalBtn")
             btn_p.setFixedSize(104, 28)
             btn_p.clicked.connect(lambda _=False, p=st["path"], n=lbl_tag: self.play_requested.emit(p, n))
-            sl = QSlider(Qt.Horizontal)
-            sl.setRange(0, 100)
-            init_v = int(round(float(scores.get(sid, 50.0))))
-            sl.setValue(init_v)
-            val_lbl = QLabel(f"{init_v}")
-            val_lbl.setFixedSize(38, 28)
-            val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            val_lbl.setStyleSheet("font-weight: 700; color: #1A73E8;")
-
-            def _on_val(val: int, s_id: str = sid, v_lbl: QLabel = val_lbl, trial_dict: dict = mt) -> None:
-                v_lbl.setText(str(val))
-                trial_dict["scores"][s_id] = float(val)
-                trial_dict["rated"] = True
-                self.btn_reveal.setEnabled(True)
-
-            sl.valueChanged.connect(_on_val)
             rl.addWidget(btn_p)
-            rl.addWidget(sl, 1)
-            rl.addWidget(val_lbl)
-            self.mushra_rows_lay.addWidget(row_w)
-            self._mushra_sliders[sid] = (sl, val_lbl)
+
+            init_v = int(round(float(scores.get(sid, 50.0))))
+            if self.mushra_rating_style == "5level":
+                btn_grp = QButtonGroup(row_w)
+                btn_grp.setExclusive(True)
+                touched = mt.setdefault("_touched_ids", set())
+                val_lbl = QLabel(str(init_v) if (mt.get("rated") or sid in touched) else "—")
+                val_lbl.setFixedSize(36, 28)
+                val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                val_lbl.setStyleSheet("font-weight: 700; color: #1A73E8;")
+                nearest_val = min((t[0] for t in five_tiers), key=lambda x: abs(x - init_v))
+                row_btns: List[QPushButton] = []
+                for t_val, t_key in five_tiers:
+                    tb = QPushButton(tr(t_key))
+                    tb.setObjectName("MiniBtn")
+                    tb.setCheckable(True)
+                    tb.setFixedHeight(26)
+                    tb.setMinimumWidth(64)
+                    tb.setCursor(Qt.PointingHandCursor)
+                    if (mt.get("rated") or sid in touched) and t_val == nearest_val:
+                        tb.setChecked(True)
+                    btn_grp.addButton(tb, t_val)
+                    row_btns.append(tb)
+                    rl.addWidget(tb, 1)
+
+                def _on_tier(btn_obj, s_id: str = sid, v_lbl: QLabel = val_lbl, trial_dict: dict = mt, grp: QButtonGroup = btn_grp, r_btns: List[QPushButton] = row_btns) -> None:
+                    val = grp.id(btn_obj)
+                    if val < 0:
+                        return
+                    v_lbl.setText(str(val))
+                    trial_dict["scores"][s_id] = float(val)
+                    trial_dict.setdefault("_touched_ids", set()).add(s_id)
+                    trial_dict["rated"] = True
+                    self.btn_reveal.setEnabled(True)
+                    for rb in r_btns:
+                        rb.style().unpolish(rb)
+                        rb.style().polish(rb)
+
+                btn_grp.buttonClicked.connect(_on_tier)
+                rl.addWidget(val_lbl)
+                self.mushra_rows_lay.addWidget(row_w)
+                self._mushra_sliders[sid] = (btn_grp, val_lbl)
+            else:
+                sl = QSlider(Qt.Horizontal)
+                sl.setRange(0, 100)
+                sl.setValue(init_v)
+                val_lbl = QLabel(f"{init_v}")
+                val_lbl.setFixedSize(38, 28)
+                val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                val_lbl.setStyleSheet("font-weight: 700; color: #1A73E8;")
+
+                def _on_val(val: int, s_id: str = sid, v_lbl: QLabel = val_lbl, trial_dict: dict = mt) -> None:
+                    v_lbl.setText(str(val))
+                    trial_dict["scores"][s_id] = float(val)
+                    trial_dict.setdefault("_touched_ids", set()).add(s_id)
+                    trial_dict["rated"] = True
+                    self.btn_reveal.setEnabled(True)
+
+                sl.valueChanged.connect(_on_val)
+                rl.addWidget(sl, 1)
+                rl.addWidget(val_lbl)
+                self.mushra_rows_lay.addWidget(row_w)
+                self._mushra_sliders[sid] = (sl, val_lbl)
         self.mushra_rows_lay.addStretch(1)
 
     def _play_mushra_reference(self) -> None:
@@ -551,6 +652,7 @@ class BlindCalibrationTab(QWidget):
             self._goto(self.cur_idx + 1)
         else:
             self._goto(self.cur_idx)
+            self.blind_finished_requested.emit()
 
     def _import_competitor_pack_dialog(self) -> None:
         ans = QMessageBox.question(
@@ -577,16 +679,18 @@ class BlindCalibrationTab(QWidget):
             if not aligned:
                 QMessageBox.warning(self, tr("blind.btn_import_pack"), tr("blind.msg_nomatch_body"))
                 return pk
+            aligned_list = list(aligned)
+            random.Random().shuffle(aligned_list)
             built_trials = []
-            for idx_u, utt in enumerate(aligned[:15], start=1):
+            for idx_u, utt in enumerate(aligned_list[:15], start=1):
                 cands = [(p, sn) for sn, p in sorted((utt.get("systems") or {}).items())]
                 built_trials.append(
                     build_mushra_trial(
                         cands,
                         source_path=utt.get("source_path"),
                         work_dir=self._mushra_tmp_dir.name,
-                        seed=42 + idx_u * 17,
-                        trial_id=f"PK{idx_u:02d}_{utt.get('utterance_id', '')}",
+                        seed=None,
+                        trial_id=f"PK{idx_u:02d}",
                     )
                 )
             self._init_mushra_trials(built_trials)
@@ -646,6 +750,8 @@ class BlindCalibrationTab(QWidget):
             out_dir=str(out_dir),
             source_dir=pk.get("source_dir"),
             ui_lang=get_ui_language(),
+            seed=None,
+            rating_style=self.mushra_rating_style,
         )
         QMessageBox.information(
             self,
@@ -661,6 +767,93 @@ class BlindCalibrationTab(QWidget):
         pairs = list(itertools.combinations(items, 2))
         self._init_trials(pairs)
         return True
+
+    def load_from_workflow_materials(
+        self,
+        mode: str,
+        systems: List[Tuple[str, str]],
+        single_items: List[Tuple[str, str]],
+        source_path: str = "",
+        source_dir: str = "",
+    ) -> int:
+        """Populate true-randomized double-blind trials directly from Step 1 WorkflowImportPage."""
+        if mode == "batch" and len(systems) >= 2:
+            src_map: Dict[str, str] = {}
+            if source_dir and Path(source_dir).is_dir():
+                for f in Path(source_dir).iterdir():
+                    if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
+                        src_map[f.stem] = str(f.resolve())
+            sys_maps: Dict[str, Dict[str, str]] = {}
+            for s_name, s_dir in systems:
+                p_dir = Path(s_dir)
+                if not p_dir.is_dir():
+                    continue
+                sys_maps[s_name] = {
+                    f.stem: str(f.resolve())
+                    for f in p_dir.iterdir()
+                    if f.is_file() and f.suffix.lower() in AUDIO_EXTS
+                }
+            stem_counts: Dict[str, int] = {}
+            for sm in sys_maps.values():
+                for st in sm:
+                    stem_counts[st] = stem_counts.get(st, 0) + 1
+            common_stems = [st for st, cnt in stem_counts.items() if cnt >= 2]
+            if common_stems:
+                random.Random().shuffle(common_stems)
+                built_trials = []
+                for idx_u, stem in enumerate(common_stems[:15], start=1):
+                    cands = [
+                        (sm[stem], s_name)
+                        for s_name, sm in sorted(sys_maps.items())
+                        if stem in sm
+                    ]
+                    built_trials.append(
+                        build_mushra_trial(
+                            cands,
+                            source_path=src_map.get(stem),
+                            work_dir=self._mushra_tmp_dir.name,
+                            seed=None,
+                            trial_id=f"WF{idx_u:02d}",
+                        )
+                    )
+                self.set_eval_mode("mushra")
+                self._init_mushra_trials(built_trials)
+                return len(built_trials)
+            # Fallback if filenames differ across folders: 1st file per folder
+            fallback_cands = []
+            for s_name, sm in sys_maps.items():
+                if sm:
+                    first_k = sorted(sm.keys())[0]
+                    fallback_cands.append((sm[first_k], s_name))
+            if len(fallback_cands) >= 2:
+                mt = build_mushra_trial(
+                    fallback_cands,
+                    work_dir=self._mushra_tmp_dir.name,
+                    seed=None,
+                    trial_id="WF01",
+                )
+                self.set_eval_mode("mushra")
+                self._init_mushra_trials([mt])
+                return 1
+            return 0
+
+        if len(single_items) >= 3:
+            mt = build_mushra_trial(
+                single_items,
+                source_path=(source_path if source_path and Path(source_path).is_file() else None),
+                work_dir=self._mushra_tmp_dir.name,
+                seed=None,
+                trial_id="WF01",
+            )
+            self.set_eval_mode("mushra")
+            self._init_mushra_trials([mt])
+            return 1
+        if len(single_items) == 2:
+            pairs = list(itertools.combinations(single_items, 2))
+            self.set_eval_mode("ab")
+            self._init_trials(pairs)
+            return len(pairs)
+        return 0
 
     def _load_from_two_dirs(self) -> None:
         d1 = QFileDialog.getExistingDirectory(self, tr("blind.dlg_dir1"))
@@ -720,6 +913,9 @@ class BlindCalibrationTab(QWidget):
             )
             self.btn_prev.setEnabled(self.cur_idx > 0)
             self.btn_next.setEnabled(self.cur_idx < len(self.mushra_trials) - 1)
+            self.btn_mushra_save_next.setText(
+                tr("blind.mushra_finish_next") if self.cur_idx >= len(self.mushra_trials) - 1 else tr("blind.mushra_save_next")
+            )
             self.btn_reveal.setEnabled(done_cnt > 0)
             if 0 <= self.cur_idx < self.tbl_trials.rowCount():
                 self.tbl_trials.blockSignals(True)
@@ -833,6 +1029,8 @@ class BlindCalibrationTab(QWidget):
             self._goto(self.cur_idx + 1)
         else:
             self._goto(self.cur_idx)
+            if all(tr_x.get("vote") is not None for tr_x in self.trials):
+                self.blind_finished_requested.emit()
 
     def _refresh_trials_table(self, revealed: bool) -> None:
         self.tbl_trials.setRowCount(len(self.trials))
@@ -968,13 +1166,17 @@ class BlindCalibrationTab(QWidget):
     def _on_missing_eval_err(self, err: str) -> None:
         self.progress.setVisible(False)
         self.btn_reveal.setEnabled(True)
+        self.calibration_failed.emit(err)
         QMessageBox.critical(self, tr("blind.err_title"), err)
 
     def _finish_calibration(self) -> None:
         if self.eval_mode == "mushra":
             if not self.mushra_trials:
                 return
-            scr = screen_mushra_assessor(self.mushra_trials)
+            scr = screen_mushra_assessor(
+                self.mushra_trials,
+                five_level_mode=(self.mushra_rating_style == "5level"),
+            )
             conv = mushra_to_votes_and_mos(self.mushra_trials, tie_margin=5.0)
             votes_tuples = conv["votes"]
             is_scr_ok = bool(scr.get("accepted"))
@@ -1028,6 +1230,7 @@ class BlindCalibrationTab(QWidget):
                 f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}<br>{cv_line}</p>"
                 f"<ul>{w_lines}</ul>"
             )
+            self.calibration_completed.emit(fit)
             return
 
         voted = [t for t in self.trials if t["vote"] is not None]
@@ -1132,6 +1335,7 @@ class BlindCalibrationTab(QWidget):
             f"<ul>{w_lines}</ul>{preview_html}"
         )
         self.txt_cal.setHtml(html)
+        self.calibration_completed.emit(fit)
 
     def _apply_calibrated_weights(self) -> None:
         if not self.last_fit:

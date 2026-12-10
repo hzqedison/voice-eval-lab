@@ -215,7 +215,8 @@ class BatchTab(QWidget):
         lay.addWidget(self.folder_list)
 
         # Optional Source Dir & Texts TSV
-        opt_card = QFrame()
+        self.opt_card = QFrame()
+        opt_card = self.opt_card
         opt_card.setObjectName("Card")
         ol = QVBoxLayout(opt_card)
         ol.setContentsMargins(14, 12, 14, 12)
@@ -640,6 +641,10 @@ class BatchTab(QWidget):
         if texts_csv and Path(texts_csv).is_file():
             self.inp_texts.setText(str(Path(texts_csv).resolve()))
         self.lbl_status.setText(tr("batch.status_from_wiz", n=len(systems)))
+
+    def set_report_only_mode(self, enabled: bool) -> None:
+        """Toggle streamlined report view inside Step 4 workflow."""
+        self.opt_card.setVisible(not enabled)
 
     def _open_dir(self) -> None:
         open_in_file_manager(ROOT_DIR / "results")

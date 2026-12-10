@@ -130,6 +130,11 @@ from vc_eval.gui.session import (  # noqa: E402
 from vc_eval.gui.styles import APP_QSS, apply_app_theme  # noqa: E402
 from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
+from vc_eval.gui.workflow_pages import (  # noqa: E402
+    QualityStepperBar,
+    WorkflowEvalCalibPage,
+    WorkflowImportPage,
+)
 from vc_eval.i18n import (  # noqa: E402
     UI_LANGUAGES,
     get_ui_language,
@@ -909,6 +914,13 @@ class VCEvalMainWindow(QMainWindow):
         self._closing = False
         self._latest_release_info: dict | None = None
         self._update_check_worker: AppUpdateCheckWorker | None = None
+        self._sidebar_collapsed: bool = False
+        self._quality_step: int = 0
+        self._quality_max_step: int = 0
+        self._quality_report_view: str = ""
+        self._wf_entered_from_step1: bool = False
+        self._show_report_bar: bool = False
+        self._mushra_rating_style_pref: str = "5level"
         raw_pref = str(self.cfg.get("runtime", {}).get("ui_language", "auto")).strip().lower()
         self._ui_lang_pref = raw_pref if raw_pref in ("auto", "en", "zh", "ja", "ko") else "auto"
         set_ui_language(self._ui_lang_pref)
@@ -1127,30 +1139,9 @@ class VCEvalMainWindow(QMainWindow):
         brand_wrap.addWidget(dot)
         brand_wrap.addWidget(title)
         tl.addLayout(brand_wrap)
-
-        self.nav_btns: list[QPushButton] = []
-        nav_labels = [
-            tr("nav.compare"),
-            tr("nav.batch"),
-            tr("nav.blind"),
-            tr("nav.history"),
-            tr("nav.models"),
-            tr("nav.wizard"),
-        ]
-        nav_row = QHBoxLayout()
-        nav_row.setSpacing(1)
-        for idx, label in enumerate(nav_labels):
-            btn = QPushButton(label)
-            btn.setCheckable(True)
-            btn.setFixedHeight(48)
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda _=False, i=idx: self._switch_page(i))
-            self.nav_btns.append(btn)
-            nav_row.addWidget(btn)
-        tl.addLayout(nav_row)
         tl.addStretch(1)
 
-        # Right status pills: Optional New-Release Pill + Global Weight Pill + Model Cache Pill + UI Language
+        # Right status pills: Always visible across all 4 sidebar units
         self.btn_update_pill = QPushButton("")
         self.btn_update_pill.setFixedHeight(26)
         self.btn_update_pill.setCursor(Qt.PointingHandCursor)
@@ -1191,16 +1182,126 @@ class VCEvalMainWindow(QMainWindow):
         main_lay.addWidget(topbar)
         self._refresh_update_pill()
 
-        # ===== Main Stacked Pages (Lazy-loaded tabs 1..5 for fast startup) =====
+        # ===== Body: Collapsible Left Nav Sidebar (4 Units) + Right Workspace =====
+        body_w = QWidget()
+        body_lay = QHBoxLayout(body_w)
+        body_lay.setContentsMargins(0, 0, 0, 0)
+        body_lay.setSpacing(0)
+
+        self.nav_sidebar = QFrame()
+        self.nav_sidebar.setObjectName("AppNavSidebar")
+        sb_lay = QVBoxLayout(self.nav_sidebar)
+        sb_lay.setContentsMargins(6, 10, 6, 10)
+        sb_lay.setSpacing(4)
+
+        self.nav_btns: list[QPushButton] = []
+        self._nav_specs = [
+            ("🎯", "nav.quality", self._on_nav_quality_clicked),
+            ("📈", "nav.history", lambda: self._switch_page(3)),
+            ("🧩", "nav.models", lambda: self._switch_page(4)),
+            ("🎙️", "nav.corpus_gen", lambda: self._switch_page(5)),
+        ]
+        for icon, key, slot in self._nav_specs:
+            btn = QPushButton()
+            btn.setObjectName("SideNavBtn")
+            btn.setCheckable(True)
+            btn.setFixedHeight(40)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, fn=slot: fn())
+            self.nav_btns.append(btn)
+            sb_lay.addWidget(btn)
+
+        sb_lay.addStretch(1)
+        self.btn_sidebar_collapse = QPushButton()
+        self.btn_sidebar_collapse.setObjectName("SideCollapseBtn")
+        self.btn_sidebar_collapse.setFixedHeight(34)
+        self.btn_sidebar_collapse.setCursor(Qt.PointingHandCursor)
+        self.btn_sidebar_collapse.clicked.connect(self._toggle_app_sidebar)
+        sb_lay.addWidget(self.btn_sidebar_collapse)
+        self._apply_sidebar_visual_state()
+        body_lay.addWidget(self.nav_sidebar)
+
+        right_col = QWidget()
+        right_lay = QVBoxLayout(right_col)
+        right_lay.setContentsMargins(0, 0, 0, 0)
+        right_lay.setSpacing(0)
+
+        self.stepper_bar = QualityStepperBar()
+        self.stepper_bar.step_clicked.connect(self._on_quality_step_clicked)
+        self.stepper_bar.report_view_requested.connect(self._wf_switch_report_view)
+        right_lay.addWidget(self.stepper_bar)
+
+        # ===== Main Stacked Pages (0..5 Tabs + 6..7 Quality Pipeline Steps) =====
         self.stack = QStackedWidget()
         self.tab_compare = CompareTab(self.cfg)
         self._loaded_tabs: dict[int, QWidget] = {0: self.tab_compare}
         self._pending_blind_results: list = []
 
         self.stack.addWidget(self.tab_compare)
-        for _idx in range(1, 6):
+        for _idx in range(1, 8):
             self.stack.addWidget(QWidget())
-        main_lay.addWidget(self.stack, 1)
+        right_lay.addWidget(self.stack, 1)
+
+        # Bottom Step 2 Navigation Bar (Blind Listening -> Eval & Calibrate)
+        self._blind_wf_bar = QFrame()
+        self._blind_wf_bar.setObjectName("WorkflowActionBar")
+        self._blind_wf_bar.setFixedHeight(46)
+        bwl = QHBoxLayout(self._blind_wf_bar)
+        bwl.setContentsMargins(16, 6, 16, 6)
+        bwl.setSpacing(10)
+        self.btn_blind_back = QPushButton(tr("wf.btn_back_import"))
+        self.btn_blind_back.setObjectName("MiniBtn")
+        self.btn_blind_back.setFixedHeight(32)
+        self.btn_blind_back.clicked.connect(lambda: self._switch_page(6))
+        lbl_bw = QLabel(tr("wf.blind_bar_hint"))
+        lbl_bw.setObjectName("SubHint")
+        lbl_bw.setWordWrap(True)
+        lbl_bw.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.btn_blind_next = QPushButton(tr("wf.btn_to_eval"))
+        self.btn_blind_next.setObjectName("PrimaryBtn")
+        self.btn_blind_next.setFixedHeight(32)
+        self.btn_blind_next.clicked.connect(self._wf_goto_eval_step)
+        bwl.addWidget(self.btn_blind_back)
+        bwl.addWidget(lbl_bw, 1)
+        bwl.addWidget(self.btn_blind_next)
+        self._blind_wf_bar.setVisible(False)
+        right_lay.addWidget(self._blind_wf_bar)
+
+        # Bottom Step 4 Navigation Bar (Report Switcher + New Eval)
+        self._report_wf_bar = QFrame()
+        self._report_wf_bar.setObjectName("WorkflowActionBar")
+        self._report_wf_bar.setFixedHeight(46)
+        rwl = QHBoxLayout(self._report_wf_bar)
+        rwl.setContentsMargins(16, 6, 16, 6)
+        rwl.setSpacing(8)
+        self.btn_rep_back_eval = QPushButton(tr("wf.btn_back_eval"))
+        self.btn_rep_back_eval.setObjectName("MiniBtn")
+        self.btn_rep_back_eval.setFixedHeight(32)
+        self.btn_rep_back_eval.clicked.connect(self._wf_goto_eval_step)
+        self.btn_rep_batch = QPushButton(tr("wf.btn_view_batch"))
+        self.btn_rep_batch.setObjectName("MiniBtn")
+        self.btn_rep_batch.setCheckable(True)
+        self.btn_rep_batch.setFixedHeight(32)
+        self.btn_rep_batch.clicked.connect(lambda: self._wf_switch_report_view("batch"))
+        self.btn_rep_single = QPushButton(tr("wf.btn_view_single"))
+        self.btn_rep_single.setObjectName("MiniBtn")
+        self.btn_rep_single.setCheckable(True)
+        self.btn_rep_single.setFixedHeight(32)
+        self.btn_rep_single.clicked.connect(lambda: self._wf_switch_report_view("single"))
+        self.btn_rep_new = QPushButton(tr("wf.btn_new_eval"))
+        self.btn_rep_new.setObjectName("TonalBtn")
+        self.btn_rep_new.setFixedHeight(32)
+        self.btn_rep_new.clicked.connect(self._wf_start_new_eval)
+        rwl.addWidget(self.btn_rep_back_eval)
+        rwl.addWidget(self.btn_rep_batch)
+        rwl.addWidget(self.btn_rep_single)
+        rwl.addStretch(1)
+        rwl.addWidget(self.btn_rep_new)
+        self._report_wf_bar.setVisible(False)
+        right_lay.addWidget(self._report_wf_bar)
+
+        body_lay.addWidget(right_col, 1)
+        main_lay.addWidget(body_w, 1)
 
         # ===== Minimal Bottom Audio Audition Bar =====
         self.player_bar = AudioPlayerBar()
@@ -1248,6 +1349,19 @@ class VCEvalMainWindow(QMainWindow):
     def tab_wizard(self):
         return self._ensure_page_loaded(5)
 
+    @property
+    def wf_import(self):
+        return self._ensure_page_loaded(6)
+
+    @property
+    def wf_eval(self):
+        return self._ensure_page_loaded(7)
+
+    def _get_batch_tab_for_wf(self, create: bool = True):
+        if not create and 1 not in self._loaded_tabs:
+            return None
+        return self.tab_batch
+
     def _ensure_page_loaded(self, idx: int) -> QWidget:
         if idx in self._loaded_tabs:
             return self._loaded_tabs[idx]
@@ -1280,6 +1394,10 @@ class VCEvalMainWindow(QMainWindow):
             w.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
             w.toggle_play_requested.connect(self.player_bar.toggle_play)
             w.weights_calibrated.connect(lambda nw: self.tab_compare.apply_external_weights(nw, source="blind"))
+            w.blind_finished_requested.connect(self._wf_goto_eval_step)
+            w.calibration_completed.connect(self._on_wf_calib_done)
+            w.calibration_failed.connect(self._on_wf_calib_failed)
+            w.set_mushra_rating_style(self._mushra_rating_style_pref)
             if self._pending_blind_results:
                 w.cache_eval_results(self._pending_blind_results)
         elif idx == 3:
@@ -1300,6 +1418,20 @@ class VCEvalMainWindow(QMainWindow):
             w.audio_capture_starting.connect(self.player_bar.stop)
             w.send_to_compare_requested.connect(self._on_wizard_send_to_compare)
             w.send_to_batch_requested.connect(self._on_wizard_send_to_batch)
+        elif idx == 6:
+            w = WorkflowImportPage(lambda: self.tab_compare, self._get_batch_tab_for_wf)
+            w.next_blind_requested.connect(self._wf_goto_blind_step)
+            w.skip_to_eval_requested.connect(self._wf_goto_eval_step)
+            w.materials_changed.connect(self._on_wf_materials_changed)
+        elif idx == 7:
+            w = WorkflowEvalCalibPage()
+            w.back_blind_requested.connect(self._wf_goto_blind_step)
+            w.open_report_requested.connect(self._wf_open_final_report)
+            w.run_machine_eval_requested.connect(self._wf_start_machine_eval)
+            w.cancel_eval_requested.connect(self._wf_cancel_machine_eval)
+            w.reveal_blind_requested.connect(self._wf_reveal_blind_calib)
+            w.apply_calib_requested.connect(self._wf_apply_blind_calib)
+            w.apply_preset_requested.connect(self._wf_apply_weight_preset)
         else:
             return self._loaded_tabs[0]
 
@@ -1435,6 +1567,10 @@ class VCEvalMainWindow(QMainWindow):
 
     def _on_wizard_send_to_compare(self, lang: str, source_path: str, vc_entries: list, auto_start: bool) -> None:
         self.tab_compare.load_from_wizard(lang, source_path, vc_entries, auto_start=bool(auto_start))
+        self.wf_import.load_single_from_external(source_path, [(p, nm) for nm, p in vc_entries])
+        self._wf_entered_from_step1 = True
+        self._show_report_bar = True
+        self._quality_max_step = max(self._quality_max_step, 3)
         self._switch_page(0)
 
     def _on_wizard_send_to_batch(self, lang: str, systems: list, source_dir: str, texts_csv: str, auto_start: bool) -> None:
@@ -1442,6 +1578,10 @@ class VCEvalMainWindow(QMainWindow):
         if idx >= 0:
             self.tab_compare.cmb_lang.setCurrentIndex(idx)
         self.tab_batch.load_from_wizard(systems, source_dir=source_dir, texts_csv=texts_csv)
+        self.wf_import.load_batch_from_external(systems, source_dir=source_dir, texts_csv=texts_csv)
+        self._wf_entered_from_step1 = True
+        self._show_report_bar = True
+        self._quality_max_step = max(self._quality_max_step, 3)
         self._switch_page(1)
         if auto_start:
             self.tab_batch.start_batch()
@@ -1494,6 +1634,12 @@ class VCEvalMainWindow(QMainWindow):
         prev_ctype = self.tab_compare.get_content_type()
         prev_speech_lang = self.tab_compare.get_language()
         prev_dev_id = self.player_bar.get_output_device_id()
+        prev_wf_state = self._loaded_tabs[6].export_state() if 6 in self._loaded_tabs else None
+        prev_q_step = self._quality_step
+        prev_q_max = self._quality_max_step
+        prev_q_rview = self._quality_report_view
+        prev_wf_entered = self._wf_entered_from_step1
+        prev_show_rbar = self._show_report_bar
         prev_blind_loaded = 2 in getattr(self, "_loaded_tabs", {})
         if prev_blind_loaded:
             prev_blind_mode = self.tab_blind.eval_mode
@@ -1502,6 +1648,7 @@ class VCEvalMainWindow(QMainWindow):
             prev_blind_idx = self.tab_blind.cur_idx
             prev_blind_cache = dict(self.tab_blind.eval_cache)
             prev_blind_fit = self.tab_blind.last_fit
+            self._mushra_rating_style_pref = self.tab_blind.mushra_rating_style
         else:
             prev_blind_mode = "ab"
             prev_blind_trials = []
@@ -1517,7 +1664,15 @@ class VCEvalMainWindow(QMainWindow):
         set_ui_language(new_pref)
 
         self.player_bar.cleanup()
+        self._wf_entered_from_step1 = prev_wf_entered
+        self._show_report_bar = prev_show_rbar
+        self._quality_step = prev_q_step
+        self._quality_max_step = prev_q_max
+        self._quality_report_view = prev_q_rview
         self._build_all_ui(active_page=cur_page)
+        if prev_wf_state is not None:
+            self.wf_import.restore_state(prev_wf_state)
+        self.stepper_bar.set_mode_summary(self._loaded_tabs[6].get_summary_badge() if 6 in self._loaded_tabs else "")
         l_idx = self.tab_compare.cmb_lang.findData(prev_speech_lang)
         if l_idx >= 0:
             self.tab_compare.cmb_lang.blockSignals(True)
@@ -1581,6 +1736,207 @@ class VCEvalMainWindow(QMainWindow):
             self._cache_player_loudness(prev_results)
             self.tab_compare.res_tabs.setCurrentIndex(prev_sub)
 
+    def _apply_sidebar_visual_state(self) -> None:
+        if not hasattr(self, "nav_sidebar"):
+            return
+        w = 52 if self._sidebar_collapsed else 158
+        self.nav_sidebar.setFixedWidth(w)
+        for btn, (icon, key, _slot) in zip(self.nav_btns, self._nav_specs):
+            label = tr(key)
+            btn.setText(icon if self._sidebar_collapsed else f"{icon}  {label}")
+            btn.setToolTip(label)
+            btn.setProperty("compact", self._sidebar_collapsed)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        self.btn_sidebar_collapse.setText("»" if self._sidebar_collapsed else f"«  {tr('nav.sidebar_collapse')}")
+        self.btn_sidebar_collapse.setToolTip(
+            tr("nav.sidebar_expand") if self._sidebar_collapsed else tr("nav.sidebar_collapse")
+        )
+
+    def _toggle_app_sidebar(self) -> None:
+        self._sidebar_collapsed = not self._sidebar_collapsed
+        self._apply_sidebar_visual_state()
+
+    def _on_nav_quality_clicked(self) -> None:
+        if self._quality_step == 1:
+            self._switch_page(2)
+        elif self._quality_step == 2:
+            self._switch_page(7)
+        elif self._quality_step == 3:
+            target = 0 if self._quality_report_view == "single" else 1
+            self._switch_page(target)
+        else:
+            self._switch_page(6)
+
+    def _on_quality_step_clicked(self, step_idx: int) -> None:
+        if step_idx == 0:
+            self._switch_page(6)
+        elif step_idx == 1:
+            if 6 in self._loaded_tabs and self.wf_import.has_enough_materials():
+                self._wf_goto_blind_step()
+            else:
+                self._switch_page(2)
+        elif step_idx == 2:
+            self._wf_goto_eval_step()
+        elif step_idx == 3:
+            self._wf_open_final_report()
+
+    def _on_wf_materials_changed(self) -> None:
+        if hasattr(self, "stepper_bar") and 6 in self._loaded_tabs:
+            self.stepper_bar.set_mode_summary(self.wf_import.get_summary_badge())
+
+    def _wf_goto_blind_step(self) -> None:
+        if not self.wf_import.has_enough_materials():
+            QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("wf.need_materials"))
+            return
+        self.wf_import.sync_materials_to_underlying_tabs()
+        self._wf_entered_from_step1 = True
+        mode = self.wf_import.material_mode
+        systems = self.wf_import.folder_box.get_systems()
+        single_items = self.wf_import.single_vc_list.get_items()
+        src_path = self.wf_import.single_source.file_path
+        src_dir = self.wf_import.inp_src_dir.text().strip()
+        n_trials = self.tab_blind.load_from_workflow_materials(
+            mode=mode,
+            systems=systems,
+            single_items=single_items,
+            source_path=src_path,
+            source_dir=src_dir,
+        )
+        if n_trials <= 0:
+            QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("blind.msg_nomatch_body"))
+            return
+        self._quality_max_step = max(self._quality_max_step, 1)
+        self._switch_page(2)
+
+    def _wf_goto_eval_step(self) -> None:
+        if 6 in self._loaded_tabs and self.wf_import.has_enough_materials():
+            self.wf_import.sync_materials_to_underlying_tabs()
+            self._wf_entered_from_step1 = True
+        self._quality_max_step = max(self._quality_max_step, 2)
+        self._switch_page(7)
+
+    def _refresh_wf_eval_context(self) -> None:
+        if 7 not in self._loaded_tabs:
+            return
+        mat_sum = self._loaded_tabs[6].get_summary_badge() if 6 in self._loaded_tabs else ""
+        rated_cnt = 0
+        has_fit = False
+        calib_html = ""
+        if 2 in self._loaded_tabs:
+            btab = self._loaded_tabs[2]
+            if btab.eval_mode == "mushra":
+                rated_cnt = sum(1 for t in btab.mushra_trials if t.get("rated"))
+            else:
+                rated_cnt = sum(1 for t in btab.trials if t.get("vote") is not None)
+            has_fit = bool(btab.last_fit)
+            if has_fit:
+                calib_html = btab.txt_cal.toHtml()
+        w = self.tab_compare.get_current_weights()
+        w_str = "/".join(
+            str(int(round(float(w.get(k, 0.25)) * 100)))
+            for k in ("naturalness", "acoustic", "intelligibility", "stability")
+        )
+        self.wf_eval.refresh_context(mat_sum, rated_cnt, w_str, has_fit, calib_html)
+
+    def _wf_start_machine_eval(self) -> None:
+        if 6 in self._loaded_tabs:
+            if not self.wf_import.has_enough_materials():
+                QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("wf.need_materials"))
+                return
+            self.wf_import.sync_materials_to_underlying_tabs()
+        mode = self.wf_import.material_mode if 6 in self._loaded_tabs else ("batch" if 1 in self._loaded_tabs and self.tab_batch.folder_list.get_systems() else "single")
+        if mode == "batch":
+            target_tab = self.tab_batch
+            if not target_tab.folder_list.get_systems():
+                QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("batch.msg_no_audio"))
+                return
+            target_tab.start_batch()
+        else:
+            target_tab = self.tab_compare
+            if not target_tab.vc_list.get_items():
+                QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("cmp.msg_need_sample"))
+                return
+            target_tab.start_eval()
+        worker = getattr(target_tab, "worker", None)
+        if worker is not None and worker.isRunning():
+            worker.progress.connect(lambda p, m: self.wf_eval.set_running(p, m))
+            worker.finished_ok.connect(self._on_wf_eval_finished)
+            worker.failed.connect(self.wf_eval.set_failed)
+            self.wf_eval.set_running(5, tr("wf.eval_running"))
+
+    def _wf_cancel_machine_eval(self) -> None:
+        for t_idx in (1, 0):
+            t = self._loaded_tabs.get(t_idx)
+            w = getattr(t, "worker", None) if t is not None else None
+            if w is not None and w.isRunning() and hasattr(w, "request_cancel"):
+                w.request_cancel()
+        if 7 in self._loaded_tabs:
+            self.wf_eval.set_failed(tr("wf.eval_cancelled"))
+
+    def _on_wf_eval_finished(self, results: list) -> None:
+        self._quality_max_step = max(self._quality_max_step, 3)
+        if 7 not in self._loaded_tabs:
+            return
+        non_src = sorted(
+            [r for r in (results or []) if not getattr(r, "is_source", False)],
+            key=lambda r: float(getattr(r, "total_score", 0.0)),
+            reverse=True,
+        )
+        rows_html = "".join(
+            f"<li><b>#{i} {r.name}</b> — {float(r.total_score):.3f} ({r.grade})</li>"
+            for i, r in enumerate(non_src[:8], start=1)
+        )
+        summary_html = f"<h3 style='margin-top:0;'>{tr('wf.eval_done')} ({len(non_src)})</h3><ul>{rows_html}</ul>"
+        self.wf_eval.set_done(summary_html)
+        self._refresh_wf_eval_context()
+
+    def _wf_reveal_blind_calib(self) -> None:
+        if 2 not in self._loaded_tabs:
+            return
+        self.tab_blind._start_reveal_and_calibrate()
+        self._refresh_wf_eval_context()
+
+    def _on_wf_calib_done(self, _fit: dict) -> None:
+        self._quality_max_step = max(self._quality_max_step, 3)
+        self._refresh_wf_eval_context()
+
+    def _on_wf_calib_failed(self, err: str) -> None:
+        if 7 in self._loaded_tabs:
+            self.wf_eval.set_failed(err)
+
+    def _wf_apply_blind_calib(self) -> None:
+        if 2 in self._loaded_tabs:
+            self.tab_blind._apply_calibrated_weights()
+            self._refresh_wf_eval_context()
+
+    def _wf_apply_weight_preset(self, preset_key: str) -> None:
+        self.tab_compare.apply_preset(preset_key)
+        self._refresh_wf_eval_context()
+
+    def _wf_open_final_report(self) -> None:
+        if 6 in self._loaded_tabs and self.wf_import.has_enough_materials():
+            self.wf_import.sync_materials_to_underlying_tabs()
+        mode = self.wf_import.material_mode if 6 in self._loaded_tabs else (
+            "batch" if (1 in self._loaded_tabs and self.tab_batch.results) else "single"
+        )
+        self._wf_switch_report_view(mode)
+
+    def _wf_switch_report_view(self, view: str) -> None:
+        v = "batch" if str(view).lower() == "batch" else "single"
+        self._show_report_bar = True
+        self._quality_max_step = max(self._quality_max_step, 3)
+        if v == "batch":
+            self.tab_batch.set_report_only_mode(True)
+            self._switch_page(1)
+        else:
+            self.tab_compare.set_sidebar_collapsed(True)
+            self._switch_page(0)
+
+    def _wf_start_new_eval(self) -> None:
+        self._quality_step = 0
+        self._switch_page(6)
+
     def _switch_page(self, index: int) -> None:
         prev_idx = self.stack.currentIndex() if hasattr(self, "stack") else -1
         if prev_idx == 0 and index != 0 and hasattr(self, "player_bar"):
@@ -1590,21 +1946,47 @@ class VCEvalMainWindow(QMainWindow):
                 self.tab_compare.timeline_widget.clear_loop_range()
         self._ensure_page_loaded(index)
         self.stack.setCurrentIndex(index)
-        pad_h = "8px" if get_ui_language() == "en" else "11px"
+
+        unit = {6: 0, 2: 0, 7: 0, 0: 0, 1: 0, 3: 1, 4: 2, 5: 3}.get(index, 0)
         for i, btn in enumerate(self.nav_btns):
-            active = i == index
+            active = i == unit
             btn.setChecked(active)
-            if active:
-                btn.setStyleSheet(
-                    "QPushButton { background: transparent; color: #1A73E8; border: none; "
-                    f"border-bottom: 2.5px solid #1A73E8; border-radius: 0px; padding: 0 {pad_h}; font-weight: 600; }}"
-                )
-            else:
-                btn.setStyleSheet(
-                    "QPushButton { background: transparent; color: #5F6368; border: none; "
-                    f"border-bottom: 2.5px solid transparent; border-radius: 0px; padding: 0 {pad_h}; font-weight: 500; }}"
-                    "QPushButton:hover { color: #202124; background: #F1F3F4; }"
-                )
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+        is_quality = index in (6, 2, 7, 0, 1)
+        self.stepper_bar.setVisible(is_quality)
+        if index == 6:
+            self._quality_step = 0
+        elif index == 2:
+            self._quality_step = 1
+            self._quality_max_step = max(self._quality_max_step, 1)
+            self.tab_blind.set_workflow_mode(self._wf_entered_from_step1)
+        elif index == 7:
+            self._quality_step = 2
+            self._quality_max_step = max(self._quality_max_step, 2)
+            self._refresh_wf_eval_context()
+        elif index in (0, 1):
+            self._quality_step = 3
+            self._quality_report_view = "single" if index == 0 else "batch"
+
+        self._blind_wf_bar.setVisible(index == 2)
+        self._report_wf_bar.setVisible(index in (0, 1) and self._show_report_bar)
+        self.btn_rep_batch.setChecked(index == 1)
+        self.btn_rep_single.setChecked(index == 0)
+        for b in (self.btn_rep_batch, self.btn_rep_single):
+            b.style().unpolish(b)
+            b.style().polish(b)
+
+        if is_quality:
+            self.stepper_bar.set_step_state(
+                self._quality_step,
+                self._quality_max_step,
+                self._quality_report_view if index in (0, 1) else "",
+            )
+            self.stepper_bar.set_mode_summary(
+                self._loaded_tabs[6].get_summary_badge() if 6 in self._loaded_tabs else ""
+            )
 
     def _cache_player_loudness(self, results: list) -> None:
         for r in results:
@@ -1729,7 +2111,7 @@ def main() -> None:
         if saved_pref:
             cfg.setdefault("runtime", {})["ui_language"] = saved_pref
         _update_splash_state(82, "building_ui")
-        win = VCEvalMainWindow(cfg, initial_page=5 if open_wizard else 0)
+        win = VCEvalMainWindow(cfg, initial_page=5 if open_wizard else 6)
         win._single_instance_server = server
         if ico_path.exists():
             win.setWindowIcon(QIcon(str(ico_path)))
