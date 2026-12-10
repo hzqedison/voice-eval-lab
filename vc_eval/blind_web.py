@@ -1143,7 +1143,15 @@ def export_mushra_web_pack(
 <style>
   body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; background: #F8F9FA; color: #202124; }}
   .card {{ background: #fff; border: 1px solid #E0E0E0; border-radius: 12px; padding: 18px; margin-bottom: 16px; }}
-  .stim {{ display: grid; grid-template-columns: 110px 1fr 54px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #F1F3F4; }}
+  .stim {{ display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #F1F3F4; }}
+  .lvl-wrap {{ display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }}
+  .lvl-btn {{ background: #fff; color: #5F6368; border: 1px solid #DADCE0; border-radius: 8px; padding: 7px 6px; cursor: pointer; font-weight: 500; font-size: 12.5px; }}
+  .lvl-btn:hover {{ background: #F1F3F4; color: #202124; }}
+  .lvl-btn.active-10 {{ background: #FCE8E6; color: #C5221F; border-color: #F6AEA9; font-weight: 700; }}
+  .lvl-btn.active-30 {{ background: #FEF7E0; color: #B06000; border-color: #FDE293; font-weight: 700; }}
+  .lvl-btn.active-50 {{ background: #E8F0FE; color: #1967D2; border-color: #AECBFA; font-weight: 700; }}
+  .lvl-btn.active-70 {{ background: #E6F4EA; color: #137333; border-color: #A8DAB5; font-weight: 700; }}
+  .lvl-btn.active-90 {{ background: #1A73E8; color: #fff; border-color: #1A73E8; font-weight: 700; }}
   .btn {{ background: #1A73E8; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600; }}
   .btn-sec {{ background: #E8F0FE; color: #1967D2; border: none; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 600; }}
   .scale {{ display:flex; justify-content:space-between; font-size:11px; color:#5F6368; margin: 4px 0 8px 120px; }}
@@ -1183,12 +1191,19 @@ function playSrc(src, tid, sid) {{
   player.pause(); player.src = src; player.currentTime = 0; player.play();
   if (tid && sid) {{ playedMap[tid] = playedMap[tid] || {{}}; playedMap[tid][sid] = true; }}
 }}
-function markTouched(tid, sid, val) {{
+const LEVELS = [
+  {{ v: 10, zh: '极差', en: 'Very Poor' }},
+  {{ v: 30, zh: '较差', en: 'Poor' }},
+  {{ v: 50, zh: '中等', en: 'Fair' }},
+  {{ v: 70, zh: '较好', en: 'Good' }},
+  {{ v: 90, zh: '极好', en: 'Excellent' }},
+];
+function pickLevel(tid, sid, val) {{
   answers[tid] = answers[tid] || {{}};
   answers[tid][sid] = Number(val);
   touchedMap[tid] = touchedMap[tid] || {{}};
   touchedMap[tid][sid] = true;
-  document.getElementById('v_' + sid).innerText = val;
+  render();
 }}
 function trialReady(t) {{
   const pm = playedMap[t.trial_id] || {{}};
@@ -1214,10 +1229,14 @@ function render() {{
   t.stimuli.forEach((s, si) => {{
     const val = sc[s.id] !== undefined ? sc[s.id] : 50;
     sc[s.id] = val;
+    const isZh = (PACK.ui_lang || '').toLowerCase().startsWith('zh');
+    const btns = LEVELS.map(lv => {{
+      const cls = val === lv.v ? `lvl-btn active-${{lv.v}}` : 'lvl-btn';
+      return `<button class="${{cls}}" onclick="pickLevel('${{t.trial_id}}','${{s.id}}',${{lv.v}})">${{isZh ? lv.zh : lv.en}}</button>`;
+    }}).join('');
     html += `<div class="stim">
       <button class="btn-sec" onclick="playSrc('${{s.audio}}','${{t.trial_id}}','${{s.id}}')">[${{si+1}}] ${{s.label}}</button>
-      <input type="range" min="0" max="100" value="${{val}}" oninput="markTouched('${{t.trial_id}}','${{s.id}}',this.value);">
-      <strong id="v_${{s.id}}" style="text-align:right;">${{val}}</strong>
+      <div class="lvl-wrap">${{btns}}</div>
     </div>`;
   }});
   html += `<div style="display:flex;justify-content:space-between;margin-top:14px;">

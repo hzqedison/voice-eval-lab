@@ -108,6 +108,7 @@ class BlindCalibrationTab(QWidget):
     play_requested = Signal(str, str)
     toggle_play_requested = Signal()
     weights_calibrated = Signal(dict)
+    blind_finished_requested = Signal()
 
     def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None) -> None:
         super().__init__(parent)
@@ -594,40 +595,62 @@ class BlindCalibrationTab(QWidget):
         mt = self.mushra_trials[self.cur_idx]
         self.btn_mushra_ref.setVisible(bool(mt.get("source_path")))
         scores = mt.setdefault("scores", {})
+        levels = [
+            (10.0, tr("blind.lvl_1"), "#FCE8E6", "#C5221F", "#F6AEA9"),
+            (30.0, tr("blind.lvl_2"), "#FEF7E0", "#B06000", "#FDE293"),
+            (50.0, tr("blind.lvl_3"), "#E8F0FE", "#1967D2", "#AECBFA"),
+            (70.0, tr("blind.lvl_4"), "#E6F4EA", "#137333", "#A8DAB5"),
+            (90.0, tr("blind.lvl_5"), "#1A73E8", "#FFFFFF", "#1A73E8"),
+        ]
         for idx_s, st in enumerate(mt.get("stimuli") or [], start=1):
             row_w = QWidget()
-            row_w.setFixedHeight(34)
+            row_w.setFixedHeight(36)
             row_w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             rl = QHBoxLayout(row_w)
             rl.setContentsMargins(2, 2, 2, 2)
-            rl.setSpacing(8)
+            rl.setSpacing(6)
             sid = st["id"]
             lbl_tag = st.get("blind_label") or f"S{idx_s}"
             btn_p = QPushButton(f"▶ [{idx_s}] {lbl_tag}")
             btn_p.setObjectName("TonalBtn")
             btn_p.setFixedSize(104, 28)
             btn_p.clicked.connect(lambda _=False, p=st["path"], n=lbl_tag: self.play_requested.emit(p, n))
-            sl = QSlider(Qt.Horizontal)
-            sl.setRange(0, 100)
-            init_v = int(round(float(scores.get(sid, 50.0))))
-            sl.setValue(init_v)
-            val_lbl = QLabel(f"{init_v}")
-            val_lbl.setFixedSize(38, 28)
-            val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            val_lbl.setStyleSheet("font-weight: 700; color: #1A73E8;")
-
-            def _on_val(val: int, s_id: str = sid, v_lbl: QLabel = val_lbl, trial_dict: dict = mt) -> None:
-                v_lbl.setText(str(val))
-                trial_dict["scores"][s_id] = float(val)
-                trial_dict["rated"] = True
-                self.btn_reveal.setEnabled(True)
-
-            sl.valueChanged.connect(_on_val)
             rl.addWidget(btn_p)
-            rl.addWidget(sl, 1)
-            rl.addWidget(val_lbl)
+
+            cur_score = float(scores.get(sid, 50.0))
+            nearest_val = min((lv[0] for lv in levels), key=lambda v: abs(v - cur_score))
+            grp = QButtonGroup(row_w)
+            grp.setExclusive(True)
+            lvl_btns: List[QPushButton] = []
+
+            for val_num, lbl_txt, bg_hex, fg_hex, bd_hex in levels:
+                b_lv = QPushButton(lbl_txt)
+                b_lv.setCheckable(True)
+                b_lv.setFixedHeight(28)
+                b_lv.setCursor(Qt.PointingHandCursor)
+                b_lv.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#5F6368; border:1px solid #DADCE0; "
+                    "border-radius:7px; padding:0 8px; font-size:12px; font-weight:500; }"
+                    "QPushButton:hover { background:#F1F3F4; color:#202124; }"
+                    f"QPushButton:checked {{ background:{bg_hex}; color:{fg_hex}; border:1px solid {bd_hex}; font-weight:700; }}"
+                )
+                if abs(val_num - nearest_val) < 1e-6:
+                    b_lv.setChecked(True)
+
+                def _on_pick(checked: bool, s_id: str = sid, sc_v: float = val_num, trial_dict: dict = mt) -> None:
+                    if not checked:
+                        return
+                    trial_dict["scores"][s_id] = float(sc_v)
+                    trial_dict["rated"] = True
+                    self.btn_reveal.setEnabled(True)
+
+                b_lv.toggled.connect(_on_pick)
+                grp.addButton(b_lv)
+                rl.addWidget(b_lv, 1)
+                lvl_btns.append(b_lv)
+
             self.mushra_rows_lay.addWidget(row_w)
-            self._mushra_sliders[sid] = (sl, val_lbl)
+            self._mushra_sliders[sid] = (grp, lvl_btns)
         self.mushra_rows_lay.addStretch(1)
 
     def _play_mushra_reference(self) -> None:
@@ -646,6 +669,7 @@ class BlindCalibrationTab(QWidget):
             self._goto(self.cur_idx + 1)
         else:
             self._goto(self.cur_idx)
+            self.blind_finished_requested.emit()
 
     def _import_competitor_pack_dialog(self) -> None:
         ans = QMessageBox.question(
@@ -822,6 +846,10 @@ class BlindCalibrationTab(QWidget):
                 self.tbl_trials.selectRow(self.cur_idx)
                 self.tbl_trials.blockSignals(False)
             self._render_current_mushra_sliders()
+            is_last = self.cur_idx >= len(self.mushra_trials) - 1
+            self.btn_mushra_save_next.setText(
+                tr("blind.mushra_finish_next") if is_last else tr("blind.mushra_save_next")
+            )
             return
 
         if not self.trials:

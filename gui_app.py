@@ -1275,6 +1275,7 @@ class VCEvalMainWindow(QMainWindow):
             w.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
             w.toggle_play_requested.connect(self.player_bar.toggle_play)
             w.weights_calibrated.connect(lambda nw: self.tab_compare.apply_external_weights(nw, source="blind"))
+            w.blind_finished_requested.connect(lambda: self._on_quality_step_clicked(2))
             if self._pending_blind_results:
                 w.cache_eval_results(self._pending_blind_results)
         elif idx == 3:
