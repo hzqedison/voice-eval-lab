@@ -1044,6 +1044,8 @@ def export_mushra_web_pack(
     seed: Optional[int] = 42,
     ui_lang: str = "en",
     rating_style: str = "5level",
+    include_mid_anchor: bool = False,
+    orthogonal_2d: bool = False,
 ) -> Dict[str, Any]:
     """Generate a self-contained static HTML5 ITU-R BS.1534 MUSHRA listening test pack."""
     from .mushra import build_mushra_trial
@@ -1079,6 +1081,7 @@ def export_mushra_web_pack(
             trial_id=tid,
             include_hidden_anchor=True,
             include_hidden_ref=bool(sp),
+            include_mid_anchor=bool(include_mid_anchor),
         )
         pub_stims = []
         sec_stims = []
@@ -1136,7 +1139,13 @@ def export_mushra_web_pack(
     )
 
     data_json = json.dumps(
-        {"title": title, "ui_lang": ui_lang, "rating_style": eff_style, "trials": public_trials},
+        {
+            "title": title,
+            "ui_lang": ui_lang,
+            "rating_style": eff_style,
+            "orthogonal_2d": bool(orthogonal_2d),
+            "trials": public_trials,
+        },
         ensure_ascii=False,
     )
     html_code = f"""<!doctype html>
@@ -1185,16 +1194,17 @@ const PACK = {{
   title: RAW_PACK.title,
   ui_lang: RAW_PACK.ui_lang,
   rating_style: RAW_PACK.rating_style || '5level',
+  orthogonal_2d: !!RAW_PACK.orthogonal_2d,
   trials: shuffleArr(RAW_PACK.trials).map(t => ({{
     ...t,
     stimuli: shuffleArr(t.stimuli).map((s, si) => ({{ ...s, label: 'S' + (si + 1) }}))
   }}))
 }};
 const WEB_L10N = {{
-  en: {{ lvl: ['Very Poor', 'Poor', 'Fair', 'Good', 'Excellent'], scale5: ['10 Very Poor', '30 Poor', '50 Fair', '70 Good', '90 Excellent'], scale100: ['0-20 Bad', '20-40 Poor', '40-60 Fair', '60-80 Good', '80-100 Excellent'], ref: 'Play Open Reference', prev: 'Prev', next: 'Next Trial', exp: 'Download MUSHRA JSON', toSlider: 'Switch: 0-100 Slider', to5: 'Switch: 5-Level Quick', alert: 'Please audition all stimuli (1-9) and rate before proceeding.' }},
-  zh: {{ lvl: ['极差', '较差', '中等', '较好', '极好'], scale5: ['10 极差', '30 较差', '50 中等', '70 较好', '90 极好'], scale100: ['0-20 极差', '20-40 较差', '40-60 一般', '60-80 良好', '80-100 极佳'], ref: '播放原声参考', prev: '上一题', next: '下一题', exp: '下载 MUSHRA 结果 JSON', toSlider: '切换：0-100 精评', to5: '切换：5 级快捷', alert: '请先试听所有音频（可按 1-9 键）并完成打分。' }},
-  ja: {{ lvl: ['極めて悪い', '悪い', '普通', '良い', '極めて良い'], scale5: ['10 極めて悪い', '30 悪い', '50 普通', '70 良い', '90 極めて良い'], scale100: ['0-20 不良', '20-40 やや不良', '40-60 普通', '60-80 良', '80-100 優'], ref: '原音リファレンス再生', prev: '前へ', next: '次へ', exp: 'MUSHRA JSON を保存', toSlider: '切替: 0-100 スライダ', to5: '切替: 5段階ボタン', alert: 'すべての音声を試聴（1-9キー）して評価してください。' }},
-  ko: {{ lvl: ['매우 나쁨', '나쁨', '보통', '좋음', '매우 좋음'], scale5: ['10 매우 나쁨', '30 나쁨', '50 보통', '70 좋음', '90 매우 좋음'], scale100: ['0-20 나쁨', '20-40 미흡', '40-60 보통', '60-80 좋음', '80-100 매우 좋음'], ref: '원본 레퍼런스 재생', prev: '이전', next: '다음 문제', exp: 'MUSHRA JSON 저장', toSlider: '전환: 0-100 슬라이더', to5: '전환: 5단계 빠른 평가', alert: '모든 음성을 청취(1-9 키)하고 채점을 완료해 주세요.' }}
+  en: {{ lvl: ['Very Poor', 'Poor', 'Fair', 'Good', 'Excellent'], scale5: ['10 Very Poor', '30 Poor', '50 Fair', '70 Good', '90 Excellent'], scale100: ['0-20 Bad', '20-40 Poor', '40-60 Fair', '60-80 Good', '80-100 Excellent'], ref: 'Play Open Reference', prev: 'Prev', next: 'Next Trial', exp: 'Download MUSHRA JSON', toSlider: 'Switch: 0-100 Slider', to5: 'Switch: 5-Level Quick', alert: 'Please audition all stimuli (1-9) and rate before proceeding.', axNat: 'Naturalness / Clean', axTim: 'Target Timbre Fit' }},
+  zh: {{ lvl: ['极差', '较差', '中等', '较好', '极好'], scale5: ['10 极差', '30 较差', '50 中等', '70 较好', '90 极好'], scale100: ['0-20 极差', '20-40 较差', '40-60 一般', '60-80 良好', '80-100 极佳'], ref: '播放原声参考', prev: '上一题', next: '下一题', exp: '下载 MUSHRA 结果 JSON', toSlider: '切换：0-100 精评', to5: '切换：5 级快捷', alert: '请先试听所有音频（可按 1-9 键）并完成打分。', axNat: '真人自然度/纯净度', axTim: '目标音色贴合度' }},
+  ja: {{ lvl: ['極めて悪い', '悪い', '普通', '良い', '極めて良い'], scale5: ['10 極めて悪い', '30 悪い', '50 普通', '70 良い', '90 極めて良い'], scale100: ['0-20 不良', '20-40 やや不良', '40-60 普通', '60-80 良', '80-100 優'], ref: '原音リファレンス再生', prev: '前へ', next: '次へ', exp: 'MUSHRA JSON を保存', toSlider: '切替: 0-100 スライダ', to5: '切替: 5段階ボタン', alert: 'すべての音声を試聴（1-9キー）して評価してください。', axNat: '自然さ・劣化なし', axTim: '目標音色適合度' }},
+  ko: {{ lvl: ['매우 나쁨', '나쁨', '보통', '좋음', '매우 좋음'], scale5: ['10 매우 나쁨', '30 나쁨', '50 보통', '70 좋음', '90 매우 좋음'], scale100: ['0-20 나쁨', '20-40 미흡', '40-60 보통', '60-80 좋음', '80-100 매우 좋음'], ref: '원본 레퍼런스 재생', prev: '이전', next: '다음 문제', exp: 'MUSHRA JSON 저장', toSlider: '전환: 0-100 슬라이더', to5: '전환: 5단계 빠른 평가', alert: '모든 음성을 청취(1-9 키)하고 채점을 완료해 주세요.', axNat: '자연스러움/청정도', axTim: '목표 음색 일치도' }}
 }};
 function getLoc() {{
   const code = (PACK.ui_lang || 'en').toLowerCase().slice(0, 2);
@@ -1203,6 +1213,7 @@ function getLoc() {{
 let ratingMode = PACK.rating_style === 'slider100' ? 'slider100' : '5level';
 let idx = 0;
 const answers = {{}};
+const timbreAnswers = {{}};
 const playedMap = {{}};
 const touchedMap = {{}};
 const player = new Audio();
@@ -1211,19 +1222,22 @@ function playSrc(src, tid, sid) {{
   if (tid && sid) {{ playedMap[tid] = playedMap[tid] || {{}}; playedMap[tid][sid] = true; }}
 }}
 const LEVEL_VALS = [10, 30, 50, 70, 90];
-function pickLevel(tid, sid, val) {{
-  answers[tid] = answers[tid] || {{}};
-  answers[tid][sid] = Number(val);
+function pickLevel(tid, sid, val, axis) {{
+  const store = axis === 'timbre' ? timbreAnswers : answers;
+  store[tid] = store[tid] || {{}};
+  store[tid][sid] = Number(val);
   touchedMap[tid] = touchedMap[tid] || {{}};
   touchedMap[tid][sid] = true;
   render();
 }}
-function markTouched(tid, sid, val) {{
-  answers[tid] = answers[tid] || {{}};
-  answers[tid][sid] = Number(val);
+function markTouched(tid, sid, val, axis) {{
+  const store = axis === 'timbre' ? timbreAnswers : answers;
+  store[tid] = store[tid] || {{}};
+  store[tid][sid] = Number(val);
   touchedMap[tid] = touchedMap[tid] || {{}};
   touchedMap[tid][sid] = true;
-  const el = document.getElementById('v_' + sid);
+  const pfx = axis === 'timbre' ? 'vt_' : 'v_';
+  const el = document.getElementById(pfx + sid);
   if (el) el.innerText = val;
 }}
 function toggleRatingMode() {{
@@ -1247,6 +1261,8 @@ function render() {{
   const t = PACK.trials[idx];
   const sc = answers[t.trial_id] || {{}};
   answers[t.trial_id] = sc;
+  const tsc = timbreAnswers[t.trial_id] || {{}};
+  timbreAnswers[t.trial_id] = tsc;
   const scales = ratingMode === '5level' ? loc.scale5 : loc.scale100;
   const scaleHtml = scales.map(txt => `<span>${{txt}}</span>`).join('');
   let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
@@ -1257,24 +1273,38 @@ function render() {{
     </div>
   </div>
   <div class="scale">${{scaleHtml}}</div>`;
-  t.stimuli.forEach((s, si) => {{
-    const val = sc[s.id] !== undefined ? sc[s.id] : 50;
-    sc[s.id] = val;
+  function renderAxisControl(tid, sid, val, axis) {{
     if (ratingMode === '5level') {{
       const nearest = LEVEL_VALS.reduce((a, b) => Math.abs(b - val) < Math.abs(a - val) ? b : a, 50);
       const btns = LEVEL_VALS.map((lv, li) => {{
         const cls = nearest === lv ? `lvl-btn active-${{lv}}` : 'lvl-btn';
-        return `<button class="${{cls}}" onclick="pickLevel('${{t.trial_id}}','${{s.id}}',${{lv}})">${{loc.lvl[li]}}</button>`;
+        return `<button class="${{cls}}" onclick="pickLevel('${{tid}}','${{sid}}',${{lv}},'${{axis}}')">${{loc.lvl[li]}}</button>`;
       }}).join('');
-      html += `<div class="stim">
+      return `<div class="lvl-wrap">${{btns}}</div>`;
+    }}
+    const pfx = axis === 'timbre' ? 'vt_' : 'v_';
+    return `<div style="display:grid;grid-template-columns:1fr 48px;gap:8px;align-items:center;">
+      <input type="range" min="0" max="100" value="${{val}}" oninput="markTouched('${{tid}}','${{sid}}',this.value,'${{axis}}');">
+      <strong id="${{pfx}}${{sid}}" style="text-align:right;">${{val}}</strong>
+    </div>`;
+  }}
+  t.stimuli.forEach((s, si) => {{
+    const val = sc[s.id] !== undefined ? sc[s.id] : 50;
+    sc[s.id] = val;
+    const tval = tsc[s.id] !== undefined ? tsc[s.id] : 50;
+    tsc[s.id] = tval;
+    if (PACK.orthogonal_2d) {{
+      html += `<div class="stim" style="align-items:start;">
         <button class="btn-sec" onclick="playSrc('${{s.audio}}','${{t.trial_id}}','${{s.id}}')">[${{si+1}}] ${{s.label}}</button>
-        <div class="lvl-wrap">${{btns}}</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <div><div style="font-size:11px;color:#5F6368;margin-bottom:2px;">1) ${{loc.axNat}}</div>${{renderAxisControl(t.trial_id, s.id, val, 'nat')}}</div>
+          <div><div style="font-size:11px;color:#1967D2;margin-bottom:2px;">2) ${{loc.axTim}}</div>${{renderAxisControl(t.trial_id, s.id, tval, 'timbre')}}</div>
+        </div>
       </div>`;
     }} else {{
-      html += `<div class="stim-slider">
+      html += `<div class="stim">
         <button class="btn-sec" onclick="playSrc('${{s.audio}}','${{t.trial_id}}','${{s.id}}')">[${{si+1}}] ${{s.label}}</button>
-        <input type="range" min="0" max="100" value="${{val}}" oninput="markTouched('${{t.trial_id}}','${{s.id}}',this.value);">
-        <strong id="v_${{s.id}}" style="text-align:right;">${{val}}</strong>
+        ${{renderAxisControl(t.trial_id, s.id, val, 'nat')}}
       </div>`;
     }}
   }});
@@ -1292,8 +1322,13 @@ function exportJson() {{
   const payload = {{
     format: 'mushra_bs1534_result_v1',
     rating_style: ratingMode,
+    orthogonal_2d: PACK.orthogonal_2d,
     ui_language: navigator.language || '{ui_lang}',
-    ratings: PACK.trials.map(t => ({{ trial_id: t.trial_id, scores: answers[t.trial_id] || {{}} }}))
+    ratings: PACK.trials.map(t => ({{
+      trial_id: t.trial_id,
+      scores: answers[t.trial_id] || {{}},
+      ...(PACK.orthogonal_2d ? {{ timbre_scores: timbreAnswers[t.trial_id] || {{}} }} : {{}})
+    }}))
   }};
   const blob = new Blob([JSON.stringify(payload, null, 2)], {{type:'application/json'}});
   const a = document.createElement('a');
@@ -1366,6 +1401,7 @@ def analyze_mushra_web_results(
                 "trial_id": tid,
                 "stimuli": smeta["stimuli"],
                 "scores": rt.get("scores") or {},
+                "timbre_scores": rt.get("timbre_scores") or {},
             })
         scr = screen_mushra_assessor(
             per_trial_enriched,
@@ -1395,6 +1431,8 @@ def analyze_mushra_web_results(
         "total_real_votes": len(conv["votes"]),
         "mushra_leaderboard": conv["leaderboard"],
         "system_mos": conv["system_mos"],
+        "has_orthogonal_2d": bool(conv.get("has_orthogonal_2d")),
+        "timbre_leaderboard": conv.get("timbre_leaderboard") or [],
         "elo_ranking": bt_out["elo_ranking"],
         "calibrate_csv": str(calib_csv),
     }

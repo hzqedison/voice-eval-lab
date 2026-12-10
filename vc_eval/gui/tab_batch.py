@@ -6,7 +6,7 @@ import copy
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import matplotlib
 import pandas as pd
@@ -47,7 +47,12 @@ from PySide6.QtWidgets import (
 )
 
 from ..badcase_miner import export_badcase_bundle
-from ..batch_analytics import build_batch_analytics, export_batch_analytics_files
+from ..batch_analytics import (
+    BatchCheckpointStore,
+    build_batch_analytics,
+    compute_batch_config_sig,
+    export_batch_analytics_files,
+)
 from ..engine import ROOT_DIR
 from ..i18n import tr
 from ..net_env import open_in_file_manager
@@ -190,8 +195,11 @@ class BatchTab(QWidget):
         self.worker: Optional[EvalWorker] = None
         self.results: List[SampleEvalResult] = []
         self._last_html_path: str = ""
+        self._last_workbook_path: str = ""
         self._last_analytics: Optional[Dict[str, Any]] = None
+        self._ckpt_path: Path = ROOT_DIR / "results" / ".batch_checkpoint.jsonl"
         self._build_ui()
+        self._refresh_resume_state()
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
@@ -253,13 +261,15 @@ class BatchTab(QWidget):
         lbl_vp.setStyleSheet("color:#5F6368;font-size:12px;")
         self.cmb_voip = QComboBox()
         self.cmb_voip.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_voip.setMinimumContentsLength(8)
+        self.cmb_voip.setMinimumContentsLength(10)
         for v_code, v_key in (
             ("follow_compare", "batch.voip_follow"),
             ("none", "cmp.voip_none"),
             ("discord_32k", "cmp.voip_discord32"),
+            ("discord_32k_loss5", "cmp.voip_discord32_loss5"),
             ("discord_64k", "cmp.voip_discord64"),
             ("game_voip_24k", "cmp.voip_game24"),
+            ("game_voip_24k_loss10", "cmp.voip_game24_loss10"),
             ("tiktok_live_48k", "cmp.voip_live48"),
         ):
             self.cmb_voip.addItem(tr(v_key), v_code)
@@ -275,7 +285,12 @@ class BatchTab(QWidget):
         self.btn_run = QPushButton(tr("batch.btn_run"))
         self.btn_run.setObjectName("PrimaryBtn")
         self.btn_run.setFixedHeight(38)
-        self.btn_run.clicked.connect(self.start_batch)
+        self.btn_run.clicked.connect(lambda: self.start_batch(resume=False))
+        self.btn_resume = QPushButton(tr("batch.btn_resume", done=0, tot=0))
+        self.btn_resume.setObjectName("TonalBtn")
+        self.btn_resume.setFixedHeight(36)
+        self.btn_resume.setVisible(False)
+        self.btn_resume.clicked.connect(lambda: self.start_batch(resume=True))
         self.btn_cancel = QPushButton(tr("batch.btn_stop"))
         self.btn_cancel.setObjectName("DangerBtn")
         self.btn_cancel.setFixedHeight(36)
@@ -286,6 +301,11 @@ class BatchTab(QWidget):
         self.btn_export_badcases.setFixedHeight(36)
         self.btn_export_badcases.setEnabled(False)
         self.btn_export_badcases.clicked.connect(self._export_badcases)
+        self.btn_open_wb = QPushButton(tr("batch.btn_open_wb"))
+        self.btn_open_wb.setObjectName("TonalBtn")
+        self.btn_open_wb.setFixedHeight(36)
+        self.btn_open_wb.setEnabled(False)
+        self.btn_open_wb.clicked.connect(self._open_workbook)
         self.btn_open_html = QPushButton(tr("batch.btn_html"))
         self.btn_open_html.setObjectName("TonalBtn")
         self.btn_open_html.setFixedHeight(36)
@@ -295,9 +315,11 @@ class BatchTab(QWidget):
         self.btn_open.setFixedHeight(36)
         self.btn_open.clicked.connect(self._open_dir)
         act.addWidget(self.btn_run)
+        act.addWidget(self.btn_resume)
         act.addWidget(self.btn_cancel)
         act.addStretch(1)
         act.addWidget(self.btn_export_badcases)
+        act.addWidget(self.btn_open_wb)
         act.addWidget(self.btn_open_html)
         act.addWidget(self.btn_open)
         lay.addLayout(act)
@@ -313,15 +335,19 @@ class BatchTab(QWidget):
         self.res_tabs = QTabWidget()
         self.res_tabs.setMinimumHeight(230)
 
-        # Tab 1: Leaderboard & Perf (8 non-clipping columns)
+        # Tab 1: Leaderboard & Perf (9 non-clipping columns incl. G4 Stab & Gate/Perf)
         tab_lead = QWidget()
         ll = QVBoxLayout(tab_lead)
         ll.setContentsMargins(6, 6, 6, 6)
-        self.tbl_sum = QTableWidget(0, 8)
-        self.tbl_sum.setHorizontalHeaderLabels(tr("batch.sum_hdrs_v2").split("|"))
+        self.tbl_sum = QTableWidget(0, 9)
+        self.tbl_sum.setHorizontalHeaderLabels(tr("batch.sum_hdrs_v3").split("|"))
         self.tbl_sum.verticalHeader().setVisible(False)
         self.tbl_sum.verticalHeader().setDefaultSectionSize(34)
+        self.tbl_sum.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_sum.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        for ci_f, w_f in ((0, 70), (2, 56), (3, 58), (4, 58), (5, 58), (6, 58), (7, 72)):
+            self.tbl_sum.horizontalHeader().setSectionResizeMode(ci_f, QHeaderView.Fixed)
+            self.tbl_sum.setColumnWidth(ci_f, w_f)
         self.tbl_sum.setAlternatingRowColors(True)
         ll.addWidget(self.tbl_sum, 1)
         self.res_tabs.addTab(tab_lead, tr("batch.tab_leader"))
@@ -358,6 +384,27 @@ class BatchTab(QWidget):
         pl.addWidget(self.pareto_canvas, 1)
         self.res_tabs.addTab(tab_par, tr("batch.tab_pareto"))
 
+        # Tab 4: Holm-Bonferroni Significance & De-ID / S8 Gate Summary
+        tab_sig = QWidget()
+        sl = QVBoxLayout(tab_sig)
+        sl.setContentsMargins(6, 6, 6, 6)
+        sl.setSpacing(6)
+        self.lbl_sig_summary = QLabel(tr("batch.sig_empty"))
+        self.lbl_sig_summary.setObjectName("SubHint")
+        self.lbl_sig_summary.setWordWrap(True)
+        self.tbl_sig = QTableWidget(0, 6)
+        self.tbl_sig.setHorizontalHeaderLabels(tr("batch.sig_hdrs").split("|"))
+        self.tbl_sig.verticalHeader().setVisible(False)
+        self.tbl_sig.verticalHeader().setDefaultSectionSize(32)
+        self.tbl_sig.setSelectionBehavior(QTableWidget.SelectRows)
+        self.tbl_sig.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.tbl_sig.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
+        self.tbl_sig.setColumnWidth(1, 56)
+        self.tbl_sig.setAlternatingRowColors(True)
+        sl.addWidget(self.lbl_sig_summary)
+        sl.addWidget(self.tbl_sig, 1)
+        self.res_tabs.addTab(tab_sig, tr("batch.tab_sig"))
+
         lay.addWidget(self.res_tabs, 1)
         self._page_scroll.setWidget(page_host)
 
@@ -385,7 +432,23 @@ class BatchTab(QWidget):
                 m[Path(k).stem] = v
         return m
 
-    def start_batch(self) -> None:
+    def _refresh_resume_state(self) -> None:
+        if not self._ckpt_path.is_file():
+            self.btn_resume.setVisible(False)
+            return
+        store = BatchCheckpointStore(self._ckpt_path)
+        ok_n = len(store.get_completed_results())
+        err_n = len(store.get_errors())
+        if ok_n or err_n:
+            tot_n = ok_n + err_n
+            self.btn_resume.setText(tr("batch.btn_resume", done=ok_n, tot=tot_n))
+            self.btn_resume.setVisible(True)
+            if not self.results:
+                self.lbl_status.setText(tr("batch.status_resume", done=ok_n, pending=err_n or "?"))
+        else:
+            self.btn_resume.setVisible(False)
+
+    def start_batch(self, resume: bool = False) -> None:
         systems = self.folder_list.get_systems()
         if not systems:
             QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("batch.msg_need_dir"))
@@ -439,9 +502,12 @@ class BatchTab(QWidget):
         run_cfg.setdefault("runtime", {})["voip_profile"] = voip_p
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
         self._last_batch_runtime = dict(run_cfg["runtime"])
+        self._last_batch_summary = {}
         self.btn_run.setEnabled(False)
+        self.btn_resume.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.btn_export_badcases.setEnabled(False)
+        self.btn_open_wb.setEnabled(False)
         self.btn_open_html.setEnabled(False)
         self.progress.setValue(2)
         self.lbl_status.setText(tr("batch.status_running", n=len(items), lang=lang))
@@ -453,8 +519,12 @@ class BatchTab(QWidget):
             include_source_baseline=False,
             language=lang,
             parent=self,
+            checkpoint_path=str(self._ckpt_path),
+            resume=bool(resume),
+            retry_failed=True,
         )
         self.worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_status.setText(m)))
+        self.worker.finished_summary.connect(lambda s: setattr(self, "_last_batch_summary", dict(s)))
         self.worker.finished_ok.connect(self._on_done)
         self.worker.failed.connect(self._on_err)
         self.worker.start()
@@ -466,6 +536,7 @@ class BatchTab(QWidget):
     def _on_done(self, results: List[SampleEvalResult]) -> None:
         self.results = results
         self.btn_run.setEnabled(True)
+        self.btn_resume.setEnabled(True)
         self.btn_cancel.setEnabled(False)
         self.btn_export_badcases.setEnabled(bool(results))
         self.progress.setValue(100)
@@ -494,9 +565,13 @@ class BatchTab(QWidget):
             prefix=f"batch_report_{stamp}",
             batch_analytics=analytics,
         )
-        export_batch_analytics_files(analytics, ROOT_DIR / "results", prefix=f"batch_report_{stamp}")
+        an_out = export_batch_analytics_files(
+            analytics, ROOT_DIR / "results", prefix=f"batch_report_{stamp}", results=results
+        )
         self._last_html_path = out.get("html", "")
+        self._last_workbook_path = an_out.get("workbook_xlsx", "")
         self.btn_open_html.setEnabled(bool(self._last_html_path))
+        self.btn_open_wb.setEnabled(bool(self._last_workbook_path))
 
         summary_rows = analytics.get("system_summary", [])
         pd.DataFrame(summary_rows).to_csv(
@@ -514,6 +589,17 @@ class BatchTab(QWidget):
                 if row.get("avg_latency_ms") is not None
                 else "-"
             )
+            g1c = int(row.get("deid_g1_count") or 0)
+            g2c = int(row.get("deid_g2_count") or 0)
+            gate_bits: List[str] = []
+            if g1c or g2c:
+                gate_bits.append(f"G1:{g1c}/G2:{g2c}")
+            if row.get("s8_hallucination_pct") is not None:
+                gate_bits.append(f"S8:{float(row['s8_hallucination_pct']):.1f}%")
+            if lat_s != "-":
+                gate_bits.append(lat_s)
+            gate_perf_str = " · ".join(gate_bits) if gate_bits else "PASS"
+
             vals = [
                 tr("batch.rank_fmt", n=row["rank"]),
                 str(row["system"]),
@@ -521,19 +607,84 @@ class BatchTab(QWidget):
                 f"{row['dim_naturalness']:.3f}" if row.get("dim_naturalness") is not None else "-",
                 f"{row['dim_acoustic']:.3f}" if row.get("dim_acoustic") is not None else "-",
                 f"{row['dim_intelligibility']:.3f}" if row.get("dim_intelligibility") is not None else "-",
+                f"{row['dim_stability']:.3f}" if row.get("dim_stability") is not None else "-",
                 f"{row['total_score']:.4f}",
-                lat_s,
+                gate_perf_str,
             ]
             for c, txt in enumerate(vals):
                 it = QTableWidgetItem(txt)
                 it.setFlags(it.flags() & ~Qt.ItemIsEditable)
-                it.setTextAlignment(Qt.AlignCenter)
+                it.setTextAlignment(Qt.AlignCenter if c != 1 else (Qt.AlignVCenter | Qt.AlignLeft))
+                if c == 8 and (g2c > 0 or row.get("s8_pass_clean") is False):
+                    it.setForeground(QColor("#C5221F"))
+                elif c == 8 and g1c > 0:
+                    it.setForeground(QColor("#B06000"))
                 self.tbl_sum.setItem(i, c, it)
 
         self._populate_matrix_tab(analytics)
         self._render_pareto_tab(analytics)
-        self.lbl_status.setText(tr("batch.status_done"))
+        self._populate_sig_tab(analytics)
+        self._refresh_resume_state()
+        b_sum = getattr(self, "_last_batch_summary", {}) or {}
+        err_n = int(b_sum.get("error_count") or 0)
+        if err_n > 0:
+            self.lbl_status.setText(tr("batch.status_done_err", ok=len(results), err=err_n))
+        else:
+            self.lbl_status.setText(tr("batch.status_done"))
         self.results_updated.emit(results)
+
+    def _populate_sig_tab(self, analytics: dict) -> None:
+        pw_sig = analytics.get("pairwise_significance") or []
+        s8_sum = analytics.get("noise_hallucination_summary") or []
+        sys_sum = analytics.get("system_summary") or []
+
+        gate_notes: List[str] = []
+        for s in sys_sum:
+            g1c = int(s.get("deid_g1_count") or 0)
+            g2c = int(s.get("deid_g2_count") or 0)
+            if g1c or g2c:
+                gate_notes.append(f"{s['system']}: De-ID {g1c} G1 / {g2c} G2")
+        for r8 in s8_sum:
+            st_lbl = "PASS" if r8.get("pass_clean") else "TRIGGERED"
+            gate_notes.append(
+                f"{r8['system']} S8: {r8['avg_hallucination_voiced_pct']:.1f}% ({st_lbl})"
+            )
+
+        if gate_notes or pw_sig:
+            self.lbl_sig_summary.setText(" | ".join(gate_notes) if gate_notes else tr("batch.sig_empty"))
+        else:
+            self.lbl_sig_summary.setText(tr("batch.sig_empty"))
+
+        self.tbl_sig.setRowCount(len(pw_sig))
+        for ri, ps in enumerate(pw_sig):
+            p_adj = float(ps.get("wilcoxon_p_adj", ps.get("wilcoxon_p", 1.0)))
+            if ps.get("practical_significant"):
+                verd = tr("batch.sig_yes_prac")
+                v_col = QColor("#137333")
+            elif ps.get("significant_p05"):
+                verd = tr("batch.sig_yes")
+                v_col = QColor("#1967D2")
+            elif ps.get("underpowered_n_lt_6"):
+                verd = tr("batch.sig_low_power")
+                v_col = QColor("#B06000")
+            else:
+                verd = tr("batch.sig_no")
+                v_col = QColor("#5F6368")
+            row_vals = [
+                f"{ps['sys_a']} vs {ps['sys_b']}",
+                str(int(ps.get("n_paired") or 0)),
+                f"{float(ps.get('mean_diff') or 0.0):+.4f}",
+                f"[{float(ps.get('ci95_low') or 0.0):+.3f}, {float(ps.get('ci95_high') or 0.0):+.3f}]",
+                f"{p_adj:.4f}",
+                verd,
+            ]
+            for ci, txt in enumerate(row_vals):
+                it = QTableWidgetItem(txt)
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                it.setTextAlignment(Qt.AlignCenter if ci > 0 else (Qt.AlignVCenter | Qt.AlignLeft))
+                if ci == 5:
+                    it.setForeground(v_col)
+                self.tbl_sig.setItem(ri, ci, it)
 
     def _populate_matrix_tab(self, analytics: dict) -> None:
         sys_names = [s["system"] for s in analytics.get("system_summary", [])]
@@ -623,9 +774,15 @@ class BatchTab(QWidget):
         if self._last_html_path and Path(self._last_html_path).is_file():
             open_in_file_manager(Path(self._last_html_path))
 
+    def _open_workbook(self) -> None:
+        if self._last_workbook_path and Path(self._last_workbook_path).is_file():
+            open_in_file_manager(Path(self._last_workbook_path))
+
     def _on_err(self, err: str) -> None:
         self.btn_run.setEnabled(True)
+        self.btn_resume.setEnabled(True)
         self.btn_cancel.setEnabled(False)
+        self._refresh_resume_state()
         self.lbl_status.setText(tr("batch.status_aborted", msg=err.splitlines()[0]))
         if "取消" not in err and "cancel" not in err.lower():
             QMessageBox.critical(self, tr("batch.msg_err_title"), err)

@@ -157,6 +157,36 @@ PERCEPTUAL_VETO_RULES: List[Dict[str, Any]] = [
 ]
 
 
+_DEFAULT_SINGING_SUB_WEIGHTS: Dict[str, float] = {
+    "g1_singmos": 0.66,
+    "g1_scoreq": 0.16,
+    "g1_utmos": 0.10,
+    "g1_distillmos": 0.08,
+    "g1_audiobox": 0.00,
+    "g1_nisqa_tts": 0.00,
+    "g1_authenticity": 0.00,
+    "g1_aasist3": 0.00,
+    "g4_sing_pitch": 0.50,
+    "g4_redimnet2": 0.22,
+    "g4_campp": 0.18,
+    "g4_wavlm_sv": 0.00,
+    "g4_prosody": 0.05,
+    "g4_emotion": 0.05,
+}
+
+
+def _merge_singing_subweights(sw: Dict[str, Any], cfg: dict) -> None:
+    """Merge singing-domain sub-weights cleanly without legacy archived engine drift."""
+    sing_sw = dict(cfg.get("sub_weights_singing") or {})
+    if not sing_sw:
+        sing_sw = dict(_DEFAULT_SINGING_SUB_WEIGHTS)
+    else:
+        sing_sw.setdefault("g1_distillmos", 0.08)
+        sing_sw.setdefault("g1_aasist3", 0.00)
+        sing_sw.setdefault("g4_redimnet2", 0.22)
+    sw.update(sing_sw)
+
+
 def compute_effective_weight_breakdown(
     cfg: dict,
     selected_engines: Optional[Dict[str, bool]] = None,
@@ -178,29 +208,7 @@ def compute_effective_weight_breakdown(
 
     sw = dict(cfg.get("sub_weights", {}))
     if is_singing:
-        sing_sw = dict(cfg.get("sub_weights_singing") or {})
-        if not sing_sw:
-            sing_sw = {
-                "g1_singmos": 0.62,
-                "g1_audiobox": 0.14,
-                "g1_scoreq": 0.12,
-                "g1_utmos": 0.08,
-                "g1_distillmos": 0.04,
-                "g1_nisqa_tts": 0.00,
-                "g1_authenticity": 0.00,
-                "g1_aasist3": 0.00,
-                "g4_sing_pitch": 0.48,
-                "g4_redimnet2": 0.20,
-                "g4_campp": 0.16,
-                "g4_wavlm_sv": 0.06,
-                "g4_prosody": 0.05,
-                "g4_emotion": 0.05,
-            }
-        else:
-            sing_sw.setdefault("g1_distillmos", 0.04)
-            sing_sw.setdefault("g1_aasist3", 0.00)
-            sing_sw.setdefault("g4_redimnet2", 0.20)
-        sw.update(sing_sw)
+        _merge_singing_subweights(sw, cfg)
 
     raw_w = weights_override if weights_override is not None else cfg.get("weights", {})
     if weights_override is None and is_singing:
@@ -324,29 +332,7 @@ def compute_scores(
     is_singing = content_type == "singing"
     if is_singing:
         # Singing domain emphasizes SingMOS-Pro inside G1 and Singing Pitch + ReDimNet2 inside G4
-        sing_sw = dict(cfg.get("sub_weights_singing") or {})
-        if not sing_sw:
-            sing_sw = {
-                "g1_singmos": 0.62,
-                "g1_audiobox": 0.14,
-                "g1_scoreq": 0.12,
-                "g1_utmos": 0.08,
-                "g1_distillmos": 0.04,
-                "g1_nisqa_tts": 0.00,
-                "g1_authenticity": 0.00,
-                "g1_aasist3": 0.00,
-                "g4_sing_pitch": 0.48,
-                "g4_redimnet2": 0.20,
-                "g4_campp": 0.16,
-                "g4_wavlm_sv": 0.06,
-                "g4_prosody": 0.05,
-                "g4_emotion": 0.05,
-            }
-        else:
-            sing_sw.setdefault("g1_distillmos", 0.04)
-            sing_sw.setdefault("g1_aasist3", 0.00)
-            sing_sw.setdefault("g4_redimnet2", 0.20)
-        sw.update(sing_sw)
+        _merge_singing_subweights(sw, cfg)
 
     w = weights_override if weights_override is not None else cfg.get("weights", {})
     if weights_override is None and is_singing:
@@ -429,6 +415,10 @@ def compute_scores(
     clk_cnt = result.dsp.get("chunk_click_count")
     if not result.is_source and clk_cnt is not None and int(clk_cnt) >= 3:
         diags.append(f"检测到流式分块拼接咔嗒爆音 (共 {int(clk_cnt)} 处)")
+
+    pump_idx = result.dsp.get("chunk_pumping_index")
+    if not result.is_source and pump_idx is not None and float(pump_idx) >= 28.0:
+        diags.append(f"[流式分块抽搐] 8-35Hz 分块泵浦指数偏高 ({float(pump_idx):.1f})，请排查实时推理窗长/重叠平滑")
 
     if not result.is_source and (result.dsp.get("vad_onset_clip_risk") or result.dsp.get("vad_tail_clip_risk")):
         diags.append("存在 VAD 门限切头/截尾突变风险，检查起音与尾音保留窗口")

@@ -178,6 +178,8 @@ def build_interactive_html_report(
             f"<td>{r.dim_scores.get('stability', '-')}</td>"
             f"<td>{tot_cell}</td>"
             f"<td>{float(dsp.get('metallic_harshness_index') or 0.0):.1f}</td>"
+            f"<td>{float(dsp.get('chunk_pumping_index') or 0.0):.1f}</td>"
+            f"<td>{float(dsp.get('cpps_db') or 0.0):.1f}</td>"
             f"<td>{int(dsp.get('pitch_glitch_count') or 0)}</td>"
             f"<td>{int(dsp.get('chunk_click_count') or 0)}</td>"
             "</tr>"
@@ -227,26 +229,47 @@ def build_interactive_html_report(
             lat_s = f"{s['avg_latency_ms']:.1f}ms ({s['latency_grade']})" if s.get("avg_latency_ms") is not None else "-"
             cpu_s = f"{s['cpu_avg_pct']:.1f}%" if s.get("cpu_avg_pct") is not None else "-"
             star = " ★ Pareto" if s.get("is_pareto") else ""
+            g4_s = f"{float(s['dim_stability']):.3f}" if s.get("dim_stability") is not None else "-"
+            g1c = int(s.get("deid_g1_count") or 0)
+            g2c = int(s.get("deid_g2_count") or 0)
+            deid_s = f"<span class='gate-pill {'gate-g2' if g2c else ('gate-g1' if g1c else 'gate-pass')}'>{g1c} G1 / {g2c} G2</span>"
+            s8_p = s.get("s8_hallucination_pct")
+            s8_s = f"{float(s8_p):.1f}%" if s8_p is not None else "-"
             pareto_rows.append(
                 f"<tr><td>#{s['rank']}</td><td><b>{html_lib.escape(s['system'])}</b>{star}</td>"
-                f"<td>{s['count']}</td><td><b>{s['total_score']:.4f}</b></td><td>{lat_s}</td><td>{cpu_s}</td></tr>"
+                f"<td>{s['count']}</td><td>{g4_s}</td><td><b>{s['total_score']:.4f}</b></td>"
+                f"<td>{deid_s}</td><td>{s8_s}</td><td>{lat_s}</td><td>{cpu_s}</td></tr>"
             )
         sig_html = ""
         pw_sig = batch_analytics.get("pairwise_significance") or []
         if pw_sig:
-            sig_rows = "".join(
-                f"<tr><td><b>{html_lib.escape(ps['sys_a'])}</b> vs <b>{html_lib.escape(ps['sys_b'])}</b></td>"
-                f"<td>{ps['n_paired']}</td><td>{ps['mean_diff']:+.4f}</td>"
-                f"<td>[{ps['ci95_low']:+.4f}, {ps['ci95_high']:+.4f}]</td>"
-                f"<td><code>{ps['wilcoxon_p']:.4f}</code></td>"
-                f"<td><span class='pill'>{'YES' if ps.get('significant_p05') else 'No'}</span></td>"
-                f"<td>{ps['wins_a']}W / {ps['ties']}T / {ps['losses_a']}L</td></tr>"
-                for ps in pw_sig
-            )
+            sig_rows = []
+            for ps in pw_sig:
+                p_adj = float(ps.get("wilcoxon_p_adj", ps.get("wilcoxon_p", 1.0)))
+                is_prac = bool(ps.get("practical_significant"))
+                is_sig = bool(ps.get("significant_p05"))
+                is_low_p = bool(ps.get("underpowered_n_lt_6"))
+                if is_prac:
+                    verdict_badge = "<span class='gate-pill gate-pass'>SIG · PRACTICAL</span>"
+                elif is_sig:
+                    verdict_badge = "<span class='pill'>p_adj &lt; 0.05</span>"
+                elif is_low_p:
+                    verdict_badge = "<span class='gate-pill gate-g1'>Low Power (N&lt;6)</span>"
+                else:
+                    verdict_badge = "<span class='muted'>n.s.</span>"
+                sig_rows.append(
+                    f"<tr><td><b>{html_lib.escape(ps['sys_a'])}</b> vs <b>{html_lib.escape(ps['sys_b'])}</b></td>"
+                    f"<td>{ps['n_paired']}</td><td>{ps['mean_diff']:+.4f}</td>"
+                    f"<td>[{ps['ci95_low']:+.4f}, {ps['ci95_high']:+.4f}]</td>"
+                    f"<td><code>{ps['wilcoxon_p']:.4f}</code></td>"
+                    f"<td><code>{p_adj:.4f}</code></td>"
+                    f"<td>{verdict_badge}</td>"
+                    f"<td>{ps['wins_a']}W / {ps['ties']}T / {ps['losses_a']}L</td></tr>"
+                )
             sig_html = (
-                "<h3 style='margin-top:14px;'>Paired Wilcoxon Significance &amp; 95% Bootstrap CI</h3>"
-                "<table><thead><tr><th>Pair</th><th>N</th><th>Mean Δ</th><th>95% CI</th><th>Wilcoxon p</th><th>p &lt; 0.05</th><th>W / T / L</th></tr></thead>"
-                f"<tbody>{sig_rows}</tbody></table>"
+                "<h3 style='margin-top:14px;'>Paired Wilcoxon Significance (Holm-Bonferroni) &amp; 95% Bootstrap CI</h3>"
+                "<table><thead><tr><th>Pair</th><th>N</th><th>Mean Δ</th><th>95% CI</th><th>Raw p</th><th>Holm p_adj</th><th>Verdict</th><th>W / T / L</th></tr></thead>"
+                f"<tbody>{''.join(sig_rows)}</tbody></table>"
             )
         s8_html = ""
         s8_rows_data = batch_analytics.get("noise_hallucination_summary") or []
@@ -265,8 +288,8 @@ def build_interactive_html_report(
             )
         batch_html = f"""
         <div class="card">
-          <h2>Batch Matrix &amp; Pareto Perf</h2>
-          <table><thead><tr><th>Rank</th><th>System</th><th>Clips</th><th>Total</th><th>Latency</th><th>CPU</th></tr></thead>
+          <h2>Batch Matrix, Gate Audit &amp; Pareto Perf</h2>
+          <table><thead><tr><th>Rank</th><th>System</th><th>Clips</th><th>G4 Stab</th><th>Total</th><th>De-ID Gate</th><th>S8 Halluc</th><th>Latency</th><th>CPU</th></tr></thead>
           <tbody>{''.join(pareto_rows)}</tbody></table>
           <h3 style="margin-top:14px;">Condition / Language / Bucket Breakdown</h3>
           <table><thead><tr><th>Slice</th>{''.join(f'<th>{html_lib.escape(sn)}</th>' for sn in sys_names)}</tr></thead>
@@ -366,7 +389,7 @@ def build_interactive_html_report(
     <div class="card">
       <h2>4-Group Scoreboard &amp; Defect Telemetry</h2>
       <table>
-        <thead><tr><th>Rank</th><th>Sample</th><th>Grade</th><th>Nat</th><th>Aco</th><th>Intg</th><th>Stab</th><th>Total</th><th>Metal</th><th>F0-Jump</th><th>Clicks</th></tr></thead>
+        <thead><tr><th>Rank</th><th>Sample</th><th>Grade</th><th>Nat</th><th>Aco</th><th>Intg</th><th>Stab</th><th>Total</th><th>Metal</th><th>Pump</th><th>CPPS</th><th>F0-Jump</th><th>Clicks</th></tr></thead>
         <tbody>{''.join(score_rows_html)}</tbody>
       </table>
     </div>

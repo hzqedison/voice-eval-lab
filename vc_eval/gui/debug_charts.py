@@ -12,6 +12,7 @@ import matplotlib
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -1943,42 +1944,81 @@ class TimelineChartWidget(QWidget):
 
 
 class SpectrogramCompareWidget(QWidget):
-    """Side-by-side Mel-Spectrogram comparison (0~8kHz) to inspect muffling, noise floor, or vocoder banding."""
+    """Side-by-side Mel-Spectrogram comparison (0~16 kHz) with A-B residual heatmap & click-to-audition."""
+
+    seek_play_requested = Signal(str, str, float)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._results: List[SampleEvalResult] = []
+        self._axes_targets: List[Tuple[Any, str, str]] = []
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
         lay.setSpacing(6)
 
-        bar = QHBoxLayout()
-        bar.addWidget(QLabel(tr("mel.sample_a")))
+        bar1 = QHBoxLayout()
+        bar1.setSpacing(6)
+        bar1.addWidget(QLabel(tr("mel.sample_a")))
         self.cmb_a = QComboBox()
         self.cmb_a.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_a.setMinimumContentsLength(10)
-        self.cmb_a.setMinimumWidth(150)
-        bar.addWidget(self.cmb_a)
-        bar.addWidget(QLabel(tr("mel.sample_b")))
+        self.cmb_a.setMinimumContentsLength(8)
+        self.cmb_a.setMinimumWidth(115)
+        bar1.addWidget(self.cmb_a, 1)
+        bar1.addWidget(QLabel(tr("mel.sample_b")))
         self.cmb_b = QComboBox()
         self.cmb_b.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_b.setMinimumContentsLength(10)
-        self.cmb_b.setMinimumWidth(150)
-        bar.addWidget(self.cmb_b)
+        self.cmb_b.setMinimumContentsLength(8)
+        self.cmb_b.setMinimumWidth(115)
+        bar1.addWidget(self.cmb_b, 1)
         btn_draw = QPushButton(tr("mel.refresh"))
         btn_draw.setObjectName("MiniBtn")
         btn_draw.clicked.connect(self.render_selected)
-        bar.addWidget(btn_draw)
-        bar.addStretch(1)
-        lay.addLayout(bar)
+        bar1.addWidget(btn_draw)
+        lay.addLayout(bar1)
+
+        bar2 = QHBoxLayout()
+        bar2.setSpacing(8)
+        bar2.addWidget(QLabel(tr("mel.fmax_lbl")))
+        self.cmb_fmax = QComboBox()
+        self.cmb_fmax.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_fmax.setMinimumContentsLength(13)
+        self.cmb_fmax.addItem(tr("mel.fmax_16k"), 16000)
+        self.cmb_fmax.addItem(tr("mel.fmax_8k"), 8000)
+        bar2.addWidget(self.cmb_fmax)
+        self.chk_residual = QCheckBox(tr("mel.chk_residual"))
+        self.chk_residual.setChecked(True)
+        bar2.addWidget(self.chk_residual)
+        bar2.addStretch(1)
+        lay.addLayout(bar2)
+
+        self.cmb_a.currentIndexChanged.connect(lambda _i: self.render_selected())
+        self.cmb_b.currentIndexChanged.connect(lambda _i: self.render_selected())
+        self.cmb_fmax.currentIndexChanged.connect(lambda _i: self.render_selected())
+        self.chk_residual.toggled.connect(lambda _c: self.render_selected())
 
         self.fig = plt.Figure(figsize=(7.2, 5.2), dpi=100, facecolor="#FFFFFF")
         self.canvas = FigureCanvas(self.fig)
+        self.canvas.mpl_connect("button_press_event", self._on_canvas_click)
         lay.addWidget(self.canvas, 1)
+
+        self.lbl_hint = QLabel(tr("mel.click_hint"))
+        self.lbl_hint.setObjectName("SubHint")
+        self.lbl_hint.setWordWrap(False)
+        lay.addWidget(self.lbl_hint)
         self.show_empty()
 
+    def _on_canvas_click(self, event) -> None:
+        if getattr(event, "button", 1) != 1 or event.xdata is None or event.inaxes is None:
+            return
+        t_sec = max(0.0, float(event.xdata))
+        for ax, name, path in self._axes_targets:
+            if event.inaxes is ax and path:
+                self.seek_play_requested.emit(str(path), str(name), t_sec)
+                return
+
     def show_empty(self) -> None:
+        self._axes_targets.clear()
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         ax.axis("off")
@@ -1995,6 +2035,8 @@ class SpectrogramCompareWidget(QWidget):
 
     def set_results(self, results: List[SampleEvalResult]) -> None:
         self._results = results
+        self.cmb_a.blockSignals(True)
+        self.cmb_b.blockSignals(True)
         self.cmb_a.clear()
         self.cmb_b.clear()
         for r in results:
@@ -2003,7 +2045,15 @@ class SpectrogramCompareWidget(QWidget):
         if len(results) >= 2:
             self.cmb_a.setCurrentIndex(0)
             self.cmb_b.setCurrentIndex(1)
-        self.show_empty()
+        elif len(results) == 1:
+            self.cmb_a.setCurrentIndex(0)
+            self.cmb_b.setCurrentIndex(0)
+        self.cmb_a.blockSignals(False)
+        self.cmb_b.blockSignals(False)
+        if results:
+            self.render_selected()
+        else:
+            self.show_empty()
 
     def render_selected(self) -> None:
         if not self._results:
@@ -2018,18 +2068,39 @@ class SpectrogramCompareWidget(QWidget):
         if not pairs:
             return
 
+        fmax = int(self.cmb_fmax.currentData() or 16000)
+        use_48k = fmax > 8000
+        spec_sr = 48000 if use_48k else 16000
+        n_fft = 2048 if use_48k else 1024
+        hop = 512 if use_48k else 256
+        n_mels = 96 if use_48k else 80
+        khz_lbl = int(fmax // 1000)
+
+        show_res = len(pairs) == 2 and self.chk_residual.isChecked()
+        total_rows = len(pairs) + (1 if show_res else 0)
+
+        self._axes_targets.clear()
         self.fig.clear()
-        n = len(pairs)
+        specs_db: List[np.ndarray] = []
+
         for idx, (name, path) in enumerate(pairs, 1):
-            ax = self.fig.add_subplot(n, 1, idx)
+            ax = self.fig.add_subplot(total_rows, 1, idx)
+            self._axes_targets.append((ax, str(name), str(path)))
             try:
-                _, wav_16k, _, _ = load_audio_multi(str(path))
-                S = librosa.feature.melspectrogram(y=wav_16k, sr=16000, n_fft=1024, hop_length=256, n_mels=80, fmax=8000)
+                _, wav_16k, wav_48k, _ = load_audio_multi(str(path))
+                y_in = wav_48k if use_48k else wav_16k
+                S = librosa.feature.melspectrogram(
+                    y=y_in, sr=spec_sr, n_fft=n_fft, hop_length=hop, n_mels=n_mels, fmax=float(fmax)
+                )
                 S_db = librosa.power_to_db(S, ref=np.max)
-                librosa.display.specshow(S_db, sr=16000, hop_length=256, x_axis="time", y_axis="mel", fmax=8000, ax=ax, cmap="magma")
-                ax.set_title(tr("mel.plot_title", name=name), fontsize=9, fontweight="bold")
+                specs_db.append(S_db)
+                librosa.display.specshow(
+                    S_db, sr=spec_sr, hop_length=hop, x_axis="time", y_axis="mel", fmax=float(fmax), ax=ax, cmap="magma"
+                )
+                ax.set_title(tr("mel.plot_title_bw", name=name, khz=khz_lbl), fontsize=9, fontweight="bold")
                 ax.set_ylabel("Hz", fontsize=8)
-                if idx < n:
+                ax.tick_params(axis="y", labelsize=7.5)
+                if idx < total_rows:
                     ax.set_xlabel("")
                 else:
                     ax.set_xlabel(tr("mel.xlabel"), fontsize=8.5)
@@ -2037,5 +2108,32 @@ class SpectrogramCompareWidget(QWidget):
                 ax.axis("off")
                 ax.text(0.5, 0.5, tr("mel.render_err", err=exc), ha="center", va="center", color="#DC2626")
 
-        self.fig.tight_layout(pad=1.1)
+        if show_res and len(specs_db) == 2:
+            ax_d = self.fig.add_subplot(total_rows, 1, 3)
+            self._axes_targets.append((ax_d, str(pairs[1][0]), str(pairs[1][1])))
+            min_t = min(specs_db[0].shape[1], specs_db[1].shape[1])
+            if min_t > 0:
+                diff_db = np.clip(specs_db[0][:, :min_t] - specs_db[1][:, :min_t], -24.0, 24.0)
+                mel_freqs = librosa.mel_frequencies(n_mels=n_mels, fmin=0.0, fmax=float(fmax))
+                hi_mask = mel_freqs >= 4000.0
+                mean_db = float(np.mean(diff_db))
+                hi_db = float(np.mean(diff_db[hi_mask, :])) if np.any(hi_mask) else mean_db
+                librosa.display.specshow(
+                    diff_db,
+                    sr=spec_sr,
+                    hop_length=hop,
+                    x_axis="time",
+                    y_axis="mel",
+                    fmax=float(fmax),
+                    ax=ax_d,
+                    cmap="RdBu_r",
+                    vmin=-24.0,
+                    vmax=24.0,
+                )
+                ax_d.set_title(tr("mel.diff_title", mean_db=mean_db, hi_db=hi_db), fontsize=8.5, fontweight="bold")
+                ax_d.set_ylabel("Hz", fontsize=8)
+                ax_d.tick_params(axis="y", labelsize=7.5)
+                ax_d.set_xlabel(tr("mel.xlabel"), fontsize=8.5)
+
+        self.fig.tight_layout(pad=0.8, h_pad=0.7)
         self.canvas.draw()

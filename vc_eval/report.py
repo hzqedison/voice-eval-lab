@@ -248,7 +248,8 @@ def build_markdown_report(
         lines.append(
             f"- **DSP**: `orig_sr={dsp.get('orig_sr')} Hz`, `dur={dsp.get('duration_sec')}s`, "
             f"`RMS={dsp.get('rms_db')} dBFS`, `F0_med={dsp.get('f0_median_hz', 0)} Hz`, "
-            f"`Metal={dsp.get('metallic_harshness_index', 0)}`, `FormantCoherence={dsp.get('formant_coherence_score', '-')}`"
+            f"`Metal={dsp.get('metallic_harshness_index', 0)}`, `ChunkPump={dsp.get('chunk_pumping_index', 0)}`, "
+            f"`CPPS={dsp.get('cpps_db', 0)} dB`, `FormantCoherence={dsp.get('formant_coherence_score', '-')}`"
         )
         pb = dsp.get("penalty_breakdown")
         if isinstance(pb, dict) and (pb.get("g1_pen_capped", 0) > 0 or pb.get("g2_pen_capped", 0) > 0 or pb.get("g4_pen_capped", 0) > 0):
@@ -270,19 +271,45 @@ def build_markdown_report(
         lines.append("")
 
     if batch_analytics:
+        sys_sum = batch_analytics.get("system_summary") or []
+        if sys_sum:
+            lines += [
+                "## " + ("七、批量系统总榜与门控统计（G4 / De-ID / S8）" if is_zh else "7. Batch System Summary & Gate Audit"),
+                "",
+                "| Rank | System | Clips | Nat (G1) | Aco (G2) | Intg (G3) | Stab (G4) | Total | De-ID (G1/G2) | S8 Halluc % |",
+                "| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            ]
+            for s in sys_sum:
+                s8_s = f"{float(s['s8_hallucination_pct']):.2f}%" if s.get("s8_hallucination_pct") is not None else "-"
+                lines.append(
+                    f"| #{s['rank']} | {s['system']} | {s['count']} | {_fmt(s.get('dim_naturalness'))} | "
+                    f"{_fmt(s.get('dim_acoustic'))} | {_fmt(s.get('dim_intelligibility'))} | "
+                    f"{_fmt(s.get('dim_stability'))} | **{_fmt(s.get('total_score'), 4)}** | "
+                    f"{int(s.get('deid_g1_count') or 0)}/{int(s.get('deid_g2_count') or 0)} | {s8_s} |"
+                )
+            lines.append("")
+
         pw_sig = batch_analytics.get("pairwise_significance") or []
         if pw_sig:
             lines += [
-                "## " + ("七、批量配对显著性检验（Wilcoxon + 95% Bootstrap CI）" if is_zh else "7. Paired Statistical Significance (Wilcoxon & 95% Bootstrap CI)"),
+                "## " + ("八、批量配对显著性检验（Wilcoxon + Holm-Bonferroni + 95% Bootstrap CI）" if is_zh else "8. Paired Statistical Significance (Wilcoxon + Holm-Bonferroni & 95% Bootstrap CI)"),
                 "",
-                "| System A | System B | Paired N | Mean Diff (A-B) | 95% Bootstrap CI | Wilcoxon p | Sig (p<0.05) | Win / Tie / Loss |",
-                "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+                "| System A | System B | Paired N | Mean Diff (A-B) | 95% Bootstrap CI | Raw p | Holm p_adj | Verdict | Win / Tie / Loss |",
+                "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
             ]
             for ps in pw_sig:
-                sig_lbl = "**YES**" if ps.get("significant_p05") else "No"
+                p_adj = float(ps.get("wilcoxon_p_adj", ps.get("wilcoxon_p", 1.0)))
+                if ps.get("practical_significant"):
+                    sig_lbl = "**YES (Practical)**"
+                elif ps.get("significant_p05"):
+                    sig_lbl = "**YES**"
+                elif ps.get("underpowered_n_lt_6"):
+                    sig_lbl = "Low Power (N<6)"
+                else:
+                    sig_lbl = "No"
                 lines.append(
                     f"| {ps['sys_a']} | {ps['sys_b']} | {ps['n_paired']} | {ps['mean_diff']:+.4f} | "
-                    f"[{ps['ci95_low']:+.4f}, {ps['ci95_high']:+.4f}] | `{ps['wilcoxon_p']:.4f}` | {sig_lbl} | "
+                    f"[{ps['ci95_low']:+.4f}, {ps['ci95_high']:+.4f}] | `{ps['wilcoxon_p']:.4f}` | `{p_adj:.4f}` | {sig_lbl} | "
                     f"{ps['wins_a']}W / {ps['ties']}T / {ps['losses_a']}L |"
                 )
             lines.append("")
@@ -290,7 +317,7 @@ def build_markdown_report(
         s8_sum = batch_analytics.get("noise_hallucination_summary") or []
         if s8_sum:
             lines += [
-                "## " + ("八、S8 纯噪防鬼畜误触发汇总" if is_zh else "8. S8 Noise-Only Anti-Hallucination Summary"),
+                "## " + ("九、S8 纯噪防鬼畜误触发汇总" if is_zh else "9. S8 Noise-Only Anti-Hallucination Summary"),
                 "",
                 "| System | S8 Clips | Hallucination Voiced % | False Trigger Sec | Peak dBFS | Status |",
                 "| :--- | :---: | :---: | :---: | :---: | :---: |",

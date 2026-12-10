@@ -1037,11 +1037,14 @@ def _sync_combo_popup_geometry(combo: QComboBox, view: QAbstractItemView, resize
     if popup is not None and popup is not combo.window() and n_total > 0:
         vis_n = min(n_total, max(1, combo.maxVisibleItems()))
         view.doItemsLayout()
+        first_rect = view.visualRect(combo.model().index(0, 0))
         last_rect = view.visualRect(combo.model().index(vis_n - 1, 0))
         sp = view.spacing() if isinstance(view, QListView) else 0
         # NOTE: QAbstractItemView.contentsMargins() already includes frameWidth() + QSS padding
         cm = view.contentsMargins()
-        if last_rect.isValid() and last_rect.bottom() > 0:
+        if last_rect.isValid() and first_rect.isValid() and last_rect.bottom() > first_rect.top():
+            content_h = (last_rect.bottom() - first_rect.top() + 1) + 2 * sp + cm.top() + cm.bottom()
+        elif last_rect.isValid() and last_rect.bottom() > 0:
             content_h = last_rect.bottom() + 1 + sp + cm.top() + cm.bottom()
         else:
             row_h = max(30, view.sizeHintForRow(0))

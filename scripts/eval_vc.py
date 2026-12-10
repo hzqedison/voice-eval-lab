@@ -21,7 +21,14 @@ from vc_eval.net_env import configure_local_model_cache
 configure_local_model_cache()
 from vc_eval.audio_io import AUDIO_EXTS
 from vc_eval.badcase_miner import export_badcase_bundle
-from vc_eval.batch_analytics import build_batch_analytics, export_batch_analytics_files, parse_sample_metadata
+from vc_eval.batch_analytics import (
+    BatchCheckpointStore,
+    batch_item_key,
+    build_batch_analytics,
+    compute_batch_config_sig,
+    export_batch_analytics_files,
+    parse_sample_metadata,
+)
 from vc_eval.engine import SerialMultiEngineEvaluator
 from vc_eval.engines import LANGUAGE_PROFILES, get_all_plugins, get_default_engines_for_language
 from vc_eval.history import evaluate_regression_gate
@@ -189,7 +196,28 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
         engines_csv=getattr(args, "engines", None),
     )
     evaluator = SerialMultiEngineEvaluator(cfg, selected_engines=sel_eng, language=cfg.get("runtime", {}).get("language", "zh"))
-    results = evaluator.evaluate_items(items, include_source_baseline=False)
+    ckpt_arg = getattr(args, "checkpoint", None)
+    if ckpt_arg:
+        sig = compute_batch_config_sig(cfg, sel_eng)
+        store = BatchCheckpointStore(ckpt_arg, config_sig=sig)
+        if not getattr(args, "resume", False):
+            store.clear()
+        done_res, pending_items = store.split_pending(items, retry_failed=True)
+        print(f"Checkpoint 启用: {ckpt_arg} (已完成 {len(done_res)} 条，待评测 {len(pending_items)} 条)")
+        results = list(done_res)
+        for it in pending_items:
+            try:
+                sub = evaluator.evaluate_items([it], include_source_baseline=False)
+                if sub:
+                    store.record_ok(batch_item_key(it), sub[0])
+                    results.append(sub[0])
+            except Exception as exc_it:
+                print(f"[!] 跳过失败样本 ({it['name']}): {exc_it}")
+                store.record_error(batch_item_key(it), str(exc_it))
+        if not store.get_errors() and len(results) >= len(items):
+            store.clear()
+    else:
+        results = evaluator.evaluate_items(items, include_source_baseline=False)
 
     analytics = build_batch_analytics(results, system_dirs={k: str(v) for k, v in sys_dirs.items()})
     out_files = export_artifacts(
@@ -199,7 +227,7 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
         prefix=args.prefix,
         batch_analytics=analytics,
     )
-    an_files = export_batch_analytics_files(analytics, out_dir=args.out_dir, prefix=args.prefix)
+    an_files = export_batch_analytics_files(analytics, out_dir=args.out_dir, prefix=args.prefix, results=results)
 
     df = pd.read_csv(out_files["csv"])
     vc_df = df[df["is_source"] == False] if "is_source" in df.columns else df
@@ -246,7 +274,8 @@ def run_batch(args: argparse.Namespace, cfg: dict) -> None:
     summary_csv = os.path.join(args.out_dir, f"{args.prefix}_summary.csv")
     summary.to_csv(summary_csv, encoding="utf-8-sig")
     print(f"\n已导出批量汇总表: {summary_csv}")
-    print(f"拆解矩阵与 Pareto: {an_files['breakdown_csv']} | {an_files['analytics_json']}")
+    wb_msg = f" | Excel工作簿: {an_files['workbook_xlsx']}" if an_files.get("workbook_xlsx") else ""
+    print(f"拆解矩阵与 Pareto: {an_files['breakdown_csv']} | {an_files['analytics_json']}{wb_msg}")
     print(f"交互式战报 HTML: {out_files['html']} | Markdown: {out_files['md']}")
     _post_eval_actions(args, results, out_files, analytics=analytics)
 
@@ -318,6 +347,8 @@ def main() -> None:
     p_bat.add_argument("--hotwords", default=None, help="可选：专有名词热词")
     p_bat.add_argument("--out-dir", default=str(ROOT_DIR / "results"), help="报告输出目录")
     p_bat.add_argument("--prefix", default="batch_report", help="报告文件名前缀")
+    p_bat.add_argument("--checkpoint", default=None, help="可选：批量断点续评 JSONL 文件路径")
+    p_bat.add_argument("--resume", action="store_true", help="配合 --checkpoint 跳过已完成样本继续评测")
     _add_shared_post_args(p_bat)
 
     p_gate = sub.add_parser("ci-gate", help="独立 CI 回归门禁对比（对比 baseline 与 current JSON）")

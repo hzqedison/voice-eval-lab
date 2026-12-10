@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 from collections import defaultdict
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -372,8 +375,9 @@ def export_batch_analytics_files(
     analytics: Dict[str, Any],
     out_dir: str | Path,
     prefix: str = "batch_report",
+    results: Optional[List[SampleEvalResult]] = None,
 ) -> Dict[str, str]:
-    """Write `<prefix>_breakdown_matrix.csv` and `<prefix>_analytics.json` cleanly."""
+    """Write `<prefix>_breakdown_matrix.csv`, `<prefix>_analytics.json`, and `<prefix>_batch_workbook.xlsx`."""
     root = Path(out_dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
     sys_names = [s["system"] for s in analytics.get("system_summary", [])]
@@ -396,4 +400,276 @@ def export_batch_analytics_files(
 
     json_p = root / f"{prefix}_analytics.json"
     json_p.write_text(json.dumps(analytics, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"breakdown_csv": str(csv_p), "analytics_json": str(json_p)}
+
+    wb_path = export_batch_excel_workbook(analytics, results or [], root / f"{prefix}_batch_workbook.xlsx")
+    return {
+        "breakdown_csv": str(csv_p),
+        "analytics_json": str(json_p),
+        "workbook_xlsx": wb_path,
+    }
+
+
+def _json_safe(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, (np.floating, float)):
+        fv = float(obj)
+        return fv if np.isfinite(fv) else None
+    if isinstance(obj, (np.integer, int)):
+        return int(obj)
+    if isinstance(obj, (np.bool_, bool)):
+        return bool(obj)
+    if isinstance(obj, Path):
+        return str(obj)
+    return obj
+
+
+def sample_result_to_dict(r: SampleEvalResult) -> Dict[str, Any]:
+    """Serialize SampleEvalResult losslessly into a JSON-safe dictionary."""
+    return _json_safe(asdict(r))
+
+
+def sample_result_from_dict(d: Dict[str, Any]) -> SampleEvalResult:
+    """Reconstruct SampleEvalResult from a persisted checkpoint dictionary."""
+    return SampleEvalResult(
+        name=str(d.get("name") or ""),
+        path=str(d.get("path") or ""),
+        group=str(d.get("group") or "default"),
+        is_source=bool(d.get("is_source", False)),
+        grade=str(d.get("grade") or "B"),
+        dsp=dict(d.get("dsp") or {}),
+        raw_metrics=dict(d.get("raw_metrics") or {}),
+        engine_scores=dict(d.get("engine_scores") or {}),
+        dim_scores=dict(d.get("dim_scores") or {}),
+        timelines=dict(d.get("timelines") or {}),
+        total_score=float(d.get("total_score") or 0.0),
+        asr_text=str(d.get("asr_text") or ""),
+        asr_diff=list(d.get("asr_diff") or []),
+        diagnostics=list(d.get("diagnostics") or []),
+    )
+
+
+def batch_item_key(item: Dict[str, Any]) -> str:
+    """Stable unique key identifying an item within a batch job."""
+    grp = str(item.get("group") or "").strip()
+    path = str(Path(str(item.get("path") or "")).resolve()) if item.get("path") else str(item.get("name") or "")
+    return f"{grp}::{path}"
+
+
+def compute_batch_config_sig(cfg: dict, selected_engines: Optional[Dict[str, bool]]) -> str:
+    """Compute compact deterministic signature so incompatible checkpoints do not silently mix settings."""
+    rt = cfg.get("runtime", {}) if isinstance(cfg, dict) else {}
+    payload = {
+        "language": str(rt.get("language", "auto")),
+        "content_type": str(rt.get("content_type", "speech")),
+        "voip_profile": str(rt.get("voip_profile", "none")),
+        "whisper_model": str(rt.get("whisper_model", "small")),
+        "weights": cfg.get("weights", {}) if isinstance(cfg, dict) else {},
+        "engines": {k: bool(v) for k, v in sorted((selected_engines or {}).items()) if v},
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+class BatchCheckpointStore:
+    """Append-safe JSONL checkpoint manager for large-scale batch pause/resume & failed-item retry."""
+
+    def __init__(self, path: str | Path, config_sig: str = "") -> None:
+        self.path = Path(path).resolve()
+        self.config_sig = str(config_sig or "")
+        self._records: Dict[str, Dict[str, Any]] = {}
+        self.load_state()
+
+    def load_state(self) -> Dict[str, Dict[str, Any]]:
+        self._records.clear()
+        if not self.path.is_file():
+            return self._records
+        try:
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                line_s = line.strip()
+                if not line_s:
+                    continue
+                rec = json.loads(line_s)
+                if not isinstance(rec, dict):
+                    continue
+                if rec.get("type") == "meta":
+                    sig = str(rec.get("config_sig") or "")
+                    if self.config_sig and sig and sig != self.config_sig:
+                        # Different evaluation parameters -> ignore stale records safely
+                        self._records.clear()
+                        return self._records
+                    continue
+                key = str(rec.get("item_key") or "")
+                if key:
+                    self._records[key] = rec
+        except Exception:
+            pass
+        return self._records
+
+    def _ensure_header(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.path.exists() or self.path.stat().st_size == 0:
+            meta = {"type": "meta", "config_sig": self.config_sig}
+            with open(self.path, "w", encoding="utf-8") as f:
+                f.write(json.dumps(meta, ensure_ascii=False) + "\n")
+
+    def _append(self, rec: Dict[str, Any]) -> None:
+        self._ensure_header()
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(_json_safe(rec), ensure_ascii=False) + "\n")
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+
+    def record_ok(self, item_key: str, result: SampleEvalResult) -> None:
+        rec = {
+            "type": "item",
+            "item_key": str(item_key),
+            "status": "ok",
+            "result": sample_result_to_dict(result),
+        }
+        self._records[str(item_key)] = rec
+        self._append(rec)
+
+    def record_error(self, item_key: str, err: str) -> None:
+        rec = {
+            "type": "item",
+            "item_key": str(item_key),
+            "status": "error",
+            "error": str(err)[:500],
+        }
+        self._records[str(item_key)] = rec
+        self._append(rec)
+
+    def split_pending(
+        self,
+        items: List[Dict[str, Any]],
+        retry_failed: bool = True,
+    ) -> Tuple[List[SampleEvalResult], List[Dict[str, Any]]]:
+        done: List[SampleEvalResult] = []
+        pending: List[Dict[str, Any]] = []
+        for it in items:
+            key = batch_item_key(it)
+            rec = self._records.get(key)
+            if rec and rec.get("status") == "ok" and isinstance(rec.get("result"), dict):
+                done.append(sample_result_from_dict(rec["result"]))
+            elif rec and rec.get("status") == "error" and not retry_failed:
+                continue
+            else:
+                pending.append(it)
+        return done, pending
+
+    def has_pending_for(self, items: Optional[List[Dict[str, Any]]] = None) -> bool:
+        if not self._records:
+            return False
+        if items is None:
+            return any(r.get("status") == "ok" for r in self._records.values()) or any(
+                r.get("status") == "error" for r in self._records.values()
+            )
+        done, pending = self.split_pending(items, retry_failed=True)
+        return bool(done and pending) or any(
+            self._records.get(batch_item_key(it), {}).get("status") == "error" for it in items
+        )
+
+    def get_completed_results(self) -> List[SampleEvalResult]:
+        return [
+            sample_result_from_dict(rec["result"])
+            for rec in self._records.values()
+            if rec.get("status") == "ok" and isinstance(rec.get("result"), dict)
+        ]
+
+    def get_errors(self) -> Dict[str, str]:
+        return {
+            k: str(rec.get("error") or "")
+            for k, rec in self._records.items()
+            if rec.get("status") == "error"
+        }
+
+    def clear(self) -> None:
+        self._records.clear()
+        try:
+            if self.path.exists():
+                self.path.unlink()
+        except OSError:
+            pass
+
+
+def export_batch_excel_workbook(
+    analytics: Dict[str, Any],
+    results: List[SampleEvalResult],
+    out_path: str | Path,
+) -> str:
+    """Export multi-sheet executive batch workbook (.xlsx) covering Summary, Slice Matrix, Significance, S8 & Clips."""
+    target = Path(out_path).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        import openpyxl  # noqa: F401
+    except Exception:
+        return ""
+
+    sum_rows = list(analytics.get("system_summary") or [])
+    df_sum = pd.DataFrame(sum_rows) if sum_rows else pd.DataFrame(columns=["rank", "system", "count", "total_score"])
+
+    sys_names = [s["system"] for s in sum_rows]
+    slice_rows: List[Dict[str, Any]] = []
+    for axis_name, mat_key in (
+        ("Condition", "condition_matrix"),
+        ("Language", "language_matrix"),
+        ("Gender", "gender_matrix"),
+        ("Bucket", "bucket_matrix"),
+    ):
+        mat = analytics.get(mat_key) or {}
+        for slice_val, sys_scores in mat.items():
+            row: Dict[str, Any] = {"Axis": axis_name, "Slice": slice_val}
+            for sn in sys_names:
+                row[sn] = sys_scores.get(sn)
+            slice_rows.append(row)
+    df_slice = pd.DataFrame(slice_rows) if slice_rows else pd.DataFrame(columns=["Axis", "Slice"])
+
+    pw_rows = list(analytics.get("pairwise_significance") or [])
+    df_sig = pd.DataFrame(pw_rows) if pw_rows else pd.DataFrame(columns=["sys_a", "sys_b", "n_paired", "mean_diff", "wilcoxon_p_adj"])
+
+    s8_rows = list(analytics.get("noise_hallucination_summary") or [])
+    df_s8 = pd.DataFrame(s8_rows) if s8_rows else pd.DataFrame(columns=["system", "s8_count", "avg_hallucination_voiced_pct", "pass_clean"])
+
+    clip_rows: List[Dict[str, Any]] = []
+    for r in results:
+        meta = parse_sample_metadata(r.name, r.path)
+        dsp = r.dsp or {}
+        rec: Dict[str, Any] = {
+            "name": r.name,
+            "system": r.group,
+            "condition": meta["condition"],
+            "language": meta["language"],
+            "gender": meta["gender"],
+            "grade": r.grade,
+            "total_score": r.total_score,
+            "deid_gate": dsp.get("deid_gate_status", ""),
+            "chunk_pumping_index": dsp.get("chunk_pumping_index"),
+            "cpps_db": dsp.get("cpps_db"),
+        }
+        for k, v in (r.dim_scores or {}).items():
+            rec[f"dim_{k}"] = v
+        for k, v in (r.engine_scores or {}).items():
+            rec[f"eng_{k}"] = v
+        clip_rows.append(rec)
+    df_clips = pd.DataFrame(clip_rows) if clip_rows else pd.DataFrame(columns=["name", "system", "grade", "total_score"])
+
+    try:
+        with pd.ExcelWriter(str(target), engine="openpyxl") as writer:
+            df_sum.to_excel(writer, sheet_name="System_Summary", index=False)
+            df_slice.to_excel(writer, sheet_name="Slice_Matrix", index=False)
+            df_sig.to_excel(writer, sheet_name="Pairwise_Significance", index=False)
+            df_s8.to_excel(writer, sheet_name="S8_Anti_Hallucination", index=False)
+            df_clips.to_excel(writer, sheet_name="Clip_Details", index=False)
+            for ws in writer.sheets.values():
+                for col_cells in ws.columns:
+                    col_letter = col_cells[0].column_letter
+                    max_len = max((len(str(c.value or "")) for c in col_cells[:80]), default=8)
+                    ws.column_dimensions[col_letter].width = min(42, max(10, max_len + 3))
+        return str(target)
+    except Exception:
+        return ""

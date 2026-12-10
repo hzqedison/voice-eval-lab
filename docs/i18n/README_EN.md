@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.54.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.55.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#1-why-voice-eval-lab)
@@ -35,9 +35,9 @@
 | :--- | :--- |
 | **🎯 11 Core Elite Engines (~4.96 GB)** | Zero-overlap SOTA lineup (`UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, unified `Qwen3-ASR 0.6B` across 30+ languages & 22 Chinese dialects, `ReDimNet2-B6`, `emotion2vec+`) — **58% smaller** default footprint, plus 3 on-demand Specialty & 7 archived Legacy models. |
 | **🛡️ 10 Perceptual Veto Guards & De-ID Cap** | Blocks real-world VC score gaming: **De-ID source-leakage hard cap (`G1 3.30 / G2 2.60`, with live Mild Beautify toggle)**, input bitrate/sample-rate fairness pre-check, metallic comb-filter harshness, vocoder buzz, F0 octave-jump glitches, cross-gender formant mismatch, 2ms chunk clicks, muddiness & `p20` tail drops; dedicated **🗣️ Speech / 🎤 Singing** routing. |
-| **🧠 ITU MUSHRA 0–100 & Self-Evolution** | Native desktop & serverless H5 **ITU-R BS.1534 MUSHRA** + double-blind A/B powered by **Davidson Bradley-Terry Elo, ordinal Gwet's AC2 & Group-CV promotion gate** — continuously aligning weights to your listeners' ears, with 4 global regional presets. |
+| **🧠 2D Orthogonal Blind Test & ITU MUSHRA** | Native desktop & serverless H5 **ITU-R BS.1534 MUSHRA** (with **Naturalness vs Target Timbre Fit 2D decoupling**, **5-level quick rating** & **7.0 kHz mid-anchor**), powered by **Davidson Bradley-Terry Elo, ordinal Gwet's AC2 & Group-CV promotion gate**. |
 | **⚡ GPU / NPU / Apple Silicon (6–9× Faster)** | Auto-routes **CUDA FP16 + DirectML / OpenVINO / Qualcomm QNN NPU** on Windows and **PyTorch MPS GPU + CoreML ANE NPU** on macOS Apple Silicon, backed by **VRAM+RAM hot pool, SHA-256 `0.0s` cache hits & `Fast 5 (~4s)` screening**. |
-| **🎛️ DAW Diagnostics · Multi-Mic · Real VoIP** | 4-track coaxial timeline (10ms onset sync / red-`×` hover callouts / A-B loop / `Tab` switching), **4-step Wizard (simultaneous multi-mic capture)**, **PyAV `libopus` VoIP burst packet-loss simulation**, paired Wilcoxon stats & CI regression gates. |
+| **🎛️ DAW Diagnostics · Checkpoint · Real VoIP** | 4-track coaxial timeline + **0–16 kHz `A−B` residual Mel heatmap (click-to-seek)**, **4-step Wizard (hardware wire calibration & S1–S8 stress corpus)**, **PyAV `libopus` 5%/10% burst packet-loss simulation**, **batch checkpoint/resume + 5-sheet Excel workbooks**, Holm-Bonferroni stats & CI gates. |
 
 ---
 
@@ -145,5 +145,5 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
-| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.54.0` |
+| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.55.0` |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |

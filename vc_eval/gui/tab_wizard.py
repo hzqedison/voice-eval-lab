@@ -150,6 +150,7 @@ class LoopbackCaptureWorker(QThread):
         rec_targets: List[Tuple[str, int, Path]],
         process_kw: Optional[str],
         gap_sec: float = 0.8,
+        wire_baseline_ms: float = 0.0,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -158,6 +159,7 @@ class LoopbackCaptureWorker(QThread):
         self.rec_targets = list(rec_targets)
         self.process_kw = process_kw
         self.gap_sec = gap_sec
+        self.wire_baseline_ms = float(wire_baseline_ms or 0.0)
         self._cancel = False
 
     def request_cancel(self) -> None:
@@ -199,6 +201,7 @@ class LoopbackCaptureWorker(QThread):
                         sr=48000,
                         lead_pad_sec=0.5,
                         tail_pad_sec=1.5,
+                        wire_baseline_ms=self.wire_baseline_ms,
                     )
                     log_bits: List[str] = []
                     for slot, ((trimmed, meta), (sys_name, _dev, odir)) in enumerate(zip(outputs, self.rec_targets)):
@@ -210,9 +213,11 @@ class LoopbackCaptureWorker(QThread):
                         meta["output_wav"] = str(dest)
                         rows_by_slot[slot].append(meta)
                         warn = f" [!{meta['warning']}]" if meta.get("warning") else ""
+                        xrun_n = int(meta.get("xrun_count") or 0)
+                        xrun_s = f" [XRUN={xrun_n}]" if xrun_n > 0 else ""
                         log_bits.append(
                             f"{sys_name}: {meta['latency_ms']:.1f}ms [{meta['latency_grade']}] "
-                            f"r={meta['envelope_corr']:.2f} {meta['active_rms_db']:.1f}dB{warn}"
+                            f"r={meta['envelope_corr']:.2f} {meta['active_rms_db']:.1f}dB{xrun_s}{warn}"
                         )
 
                     self.progress.emit(
@@ -237,6 +242,8 @@ class LoopbackCaptureWorker(QThread):
                 "source_duration_sec",
                 "captured_duration_sec",
                 "sample_rate",
+                "wire_baseline_ms",
+                "xrun_count",
                 "warning",
                 "output_wav",
             ]
@@ -252,6 +259,7 @@ class LoopbackCaptureWorker(QThread):
                 valid_lat = [r["latency_ms"] for r in rows if r["envelope_corr"] >= 0.35]
                 avg_lat = round(float(np.mean(valid_lat)), 2) if valid_lat else 0.0
                 p95_lat = round(float(np.percentile(valid_lat, 95)), 2) if valid_lat else 0.0
+                total_xruns = sum(int(r.get("xrun_count") or 0) for r in rows)
                 grade, tier = classify_latency_grade(avg_lat)
                 summary = {
                     "system": sys_name,
@@ -262,6 +270,8 @@ class LoopbackCaptureWorker(QThread):
                     "p95_latency_ms": p95_lat,
                     "latency_grade": grade,
                     "latency_tier": tier,
+                    "wire_baseline_ms": round(self.wire_baseline_ms, 2),
+                    "total_xruns": total_xruns,
                     "process_perf": perf_summary,
                     "perf_csv": str(csv_path),
                 }
@@ -1137,8 +1147,17 @@ class TestWizardTab(QWidget):
         r2.addWidget(QLabel(tr("wiz.s2_proc_lbl")))
         self.inp_proc_kw = QLineEdit("")
         self.inp_proc_kw.setPlaceholderText(tr("wiz.s2_proc_ph"))
-        self.inp_proc_kw.setFixedWidth(150)
+        self.inp_proc_kw.setFixedWidth(125)
         r2.addWidget(self.inp_proc_kw)
+        r2.addWidget(QLabel(tr("wiz.s2_wire_lbl")))
+        self.spn_wire_baseline = QDoubleSpinBox()
+        self.spn_wire_baseline.setRange(0.0, 200.0)
+        self.spn_wire_baseline.setSingleStep(0.5)
+        self.spn_wire_baseline.setDecimals(1)
+        self.spn_wire_baseline.setValue(0.0)
+        self.spn_wire_baseline.setFixedWidth(78)
+        self.spn_wire_baseline.setToolTip(tr("wiz.s2_wire_tip"))
+        r2.addWidget(self.spn_wire_baseline)
 
         r4 = QHBoxLayout()
         self.btn_cap_run = QPushButton(tr("wiz.s2_btn_cap"))
@@ -1515,13 +1534,16 @@ class TestWizardTab(QWidget):
             targets.append((sys_name_2, int(rec_d2), ROOT_DIR / "captured" / self._wiz_lang() / sys_name_2))
 
         proc_kw = self.inp_proc_kw.text().strip() or None
+        wire_ms = float(self.spn_wire_baseline.value()) if hasattr(self, "spn_wire_baseline") else 0.0
         self.audio_capture_starting.emit()
         self.btn_cap_run.setEnabled(False)
         self.btn_cap_stop.setEnabled(True)
         self.cap_log.clear()
         self.cap_prog.setValue(1)
 
-        self._cap_worker = LoopbackCaptureWorker(cdir, int(play_d), targets, proc_kw, parent=self)
+        self._cap_worker = LoopbackCaptureWorker(
+            cdir, int(play_d), targets, proc_kw, wire_baseline_ms=wire_ms, parent=self
+        )
         self._cap_worker.progress.connect(lambda p, m: (self.cap_prog.setValue(p), self.cap_log.append(m)))
         self._cap_worker.finished_ok.connect(self._on_cap_done)
         self._cap_worker.failed.connect(self._on_cap_err)

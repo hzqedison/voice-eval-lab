@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.54.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.54.0")
+        # 1. Version 0.55.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.55.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.54.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.54.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.55.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.55.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -3419,7 +3419,7 @@ class TestVCEvalCore(unittest.TestCase):
                 app.processEvents()
                 win.tab_batch._populate_matrix_tab(analytics)
                 win.tab_batch._render_pareto_tab(analytics)
-                self.assertEqual(win.tab_batch.res_tabs.count(), 3)
+                self.assertEqual(win.tab_batch.res_tabs.count(), 4)
                 win.tab_wizard.cmb_syn_mode.setCurrentIndex(1)
                 self.assertEqual(win.tab_wizard.cmb_syn_mode.currentData(), "extended")
                 win.player_bar.stop()
@@ -6102,13 +6102,16 @@ class TestVCEvalCore(unittest.TestCase):
                         app.processEvents()
                     v = cb.view()
                     n = min(cb.count(), cb.maxVisibleItems())
+                    r_first = v.visualRect(cb.model().index(0, 0))
                     r_last = v.visualRect(cb.model().index(n - 1, 0))
-                    dead_tail = v.viewport().height() - (r_last.bottom() + 1)
+                    # Subtract r_first.top() so auto-scrolled popups (when currentIndex >= maxVisibleItems) measure true span height
+                    span_h = r_last.bottom() - r_first.top() + 1
+                    dead_tail = v.viewport().height() - (span_h + 2)
                     cb.hidePopup()
                     self.assertLessEqual(
                         dead_tail,
                         10,
-                        f"QComboBox popup empty bottom void in lang={lang} obj={cb.objectName()}: dead_tail={dead_tail}px (vp_h={v.viewport().height()}, last_bottom={r_last.bottom()})",
+                        f"QComboBox popup empty bottom void in lang={lang} obj={cb.objectName()}: dead_tail={dead_tail}px (vp_h={v.viewport().height()}, span_h={span_h}, first_top={r_first.top()}, last_bottom={r_last.bottom()})",
                     )
 
                 # Every QTableWidget must use clean SelectRows (never jarring SelectItems single-cell highlight)
@@ -6206,13 +6209,25 @@ class TestVCEvalCore(unittest.TestCase):
             mock.patch.object(mu, "_http_get_json", return_value=[{"sha": "11223344"}]),
             mock.patch("huggingface_hub.HfApi", _FakeHfApi),
         ):
-            # Also stub modelscope HubApi so zero network hits occur
+            # Also stub modelscope HubApi so zero network hits occur (even if modelscope is optional/not installed)
+            import sys as _sys
+            import types as _types
+
             fake_ms_cls = mock.Mock(return_value=mock.Mock(
                 get_model=mock.Mock(return_value={"UpdatedAt": 0}),
                 get_model_branches_and_tags=mock.Mock(return_value=([], ["master"])),
                 get_model_files=mock.Mock(return_value=[]),
             ))
-            with mock.patch("modelscope.hub.api.HubApi", fake_ms_cls):
+            fake_ms_root = _types.ModuleType("modelscope")
+            fake_ms_hub = _types.ModuleType("modelscope.hub")
+            fake_ms_api = _types.ModuleType("modelscope.hub.api")
+            fake_ms_api.HubApi = fake_ms_cls
+            fake_ms_hub.api = fake_ms_api
+            fake_ms_root.hub = fake_ms_hub
+            with mock.patch.dict(
+                _sys.modules,
+                {"modelscope": fake_ms_root, "modelscope.hub": fake_ms_hub, "modelscope.hub.api": fake_ms_api},
+            ):
                 upd_res = mu.check_all_updates()
 
         for lk in LEGACY_ENGINE_KEYS:
@@ -6778,7 +6793,7 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertEqual(win.stack.currentIndex(), 6)
                 self.assertTrue(win.btn_mode_guided.isChecked())
                 self.assertEqual(win.wf_import.material_mode, "single")
-                self.assertEqual(win.wf_import.single_source.file_path, str(src_wav))
+                self.assertEqual(Path(win.wf_import.single_source.file_path).resolve(), src_wav.resolve())
                 self.assertEqual(len(win.wf_import.single_vc_list.get_items()), 1)
                 self.assertEqual(win.wf_import.single_ref_txt.toPlainText(), "hello world")
                 self.assertEqual(win.wf_import.single_hotwords.text(), "brandX")
@@ -6809,7 +6824,7 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertEqual(len(win.nav_btns), 6)
                 self.assertFalse(win.nav_sidebar.isVisible())
                 self.assertEqual(win.stack.currentIndex(), 0)
-                self.assertEqual(win.tab_compare.source_card.file_path, str(src_wav))
+                self.assertEqual(Path(win.tab_compare.source_card.file_path).resolve(), src_wav.resolve())
                 self.assertEqual(len(win.tab_compare.vc_list.get_items()), 1)
                 self.assertEqual(win.tab_compare.txt_ref.toPlainText(), "hello world")
                 self.assertIn("35/25/10/30", win.btn_weight_pill.text())
@@ -6887,7 +6902,7 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertEqual(id(win.centralWidget()), cid_central)
                 self.assertEqual(id(win.tab_compare), cid_compare)
                 self.assertEqual(id(win.player_bar), cid_player)
-                self.assertEqual(win.wf_import.single_source.file_path, str(src_wav))
+                self.assertEqual(Path(win.wf_import.single_source.file_path).resolve(), src_wav.resolve())
 
                 # Switch back to Pro in-place
                 win.set_ui_mode("pro", animate=False)
@@ -6898,6 +6913,367 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertEqual(id(win.player_bar), cid_player)
                 win.close()
         set_ui_language("auto")
+
+    def test_v0550_package_c_full_parity_2d_blind_checkpoint_mel_and_s8_corpus(self) -> None:
+        """v0.55.0: Verify Package A + B features (VoIP loss presets, DSP parity, 9-col Batch+Sig tab, Excel/Checkpoint, 2D MUSHRA, 16kHz A-B Mel, S1-S8 CLI & wire_baseline_ms)."""
+        import copy
+        import subprocess
+        import sys
+        from unittest import mock
+
+        import openpyxl
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication
+
+        from vc_eval.batch_analytics import (
+            BatchCheckpointStore,
+            build_batch_analytics,
+            compute_batch_config_sig,
+            export_batch_analytics_files,
+            export_batch_excel_workbook,
+        )
+        from vc_eval.blind_web import analyze_mushra_web_results, export_mushra_web_pack
+        from vc_eval.gui.debug_charts import SpectrogramCompareWidget
+        from vc_eval.gui.tab_batch import BatchTab
+        from vc_eval.gui.tab_blind import BlindCalibrationTab
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.gui.tab_wizard import LoopbackCaptureWorker, TestWizardTab
+        from vc_eval.gui.workflow_pages import WorkflowImportPage
+        from vc_eval.html_report import build_interactive_html_report
+        from vc_eval.i18n import TRANSLATIONS, get_ui_language, localize_diagnostic, set_ui_language
+        from vc_eval.mushra import build_mushra_trial, mushra_to_votes_and_mos
+        from vc_eval.report import build_markdown_report
+        from vc_eval.scoring import SampleEvalResult, compute_scores
+
+        # 1. Config singing sub-weights cleanup & sum parity
+        ssw = self.cfg.get("sub_weights_singing") or {}
+        self.assertEqual(float(ssw.get("g1_audiobox", -1)), 0.0)
+        self.assertEqual(float(ssw.get("g4_wavlm_sv", -1)), 0.0)
+        self.assertAlmostEqual(
+            sum(float(ssw[k]) for k in ("g1_singmos", "g1_scoreq", "g1_utmos", "g1_distillmos")),
+            1.0,
+            places=4,
+        )
+        self.assertAlmostEqual(
+            sum(float(ssw[k]) for k in ("g4_sing_pitch", "g4_redimnet2", "g4_campp", "g4_prosody", "g4_emotion")),
+            1.0,
+            places=4,
+        )
+
+        # 2. 4-language parity on all v0.55.0 keys + chunk_pumping localization
+        v0530_keys = (
+            "cmp.voip_discord32_loss5",
+            "cmp.voip_game24_loss10",
+            "diag.meta_pumping",
+            "diag.meta_cpps",
+            "batch.sum_hdrs_v3",
+            "batch.tab_sig",
+            "batch.sig_hdrs",
+            "batch.btn_open_wb",
+            "batch.btn_resume",
+            "wiz.s2_wire_lbl",
+            "blind.chk_mid_anchor",
+            "blind.mushra_2d_btn",
+            "blind.mushra_axis_nat",
+            "blind.mushra_axis_timbre",
+            "blind.reliability_card",
+            "mel.chk_residual",
+            "mel.fmax_16k",
+            "mel.diff_title",
+        )
+        for lc in ("en", "zh", "ja", "ko"):
+            for k in v0530_keys:
+                self.assertIn(k, TRANSLATIONS[lc], f"Missing {k} in lang={lc}")
+                self.assertTrue(str(TRANSLATIONS[lc][k]).strip())
+
+        prev_ui = get_ui_language()
+        try:
+            # 3. chunk_pumping_index & cpps_db -> diagnostics, localization, CompareTab HTML, MD & HTML reports
+            r_pump = SampleEvalResult(
+                name="ProdA/S1_clip01.wav",
+                path="a1.wav",
+                group="ProdA",
+                dsp={
+                    "duration_sec": 3.0,
+                    "orig_sr": 48000,
+                    "rms_db": -18.0,
+                    "chunk_pumping_index": 34.5,
+                    "cpps_db": 11.8,
+                    "metallic_harshness_index": 12.0,
+                },
+                raw_metrics={"utmosv2_mos": 4.0, "nisqa_mos": 4.0, "dns_ovr": 4.0, "dns_sig": 4.2, "dns_bak": 4.2},
+            )
+            compute_scores(r_pump, self.cfg)
+            self.assertTrue(any("泵浦指数" in d for d in r_pump.diagnostics))
+            set_ui_language("en")
+            en_diag = localize_diagnostic(next(d for d in r_pump.diagnostics if "泵浦指数" in d))
+            self.assertIn("Chunk Pumping", en_diag)
+            self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in en_diag))
+
+            batch_res_list = [r_pump]
+            for ci in range(2, 6):
+                ra = SampleEvalResult(
+                    name=f"ProdA/S1_clip0{ci}.wav",
+                    path=f"a{ci}.wav",
+                    group="ProdA",
+                    dsp={"duration_sec": 3.0, "orig_sr": 48000, "rms_db": -18.0, "chunk_pumping_index": 29.0, "cpps_db": 12.1},
+                    raw_metrics={"utmosv2_mos": 3.9, "nisqa_mos": 3.9, "dns_ovr": 3.9, "dns_sig": 4.1, "dns_bak": 4.1},
+                )
+                compute_scores(ra, self.cfg)
+                batch_res_list.append(ra)
+            for ci in range(1, 6):
+                rb = SampleEvalResult(
+                    name=f"ProdB/S1_clip0{ci}.wav",
+                    path=f"b{ci}.wav",
+                    group="ProdB",
+                    dsp={"duration_sec": 3.0, "orig_sr": 48000, "rms_db": -18.0, "chunk_pumping_index": 5.0, "cpps_db": 14.2},
+                    raw_metrics={"utmosv2_mos": 4.25, "nisqa_mos": 4.25, "dns_ovr": 4.25, "dns_sig": 4.45, "dns_bak": 4.45},
+                )
+                compute_scores(rb, self.cfg)
+                batch_res_list.append(rb)
+            r_b = batch_res_list[5]
+
+            analytics = build_batch_analytics(batch_res_list)
+            self.assertEqual(len(analytics["pairwise_significance"]), 1)
+            self.assertEqual(analytics["pairwise_significance"][0]["n_paired"], 5)
+            self.assertTrue(analytics["pairwise_significance"][0]["underpowered_n_lt_6"])
+
+            md_txt = build_markdown_report(batch_res_list, self.cfg, batch_analytics=analytics)
+            html_txt = build_interactive_html_report(batch_res_list, self.cfg, batch_analytics=analytics, embed_audio=False)
+            self.assertIn("ChunkPump=34.5", md_txt)
+            self.assertIn("CPPS=11.8 dB", md_txt)
+            self.assertIn("Holm p_adj", md_txt)
+            self.assertIn("Low Power (N<6)", md_txt)
+            self.assertIn("De-ID (G1/G2)", md_txt)
+            self.assertIn("Holm p_adj", html_txt)
+            self.assertIn("Low Power (N&lt;6)", html_txt)
+            self.assertIn("De-ID Gate", html_txt)
+
+            # 4. BatchCheckpointStore + 5-Sheet Excel Workbook
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_p = Path(tmp)
+                ckpt_file = tmp_p / "batch_ckpt.jsonl"
+                sig = compute_batch_config_sig(self.cfg, {"utmos": True})
+                store = BatchCheckpointStore(ckpt_file, config_sig=sig)
+                items_ck = [
+                    {"path": str(tmp_p / "a1.wav"), "name": "ProdA/a1.wav", "group": "ProdA"},
+                    {"path": str(tmp_p / "b1.wav"), "name": "ProdB/b1.wav", "group": "ProdB"},
+                ]
+                store.record_ok(f"ProdA::{str((tmp_p / 'a1.wav').resolve())}", r_pump)
+                store.record_error(f"ProdB::{str((tmp_p / 'b1.wav').resolve())}", "simulated error")
+
+                store_reloaded = BatchCheckpointStore(ckpt_file, config_sig=sig)
+                done_res, pending = store_reloaded.split_pending(items_ck, retry_failed=True)
+                self.assertEqual(len(done_res), 1)
+                self.assertEqual(done_res[0].name, "ProdA/S1_clip01.wav")
+                self.assertEqual(len(pending), 1)
+                self.assertEqual(pending[0]["group"], "ProdB")
+
+                # Different config signature must invalidate stale records cleanly
+                store_diff = BatchCheckpointStore(ckpt_file, config_sig="different_sig_123")
+                done2, pending2 = store_diff.split_pending(items_ck)
+                self.assertEqual(len(done2), 0)
+                self.assertEqual(len(pending2), 2)
+
+                wb_path = export_batch_excel_workbook(analytics, [r_pump, r_b], tmp_p / "exec.xlsx")
+                self.assertTrue(Path(wb_path).is_file())
+                wb = openpyxl.load_workbook(wb_path)
+                self.assertEqual(
+                    set(wb.sheetnames),
+                    {"System_Summary", "Slice_Matrix", "Pairwise_Significance", "S8_Anti_Hallucination", "Clip_Details"},
+                )
+                wb.close()
+                an_files = export_batch_analytics_files(analytics, tmp_p, prefix="t0530", results=[r_pump, r_b])
+                self.assertTrue(Path(an_files["workbook_xlsx"]).is_file())
+
+                # 5. Orthogonal 2D MUSHRA backend + HTML5 Web export + Mid-Anchor
+                sr = 48000
+                t = np.linspace(0, 1.0, sr, endpoint=False, dtype=np.float32)
+                w_src = (0.25 * np.sin(2.0 * np.pi * 220.0 * t)).astype(np.float32)
+                w_a = (0.25 * np.sin(2.0 * np.pi * 280.0 * t) + 0.04 * np.sin(2.0 * np.pi * 9500.0 * t)).astype(np.float32)
+                w_b = (0.25 * np.sin(2.0 * np.pi * 260.0 * t)).astype(np.float32)
+                d_src, d_sys_a, d_sys_b = tmp_p / "source", tmp_p / "SysA", tmp_p / "SysB"
+                for d_i in (d_src, d_sys_a, d_sys_b):
+                    d_i.mkdir(parents=True, exist_ok=True)
+                sf.write(str(d_src / "u01.wav"), w_src, sr, subtype="PCM_16")
+                sf.write(str(d_sys_a / "u01.wav"), w_a, sr, subtype="PCM_16")
+                sf.write(str(d_sys_b / "u01.wav"), w_b, sr, subtype="PCM_16")
+
+                mt_mid = build_mushra_trial(
+                    [(str(d_sys_a / "u01.wav"), "SysA"), (str(d_sys_b / "u01.wav"), "SysB")],
+                    source_path=str(d_src / "u01.wav"),
+                    work_dir=tmp_p / "anch",
+                    seed=42,
+                    trial_id="T2D",
+                    include_mid_anchor=True,
+                )
+                self.assertEqual(len(mt_mid["stimuli"]), 5)  # SysA, SysB, HiddenRef, 3.5kHz, 7.0kHz
+                self.assertTrue(any(s["system"] == "__ANCHOR_7000HZ__" for s in mt_mid["stimuli"]))
+
+                sid_a = next(s["id"] for s in mt_mid["stimuli"] if s["system"] == "SysA")
+                sid_b = next(s["id"] for s in mt_mid["stimuli"] if s["system"] == "SysB")
+                sid_r = next(s["id"] for s in mt_mid["stimuli"] if s["system"] == "__HIDDEN_REF__")
+                sid_35 = next(s["id"] for s in mt_mid["stimuli"] if s["system"] == "__ANCHOR_3500HZ__")
+                sid_70 = next(s["id"] for s in mt_mid["stimuli"] if s["system"] == "__ANCHOR_7000HZ__")
+                mt_mid["scores"] = {sid_a: 50.0, sid_b: 82.0, sid_r: 95.0, sid_35: 20.0, sid_70: 45.0}
+                mt_mid["timbre_scores"] = {sid_a: 88.0, sid_b: 60.0, sid_r: 95.0, sid_35: 20.0, sid_70: 45.0}
+
+                conv_2d = mushra_to_votes_and_mos([mt_mid])
+                self.assertTrue(conv_2d["has_orthogonal_2d"])
+                self.assertEqual(conv_2d["leaderboard"][0]["name"], "SysB")
+                self.assertEqual(conv_2d["timbre_leaderboard"][0]["name"], "SysA")
+                self.assertEqual(conv_2d["system_mos"]["SysA"]["timbre_bias_delta"], 38.0)
+
+                web_dir = tmp_p / "web_2d"
+                web_res = export_mushra_web_pack(
+                    {"SysA": str(d_sys_a), "SysB": str(d_sys_b)},
+                    out_dir=str(web_dir),
+                    source_dir=str(d_src),
+                    seed=42,
+                    ui_lang="zh",
+                    include_mid_anchor=True,
+                    orthogonal_2d=True,
+                )
+                web_html = Path(web_res["html_path"]).read_text(encoding="utf-8")
+                self.assertIn("timbreAnswers", web_html)
+                self.assertIn('"orthogonal_2d": true', web_html)
+                key_obj = json.loads(Path(web_res["key_path"]).read_text(encoding="utf-8"))
+                self.assertTrue(any(s["system"] == "__ANCHOR_7000HZ__" for s in key_obj["trials"][0]["stimuli"]))
+
+                sub_file = tmp_p / "rater1.json"
+                w_stims = key_obj["trials"][0]["stimuli"]
+                ws_a = next(s["id"] for s in w_stims if s["system"] == "SysA")
+                ws_b = next(s["id"] for s in w_stims if s["system"] == "SysB")
+                ws_r = next(s["id"] for s in w_stims if s["system"] == "__HIDDEN_REF__")
+                ws_35 = next(s["id"] for s in w_stims if s["system"] == "__ANCHOR_3500HZ__")
+                ws_70 = next(s["id"] for s in w_stims if s["system"] == "__ANCHOR_7000HZ__")
+                sub_file.write_text(
+                    json.dumps({
+                        "rating_style": "slider100",
+                        "orthogonal_2d": True,
+                        "ratings": [{
+                            "trial_id": "M01",
+                            "scores": {ws_a: 45, ws_b: 84, ws_r: 96, ws_35: 18, ws_70: 50},
+                            "timbre_scores": {ws_a: 86, ws_b: 58, ws_r: 96, ws_35: 18, ws_70: 50},
+                        }],
+                    }),
+                    encoding="utf-8",
+                )
+                ana_2d = analyze_mushra_web_results(web_res["key_path"], [str(sub_file)], out_dir=str(tmp_p / "web_ana"))
+                self.assertTrue(ana_2d["has_orthogonal_2d"])
+                self.assertEqual(ana_2d["timbre_leaderboard"][0]["name"], "SysA")
+
+                # 6. CLI `build_gaming_corpus.py --mode extended` (S1..S8) & --conditions
+                ext_out = tmp_p / "ext_corpus"
+                proc_cli = subprocess.run(
+                    [
+                        sys.executable,
+                        str(ROOT / "scripts" / "tools" / "build_gaming_corpus.py"),
+                        "build",
+                        "--input",
+                        str(d_src),
+                        "--out",
+                        str(ext_out),
+                        "--lang",
+                        "zh",
+                        "--mode",
+                        "extended",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                for sub_dir in (
+                    "S1_clean",
+                    "S2_keyboard",
+                    "S3_shout",
+                    "S4_fast",
+                    "S5_whisper_breath",
+                    "S6_bgm_bleed",
+                    "S7_vocalization_burst",
+                    "S8_noise_only",
+                ):
+                    self.assertTrue((ext_out / sub_dir).is_dir(), f"Missing {sub_dir} in extended corpus")
+                self.assertIn("S8_noise_only", proc_cli.stdout)
+
+                # 7. GUI Widgets: VoIP loss options, Spectrogram 16kHz + A-B + click seek, BatchTab 9-col + Tab4, BlindTab 2D + AC2, WizardTab wire_baseline
+                app = QApplication.instance() or QApplication([])
+                set_ui_language("zh")
+
+                cmp_tab = CompareTab(copy.deepcopy(self.cfg))
+                self.assertGreaterEqual(cmp_tab.cmb_voip_profile.findData("discord_32k_loss5"), 0)
+                self.assertGreaterEqual(cmp_tab.cmb_voip_profile.findData("game_voip_24k_loss10"), 0)
+
+                wf_imp = WorkflowImportPage(lambda: cmp_tab, lambda: None)
+                self.assertGreaterEqual(wf_imp.cmb_voip.findData("discord_32k_loss5"), 0)
+                self.assertGreaterEqual(wf_imp.cmb_voip.findData("game_voip_24k_loss10"), 0)
+
+                spec = SpectrogramCompareWidget()
+                self.assertEqual(spec.cmb_fmax.currentData(), 16000)
+                self.assertTrue(spec.chk_residual.isChecked())
+                r_sa = SampleEvalResult(name="SysA", path=str(d_sys_a / "u01.wav"))
+                r_sb = SampleEvalResult(name="SysB", path=str(d_sys_b / "u01.wav"))
+                spec.set_results([r_sa, r_sb])
+                self.assertEqual(len(spec.fig.axes), 3)  # A, B, and A-B Residual
+                seeks = []
+                spec.seek_play_requested.connect(lambda p, n, sec: seeks.append((p, n, sec)))
+                ev_click = mock.MagicMock(button=1, xdata=0.42, inaxes=spec.fig.axes[0])
+                spec._on_canvas_click(ev_click)
+                self.assertEqual(len(seeks), 1)
+                self.assertAlmostEqual(seeks[0][2], 0.42, places=3)
+
+                bt = BatchTab(copy.deepcopy(self.cfg), lambda: {"utmos": True}, lambda: self.cfg["weights"])
+                self.assertGreaterEqual(bt.cmb_voip.findData("discord_32k_loss5"), 0)
+                self.assertEqual(bt.tbl_sum.columnCount(), 9)
+                self.assertEqual(bt.res_tabs.count(), 4)
+                bt._populate_sig_tab(analytics)
+                self.assertEqual(bt.tbl_sig.rowCount(), 1)
+
+                bl = BlindCalibrationTab(
+                    copy.deepcopy(self.cfg),
+                    lambda: [(str(d_sys_a / "u01.wav"), "SysA"), (str(d_sys_b / "u01.wav"), "SysB")],
+                    lambda: {"utmos": True},
+                )
+                bl.chk_mid_anchor.setChecked(True)
+                bl._init_mushra_trials([mt_mid])
+                bl.set_mushra_orthogonal_2d(True)
+                bl.set_reliability_stats({"gwet_ac2": 0.785, "krippendorff_alpha": 0.761, "raters": 4})
+                bl.eval_cache = {
+                    str((d_sys_a / "u01.wav").resolve()): {
+                        "name": "SysA",
+                        "path": str((d_sys_a / "u01.wav").resolve()),
+                        "total_score": 3.8,
+                        "dim_naturalness": 3.9,
+                        "dim_acoustic": 3.7,
+                        "dim_intelligibility": 3.8,
+                        "dim_stability": 3.8,
+                        "eng_utmos": 3.8,
+                    },
+                    str((d_sys_b / "u01.wav").resolve()): {
+                        "name": "SysB",
+                        "path": str((d_sys_b / "u01.wav").resolve()),
+                        "total_score": 4.2,
+                        "dim_naturalness": 4.3,
+                        "dim_acoustic": 4.1,
+                        "dim_intelligibility": 4.2,
+                        "dim_stability": 4.2,
+                        "eng_utmos": 4.3,
+                    },
+                }
+                bl._finish_calibration()
+                cal_html = bl.txt_cal.toHtml()
+                self.assertIn("0.785", cal_html)
+                self.assertIn("0.761", cal_html)
+                self.assertIn("SysA", cal_html)
+
+                wiz = TestWizardTab(copy.deepcopy(self.cfg))
+                self.assertEqual(wiz.spn_wire_baseline.value(), 0.0)
+                wiz.spn_wire_baseline.setValue(14.5)
+                cap_w = LoopbackCaptureWorker(d_src, 0, [("SysA", 1, tmp_p / "cap")], None, wire_baseline_ms=14.5)
+                self.assertEqual(cap_w.wire_baseline_ms, 14.5)
+                bl.cleanup()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

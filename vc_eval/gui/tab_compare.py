@@ -454,8 +454,10 @@ class CompareTab(QWidget):
         for v_code, v_key in (
             ("none", "cmp.voip_none"),
             ("discord_32k", "cmp.voip_discord32"),
+            ("discord_32k_loss5", "cmp.voip_discord32_loss5"),
             ("discord_64k", "cmp.voip_discord64"),
             ("game_voip_24k", "cmp.voip_game24"),
+            ("game_voip_24k_loss10", "cmp.voip_game24_loss10"),
             ("tiktok_live_48k", "cmp.voip_live48"),
         ):
             self.cmb_voip_profile.addItem(tr(v_key), v_code)
@@ -810,6 +812,7 @@ class CompareTab(QWidget):
 
         # --- Sub-tab 4: R&D Mel-Spectrogram Comparison ---
         self.spec_widget = SpectrogramCompareWidget()
+        self.spec_widget.seek_play_requested.connect(self.seek_play_requested.emit)
         self.res_tabs.addTab(self.spec_widget, tr("cmp.sub_mel"))
 
         # --- Sub-tab 5: Diagnostics & ASR Diff + 1-Click Badcase Slicer ---
@@ -1600,6 +1603,10 @@ class CompareTab(QWidget):
                 meta_items.append(tr("diag.meta_midhnr", v=float(dsp["mid_hnr_db"])))
             if dsp.get("wet_smear_pct") is not None:
                 meta_items.append(tr("diag.meta_smear", p=float(dsp["wet_smear_pct"]), s=float(dsp.get("wet_smear_sec") or 0.0)))
+            if dsp.get("chunk_pumping_index") is not None and float(dsp["chunk_pumping_index"]) > 0:
+                meta_items.append(tr("diag.meta_pumping", v=float(dsp["chunk_pumping_index"])))
+            if dsp.get("cpps_db") is not None and float(dsp["cpps_db"]) > 0:
+                meta_items.append(tr("diag.meta_cpps", v=float(dsp["cpps_db"])))
             if dsp.get("source_is_video"):
                 meta_items.append(
                     tr(

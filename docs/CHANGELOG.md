@@ -8,6 +8,24 @@
 
 ---
 
+## [v0.55.0] - 2026-12-10
+
+### Package C Full-Stack Evolution: Orthogonal 2D Blind Test, Batch Checkpoint/Workbook, 16 kHz Residual Mel & End-to-End Parity
+- **Last-Mile UI & Report Parity (`config.yaml`, `vc_eval/scoring.py`, `vc_eval/report.py`, `vc_eval/html_report.py`, `vc_eval/gui/`)**:
+  - Exposed **VoIP Burst Packet-Loss Profiles** (`discord_32k_loss5`, `game_voip_24k_loss10`) across `CompareTab`, `BatchTab`, and `WorkflowImportPage` dropdowns with full 4-language (`en`/`zh`/`ja`/`ko`) parity.
+  - Cleaned legacy archived engine placeholders (`g1_audiobox: 0.00`, `g4_wavlm_sv: 0.00`) from `config.yaml` `sub_weights_singing` and normalized active singing weights cleanly to `1.00`.
+  - Surfaced **`chunk_pumping_index`** (8–35 Hz streaming modulation pumping) and **`cpps_db`** (clinical harmonic cepstral prominence) across `scoring.py` diagnostics, `CompareTab` detail cards, Markdown & HTML reports, and 4-language `localize_diagnostic()`.
+  - Upgraded **`BatchTab`**, **`html_report.py`**, and **`report.py`** with a 9-column leaderboard (including `G4 Stab` & `Gate/Perf`), a dedicated **Significance & Gates (Tab 4)** displaying Holm-Bonferroni `wilcoxon_p_adj`, `practical_significant`, `underpowered_n_lt_6` warnings, and De-ID (`G1/G2`) + `S8` anti-hallucination gate summaries.
+  - Exposed hardware **`wire_baseline_ms`** loopback calibration and **`xrun_count`** drop telemetry in `WizardTab` Step 2 (`perf_latency.csv` + `capture_summary.json`).
+  - Exposed **MUSHRA 7.0 kHz Mid-Anchor** toggle (`chk_mid_anchor`) and **Gwet's AC2 / Krippendorff's α** inter-rater reliability cards on Desktop (`BlindCalibrationTab`) and exported H5 packs (`export_mushra_web_pack`).
+- **Core Product & Algorithm Upgrades (`vc_eval/mushra.py`, `vc_eval/blind_web.py`, `vc_eval/batch_analytics.py`, `vc_eval/gui/`, `scripts/`)**:
+  - **Orthogonal 2D MUSHRA Blind Listening**: decoupled **Axis 1 (Naturalness & Cleanliness)** from **Axis 2 (Target Timbre Fit)** on both Desktop (`btn_mushra_2d`) and standalone HTML5 web packs (`orthogonal_2d=True`), adding `timbre_leaderboard` and `timbre_bias_delta` (>= 12-pt preference bias alert) to `mushra_to_votes_and_mos()`.
+  - **Batch Checkpoint/Resume & 5-Sheet Excel Workbook**: added `BatchCheckpointStore` (atomic JSONL progress recovery + failed-item retry across GUI `BatchTab` and CLI `eval_vc.py batch --checkpoint --resume`) and `export_batch_excel_workbook()` (`System_Summary`, `Slice_Matrix`, `Pairwise_Significance`, `S8_Anti_Hallucination`, `Clip_Details`).
+  - **Interactive 0–16 kHz Mel-Spectrogram & `A − B` Residual Heatmap**: upgraded `SpectrogramCompareWidget` with automatic refresh on selection change, `0–16 kHz` high-frequency sibilance view (`wav_48k`), bidirectional `RdBu_r` `A − B` dB difference map, and click-anywhere audio audition seek.
+  - **Extended S1–S8 Stress Corpus CLI**: opened `--mode extended` (all `S1..S8` scenarios) and `--conditions` subset filtering in `scripts/tools/build_gaming_corpus.py`.
+
+---
+
 ## [v0.54.0] - 2026-12-10
 
 ### Prominent Dual-Mode Entry, Zero-Jump In-Place Transition Veil & Release CI Fix

@@ -214,17 +214,19 @@ def screen_mushra_assessor(
     }
 
 
-def mushra_to_votes_and_mos(
+def _collect_mushra_axis(
     trials_with_ratings: List[Dict[str, Any]],
-    tie_margin: float = 5.0,
+    score_field: str,
+    tie_margin: float,
 ) -> Dict[str, Any]:
-    """Convert MUSHRA 0-100 trial ratings into pairwise A/B/TIE votes & system MOS leaderboard."""
     sys_scores: Dict[str, List[float]] = defaultdict(list)
     votes_by_path: List[Tuple[str, str, str]] = []
     votes_by_system: List[Tuple[str, str, str]] = []
 
     for tr in trials_with_ratings:
-        scores_map: Dict[str, float] = tr.get("scores") or {}
+        scores_map: Dict[str, float] = tr.get(score_field) or {}
+        if not scores_map:
+            continue
         candidates: List[Tuple[str, str, float]] = []
         for st in tr.get("stimuli") or []:
             if st.get("is_anchor") or st.get("is_reference"):
@@ -284,6 +286,51 @@ def mushra_to_votes_and_mos(
     }
 
 
+def mushra_to_votes_and_mos(
+    trials_with_ratings: List[Dict[str, Any]],
+    tie_margin: float = 5.0,
+) -> Dict[str, Any]:
+    """Convert MUSHRA 0-100 trial ratings into pairwise A/B/TIE votes & system MOS leaderboard.
+
+    When trials carry orthogonal ``timbre_scores`` (Target Voice Similarity / Timbre Fit),
+    also returns ``has_orthogonal_2d=True`` with ``timbre_leaderboard`` and ``timbre_bias_delta``.
+    """
+    primary = _collect_mushra_axis(trials_with_ratings, "scores", tie_margin=tie_margin)
+    has_2d = any(bool(tr.get("timbre_scores")) for tr in trials_with_ratings)
+
+    out: Dict[str, Any] = {
+        "votes": primary["votes"],
+        "votes_by_system": primary["votes_by_system"],
+        "system_mos": primary["system_mos"],
+        "leaderboard": primary["leaderboard"],
+        "has_orthogonal_2d": False,
+    }
+
+    if has_2d:
+        timbre = _collect_mushra_axis(trials_with_ratings, "timbre_scores", tie_margin=tie_margin)
+        if timbre["system_mos"]:
+            out["has_orthogonal_2d"] = True
+            out["timbre_votes"] = timbre["votes"]
+            out["timbre_votes_by_system"] = timbre["votes_by_system"]
+            out["timbre_system_mos"] = timbre["system_mos"]
+            out["timbre_leaderboard"] = timbre["leaderboard"]
+            for sys_name, row in out["system_mos"].items():
+                t_info = timbre["system_mos"].get(sys_name)
+                if t_info:
+                    t_mean = float(t_info["mushra_mean"])
+                    row["timbre_mean"] = t_mean
+                    row["timbre_ci95"] = float(t_info["ci95"])
+                    row["timbre_bias_delta"] = round(t_mean - float(row["mushra_mean"]), 2)
+            for lb_row in out["leaderboard"]:
+                s_info = out["system_mos"].get(lb_row["name"], {})
+                if "timbre_mean" in s_info:
+                    lb_row["timbre_mean"] = s_info["timbre_mean"]
+                    lb_row["timbre_ci95"] = s_info["timbre_ci95"]
+                    lb_row["timbre_bias_delta"] = s_info["timbre_bias_delta"]
+
+    return out
+
+
 def _find_source_dir(root: Path) -> Optional[Path]:
     for cand in ("source", "src", "reference", "ref", "原声"):
         sub = root / cand
@@ -312,6 +359,8 @@ def import_real_competitor_pack(pack_path: str | Path) -> Dict[str, Any]:
                 "votes": conv["votes"],
                 "votes_by_system": conv["votes_by_system"],
                 "leaderboard": conv["leaderboard"],
+                "has_orthogonal_2d": bool(conv.get("has_orthogonal_2d")),
+                "timbre_leaderboard": conv.get("timbre_leaderboard") or [],
             }
         if isinstance(obj, dict) and "calibrate_csv" in obj and Path(str(obj["calibrate_csv"])).is_file():
             return import_real_competitor_pack(obj["calibrate_csv"])

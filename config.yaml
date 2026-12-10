@@ -7,7 +7,7 @@ runtime:
   ui_language: auto       # auto (follow OS, fallback en) | en | zh | ja | ko
   language: auto          # auto (follow OS, fallback en) | zh | en | ru | pt | es | ja | ko | global
   content_type: speech    # Evaluation domain: speech (说话评测) | singing (歌声/翻唱评测)
-  voip_profile: none      # none | discord_32k | discord_64k | game_voip_24k | tiktok_live_48k
+  voip_profile: none      # none | discord_32k | discord_32k_loss5 | discord_64k | game_voip_24k | game_voip_24k_loss10 | tiktok_live_48k
   whisper_model: small    # small (fast default) | large-v3-turbo (high-accuracy multilingual)
   hf_mirror: auto         # auto（直连不通自动切国内 hf-mirror）| mirror | official
   serial_vram_safe: true  # 串行跑完每个开源引擎后立即释放 GPU/MPS 内存（当关闭驻留缓存时生效）
@@ -80,20 +80,20 @@ sub_weights:
   g4_prosody: 0.15
   g4_sing_pitch: 0.40
 
-# 歌声/翻唱领域显式子权重（突出 SingMOS-Pro 与宽域音准主导权，抑制纯说话模型与低方差项稀释）
+# 歌声/翻唱领域显式子权重（突出 SingMOS-Pro 与宽域音准主导权，抑制纯说话模型与归档旧引擎干扰）
 sub_weights_singing:
-  g1_singmos: 0.62
-  g1_audiobox: 0.14
-  g1_scoreq: 0.12
-  g1_utmos: 0.08
-  g1_distillmos: 0.04
+  g1_singmos: 0.66
+  g1_scoreq: 0.16
+  g1_utmos: 0.10
+  g1_distillmos: 0.08
+  g1_audiobox: 0.00
   g1_nisqa_tts: 0.00
   g1_authenticity: 0.00
   g1_aasist3: 0.00
-  g4_sing_pitch: 0.48
-  g4_redimnet2: 0.20
-  g4_campp: 0.16
-  g4_wavlm_sv: 0.06
+  g4_sing_pitch: 0.50
+  g4_redimnet2: 0.22
+  g4_campp: 0.18
+  g4_wavlm_sv: 0.00
   g4_prosody: 0.05
   g4_emotion: 0.05
 

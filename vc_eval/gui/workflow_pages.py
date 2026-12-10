@@ -481,8 +481,10 @@ class WorkflowImportPage(QWidget):
         for v_code, v_key in (
             ("none", "cmp.voip_none"),
             ("discord_32k", "cmp.voip_discord32"),
+            ("discord_32k_loss5", "cmp.voip_discord32_loss5"),
             ("discord_64k", "cmp.voip_discord64"),
             ("game_voip_24k", "cmp.voip_game24"),
+            ("game_voip_24k_loss10", "cmp.voip_game24_loss10"),
             ("tiktok_live_48k", "cmp.voip_live48"),
         ):
             self.cmb_voip.addItem(tr(v_key), v_code)
