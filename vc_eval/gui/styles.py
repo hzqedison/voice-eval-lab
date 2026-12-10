@@ -135,6 +135,50 @@ QPushButton#SideNavBtn:checked {
     font-weight: 700;
 }
 
+QPushButton#SideNavBtn[compact="true"] {
+    padding: 0;
+    text-align: center;
+    font-size: 16px;
+}
+
+QFrame#ModeSegWrap {
+    background-color: #F1F3F4;
+    border: 1px solid #E8EAED;
+    border-radius: 14px;
+}
+
+QPushButton#ModeSegBtn {
+    background-color: transparent;
+    color: #5F6368;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    padding: 0 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+QPushButton#ModeSegBtn:hover {
+    color: #202124;
+    background-color: rgba(255, 255, 255, 0.55);
+}
+
+QPushButton#ModeSegBtn:checked {
+    background-color: #FFFFFF;
+    color: #1A73E8;
+    border: 1px solid #DADCE0;
+    font-weight: 700;
+}
+
+QLabel#GuidedModeChip {
+    background-color: #E8F0FE;
+    color: #1967D2;
+    border: 1px solid #D2E3FC;
+    border-radius: 11px;
+    padding: 2px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
 QPushButton#SideCollapseBtn {
     background-color: transparent;
     color: #5F6368;

@@ -56,3 +56,10 @@ Every change touching `gui_app.py` or `vc_eval/gui/*.py` MUST obey all 5 guardra
 6. **Interactive-State Visual Audit (Never Closed/Static-State Only)**:
    - Visual verification MUST include **interactive states**: opening `QComboBox` popups (especially edge-aligned combos like `TopLangCombo` and `PlayerDeviceCombo` to catch Qt6 empty bottom void), clicking/selecting table rows (to catch harsh OS native single-cell highlight overrides), and checking real-data populated rows (including `Missing` / uncached states to catch unlocalized strings or `.locks` paths).
 
+## 4. Mandatory Visual-First PR Review Policy (GUI / UX Changes)
+- Whenever reviewing an external PR or proposing any redesign that changes **UI layout, navigation structure, colors/typography, or interactive animations**:
+  1. Never review or recommend merging solely from source diffs or text descriptions.
+  2. Check out / stage the PR locally (or render its exact pages in scratch space), launch real Qt windows at `1280×720` populated with realistic multi-item data, and capture **Before vs. After** screenshots across all affected screens and animations.
+  3. Present those screenshots directly alongside any technical audit so the product owner can judge visual aesthetics and workflow feel firsthand before deciding whether to merge, adapt, or pair with Dual-Mode compatibility.
+
+

@@ -8,6 +8,19 @@
 
 ---
 
+## [v0.53.0] - 2026-12-10
+
+### Dual-Mode Cohesive Studio: Classic Pro Workbench (Default) <-> Guided Pipeline + Live Engine Stage
+- **Restored Classic Pro Mode as Default (`gui_app.py`, `vc_eval/gui/session.py`, `vc_eval/gui/styles.py`, `vc_eval/i18n.py`)**:
+  - Restored the original 6-tab horizontal TopBar (`Compare`, `Batch Bench`, `Blind Calib`, `History`, `Model Manager`, `Test Wizard`) with full parameter sidebars, 5-level/0–100 dual MUSHRA listening, and full animation stages as **Pro Mode** (`"pro"`), set as the out-of-the-box startup default.
+  - Added a segmented top-right pill switch (`Pro` / `Guided`, localized in `en` / `zh` / `ja` / `ko`) that performs instant, lossless switching between Pro Mode and Guided Mode while preserving loaded samples, batch folders, transcripts, weights, results, MUSHRA ratings, and player settings via unified `_snapshot_ui_state()` / `_restore_ui_state()`, and persists the user's preferred mode (`ui_mode`) to local `.user_prefs.json`.
+- **Upgraded Guided Step 3 with Live Aurora Engine Stage (`vc_eval/gui/workflow_pages.py`)**:
+  - Replaced Guided Step 3's plain progress bar with `FluidWaveProgressBar` + embedded `LiveEvalStageWidget` (`body_stack`), wiring real-time `stage_event` telemetry, hardware accelerator badges, elapsed/ETA counters, live stage peek toggle (`wf.btn_peek_stage`), and direct access to Scoring Rules & Weights from Step 3.
+- **Visual-First PR Review Policy (`AGENTS.md`)**:
+  - Formalized Section 4 requiring real `1280×720` Before/After visual captures whenever reviewing or shipping UI/UX changes.
+
+---
+
 ## [v0.52.0] - 2026-12-10
 
 ### Guided 4-Step Quality Pipeline, Collapsible 4-Unit Sidebar & Dual-Mode Blind Listening (Enhanced Fusion of PR #1)

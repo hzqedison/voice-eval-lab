@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from ..engines import get_default_engines_for_language
 from ..i18n import tr
+from .eval_stage import FluidWaveProgressBar, LiveEvalStageWidget
 from .styles import polish_table
 from .widgets import AUDIO_EXTS, CollapsibleSection, MultiAudioDropList, SingleAudioDropCard
 
@@ -829,6 +830,7 @@ class WorkflowEvalCalibPage(QWidget):
     reveal_blind_requested = Signal()
     apply_calib_requested = Signal()
     apply_preset_requested = Signal(str)
+    open_weights_dialog_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -840,11 +842,14 @@ class WorkflowEvalCalibPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        self.body_stack = QStackedWidget()
+        outer.addWidget(self.body_stack, 1)
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        outer.addWidget(scroll, 1)
+        self.body_stack.addWidget(scroll)
 
         host = QWidget()
         lay = QVBoxLayout(host)
@@ -879,6 +884,7 @@ class WorkflowEvalCalibPage(QWidget):
         self.btn_open_weights_dlg = QPushButton(tr("guide.tab_weights"))
         self.btn_open_weights_dlg.setObjectName("MiniBtn")
         self.btn_open_weights_dlg.setFixedHeight(30)
+        self.btn_open_weights_dlg.clicked.connect(self.open_weights_dialog_requested.emit)
         s_outer.addWidget(self.btn_open_weights_dlg)
         lay.addWidget(sum_card)
 
@@ -939,7 +945,7 @@ class WorkflowEvalCalibPage(QWidget):
         preset_row.addStretch(1)
         al.addLayout(preset_row)
 
-        self.progress = QProgressBar()
+        self.progress = FluidWaveProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.lbl_eval_status = QLabel(tr("wf.eval_idle"))
@@ -957,6 +963,12 @@ class WorkflowEvalCalibPage(QWidget):
 
         scroll.setWidget(host)
 
+        # Body Page 1: Full-Canvas Animated Multi-Engine Stage
+        self.eval_stage = LiveEvalStageWidget()
+        self.eval_stage.peek_results_requested.connect(lambda: self._set_stage_page(0))
+        self.body_stack.addWidget(self.eval_stage)
+        self.body_stack.setCurrentIndex(0)
+
         # Bottom Navigation Bar
         bar = QFrame()
         bar.setObjectName("WorkflowActionBar")
@@ -969,6 +981,20 @@ class WorkflowEvalCalibPage(QWidget):
         self.btn_back.setFixedHeight(36)
         self.btn_back.clicked.connect(self.back_blind_requested.emit)
 
+        self.btn_peek_stage = QPushButton(tr("wf.btn_peek_stage"))
+        self.btn_peek_stage.setObjectName("MiniBtn")
+        self.btn_peek_stage.setFixedHeight(34)
+        self.btn_peek_stage.setVisible(False)
+        self.btn_peek_stage.clicked.connect(
+            lambda: self._set_stage_page(0 if self.body_stack.currentIndex() == 1 else 1)
+        )
+
+        self.btn_stage_stop = QPushButton(tr("wf.btn_cancel_eval"))
+        self.btn_stage_stop.setObjectName("DangerBtn")
+        self.btn_stage_stop.setFixedHeight(34)
+        self.btn_stage_stop.setVisible(False)
+        self.btn_stage_stop.clicked.connect(self.cancel_eval_requested.emit)
+
         self.btn_next_report = QPushButton(tr("wf.btn_to_report"))
         self.btn_next_report.setObjectName("PrimaryBtn")
         self.btn_next_report.setFixedHeight(36)
@@ -976,6 +1002,8 @@ class WorkflowEvalCalibPage(QWidget):
 
         bl.addWidget(self.btn_back)
         bl.addStretch(1)
+        bl.addWidget(self.btn_peek_stage)
+        bl.addWidget(self.btn_stage_stop)
         bl.addWidget(self.btn_next_report)
         outer.addWidget(bar)
 
@@ -1000,24 +1028,65 @@ class WorkflowEvalCalibPage(QWidget):
         if calib_html:
             self.txt_preview.setHtml(calib_html)
 
+    def _set_stage_page(self, idx: int) -> None:
+        self.body_stack.setCurrentIndex(idx)
+        self.btn_peek_stage.setText(tr("wf.btn_back_summary") if idx == 1 else tr("wf.btn_peek_stage"))
+
+    def start_live_stage(
+        self,
+        active_specs: List[Dict[str, object]],
+        sample_count: int = 1,
+        has_prev_results: bool = False,
+    ) -> None:
+        """Activate full animated multi-engine Aurora stage during Guided Step 3 execution."""
+        self.btn_run_eval.setEnabled(False)
+        self.btn_cancel_eval.setEnabled(True)
+        self.btn_peek_stage.setVisible(True)
+        self.btn_stage_stop.setVisible(True)
+        self.progress.set_state("running")
+        self.progress.setValue(4)
+        self.eval_stage.start_run(active_specs, sample_count=sample_count, has_prev_results=has_prev_results)
+        self._set_stage_page(1)
+
+    def handle_stage_event(self, ev: Dict[str, object]) -> None:
+        if str(ev.get("type", "")) == "engine_done" and str(ev.get("status", "")) == "cached":
+            self.progress.flash_cache_hit()
+        self.eval_stage.handle_stage_event(ev)
+
+    def stop_animations(self) -> None:
+        self.eval_stage.stop_animations()
+        self.progress.stop()
+
     def set_running(self, pct: int, msg: str) -> None:
+        self.progress.set_state("running")
         self.progress.setValue(max(0, min(100, int(pct))))
         self.lbl_eval_status.setText(msg)
         self.btn_run_eval.setEnabled(False)
         self.btn_cancel_eval.setEnabled(True)
+        self.btn_stage_stop.setVisible(True)
+        self.eval_stage.update_progress(pct, msg)
 
     def set_done(self, summary_html: str = "") -> None:
         self._eval_done = True
+        self.progress.set_state("done")
         self.progress.setValue(100)
         self.lbl_eval_status.setText(tr("wf.eval_done"))
         self.btn_run_eval.setEnabled(True)
         self.btn_cancel_eval.setEnabled(False)
+        self.btn_stage_stop.setVisible(False)
+        self.btn_peek_stage.setVisible(True)
+        self.eval_stage.finish_run(ok=True)
+        self._set_stage_page(0)
         if summary_html:
             self.txt_preview.setHtml(summary_html)
 
     def set_failed(self, err_msg: str) -> None:
+        self.progress.set_state("error")
         self.progress.setValue(0)
         self.lbl_eval_status.setText(str(err_msg))
         self.btn_run_eval.setEnabled(True)
         self.btn_cancel_eval.setEnabled(False)
+        self.btn_stage_stop.setVisible(False)
+        self.eval_stage.finish_run(ok=False)
+        self._set_stage_page(0)
         self.txt_preview.setHtml(f"<p style='color:#C5221F;'>{err_msg}</p>")

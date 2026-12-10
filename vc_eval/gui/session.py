@@ -11,6 +11,40 @@ import yaml
 
 
 VALID_UI_LANG_PREFS: Tuple[str, ...] = ("auto", "en", "zh", "ja", "ko")
+VALID_UI_MODES: Tuple[str, ...] = ("pro", "guided")
+
+
+def load_user_ui_mode_pref(prefs_path: Path) -> Optional[str]:
+    """Load local machine UI workbench mode preference (`pro` | `guided`)."""
+    if not prefs_path.is_file():
+        return None
+    try:
+        raw = json.loads(prefs_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            mode = str(raw.get("ui_mode", "")).strip().lower()
+            if mode in VALID_UI_MODES:
+                return mode
+    except Exception:
+        pass
+    return None
+
+
+def save_user_ui_mode_pref(prefs_path: Path, mode: str) -> None:
+    """Persist user UI workbench mode (`pro` | `guided`) into local prefs JSON without overwriting other keys."""
+    clean = str(mode or "pro").strip().lower()
+    if clean not in VALID_UI_MODES:
+        clean = "pro"
+    data: dict = {}
+    if prefs_path.is_file():
+        try:
+            loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    data["ui_mode"] = clean
+    prefs_path.parent.mkdir(parents=True, exist_ok=True)
+    prefs_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def load_user_ui_language_pref(prefs_path: Path) -> Optional[str]:

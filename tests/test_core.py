@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.52.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.52.0")
+        # 1. Version 0.53.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.53.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.52.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.52.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.53.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.53.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -6681,6 +6681,138 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertIn("#1", cal_plain)
                 self.assertNotIn("ProdA", cal_plain)
                 self.assertNotIn("ProdB", cal_plain)
+
+                win.close()
+        set_ui_language("auto")
+
+    def test_v0530_dual_mode_pro_default_guided_live_stage_and_prefs(self) -> None:
+        """v0.53.0: Pro Mode default (6-tab), instant lossless Pro<->Guided switch, LiveStage in Step 3 & pref persistence."""
+        import copy
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication, QFrame
+        import soundfile as sf
+
+        import gui_app as gui_mod
+        from vc_eval.gui.session import (
+            load_user_ui_language_pref,
+            load_user_ui_mode_pref,
+            save_user_ui_language_pref,
+            save_user_ui_mode_pref,
+        )
+        from vc_eval.i18n import set_ui_language
+
+        # 1. Dual preference persistence: ui_language and ui_mode coexist in .user_prefs.json
+        with tempfile.TemporaryDirectory() as tmp_p:
+            pref_file = Path(tmp_p) / ".user_prefs.json"
+            self.assertIsNone(load_user_ui_mode_pref(pref_file))
+            save_user_ui_language_pref(pref_file, "en")
+            save_user_ui_mode_pref(pref_file, "guided")
+            self.assertEqual(load_user_ui_language_pref(pref_file), "en")
+            self.assertEqual(load_user_ui_mode_pref(pref_file), "guided")
+            save_user_ui_mode_pref(pref_file, "pro")
+            self.assertEqual(load_user_ui_mode_pref(pref_file), "pro")
+            self.assertEqual(load_user_ui_language_pref(pref_file), "en")
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp_d:
+            td = Path(tmp_d)
+            src_wav = td / "src.wav"
+            vc_wav = td / "vc_cand.wav"
+            sr = 16000
+            sig = (0.2 * np.sin(2.0 * np.pi * 220.0 * np.linspace(0, 0.3, int(sr * 0.3)))).astype(np.float32)
+            sf.write(str(src_wav), sig, sr)
+            sf.write(str(vc_wav), sig * 0.85, sr)
+
+            cfg_win = copy.deepcopy(self.cfg)
+            cfg_win.setdefault("runtime", {})["ui_language"] = "zh"
+            with mock.patch.object(gui_mod, "save_user_ui_mode_pref"), mock.patch.object(gui_mod, "save_user_ui_language_pref"):
+                # Default startup = Pro Mode (classic 6 tabs, CompareTab index 0, sidebar & stepper hidden)
+                win = gui_mod.VCEvalMainWindow(cfg_win)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                self.assertEqual(win._ui_mode, "pro")
+                self.assertEqual(win.stack.currentIndex(), 0)
+                self.assertEqual(len(win.nav_btns), 6)
+                self.assertFalse(win.nav_sidebar.isVisible())
+                self.assertFalse(win.stepper_bar.isVisible())
+                self.assertFalse(win.tab_compare._sidebar_collapsed)
+                self.assertTrue(win.btn_mode_pro.isChecked())
+                self.assertFalse(win.btn_mode_guided.isChecked())
+
+                # Verify BlindCalibrationTab defaults to 5level even in Pro Mode
+                self.assertEqual(win.tab_blind.mushra_rating_style, "5level")
+
+                # Verify TopBar <= 1280px across all 4 languages in BOTH Pro and Guided modes (with UpdatePill visible)
+                tb = win.findChild(QFrame, "TopBar")
+                self.assertIsNotNone(tb)
+                for code in ("en", "ja", "ko", "zh"):
+                    li = win.cmb_ui_lang.findData(code)
+                    win.cmb_ui_lang.setCurrentIndex(li)
+                    app.processEvents()
+                    win.btn_update_pill.setText("Release v0.99.0")
+                    win.btn_update_pill.setVisible(True)
+                    app.processEvents()
+                    self.assertLessEqual(
+                        tb.minimumSizeHint().width(),
+                        1280,
+                        f"TopBar overflow in {win._ui_mode}/{code}: minW={tb.minimumSizeHint().width()}",
+                    )
+
+                # Load materials in Pro Mode -> switch Pro -> Guided -> verify zero loss
+                win.tab_compare.source_card.set_file(str(src_wav))
+                win.tab_compare.vc_list.add_paths([str(vc_wav)])
+                win.tab_compare.txt_ref.setPlainText("hello world")
+                win.tab_compare.inp_hotwords.setText("brandX")
+                win.tab_compare.apply_preset("singing")
+                app.processEvents()
+
+                win.set_ui_mode("guided")
+                app.processEvents()
+                self.assertEqual(win._ui_mode, "guided")
+                self.assertEqual(len(win.nav_btns), 4)
+                self.assertTrue(win.nav_sidebar.isVisible())
+                self.assertTrue(win.stepper_bar.isVisible())
+                self.assertEqual(win.stack.currentIndex(), 6)
+                self.assertTrue(win.btn_mode_guided.isChecked())
+                self.assertEqual(win.wf_import.material_mode, "single")
+                self.assertEqual(win.wf_import.single_source.file_path, str(src_wav))
+                self.assertEqual(len(win.wf_import.single_vc_list.get_items()), 1)
+                self.assertEqual(win.wf_import.single_ref_txt.toPlainText(), "hello world")
+                self.assertEqual(win.wf_import.single_hotwords.text(), "brandX")
+                self.assertIn("35/25/10/30", win.btn_weight_pill.text())
+
+                # Guided Step 3: LiveEvalStageWidget integration & signal lifecycle
+                win._switch_page(7)
+                app.processEvents()
+                self.assertEqual(win.stack.currentIndex(), 7)
+                self.assertEqual(win.wf_eval.body_stack.currentIndex(), 0)
+                win.wf_eval.start_live_stage(
+                    [{"key": "utmos", "name": "UTMOSv2", "desc": "MOS", "cuda": False}],
+                    sample_count=2,
+                )
+                app.processEvents()
+                self.assertEqual(win.wf_eval.body_stack.currentIndex(), 1)
+                win.wf_eval.handle_stage_event({"type": "engine_done", "key": "utmos", "status": "done", "elapsed_sec": 0.4, "completed": 1, "pct": 90})
+                app.processEvents()
+                win.wf_eval.set_done("<p>OK</p>")
+                app.processEvents()
+                self.assertEqual(win.wf_eval.body_stack.currentIndex(), 0)
+                self.assertTrue(win.wf_eval.btn_run_eval.isEnabled())
+
+                # Switch Guided -> Pro -> verify classic 6-tab CompareTab restored with same data
+                win.set_ui_mode("pro")
+                app.processEvents()
+                self.assertEqual(win._ui_mode, "pro")
+                self.assertEqual(len(win.nav_btns), 6)
+                self.assertFalse(win.nav_sidebar.isVisible())
+                self.assertEqual(win.stack.currentIndex(), 0)
+                self.assertEqual(win.tab_compare.source_card.file_path, str(src_wav))
+                self.assertEqual(len(win.tab_compare.vc_list.get_items()), 1)
+                self.assertEqual(win.tab_compare.txt_ref.toPlainText(), "hello world")
+                self.assertIn("35/25/10/30", win.btn_weight_pill.text())
 
                 win.close()
         set_ui_language("auto")

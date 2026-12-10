@@ -124,9 +124,12 @@ from vc_eval.gui.session import (  # noqa: E402
     AppSessionState,
     DEFAULT_WEIGHTS,
     load_user_ui_language_pref,
+    load_user_ui_mode_pref,
     save_ui_language_only,
     save_user_ui_language_pref,
+    save_user_ui_mode_pref,
 )
+from vc_eval.engines import get_all_plugins  # noqa: E402
 from vc_eval.gui.styles import APP_QSS, apply_app_theme  # noqa: E402
 from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
@@ -907,7 +910,7 @@ class AppUpdateDialog(QDialog):
 
 
 class VCEvalMainWindow(QMainWindow):
-    def __init__(self, cfg: dict, initial_page: int = 0) -> None:
+    def __init__(self, cfg: dict, initial_page: int | None = None, ui_mode: str | None = None) -> None:
         super().__init__()
         self.cfg = cfg
         self._single_instance_server = None
@@ -921,6 +924,14 @@ class VCEvalMainWindow(QMainWindow):
         self._wf_entered_from_step1: bool = False
         self._show_report_bar: bool = False
         self._mushra_rating_style_pref: str = "5level"
+        if ui_mode and str(ui_mode).strip().lower() in ("pro", "guided"):
+            self._ui_mode: str = str(ui_mode).strip().lower()
+        elif initial_page in (6, 7):
+            self._ui_mode = "guided"
+        else:
+            raw_mode = str(self.cfg.get("runtime", {}).get("ui_mode", "pro")).strip().lower()
+            self._ui_mode = raw_mode if raw_mode in ("pro", "guided") else "pro"
+        eff_page = (6 if self._ui_mode == "guided" else 0) if initial_page is None else int(initial_page)
         raw_pref = str(self.cfg.get("runtime", {}).get("ui_language", "auto")).strip().lower()
         self._ui_lang_pref = raw_pref if raw_pref in ("auto", "en", "zh", "ja", "ko") else "auto"
         set_ui_language(self._ui_lang_pref)
@@ -930,7 +941,7 @@ class VCEvalMainWindow(QMainWindow):
         self.setWindowTitle(f"Voice Eval Lab v{__version__}")
         self.resize(1340, 820)
         self.setMinimumSize(1080, 660)
-        self._build_all_ui(active_page=initial_page)
+        self._build_all_ui(active_page=eff_page)
         app = QApplication.instance()
         if app is not None:
             if not getattr(app, "_vc_combo_filter", None):
@@ -975,6 +986,12 @@ class VCEvalMainWindow(QMainWindow):
         if blind_tab is not None and hasattr(blind_tab, "cleanup"):
             try:
                 blind_tab.cleanup()
+            except Exception:
+                pass
+        wf_eval_tab = loaded.get(7)
+        if wf_eval_tab is not None and hasattr(wf_eval_tab, "stop_animations"):
+            try:
+                wf_eval_tab.stop_animations()
             except Exception:
                 pass
 
@@ -1127,8 +1144,8 @@ class VCEvalMainWindow(QMainWindow):
         topbar.setObjectName("TopBar")
         topbar.setFixedHeight(50)
         tl = QHBoxLayout(topbar)
-        tl.setContentsMargins(12, 0, 12, 0)
-        tl.setSpacing(8)
+        tl.setContentsMargins(8, 0, 8, 0)
+        tl.setSpacing(4)
 
         brand_wrap = QHBoxLayout()
         brand_wrap.setSpacing(5)
@@ -1139,9 +1156,64 @@ class VCEvalMainWindow(QMainWindow):
         brand_wrap.addWidget(dot)
         brand_wrap.addWidget(title)
         tl.addLayout(brand_wrap)
+
+        self.nav_btns: list[QPushButton] = []
+        if self._ui_mode == "pro":
+            nav_labels = [
+                tr("nav.compare"),
+                tr("nav.batch"),
+                tr("nav.blind"),
+                tr("nav.history"),
+                tr("nav.models"),
+                tr("nav.wizard"),
+            ]
+            nav_row = QHBoxLayout()
+            nav_row.setSpacing(0)
+            for idx, label in enumerate(nav_labels):
+                btn = QPushButton(label)
+                btn.setCheckable(True)
+                btn.setFixedHeight(48)
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.clicked.connect(lambda _=False, i=idx: self._switch_page(i))
+                self.nav_btns.append(btn)
+                nav_row.addWidget(btn)
+            tl.addLayout(nav_row)
+        else:
+            chip_g = QLabel(tr("top.guided_badge"))
+            chip_g.setObjectName("GuidedModeChip")
+            chip_g.setFixedHeight(24)
+            chip_g.setAlignment(Qt.AlignCenter)
+            tl.addWidget(chip_g)
+
         tl.addStretch(1)
 
-        # Right status pills: Always visible across all 4 sidebar units
+        # Compact Dual-Mode Switcher: Pro (classic 6-tab) <-> Guided (4-step pipeline)
+        self._mode_seg_wrap = QFrame()
+        self._mode_seg_wrap.setObjectName("ModeSegWrap")
+        self._mode_seg_wrap.setFixedHeight(26)
+        self._mode_seg_wrap.setToolTip(tr("top.mode_switch_tip"))
+        ms_lay = QHBoxLayout(self._mode_seg_wrap)
+        ms_lay.setContentsMargins(2, 2, 2, 2)
+        ms_lay.setSpacing(2)
+        self.btn_mode_pro = QPushButton(tr("top.mode_pro"))
+        self.btn_mode_pro.setObjectName("ModeSegBtn")
+        self.btn_mode_pro.setCheckable(True)
+        self.btn_mode_pro.setFixedHeight(20)
+        self.btn_mode_pro.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_pro.setToolTip(tr("top.mode_switch_tip"))
+        self.btn_mode_pro.clicked.connect(lambda: self.set_ui_mode("pro"))
+        self.btn_mode_guided = QPushButton(tr("top.mode_guided"))
+        self.btn_mode_guided.setObjectName("ModeSegBtn")
+        self.btn_mode_guided.setCheckable(True)
+        self.btn_mode_guided.setFixedHeight(20)
+        self.btn_mode_guided.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_guided.setToolTip(tr("top.mode_switch_tip"))
+        self.btn_mode_guided.clicked.connect(lambda: self.set_ui_mode("guided"))
+        ms_lay.addWidget(self.btn_mode_pro)
+        ms_lay.addWidget(self.btn_mode_guided)
+        self._sync_mode_buttons()
+
+        # Right status pills: Always visible across both Pro & Guided modes
         self.btn_update_pill = QPushButton("")
         self.btn_update_pill.setFixedHeight(26)
         self.btn_update_pill.setCursor(Qt.PointingHandCursor)
@@ -1168,13 +1240,14 @@ class VCEvalMainWindow(QMainWindow):
         self.cmb_ui_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_ui_lang.setMinimumContentsLength(6)
         self.cmb_ui_lang.setFixedHeight(28)
-        self.cmb_ui_lang.setFixedWidth(104)
+        self.cmb_ui_lang.setFixedWidth(106)
         self.cmb_ui_lang.addItem(tr("top.lang_auto"), "auto")
         for code, lbl in UI_LANGUAGES:
             self.cmb_ui_lang.addItem(lbl, code)
         self._sync_ui_lang_combo()
         self.cmb_ui_lang.currentIndexChanged.connect(self._on_ui_lang_changed)
 
+        tl.addWidget(self._mode_seg_wrap)
         tl.addWidget(self.btn_update_pill)
         tl.addWidget(self.btn_weight_pill)
         tl.addWidget(self.lbl_model_pill)
@@ -1182,7 +1255,7 @@ class VCEvalMainWindow(QMainWindow):
         main_lay.addWidget(topbar)
         self._refresh_update_pill()
 
-        # ===== Body: Collapsible Left Nav Sidebar (4 Units) + Right Workspace =====
+        # ===== Body: Collapsible Left Nav Sidebar (Guided Mode) + Workspace =====
         body_w = QWidget()
         body_lay = QHBoxLayout(body_w)
         body_lay.setContentsMargins(0, 0, 0, 0)
@@ -1194,22 +1267,22 @@ class VCEvalMainWindow(QMainWindow):
         sb_lay.setContentsMargins(6, 10, 6, 10)
         sb_lay.setSpacing(4)
 
-        self.nav_btns: list[QPushButton] = []
         self._nav_specs = [
             ("🎯", "nav.quality", self._on_nav_quality_clicked),
             ("📈", "nav.history", lambda: self._switch_page(3)),
             ("🧩", "nav.models", lambda: self._switch_page(4)),
             ("🎙️", "nav.corpus_gen", lambda: self._switch_page(5)),
         ]
-        for icon, key, slot in self._nav_specs:
-            btn = QPushButton()
-            btn.setObjectName("SideNavBtn")
-            btn.setCheckable(True)
-            btn.setFixedHeight(40)
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda _=False, fn=slot: fn())
-            self.nav_btns.append(btn)
-            sb_lay.addWidget(btn)
+        if self._ui_mode == "guided":
+            for icon, key, slot in self._nav_specs:
+                btn = QPushButton()
+                btn.setObjectName("SideNavBtn")
+                btn.setCheckable(True)
+                btn.setFixedHeight(40)
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.clicked.connect(lambda _=False, fn=slot: fn())
+                self.nav_btns.append(btn)
+                sb_lay.addWidget(btn)
 
         sb_lay.addStretch(1)
         self.btn_sidebar_collapse = QPushButton()
@@ -1219,6 +1292,7 @@ class VCEvalMainWindow(QMainWindow):
         self.btn_sidebar_collapse.clicked.connect(self._toggle_app_sidebar)
         sb_lay.addWidget(self.btn_sidebar_collapse)
         self._apply_sidebar_visual_state()
+        self.nav_sidebar.setVisible(self._ui_mode == "guided")
         body_lay.addWidget(self.nav_sidebar)
 
         right_col = QWidget()
@@ -1229,6 +1303,7 @@ class VCEvalMainWindow(QMainWindow):
         self.stepper_bar = QualityStepperBar()
         self.stepper_bar.step_clicked.connect(self._on_quality_step_clicked)
         self.stepper_bar.report_view_requested.connect(self._wf_switch_report_view)
+        self.stepper_bar.setVisible(self._ui_mode == "guided")
         right_lay.addWidget(self.stepper_bar)
 
         # ===== Main Stacked Pages (0..5 Tabs + 6..7 Quality Pipeline Steps) =====
@@ -1267,34 +1342,22 @@ class VCEvalMainWindow(QMainWindow):
         self._blind_wf_bar.setVisible(False)
         right_lay.addWidget(self._blind_wf_bar)
 
-        # Bottom Step 4 Navigation Bar (Report Switcher + New Eval)
+        # Bottom Step 4 Navigation Bar (Slim 38px)
         self._report_wf_bar = QFrame()
         self._report_wf_bar.setObjectName("WorkflowActionBar")
-        self._report_wf_bar.setFixedHeight(46)
+        self._report_wf_bar.setFixedHeight(38)
         rwl = QHBoxLayout(self._report_wf_bar)
-        rwl.setContentsMargins(16, 6, 16, 6)
+        rwl.setContentsMargins(16, 4, 16, 4)
         rwl.setSpacing(8)
         self.btn_rep_back_eval = QPushButton(tr("wf.btn_back_eval"))
         self.btn_rep_back_eval.setObjectName("MiniBtn")
-        self.btn_rep_back_eval.setFixedHeight(32)
+        self.btn_rep_back_eval.setFixedHeight(28)
         self.btn_rep_back_eval.clicked.connect(self._wf_goto_eval_step)
-        self.btn_rep_batch = QPushButton(tr("wf.btn_view_batch"))
-        self.btn_rep_batch.setObjectName("MiniBtn")
-        self.btn_rep_batch.setCheckable(True)
-        self.btn_rep_batch.setFixedHeight(32)
-        self.btn_rep_batch.clicked.connect(lambda: self._wf_switch_report_view("batch"))
-        self.btn_rep_single = QPushButton(tr("wf.btn_view_single"))
-        self.btn_rep_single.setObjectName("MiniBtn")
-        self.btn_rep_single.setCheckable(True)
-        self.btn_rep_single.setFixedHeight(32)
-        self.btn_rep_single.clicked.connect(lambda: self._wf_switch_report_view("single"))
         self.btn_rep_new = QPushButton(tr("wf.btn_new_eval"))
         self.btn_rep_new.setObjectName("TonalBtn")
-        self.btn_rep_new.setFixedHeight(32)
+        self.btn_rep_new.setFixedHeight(28)
         self.btn_rep_new.clicked.connect(self._wf_start_new_eval)
         rwl.addWidget(self.btn_rep_back_eval)
-        rwl.addWidget(self.btn_rep_batch)
-        rwl.addWidget(self.btn_rep_single)
         rwl.addStretch(1)
         rwl.addWidget(self.btn_rep_new)
         self._report_wf_bar.setVisible(False)
@@ -1432,6 +1495,7 @@ class VCEvalMainWindow(QMainWindow):
             w.reveal_blind_requested.connect(self._wf_reveal_blind_calib)
             w.apply_calib_requested.connect(self._wf_apply_blind_calib)
             w.apply_preset_requested.connect(self._wf_apply_weight_preset)
+            w.open_weights_dialog_requested.connect(self._open_rules_and_weights_dialog)
         else:
             return self._loaded_tabs[0]
 
@@ -1567,10 +1631,11 @@ class VCEvalMainWindow(QMainWindow):
 
     def _on_wizard_send_to_compare(self, lang: str, source_path: str, vc_entries: list, auto_start: bool) -> None:
         self.tab_compare.load_from_wizard(lang, source_path, vc_entries, auto_start=bool(auto_start))
-        self.wf_import.load_single_from_external(source_path, [(p, nm) for nm, p in vc_entries])
-        self._wf_entered_from_step1 = True
-        self._show_report_bar = True
-        self._quality_max_step = max(self._quality_max_step, 3)
+        if self._ui_mode == "guided":
+            self.wf_import.load_single_from_external(source_path, [(p, nm) for nm, p in vc_entries])
+            self._wf_entered_from_step1 = True
+            self._show_report_bar = True
+            self._quality_max_step = max(self._quality_max_step, 3)
         self._switch_page(0)
 
     def _on_wizard_send_to_batch(self, lang: str, systems: list, source_dir: str, texts_csv: str, auto_start: bool) -> None:
@@ -1578,10 +1643,11 @@ class VCEvalMainWindow(QMainWindow):
         if idx >= 0:
             self.tab_compare.cmb_lang.setCurrentIndex(idx)
         self.tab_batch.load_from_wizard(systems, source_dir=source_dir, texts_csv=texts_csv)
-        self.wf_import.load_batch_from_external(systems, source_dir=source_dir, texts_csv=texts_csv)
-        self._wf_entered_from_step1 = True
-        self._show_report_bar = True
-        self._quality_max_step = max(self._quality_max_step, 3)
+        if self._ui_mode == "guided":
+            self.wf_import.load_batch_from_external(systems, source_dir=source_dir, texts_csv=texts_csv)
+            self._wf_entered_from_step1 = True
+            self._show_report_bar = True
+            self._quality_max_step = max(self._quality_max_step, 3)
         self._switch_page(1)
         if auto_start:
             self.tab_batch.start_batch()
@@ -1597,6 +1663,248 @@ class VCEvalMainWindow(QMainWindow):
         active_lbl = dict(UI_LANGUAGES).get(active_code, active_code)
         mode_str = tr("top.lang_mode_auto") if self._ui_lang_pref == "auto" else tr("top.lang_mode_manual")
         self.cmb_ui_lang.setToolTip(tr("top.lang_tip", active=active_lbl, mode=mode_str))
+
+    def _sync_mode_buttons(self) -> None:
+        if not hasattr(self, "btn_mode_pro"):
+            return
+        is_g = self._ui_mode == "guided"
+        for b, chk in ((self.btn_mode_pro, not is_g), (self.btn_mode_guided, is_g)):
+            b.blockSignals(True)
+            b.setChecked(chk)
+            b.blockSignals(False)
+            b.style().unpolish(b)
+            b.style().polish(b)
+
+    def _snapshot_ui_state(self) -> dict:
+        loaded = getattr(self, "_loaded_tabs", {})
+        bt = loaded.get(1)
+        snap = {
+            "cur_page": self.stack.currentIndex(),
+            "results": list(self.tab_compare.results),
+            "compare_sidebar_collapsed": bool(getattr(self.tab_compare, "_sidebar_collapsed", False)),
+            "src": self.tab_compare.source_card.file_path,
+            "target": self.tab_compare.target_card.file_path,
+            "ref_txt": self.tab_compare.txt_ref.toPlainText(),
+            "hotwords": self.tab_compare.inp_hotwords.text(),
+            "engines": self.tab_compare.get_selected_engines(),
+            "voip": self.tab_compare.get_voip_profile(),
+            "whisper": self.tab_compare.get_whisper_model(),
+            "items": self.tab_compare.vc_list.get_items(),
+            "sub": self.tab_compare.res_tabs.currentIndex(),
+            "weights": self.tab_compare.get_current_weights(),
+            "w_src": self.tab_compare.get_weight_source(),
+            "ctype": self.tab_compare.get_content_type(),
+            "speech_lang": self.tab_compare.get_language(),
+            "dev_id": self.player_bar.get_output_device_id(),
+            "wf_state": loaded[6].export_state() if 6 in loaded else None,
+            "q_step": self._quality_step,
+            "q_max": self._quality_max_step,
+            "q_rview": self._quality_report_view,
+            "wf_entered": self._wf_entered_from_step1,
+            "show_rbar": self._show_report_bar,
+            "batch_systems": bt.folder_list.get_systems() if bt is not None else [],
+            "batch_src_dir": bt.inp_src_dir.text() if bt is not None else "",
+            "batch_texts": bt.inp_texts.text() if bt is not None else "",
+            "batch_hw": bt.inp_hw.text() if bt is not None else "",
+            "batch_results": list(getattr(bt, "results", []) or []) if bt is not None else [],
+            "blind_loaded": 2 in loaded,
+        }
+        if snap["blind_loaded"]:
+            snap["blind_mode"] = self.tab_blind.eval_mode
+            snap["blind_trials"] = list(self.tab_blind.trials)
+            snap["mushra_trials"] = list(self.tab_blind.mushra_trials)
+            snap["blind_idx"] = self.tab_blind.cur_idx
+            snap["blind_cache"] = dict(self.tab_blind.eval_cache)
+            snap["blind_fit"] = self.tab_blind.last_fit
+            self._mushra_rating_style_pref = self.tab_blind.mushra_rating_style
+        else:
+            snap["blind_mode"] = "ab"
+            snap["blind_trials"] = []
+            snap["mushra_trials"] = []
+            snap["blind_idx"] = 0
+            snap["blind_cache"] = {}
+            snap["blind_fit"] = None
+        return snap
+
+    def _restore_ui_state(self, snap: dict) -> None:
+        l_idx = self.tab_compare.cmb_lang.findData(snap["speech_lang"])
+        if l_idx >= 0:
+            self.tab_compare.cmb_lang.blockSignals(True)
+            self.tab_compare.cmb_lang.setCurrentIndex(l_idx)
+            self.tab_compare.cmb_lang.blockSignals(False)
+        c_idx = self.tab_compare.cmb_content_type.findData(snap["ctype"])
+        if c_idx >= 0:
+            self.tab_compare.cmb_content_type.blockSignals(True)
+            self.tab_compare.cmb_content_type.setCurrentIndex(c_idx)
+            self.tab_compare.cmb_content_type.blockSignals(False)
+        for ek, cb in self.tab_compare.engine_checks.items():
+            if ek in snap["engines"]:
+                cb.blockSignals(True)
+                cb.setChecked(bool(snap["engines"][ek]) and cb.isEnabled())
+                cb.blockSignals(False)
+        if hasattr(self.tab_compare, "cmb_voip_profile"):
+            vi = self.tab_compare.cmb_voip_profile.findData(snap["voip"])
+            if vi >= 0:
+                self.tab_compare.cmb_voip_profile.setCurrentIndex(vi)
+        if hasattr(self.tab_compare, "cmb_whisper_tier"):
+            wi = self.tab_compare.cmb_whisper_tier.findData(snap["whisper"])
+            if wi >= 0:
+                self.tab_compare.cmb_whisper_tier.setCurrentIndex(wi)
+        if snap["ref_txt"]:
+            self.tab_compare.txt_ref.setPlainText(snap["ref_txt"])
+        if snap["hotwords"]:
+            self.tab_compare.inp_hotwords.setText(snap["hotwords"])
+        self.tab_compare._sync_asr_routing_ui()
+        self.tab_compare._sync_engine_count_label()
+        self.tab_compare.apply_external_weights(snap["weights"], source=snap["w_src"])
+        if snap["dev_id"]:
+            self.player_bar.set_output_device(snap["dev_id"])
+        if snap["blind_cache"]:
+            self.tab_blind.eval_cache.update(snap["blind_cache"])
+        if snap["blind_mode"] == "mushra" and snap["mushra_trials"]:
+            self.tab_blind.mushra_trials = snap["mushra_trials"]
+            self.tab_blind.set_eval_mode("mushra")
+            self.tab_blind._refresh_mushra_table(revealed=bool(snap["blind_fit"]))
+            self.tab_blind._goto(snap["blind_idx"])
+        elif snap["blind_trials"]:
+            self.tab_blind.trials = snap["blind_trials"]
+            self.tab_blind.cur_idx = snap["blind_idx"]
+            self.tab_blind._refresh_trials_table(revealed=bool(snap["blind_fit"]))
+            self.tab_blind._goto(snap["blind_idx"])
+        elif snap["blind_mode"] == "mushra":
+            self.tab_blind.set_eval_mode("mushra")
+        if snap["blind_fit"]:
+            self.tab_blind.last_fit = snap["blind_fit"]
+            self.tab_blind._finish_calibration()
+        if snap["src"]:
+            self.tab_compare.source_card.set_file(snap["src"])
+        if snap["target"]:
+            self.tab_compare.target_card.set_file(snap["target"])
+        if snap["items"]:
+            self.tab_compare.vc_list.add_named_items(snap["items"])
+        if snap["results"]:
+            self.tab_compare.results = snap["results"]
+            self.tab_compare.btn_copy_ai.setEnabled(True)
+            self.tab_compare.btn_export.setEnabled(True)
+            self.tab_compare._render_results()
+            self._cache_player_loudness(snap["results"])
+            self.tab_compare.res_tabs.setCurrentIndex(snap["sub"])
+        if snap["batch_systems"]:
+            bt = self.tab_batch
+            bt.folder_list.clear_all()
+            for sys_name, folder in snap["batch_systems"]:
+                if Path(folder).is_dir():
+                    bt.folder_list.add_folder(folder, display_name=sys_name)
+            if snap["batch_src_dir"]:
+                bt.inp_src_dir.setText(snap["batch_src_dir"])
+            if snap["batch_texts"]:
+                bt.inp_texts.setText(snap["batch_texts"])
+            if snap["batch_hw"]:
+                bt.inp_hw.setText(snap["batch_hw"])
+        if self._ui_mode == "guided" and snap["wf_state"] is not None:
+            self.wf_import.restore_state(snap["wf_state"])
+            self.stepper_bar.set_mode_summary(self.wf_import.get_summary_badge())
+
+    def set_ui_mode(self, mode: str) -> None:
+        """Switch losslessly between Pro Mode (classic 6-tab) and Guided Mode (4-step pipeline)."""
+        target_mode = "guided" if str(mode or "").strip().lower() == "guided" else "pro"
+        if target_mode == self._ui_mode:
+            self._sync_mode_buttons()
+            return
+        if self._has_active_background_workers():
+            self._sync_mode_buttons()
+            QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("top.mode_switch_busy"))
+            return
+
+        snap = self._snapshot_ui_state()
+        self._ui_mode = target_mode
+        self.cfg.setdefault("runtime", {})["ui_mode"] = target_mode
+        try:
+            save_user_ui_mode_pref(USER_PREFS_PATH, target_mode)
+        except Exception:
+            pass
+
+        self.session.active_weights = dict(snap["weights"])
+        self.session.weight_source = snap["w_src"]
+        self.session.output_device_id = snap["dev_id"]
+        self.player_bar.cleanup()
+
+        cur_page = snap["cur_page"]
+        if target_mode == "guided":
+            if cur_page == 0:
+                next_page = 0 if snap["results"] else 6
+                self._show_report_bar = bool(snap["results"])
+                self._wf_entered_from_step1 = True
+                self._quality_max_step = 3 if snap["results"] else 0
+            elif cur_page == 1:
+                next_page = 1 if snap["batch_results"] else 6
+                self._show_report_bar = bool(snap["batch_results"])
+                self._wf_entered_from_step1 = True
+                self._quality_max_step = 3 if snap["batch_results"] else 0
+            else:
+                next_page = cur_page
+                self._show_report_bar = False
+            self._build_all_ui(active_page=next_page)
+            self._restore_ui_state(snap)
+            if snap["wf_state"] is None and cur_page == 0 and (snap["items"] or snap["src"] or snap["ref_txt"] or snap["hotwords"] or snap["target"]):
+                self.wf_import.load_single_from_external(snap["src"], snap["items"])
+                if snap["target"] and Path(snap["target"]).is_file():
+                    self.wf_import.single_target.set_file(snap["target"])
+                if snap["ref_txt"]:
+                    self.wf_import.single_ref_txt.setPlainText(snap["ref_txt"])
+                if snap["hotwords"]:
+                    self.wf_import.single_hotwords.setText(snap["hotwords"])
+            elif snap["wf_state"] is None and cur_page == 1 and snap["batch_systems"]:
+                self.wf_import.load_batch_from_external(
+                    snap["batch_systems"], source_dir=snap["batch_src_dir"], texts_csv=snap["batch_texts"]
+                )
+                if snap["batch_hw"]:
+                    self.wf_import.inp_hw.setText(snap["batch_hw"])
+            if next_page == 0:
+                self.tab_compare.set_sidebar_collapsed(True)
+            elif next_page == 1:
+                self.tab_batch.set_report_only_mode(True)
+        else:
+            # Switching back to Pro Mode: restore classic full controls & workspace
+            wf_state = snap["wf_state"]
+            if cur_page in (6, 7):
+                m_mode = (wf_state or {}).get("material_mode", "batch")
+                has_batch = bool((wf_state or {}).get("batch_systems")) or bool(snap["batch_systems"])
+                has_single = bool((wf_state or {}).get("single_vc_items")) or bool(snap["items"])
+                next_page = 1 if (m_mode == "batch" and has_batch and not has_single) else (1 if (m_mode == "batch" and has_batch) else 0)
+            else:
+                next_page = cur_page if cur_page in (0, 1, 2, 3, 4, 5) else 0
+            self._show_report_bar = False
+            self._wf_entered_from_step1 = False
+            self._build_all_ui(active_page=next_page)
+            self._restore_ui_state(snap)
+            if cur_page in (6, 7) and wf_state is not None:
+                if wf_state.get("material_mode") == "batch" and wf_state.get("batch_systems"):
+                    self.tab_batch.load_from_wizard(
+                        wf_state.get("batch_systems") or [],
+                        source_dir=str(wf_state.get("batch_src_dir") or ""),
+                        texts_csv=str(wf_state.get("batch_texts") or ""),
+                    )
+                    if wf_state.get("batch_hw"):
+                        self.tab_batch.inp_hw.setText(str(wf_state.get("batch_hw") or ""))
+                elif wf_state.get("single_vc_items") or wf_state.get("single_source"):
+                    src_p = str(wf_state.get("single_source") or "")
+                    entries = [(nm, p) for p, nm in (wf_state.get("single_vc_items") or []) if p]
+                    self.tab_compare.load_from_wizard(
+                        snap["speech_lang"], src_p, entries, auto_start=False
+                    )
+                    s_tgt = str(wf_state.get("single_target") or "")
+                    if s_tgt and Path(s_tgt).is_file():
+                        self.tab_compare.target_card.set_file(s_tgt)
+                    if wf_state.get("single_ref_txt"):
+                        self.tab_compare.txt_ref.setPlainText(str(wf_state.get("single_ref_txt") or ""))
+                    if wf_state.get("single_hotwords"):
+                        self.tab_compare.inp_hotwords.setText(str(wf_state.get("single_hotwords") or ""))
+            self.tab_compare.set_sidebar_collapsed(False)
+            if 1 in self._loaded_tabs:
+                self.tab_batch.set_report_only_mode(False)
+            if 2 in self._loaded_tabs:
+                self.tab_blind.set_workflow_mode(False)
 
     def _on_ui_lang_changed(self) -> None:
         new_pref = str(self.cmb_ui_lang.currentData() or "auto").strip().lower()
@@ -1618,126 +1926,24 @@ class VCEvalMainWindow(QMainWindow):
             self._sync_ui_lang_combo()
             return
 
-        cur_page = self.stack.currentIndex()
-        prev_results = list(self.tab_compare.results)
-        prev_src = self.tab_compare.source_card.file_path
-        prev_target = self.tab_compare.target_card.file_path
-        prev_ref_txt = self.tab_compare.txt_ref.toPlainText()
-        prev_hotwords = self.tab_compare.inp_hotwords.text()
-        prev_engines = self.tab_compare.get_selected_engines()
-        prev_voip = self.tab_compare.get_voip_profile()
-        prev_whisper = self.tab_compare.get_whisper_model()
-        prev_items = [p for p, _ in self.tab_compare.vc_list.get_items()]
-        prev_sub = self.tab_compare.res_tabs.currentIndex()
-        prev_weights = self.tab_compare.get_current_weights()
-        prev_w_src = self.tab_compare.get_weight_source()
-        prev_ctype = self.tab_compare.get_content_type()
-        prev_speech_lang = self.tab_compare.get_language()
-        prev_dev_id = self.player_bar.get_output_device_id()
-        prev_wf_state = self._loaded_tabs[6].export_state() if 6 in self._loaded_tabs else None
-        prev_q_step = self._quality_step
-        prev_q_max = self._quality_max_step
-        prev_q_rview = self._quality_report_view
-        prev_wf_entered = self._wf_entered_from_step1
-        prev_show_rbar = self._show_report_bar
-        prev_blind_loaded = 2 in getattr(self, "_loaded_tabs", {})
-        if prev_blind_loaded:
-            prev_blind_mode = self.tab_blind.eval_mode
-            prev_blind_trials = list(self.tab_blind.trials)
-            prev_mushra_trials = list(self.tab_blind.mushra_trials)
-            prev_blind_idx = self.tab_blind.cur_idx
-            prev_blind_cache = dict(self.tab_blind.eval_cache)
-            prev_blind_fit = self.tab_blind.last_fit
-            self._mushra_rating_style_pref = self.tab_blind.mushra_rating_style
-        else:
-            prev_blind_mode = "ab"
-            prev_blind_trials = []
-            prev_mushra_trials = []
-            prev_blind_idx = 0
-            prev_blind_cache = {}
-            prev_blind_fit = None
-
-        self.session.active_weights = dict(prev_weights)
-        self.session.weight_source = prev_w_src
-        self.session.output_device_id = prev_dev_id
+        snap = self._snapshot_ui_state()
+        self.session.active_weights = dict(snap["weights"])
+        self.session.weight_source = snap["w_src"]
+        self.session.output_device_id = snap["dev_id"]
 
         set_ui_language(new_pref)
 
         self.player_bar.cleanup()
-        self._wf_entered_from_step1 = prev_wf_entered
-        self._show_report_bar = prev_show_rbar
-        self._quality_step = prev_q_step
-        self._quality_max_step = prev_q_max
-        self._quality_report_view = prev_q_rview
-        self._build_all_ui(active_page=cur_page)
-        if prev_wf_state is not None:
-            self.wf_import.restore_state(prev_wf_state)
-        self.stepper_bar.set_mode_summary(self._loaded_tabs[6].get_summary_badge() if 6 in self._loaded_tabs else "")
-        l_idx = self.tab_compare.cmb_lang.findData(prev_speech_lang)
-        if l_idx >= 0:
-            self.tab_compare.cmb_lang.blockSignals(True)
-            self.tab_compare.cmb_lang.setCurrentIndex(l_idx)
-            self.tab_compare.cmb_lang.blockSignals(False)
-        c_idx = self.tab_compare.cmb_content_type.findData(prev_ctype)
-        if c_idx >= 0:
-            self.tab_compare.cmb_content_type.blockSignals(True)
-            self.tab_compare.cmb_content_type.setCurrentIndex(c_idx)
-            self.tab_compare.cmb_content_type.blockSignals(False)
-        for ek, cb in self.tab_compare.engine_checks.items():
-            if ek in prev_engines:
-                cb.blockSignals(True)
-                cb.setChecked(bool(prev_engines[ek]) and cb.isEnabled())
-                cb.blockSignals(False)
-        if hasattr(self.tab_compare, "cmb_voip_profile"):
-            vi = self.tab_compare.cmb_voip_profile.findData(prev_voip)
-            if vi >= 0:
-                self.tab_compare.cmb_voip_profile.setCurrentIndex(vi)
-        if hasattr(self.tab_compare, "cmb_whisper_tier"):
-            wi = self.tab_compare.cmb_whisper_tier.findData(prev_whisper)
-            if wi >= 0:
-                self.tab_compare.cmb_whisper_tier.setCurrentIndex(wi)
-        if prev_ref_txt:
-            self.tab_compare.txt_ref.setPlainText(prev_ref_txt)
-        if prev_hotwords:
-            self.tab_compare.inp_hotwords.setText(prev_hotwords)
-        self.tab_compare._sync_asr_routing_ui()
-        self.tab_compare._sync_engine_count_label()
-        self.tab_compare.apply_external_weights(prev_weights, source=prev_w_src)
-        if prev_dev_id:
-            self.player_bar.set_output_device(prev_dev_id)
-        if prev_blind_cache:
-            self.tab_blind.eval_cache.update(prev_blind_cache)
-        if prev_blind_mode == "mushra" and prev_mushra_trials:
-            self.tab_blind.mushra_trials = prev_mushra_trials
-            self.tab_blind.set_eval_mode("mushra")
-            self.tab_blind._refresh_mushra_table(revealed=bool(prev_blind_fit))
-            self.tab_blind._goto(prev_blind_idx)
-        elif prev_blind_trials:
-            self.tab_blind.trials = prev_blind_trials
-            self.tab_blind.cur_idx = prev_blind_idx
-            self.tab_blind._refresh_trials_table(revealed=bool(prev_blind_fit))
-            self.tab_blind._goto(prev_blind_idx)
-        elif prev_blind_mode == "mushra":
-            self.tab_blind.set_eval_mode("mushra")
-        if prev_blind_fit:
-            self.tab_blind.last_fit = prev_blind_fit
-            self.tab_blind._finish_calibration()
-        if prev_src:
-            self.tab_compare.source_card.set_file(prev_src)
-        if prev_target:
-            self.tab_compare.target_card.set_file(prev_target)
-        if prev_items:
-            self.tab_compare.vc_list.add_paths(prev_items)
-        if prev_results:
-            self.tab_compare.results = prev_results
-            self.tab_compare.btn_copy_ai.setEnabled(True)
-            self.tab_compare.btn_export.setEnabled(True)
-            self.tab_compare._render_results()
-            self._cache_player_loudness(prev_results)
-            self.tab_compare.res_tabs.setCurrentIndex(prev_sub)
+        self._wf_entered_from_step1 = snap["wf_entered"]
+        self._show_report_bar = snap["show_rbar"]
+        self._quality_step = snap["q_step"]
+        self._quality_max_step = snap["q_max"]
+        self._quality_report_view = snap["q_rview"]
+        self._build_all_ui(active_page=snap["cur_page"])
+        self._restore_ui_state(snap)
 
     def _apply_sidebar_visual_state(self) -> None:
-        if not hasattr(self, "nav_sidebar"):
+        if not hasattr(self, "nav_sidebar") or self._ui_mode != "guided":
             return
         w = 52 if self._sidebar_collapsed else 158
         self.nav_sidebar.setFixedWidth(w)
@@ -1860,6 +2066,25 @@ class VCEvalMainWindow(QMainWindow):
             target_tab.start_eval()
         worker = getattr(target_tab, "worker", None)
         if worker is not None and worker.isRunning():
+            sel = self.tab_compare.get_selected_engines()
+            active_specs = [
+                {"key": p.spec.key, "name": p.spec.name, "desc": p.spec.desc, "cuda": bool(p.spec.supports_cuda)}
+                for p in get_all_plugins()
+                if sel.get(p.spec.key, False)
+            ]
+            if mode == "batch":
+                sample_cnt = sum(
+                    1
+                    for _, fld in target_tab.folder_list.get_systems()
+                    if Path(fld).is_dir()
+                    for _ in Path(fld).iterdir()
+                )
+                has_prev = bool(getattr(target_tab, "results", []))
+            else:
+                sample_cnt = len(target_tab.vc_list.get_items()) + (1 if self.tab_compare.source_card.file_path else 0)
+                has_prev = bool(self.tab_compare.results)
+            self.wf_eval.start_live_stage(active_specs, sample_count=max(1, sample_cnt), has_prev_results=has_prev)
+            worker.stage_event.connect(self.wf_eval.handle_stage_event)
             worker.progress.connect(lambda p, m: self.wf_eval.set_running(p, m))
             worker.finished_ok.connect(self._on_wf_eval_finished)
             worker.failed.connect(self.wf_eval.set_failed)
@@ -1947,6 +2172,27 @@ class VCEvalMainWindow(QMainWindow):
         self._ensure_page_loaded(index)
         self.stack.setCurrentIndex(index)
 
+        if self._ui_mode == "pro":
+            pad_h = "4px" if get_ui_language() == "en" else "8px"
+            for i, btn in enumerate(self.nav_btns):
+                active = i == index
+                btn.setChecked(active)
+                if active:
+                    btn.setStyleSheet(
+                        "QPushButton { background: transparent; color: #1A73E8; border: none; "
+                        f"border-bottom: 2.5px solid #1A73E8; border-radius: 0px; padding: 0 {pad_h}; font-weight: 600; }}"
+                    )
+                else:
+                    btn.setStyleSheet(
+                        "QPushButton { background: transparent; color: #5F6368; border: none; "
+                        f"border-bottom: 2.5px solid transparent; border-radius: 0px; padding: 0 {pad_h}; font-weight: 500; }}"
+                        "QPushButton:hover { color: #202124; background: #F1F3F4; }"
+                    )
+            self.stepper_bar.setVisible(False)
+            self._blind_wf_bar.setVisible(False)
+            self._report_wf_bar.setVisible(False)
+            return
+
         unit = {6: 0, 2: 0, 7: 0, 0: 0, 1: 0, 3: 1, 4: 2, 5: 3}.get(index, 0)
         for i, btn in enumerate(self.nav_btns):
             active = i == unit
@@ -1972,11 +2218,6 @@ class VCEvalMainWindow(QMainWindow):
 
         self._blind_wf_bar.setVisible(index == 2)
         self._report_wf_bar.setVisible(index in (0, 1) and self._show_report_bar)
-        self.btn_rep_batch.setChecked(index == 1)
-        self.btn_rep_single.setChecked(index == 0)
-        for b in (self.btn_rep_batch, self.btn_rep_single):
-            b.style().unpolish(b)
-            b.style().polish(b)
 
         if is_quality:
             self.stepper_bar.set_step_state(
@@ -2110,8 +2351,11 @@ def main() -> None:
         saved_pref = load_user_ui_language_pref(USER_PREFS_PATH)
         if saved_pref:
             cfg.setdefault("runtime", {})["ui_language"] = saved_pref
+        saved_mode = load_user_ui_mode_pref(USER_PREFS_PATH) or "pro"
+        cfg.setdefault("runtime", {})["ui_mode"] = saved_mode
         _update_splash_state(82, "building_ui")
-        win = VCEvalMainWindow(cfg, initial_page=5 if open_wizard else 6)
+        start_pg = 5 if open_wizard else (6 if saved_mode == "guided" else 0)
+        win = VCEvalMainWindow(cfg, initial_page=start_pg, ui_mode=saved_mode)
         win._single_instance_server = server
         if ico_path.exists():
             win.setWindowIcon(QIcon(str(ico_path)))
