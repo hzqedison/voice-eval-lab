@@ -10,7 +10,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v0.50.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-трёхуровневая-архитектура-моделей)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-эволюция-21-движка-и-трёхуровневая-архитектура-1184-гб--496-гб)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
 <br />
@@ -41,11 +41,19 @@
 
 ---
 
-## 3. Трёхуровневая архитектура моделей
+## 3. Эволюция 21 движка и трёхуровневая архитектура (`11.84 ГБ → ~4.96 ГБ`)
+
+```mermaid
+flowchart LR
+    L1["Архив ASR: FunASR / Whisper / SpeechBERT"] -->|"Единая модель"| N1["Qwen3-ASR 0.6B (30+ языков)"]
+    L2["Архив MOS: Meta Audiobox / NISQA-TTS"] -->|"Быстрее и точнее"| N2["UTMOSv2 · DistillMOS · SCOREQ"]
+    L3["Архив SV: WavLM-SV"] -->|"Без ложных кэпов"| N3["ReDimNet2-B6 (2026) + CAM++"]
+    L4["Архив Spoof: AI Authenticity"] -->|"ASVspoof 5"| N4["Spectra-AASIST3 (Specialty)"]
+```
 
 - **Core Elite (11 · вкл. по умолчанию · ~4.96 ГБ)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `NISQA v2`, `DNSMOS`, `DNSMOS Pro`, `SQUIM`, `Qwen3-ASR 0.6B`, `CAM++`, `ReDimNet2-B6`, `emotion2vec+`
 - **Specialty (3 · по запросу)**: `SingMOS-Pro`, `Singing Pitch`, `Spectra-AASIST3`
-- **Archived Legacy (7 · выкл.)**: `WavLM-SV`, `Audiobox`, `Whisper`, `Paraformer`, `AI Authenticity`, `NISQA-TTS`, `SpeechBERT`
+- **Archived Legacy (7 · скрыты по умолчанию)**: сохранены для воспроизведения старых прогонов; очистка кэша в 1 клик
 
 ---
 

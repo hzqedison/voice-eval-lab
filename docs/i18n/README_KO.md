@@ -11,7 +11,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v0.50.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-3계층-슬림-엔진-구성-핵심-11종--특화-3종--구버전-7종)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21개-엔진-세대-교체-및-3계층-슬림-구성-1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
 <br />
@@ -50,11 +50,19 @@ cd voice-eval-lab
 
 ---
 
-## 3. 3계층 슬림 엔진 구성 (핵심 11종 + 특화 3종 + 구버전 7종)
+## 3. 21개 엔진 세대 교체 및 3계층 슬림 구성 (`11.84 GB → ~4.96 GB`)
+
+```mermaid
+flowchart LR
+    L1["구버전 ASR: FunASR / Whisper / SpeechBERT"] -->|"통합·경량화"| N1["Qwen3-ASR 0.6B (30+ 언어)"]
+    L2["구버전 MOS: Meta Audiobox / NISQA-TTS"] -->|"고속·고상관"| N2["UTMOSv2 · DistillMOS · SCOREQ"]
+    L3["구버전 화자: WavLM-SV"] -->|"오탐 해소"| N3["ReDimNet2-B6 (2026) + CAM++"]
+    L4["구버전 위변조: AI Authenticity"] -->|"ASVspoof 5"| N4["Spectra-AASIST3 (특화 확장)"]
+```
 
 - **핵심 정예 (11종 · 기본 켜짐 · ~4.96 GB)**: `UTMOSv2` / `DistillMOS` / `SCOREQ` / `NISQA v2` / `DNSMOS` / `DNSMOS Pro` / `SQUIM` / `Qwen3-ASR 0.6B` / `CAM++` / `ReDimNet2-B6` / `emotion2vec+`
 - **특화 확장 (3종 · 선택)**: `SingMOS-Pro` / `가창 광역 음정` / `Spectra-AASIST3`
-- **보관된 구버전 (7종 · 기본 꺼짐)**: `WavLM-SV` / `Audiobox` / `Whisper` / `Paraformer` / `AI Authenticity` / `NISQA-TTS` / `SpeechBERT` (원클릭 구버전 캐시 정리 지원)
+- **보관된 구버전 (7종 · 기본 꺼짐)**: 기록 재현용으로만 보존되며 기본 숨김 및 원클릭 캐시 정리 지원
 
 ---
 

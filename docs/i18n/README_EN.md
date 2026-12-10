@@ -11,7 +11,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v0.50.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-three-tier-slim-engine-matrix-11-core-elite--3-specialty--7-archived)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#1-why-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
@@ -69,15 +69,51 @@
 
 ---
 
-## 3. Three-Tier Slim Engine Matrix (11 Core Elite + 3 Specialty + 7 Archived)
+## 3. 21-Engine Evolution Roadmap & 3-Tier Slim Architecture (`11.84 GB → ~4.96 GB`)
 
-| Tier | Default | Built-In Open-Source Engines (21 Total · Isolated in `models_cache/`) |
-| :--- | :---: | :--- |
-| **Core Elite (11 · ~4.96 GB)** | **ON** | **G1 Naturalness**: `UTMOSv2` · `Microsoft DistillMOS v7` · `SCOREQ ONNX`<br>**G2 Acoustics**: `NISQA v2` · `Microsoft DNSMOS P.835` · `KTH DNSMOS Pro` · `TorchAudio SQUIM`<br>**G3 Clarity**: `Qwen3-ASR 0.6B` (unified 30+ langs & 22 Chinese dialects) + acoustic clarity blend<br>**G4 Stability & Emotion**: `CAM++ & F0` · `ReDimNet2-B6` (2026 VoIP-robust speaker + De-ID Gate) · `emotion2vec+` |
-| **Specialty Add-ons (3)** | **On-Demand** | 🎤 Singing Mode: `SingMOS-Pro` · `Singing Pitch (65–1100Hz + Auto Key Align + 12-TET)`<br>🛡️ Flagship Anti-Spoof: `Spectra-AASIST3` (2026 ASVspoof 5 vocoder detector ONNX) |
-| **Archived Legacy (7)** | **Collapsed OFF** | `WavLM-SV` · `Meta Audiobox` · `Whisper` · `FunASR Paraformer` · `AI Authenticity` · `NISQA-TTS` · `SpeechBERT` (kept for historical replay; 1-click **Clean Legacy Cache** frees `~4.2 GB`) |
+Voice Eval Lab evolved across **v0.8 → v0.50** by empirically benchmarking all **21 open-source models** on real Voice Conversion runs and actively replacing overlapping or low-variance legacy engines with sharper 2026 SOTA successors — cutting default disk usage by **58%** while preserving all 7 legacy plugins for historical replay:
 
-> **Grades (Max 5.0)**: **`S` ≥ 4.30** · **`A` ≥ 3.85** · **`B` ≥ 3.30** · **`C` < 3.30** · Presets: **`Core Elite (11)`** / **`Flagship (12)`** / **`Classic 8`** / **`Fast 5 (~4s)`** / **`Singing (11)`**.
+```mermaid
+flowchart LR
+    subgraph LEG["📦 Previously Used · Archived Legacy (7 · Off by Default)"]
+        direction TB
+        L1["FunASR Paraformer-zh (953 MB)<br/>OpenAI Whisper (1.85 GB)<br/>CMU SpeechBERT (386 MB)"]
+        L2["Meta Audiobox (793 MB · 15.6s/run)<br/>TU Berlin NISQA-TTS"]
+        L3["Microsoft WavLM-SV (386 MB)<br/>Ceiling-Collapsed · False De-ID Caps"]
+        L4["MelodyMachine AI Authenticity (361 MB)"]
+    end
+
+    subgraph NEW["🚀 2026 Core Elite (11 Default · ~4.96 GB) & Specialty (3)"]
+        direction TB
+        N1["Qwen3-ASR 0.6B (1.5 GB)<br/>Unified 30+ Langs & 22 Dialects + Acoustic Clarity"]
+        N2["UTMOSv2 · Microsoft DistillMOS v7 · SCOREQ ONNX<br/>Faster · Zero Overlap · Sharper Human SRCC"]
+        N3["ReDimNet2-B6 (2026 VoIP-Robust) + CAM++ & F0<br/>Accurate Timbre Stability & De-ID Hard Cap"]
+        N4["Spectra-AASIST3 (2026 ASVspoof 5 · Specialty)"]
+        N5["Retained Non-Overlapping Pillars (5 Core + 2 Singing)<br/>NISQA v2 · DNSMOS · DNSMOS Pro · SQUIM · emotion2vec+<br/>🎤 Singing: SingMOS-Pro · Wide-Range Singing Pitch"]
+    end
+
+    L1 -->|"Saves 1.7 GB · Unified ASR"| N1
+    L2 -->|"15s+ Faster · Removes Colinearity"| N2
+    L3 -->|"Fixes Ceiling Collapse"| N3
+    L4 -->|"ASVspoof 5 Upgrade"| N4
+
+    classDef legacy fill:#F1F3F4,stroke:#9AA0A6,stroke-dasharray: 4 3,color:#5F6368
+    classDef core fill:#E8F0FE,stroke:#1A73E8,stroke-width:1.5px,color:#174EA6
+    classDef spec fill:#E6F4EA,stroke:#137333,stroke-width:1.5px,color:#137333
+    class L1,L2,L3,L4 legacy
+    class N1,N2,N3,N5 core
+    class N4 spec
+```
+
+| Dimension | Previously Used (7 Archived Legacy) | Why Replaced | Current Active Lineup (11 Core + 3 Specialty) |
+| :--- | :--- | :--- | :--- |
+| **G1. Naturalness** | `Meta Audiobox` · `NISQA-TTS` | `Audiobox` was slowest (`15.6s/run`) with lowest variance; `NISQA-TTS` was colinear | **`UTMOSv2`** · **`Microsoft DistillMOS v7`** · **`SCOREQ ONNX`**<br>🎤 Singing: **`SingMOS-Pro`** ｜ 🛡️ Anti-Spoof: **`Spectra-AASIST3`** (replaces `AI Authenticity`) |
+| **G2. Acoustics** | *All retained (high complementarity)* | Distinct coverage: coloration, noise, variance & signal-level PESQ/STOI | **`NISQA v2`** · **`Microsoft DNSMOS P.835`** · **`KTH DNSMOS Pro`** · **`TorchAudio SQUIM`** |
+| **G3. Clarity / ASR** | `FunASR Paraformer` · `OpenAI Whisper` · `SpeechBERT` | 3 overlapping models (`3.2 GB`), split across `zh` vs overseas | **`Qwen3-ASR 0.6B`** (single unified model across 30+ langs & 22 dialects) + acoustic clarity blend |
+| **G4. Timbre & Emotion** | `WavLM-SV` | Ceiling-collapsed (`mean 4.83`), triggered false `G2` De-ID caps | **`ReDimNet2-B6`** (2026 VoIP-robust) · **`CAM++ & F0`** · **`emotion2vec+`**<br>🎤 Singing: **`Singing Pitch`** (65–1100Hz + Auto Key Align + 12-TET) |
+
+> **Grades (Max 5.0)**: **`S` ≥ 4.30** · **`A` ≥ 3.85** · **`B` ≥ 3.30** · **`C` < 3.30** · Presets: **`Core Elite (11)`** / **`Flagship (12)`** / **`Classic 8`** / **`Fast 5 (~4s)`** / **`Singing (11)`**.  
+> **Zero-Friction Upgrade**: New users only download the **11 Core Elite (~4.96 GB)** and see **Active (14)** by default in Model Cache; existing users can inspect replacement notes under **Archived Legacy (7)** or reclaim `~4.2 GB` in 1 click.
 
 ---
 
@@ -109,5 +145,5 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
-| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.48.0` |
+| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.50.0` |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |

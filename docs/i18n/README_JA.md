@@ -11,7 +11,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v0.50.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-3-階層スリムエンジン構成11-コア精鋭--3-特化--7-旧版)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-エンジンの世代交代と-3-階層スリム構成1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
 <br />
@@ -50,11 +50,19 @@ cd voice-eval-lab
 
 ---
 
-## 3. 3 階層スリムエンジン構成（11 コア精鋭 + 3 特化 + 7 旧版）
+## 3. 21 エンジンの世代交代と 3 階層スリム構成（`11.84 GB → ~4.96 GB`）
+
+```mermaid
+flowchart LR
+    L1["旧版 ASR: FunASR / Whisper / SpeechBERT"] -->|"統一・軽量化"| N1["Qwen3-ASR 0.6B (30+ 言語)"]
+    L2["旧版 MOS: Meta Audiobox / NISQA-TTS"] -->|"高速・高相関"| N2["UTMOSv2 · DistillMOS · SCOREQ"]
+    L3["旧版 話者: WavLM-SV"] -->|"誤封頂解消"| N3["ReDimNet2-B6 (2026) + CAM++"]
+    L4["旧版 鑑偽: AI Authenticity"] -->|"ASVspoof 5"| N4["Spectra-AASIST3 (特化拡張)"]
+```
 
 - **コア精鋭（11 · 既定オン · 約 4.96 GB）**：`UTMOSv2` / `DistillMOS` / `SCOREQ` / `NISQA v2` / `DNSMOS` / `DNSMOS Pro` / `SQUIM` / `Qwen3-ASR 0.6B` / `CAM++` / `ReDimNet2-B6` / `emotion2vec+`
 - **特化拡張（3 · 任意）**：`SingMOS-Pro` / `歌唱ワイド音程` / `Spectra-AASIST3`
-- **旧版アーカイブ（7 · 既定オフ）**：`WavLM-SV` / `Audiobox` / `Whisper` / `Paraformer` / `AI Authenticity` / `NISQA-TTS` / `SpeechBERT`（キャッシュ画面からワンクリック削除可）
+- **旧版アーカイブ（7 · 既定オフ）**：上記 7 種は履歴再現のためコード保持、既定では非表示＆ワンクリック削除対応
 
 ---
 

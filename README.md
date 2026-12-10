@@ -11,7 +11,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v0.50.0-1A73E8?style=flat-square)](docs/CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#三三层瘦身引擎矩阵11-核心精锐--3-专项--7-归档)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#三21-引擎演进路线与三层瘦身架构1184-gb--496-gb)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#一核心亮点为什么选-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
 
@@ -69,15 +69,51 @@
 
 ---
 
-## 三、三层瘦身引擎矩阵（11 核心精锐 + 3 专项 + 7 归档）
+## 三、21 引擎演进路线与三层瘦身架构（`11.84 GB → ~4.96 GB`）
 
-| 分层 | 默认状态 | 包含引擎（共 21 套开源引擎 · 零污染存入 `models_cache/`） |
-| :--- | :---: | :--- |
-| **核心精锐（11 项 · ~4.96 GB）** | **默认全开** | **G1 自然度**：`UTMOSv2` · `微软 DistillMOS v7` · `SCOREQ ONNX`<br>**G2 声学抗噪**：`NISQA v2` · `微软 DNSMOS P.835` · `KTH DNSMOS Pro` · `TorchAudio SQUIM`<br>**G3 咬字清晰**：`Qwen3-ASR 0.6B`（30+ 语种 & 22 中文方言统一引擎）+ 声学清晰度融合<br>**G4 音色情感**：`CAM++ & F0` · `ReDimNet2-B6`（2026 抗 VoIP 声纹 + 去原声硬门控）· `emotion2vec+` |
-| **专项选装（3 项）** | **按需启用** | 🎤 唱歌模式：`SingMOS-Pro` · `歌声宽域音准（65–1100Hz + 自动移调 + 12-TET）`<br>🛡️ 旗舰防伪：`Spectra-AASIST3`（2026 ASVspoof 5 声码器伪影检测 ONNX） |
-| **归档旧版（7 项）** | **折叠关闭** | `WavLM-SV` · `Meta Audiobox` · `Whisper` · `FunASR Paraformer` · `AI 拟真检测` · `NISQA-TTS` · `SpeechBERT`（保留历史复现兼容；老用户可在「模型缓存」页一键清理释放约 `4.2 GB`） |
+Voice Eval Lab 并非拍脑袋凑模型，而是历经 **v0.8 → v0.50** 实测 **21 套行业开源引擎** 后，基于真实人耳相关性与速度/体积复盘，主动完成 **「去重换代、优胜劣汰」**——将默认下载体积直降 **58%**，同时区分度更锐利（所有已淘汰旧版代码仍完整归档保留，支持一键复现历史评测）：
 
-> **综合分档（满分 5.0）**：**`S 级` ≥ 4.30** ｜ **`A 级` ≥ 3.85** ｜ **`B 级` ≥ 3.30** ｜ **`C 级` < 3.30** · 预设：**`核心精锐 (11)`** / **`旗舰+防伪 (12)`** / **`经典 8 项`** / **`极速 5 (~4s)`** / **`唱歌专项 (11)`**。
+```mermaid
+flowchart LR
+    subgraph LEG["📦 早期已用 · 已归档替代（7 项 · 默认关闭）"]
+        direction TB
+        L1["FunASR Paraformer-zh (953 MB)<br/>OpenAI Whisper (1.85 GB)<br/>CMU SpeechBERT (386 MB)"]
+        L2["Meta Audiobox (793 MB · 15.6s/次)<br/>TU Berlin NISQA-TTS"]
+        L3["Microsoft WavLM-SV (386 MB)<br/>分数天花板扎堆 · 易误封顶"]
+        L4["AI 拟真检测 MelodyMachine (361 MB)"]
+    end
+
+    subgraph NEW["🚀 2026 核心精锐（11 项默认 · ~4.96 GB）& 专项（3 项）"]
+        direction TB
+        N1["Qwen3-ASR 0.6B (1.5 GB)<br/>一统 30+ 语种 & 22 中文方言 + 声学清晰度"]
+        N2["UTMOSv2 · 微软 DistillMOS v7 · SCOREQ ONNX<br/>更快 · 零重叠 · 高人耳相关"]
+        N3["ReDimNet2-B6 (2026 抗 VoIP 声纹) + CAM++ & F0<br/>精准音色稳定与去原声硬门控"]
+        N4["Spectra-AASIST3 (2026 ASVspoof 5 · 专项选装)"]
+        N5["长期保留无重叠核心（5 项 + 唱歌 2 项）<br/>NISQA v2 · DNSMOS · DNSMOS Pro · SQUIM · emotion2vec+<br/>🎤 唱歌专项：SingMOS-Pro · 歌声宽域音准 (65–1100Hz)"]
+    end
+
+    L1 -->|"省 1.7 GB · 多语统一"| N1
+    L2 -->|"提速 15s+ · 去共线"| N2
+    L3 -->|"防误伤 · 抗压缩"| N3
+    L4 -->|"新一代 ASVspoof 5"| N4
+
+    classDef legacy fill:#F1F3F4,stroke:#9AA0A6,stroke-dasharray: 4 3,color:#5F6368
+    classDef core fill:#E8F0FE,stroke:#1A73E8,stroke-width:1.5px,color:#174EA6
+    classDef spec fill:#E6F4EA,stroke:#137333,stroke-width:1.5px,color:#137333
+    class L1,L2,L3,L4 legacy
+    class N1,N2,N3,N5 core
+    class N4 spec
+```
+
+| 演进维度 | 曾经使用（已归档旧版 7 项） | 迭代换代理由 | 当前默认 / 专项主力（11 核心 + 3 专项） |
+| :--- | :--- | :--- | :--- |
+| **G1. 自然度听感** | `Meta Audiobox` · `NISQA-TTS` | `Audiobox` 体积大且最慢（`15.6s/次`）、方差最小；`NISQA-TTS` 与主干高度共线 | **`UTMOSv2`** · **`微软 DistillMOS v7`** · **`SCOREQ ONNX`**<br>🎤 唱歌专项：**`SingMOS-Pro`** ｜ 🛡️ 防伪专项：**`Spectra-AASIST3`**（替代老 `AI 拟真检测`） |
+| **G2. 声学抗噪** | *无淘汰，全部高互补保留* | 去闷 / 底噪 / 稳定性方差 / 信号级 PESQ-STOI 各司其职 | **`NISQA v2`** · **`微软 DNSMOS P.835`** · **`KTH DNSMOS Pro`** · **`TorchAudio SQUIM`** |
+| **G3. 咬字清晰** | `FunASR Paraformer` · `OpenAI Whisper` · `SpeechBERT` | 原 3 套共占 `3.2 GB` 且中/海外割裂 | **`Qwen3-ASR 0.6B`**（单模型统一 30+ 语种与 22 中文方言）+ 声学清晰度融合 |
+| **G4. 音色情感** | `WavLM-SV` | 实测分数天花板扎堆（均值 `4.83`）且易触发去原声误封顶 | **`ReDimNet2-B6`**（2026 抗 VoIP 声纹）· **`CAM++ & F0`** · **`emotion2vec+`**<br>🎤 唱歌专项：**`歌声宽域音准`**（65–1100Hz + 自动移调 + 12-TET） |
+
+> **综合分档（满分 5.0）**：**`S 级` ≥ 4.30** ｜ **`A 级` ≥ 3.85** ｜ **`B 级` ≥ 3.30** ｜ **`C 级` < 3.30** · 预设：**`核心精锐 (11)`** / **`旗舰+防伪 (12)`** / **`经典 8 项`** / **`极速 5 (~4s)`** / **`唱歌专项 (11)`**。  
+> **新老用户兼容**：新用户默认只拉取 **11 核心精锐（~4.96 GB）**，「模型缓存」页默认仅展示 **当前在用 (14)**；老用户可在「已归档旧版 (7)」查看替代关系或一键清理旧权重释放约 `4.2 GB`。
 
 ---
 
@@ -109,5 +145,5 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[架构、CLI、插件扩展与 CI 门禁](docs/ARCHITECTURE_AND_CLI.md)** | 完整目录说明、14 语种档案、VoIP 链路仿真参数、批量对标/盲测/CI 命令行与第 22 引擎插件接入指南 |
 | **[录音采集与同源压测 SOP](docs/AUDIO_ACQUISITION_SOP_ZH.md)** | 真人一麦多录、虚拟声卡播录与 S1–S8 极限工况采录标准流程 |
-| **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.48.0` 的全部演进记录 |
+| **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.50.0` 的全部演进记录 |
 | **[贡献指南](.github/CONTRIBUTING.md)** · **[第三方开源许可](docs/THIRD_PARTY_LICENSES.md)** | 开发协作规范、21 项开源引擎出处与 MIT 协议说明 |

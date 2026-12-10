@@ -10,7 +10,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v0.50.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-arquitetura-de-motores-em-3-camadas)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-evolução-dos-21-motores-e-arquitetura-em-3-camadas-1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
 <br />
@@ -41,11 +41,19 @@
 
 ---
 
-## 3. Arquitetura de Motores em 3 Camadas
+## 3. Evolução dos 21 Motores e Arquitetura em 3 Camadas (`11,84 GB → ~4,96 GB`)
+
+```mermaid
+flowchart LR
+    L1["Legado ASR: FunASR / Whisper / SpeechBERT"] -->|"Unificado"| N1["Qwen3-ASR 0.6B (30+ idiomas)"]
+    L2["Legado MOS: Meta Audiobox / NISQA-TTS"] -->|"Mais rápido"| N2["UTMOSv2 · DistillMOS · SCOREQ"]
+    L3["Legado SV: WavLM-SV"] -->|"Anti-VoIP"| N3["ReDimNet2-B6 (2026) + CAM++"]
+    L4["Legado Spoof: AI Authenticity"] -->|"ASVspoof 5"| N4["Spectra-AASIST3 (Specialty)"]
+```
 
 - **Core Elite (11 · padrão ON · ~4,96 GB)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `NISQA v2`, `DNSMOS`, `DNSMOS Pro`, `SQUIM`, `Qwen3-ASR 0.6B`, `CAM++`, `ReDimNet2-B6`, `emotion2vec+`
 - **Specialty (3 · sob demanda)**: `SingMOS-Pro`, `Singing Pitch`, `Spectra-AASIST3`
-- **Archived Legacy (7 · padrão OFF)**: `WavLM-SV`, `Audiobox`, `Whisper`, `Paraformer`, `AI Authenticity`, `NISQA-TTS`, `SpeechBERT`
+- **Archived Legacy (7 · ocultos por padrão)**: mantidos para replay histórico, com limpeza em 1 clique
 
 ---
 
