@@ -9,7 +9,7 @@
 
 **简体中文** | [English](docs/i18n/README_EN.md) | [日本語](docs/i18n/README_JA.md) | [한국어](docs/i18n/README_KO.md) | [Русский](docs/i18n/README_RU.md) | [Português](docs/i18n/README_PT.md) | [Español](docs/i18n/README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.48.0-1A73E8?style=flat-square)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.49.0-1A73E8?style=flat-square)](docs/CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#三三层瘦身引擎矩阵11-核心精锐--3-专项--7-归档)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#一核心亮点为什么选-voice-eval-lab)

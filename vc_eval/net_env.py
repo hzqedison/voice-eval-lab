@@ -525,7 +525,7 @@ def _dir_size_mb(path: Path | None) -> float:
 def _find_first(base: Path, pattern: str) -> Path | None:
     if not base.exists():
         return None
-    matches = list(base.rglob(pattern))
+    matches = [p for p in sorted(base.rglob(pattern)) if ".locks" not in p.parts]
     return matches[0] if matches else None
 
 

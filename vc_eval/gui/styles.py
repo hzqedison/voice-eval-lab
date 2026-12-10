@@ -14,7 +14,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QListView,
     QSlider,
     QStyledItemDelegate,
+    QTableWidget,
 )
 
 
@@ -608,6 +609,20 @@ QTableWidget::item {
     padding: 4px 6px;
 }
 
+QTableWidget::item:selected {
+    background-color: #E8F0FE;
+    color: #1967D2;
+}
+
+QTableWidget::item:selected:!active {
+    background-color: #F1F3F4;
+    color: #202124;
+}
+
+QTableWidget::item:focus {
+    outline: none;
+}
+
 QHeaderView::section {
     background-color: #F8F9FA;
     color: #5F6368;
@@ -804,7 +819,7 @@ QComboBox QAbstractItemView::viewport {
 
 QComboBox QAbstractItemView::item {
     min-height: 28px;
-    padding: 4px 10px;
+    padding: 0px 10px;
     border-radius: 6px;
     color: #202124;
     background-color: transparent;
@@ -858,8 +873,16 @@ def _build_app_qss() -> str:
 APP_QSS: str = _build_app_qss()
 
 
-def _sync_combo_popup_width(combo: QComboBox, view: QAbstractItemView) -> int:
-    """Resize the combo popup view to fit the widest item label up to 440px."""
+class _ModernComboItemDelegate(QStyledItemDelegate):
+    """Consistent 30px item height so Qt6 QListView layout and QComboBox popup sizing agree to the pixel."""
+
+    def sizeHint(self, option, index) -> QSize:
+        sz = super().sizeHint(option, index)
+        return QSize(sz.width(), max(30, sz.height()))
+
+
+def _sync_combo_popup_geometry(combo: QComboBox, view: QAbstractItemView, resize_popup: bool = False) -> int:
+    """Fit combo popup width & exact pixel height (eliminating Qt6 QListView dead whitespace tail)."""
     fm = combo.fontMetrics()
     max_text_w = 0
     for i in range(combo.count()):
@@ -868,11 +891,48 @@ def _sync_combo_popup_width(combo: QComboBox, view: QAbstractItemView) -> int:
             max_text_w = max(max_text_w, fm.horizontalAdvance(txt))
     target_w = min(max(combo.width(), max_text_w + 44), 440)
     view.setMinimumWidth(target_w)
+
+    if not resize_popup:
+        return target_w
+
+    popup = view.window()
+    n_total = combo.count()
+    if popup is not None and popup is not combo.window() and n_total > 0:
+        vis_n = min(n_total, max(1, combo.maxVisibleItems()))
+        view.doItemsLayout()
+        last_rect = view.visualRect(combo.model().index(vis_n - 1, 0))
+        sp = view.spacing() if isinstance(view, QListView) else 0
+        # NOTE: QAbstractItemView.contentsMargins() already includes frameWidth() + QSS padding
+        cm = view.contentsMargins()
+        if last_rect.isValid() and last_rect.bottom() > 0:
+            content_h = last_rect.bottom() + 1 + sp + cm.top() + cm.bottom()
+        else:
+            row_h = max(30, view.sizeHintForRow(0))
+            content_h = vis_n * row_h + (vis_n + 1) * sp + cm.top() + cm.bottom()
+        scr = combo.screen() or QApplication.primaryScreen()
+        max_h = int(scr.availableGeometry().height() * 0.65) if scr is not None else 480
+        target_h = max(40, min(content_h, max_h))
+        view.setMinimumHeight(target_h)
+        view.setMaximumHeight(target_h)
+        popup.setMinimumHeight(target_h)
+        popup.setMaximumHeight(target_h)
+        popup.resize(max(target_w, popup.width()), target_h)
+        if scr is not None:
+            ag = scr.availableGeometry()
+            px, py = popup.x(), popup.y()
+            if px + popup.width() > ag.right() - 4:
+                px = max(ag.left() + 4, ag.right() - 4 - popup.width())
+            if py + target_h > ag.bottom() - 4:
+                above_y = combo.mapToGlobal(combo.rect().topLeft()).y() - target_h - 2
+                if above_y >= ag.top() + 4:
+                    py = above_y
+            if px != popup.x() or py != popup.y():
+                popup.move(px, py)
     return target_w
 
 
 class _ComboPopupResizeFilter(QObject):
-    """Ensure combo popup expands to fit long item labels without truncation."""
+    """Ensure combo popup expands to fit labels and trims out Qt6 empty bottom void."""
 
     def __init__(self, combo: QComboBox, view: QAbstractItemView) -> None:
         super().__init__(combo)
@@ -881,8 +941,23 @@ class _ComboPopupResizeFilter(QObject):
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if event.type() == QEvent.Show:
-            _sync_combo_popup_width(self._combo, self._view)
+            _sync_combo_popup_geometry(self._combo, self._view, resize_popup=True)
+            QTimer.singleShot(
+                0,
+                lambda: _sync_combo_popup_geometry(self._combo, self._view, resize_popup=True)
+                if self._view.isVisible()
+                else None,
+            )
         return super().eventFilter(obj, event)
+
+
+def polish_table(table: QTableWidget) -> None:
+    """Enforce clean full-row Material 3 selection instead of jarring single-cell blue blocks."""
+    if not isinstance(table, QTableWidget) or table.property("_vc_polished_table"):
+        return
+    table.setProperty("_vc_polished_table", True)
+    if not table.property("_vc_allow_cell_select"):
+        table.setSelectionBehavior(QAbstractItemView.SelectRows)
 
 
 def polish_combobox(combo: QComboBox) -> None:
@@ -895,12 +970,13 @@ def polish_combobox(combo: QComboBox) -> None:
 
     view = combo.view()
     if view is not None:
-        view.setItemDelegate(QStyledItemDelegate(view))
+        view.setItemDelegate(_ModernComboItemDelegate(view))
         view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         if isinstance(view, QListView):
             view.setSpacing(2)
-        _sync_combo_popup_width(combo, view)
+            view.setUniformItemSizes(True)
+        _sync_combo_popup_geometry(combo, view, resize_popup=False)
 
         popup = view.window()
         if popup is not None and popup is not combo.window():
@@ -914,7 +990,7 @@ def polish_combobox(combo: QComboBox) -> None:
 
 
 class ModernComboBoxFilter(QObject):
-    """Application-level event filter: polishes QComboBox & prevents closed combos / unfocused sliders from hijacking page wheel scroll."""
+    """Application-level event filter: polishes QComboBox/QTableWidget & prevents wheel traps."""
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         et = event.type()
@@ -926,6 +1002,9 @@ class ModernComboBoxFilter(QObject):
                 if view is None or not view.isVisible():
                     event.ignore()
                     return True
+        elif isinstance(obj, QTableWidget):
+            if et in (QEvent.Polish, QEvent.Show):
+                polish_table(obj)
         elif isinstance(obj, QSlider) and et == QEvent.Wheel:
             if not obj.hasFocus():
                 event.ignore()
@@ -934,7 +1013,7 @@ class ModernComboBoxFilter(QObject):
 
 
 def apply_app_theme(app: QApplication) -> None:
-    """Install APP_QSS and automatic QComboBox polishing idempotently on a QApplication."""
+    """Install APP_QSS and automatic QComboBox/QTableWidget polishing idempotently on a QApplication."""
     app.setStyleSheet(APP_QSS)
     if not getattr(app, "_vc_combo_filter", None):
         flt = ModernComboBoxFilter(app)
@@ -943,3 +1022,5 @@ def apply_app_theme(app: QApplication) -> None:
     for widget in app.allWidgets():
         if isinstance(widget, QComboBox):
             polish_combobox(widget)
+        elif isinstance(widget, QTableWidget):
+            polish_table(widget)

@@ -1735,6 +1735,12 @@ class CompareTab(QWidget):
             self.tbl_eng.setColumnWidth(0, 140)
             for c_i in range(1, 1 + len(cols)):
                 self.tbl_eng.horizontalHeader().setSectionResizeMode(c_i, QHeaderView.ResizeToContents)
+                hdr_item = self.tbl_eng.horizontalHeaderItem(c_i)
+                if hdr_item is not None:
+                    min_w = max(84, self.tbl_eng.fontMetrics().horizontalAdvance(hdr_item.text()) + 28)
+                    if self.tbl_eng.columnWidth(c_i) < min_w:
+                        self.tbl_eng.horizontalHeader().setMinimumSectionSize(84)
+                        self.tbl_eng.setColumnWidth(c_i, min_w)
             self.tbl_eng.setRowCount(len(display_rows))
             for i, r in enumerate(display_rows):
                 it0 = QTableWidgetItem(r.name)

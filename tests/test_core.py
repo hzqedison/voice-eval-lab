@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.48.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.48.0")
+        # 1. Version 0.49.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.49.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.48.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.48.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.49.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.49.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -6212,6 +6212,112 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertTrue(sp.is_file(), f"Missing script: {sp}")
             res = subprocess.run([sys.executable, str(sp), "--help"], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
             self.assertEqual(res.returncode, 0, f"{script_rel} --help failed: {res.stderr}")
+
+    def test_v0490_combobox_popup_tail_table_selection_and_zero_truncation_gate(self) -> None:
+        """v0.49.0: Permanent interactive UI gate — zero QComboBox empty bottom void, full-row SelectRows, no .locks paths, no EN CJK leaks, zero key-col clipping."""
+        import copy
+        from PySide6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QTableWidget
+
+        import gui_app as gui_mod
+        from vc_eval.gui.styles import APP_QSS, apply_app_theme
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.net_env import _find_first
+
+        # 1. Global QSS declares explicit Material 3 selected-row styling (prevents harsh OS native blue single-cell blocks)
+        self.assertIn("QTableWidget::item:selected", APP_QSS)
+
+        # 2. _find_first strictly skips HuggingFace `.locks/` directories
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Path(tmp) / "hub"
+            (hub / ".locks" / "models--demo--foo").mkdir(parents=True)
+            (hub / "models--demo--foo").mkdir(parents=True)
+            found = _find_first(hub, "models--demo--*")
+            self.assertIsNotNone(found)
+            self.assertNotIn(".locks", found.parts)
+
+        # 3. Live opened QComboBox popups, QTableWidget SelectRows & zero-truncation check across zh & en
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app)
+        prev_ui = get_ui_language()
+        try:
+            for lang in ("zh", "en"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                win.show()
+                for tab_i in range(6):
+                    win._switch_page(tab_i)
+                    for _ in range(5):
+                        app.processEvents()
+
+                # Every QComboBox popup must fit its visible rows tightly (<= 10px bottom tail, zero 35-80px empty void!)
+                for cb in win.findChildren(QComboBox):
+                    if cb.count() == 0:
+                        continue
+                    cb.showPopup()
+                    for _ in range(6):
+                        app.processEvents()
+                    v = cb.view()
+                    n = min(cb.count(), cb.maxVisibleItems())
+                    r_last = v.visualRect(cb.model().index(n - 1, 0))
+                    dead_tail = v.viewport().height() - (r_last.bottom() + 1)
+                    cb.hidePopup()
+                    self.assertLessEqual(
+                        dead_tail,
+                        10,
+                        f"QComboBox popup empty bottom void in lang={lang} obj={cb.objectName()}: dead_tail={dead_tail}px (vp_h={v.viewport().height()}, last_bottom={r_last.bottom()})",
+                    )
+
+                # Every QTableWidget must use clean SelectRows (never jarring SelectItems single-cell highlight)
+                for tbl in win.findChildren(QTableWidget):
+                    self.assertEqual(
+                        tbl.selectionBehavior(),
+                        QAbstractItemView.SelectRows,
+                        f"QTableWidget not using SelectRows in lang={lang}: cols={tbl.columnCount()}",
+                    )
+
+                # EnvModelsTab: zero `.locks`, relative cache paths, zero CJK leak in EN, zero clipped status/version/size/name cols
+                env_tbl = win.tab_env.table
+                fm = env_tbl.fontMetrics()
+                for r in range(env_tbl.rowCount()):
+                    for c in range(env_tbl.columnCount()):
+                        it = env_tbl.item(r, c)
+                        if it is None:
+                            continue
+                        txt = it.text()
+                        self.assertNotIn(".locks", txt, f".locks leaked into EnvModelsTab cell ({r},{c}): {txt}")
+                        if lang == "en" and c in (3, 4, 5):
+                            self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in txt), f"CJK leak in EN EnvModelsTab ({r},{c}): {txt}")
+                for c in (0, 1, 3, 4, 5, 6):
+                    cw = env_tbl.columnWidth(c)
+                    hdr = env_tbl.horizontalHeaderItem(c).text()
+                    max_w = max(
+                        fm.horizontalAdvance(hdr) + 14,
+                        max((fm.horizontalAdvance(env_tbl.item(r, c).text()) + 14 for r in range(env_tbl.rowCount()) if env_tbl.item(r, c)), default=0),
+                    )
+                    self.assertLessEqual(
+                        max_w,
+                        cw + 4,
+                        f"EnvModelsTab Col {c} ({hdr}) clipped in lang={lang}: need={max_w}px > width={cw}px",
+                    )
+
+                # HistoryTab: compact YYYY-MM-DD HH:MM timestamps never clip in Col 0
+                hist_tbl = win.tab_history.table
+                h_fm = hist_tbl.fontMetrics()
+                ts_cw = hist_tbl.columnWidth(0)
+                for r in range(min(hist_tbl.rowCount(), 10)):
+                    it0 = hist_tbl.item(r, 0)
+                    if it0 and it0.text():
+                        self.assertNotIn("T", it0.text())
+                        self.assertLessEqual(h_fm.horizontalAdvance(it0.text()) + 14, ts_cw + 2)
+
+                win.close()
+                for _ in range(3):
+                    app.processEvents()
+        finally:
+            set_ui_language(prev_ui)
 
 
 if __name__ == "__main__":

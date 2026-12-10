@@ -421,7 +421,10 @@ class EnvModelsTab(QWidget):
         self.cmb_precision.currentIndexChanged.connect(self._on_precision_changed)
         prec_row.addWidget(self.cmb_precision, 1)
 
-        turbo_row = QHBoxLayout()
+        self._turbo_host = QWidget()
+        self._turbo_host.setStyleSheet("background: transparent;")
+        turbo_row = QHBoxLayout(self._turbo_host)
+        turbo_row.setContentsMargins(0, 0, 0, 0)
         turbo_row.setSpacing(8)
         lbl_t = QLabel(tr("env.turbo_lbl"))
         lbl_t.setStyleSheet("font-weight: 600; color: #3C4043;")
@@ -435,6 +438,8 @@ class EnvModelsTab(QWidget):
         turbo_row.addWidget(lbl_t)
         turbo_row.addWidget(self.lbl_turbo_status, 1)
         turbo_row.addWidget(self.btn_dl_turbo)
+        # Hide retired Whisper Turbo optional row on default view; auto-shown under Archived Legacy filter or if already cached
+        self._turbo_host.setVisible(False)
 
         util_row = QHBoxLayout()
         util_row.setSpacing(8)
@@ -461,7 +466,7 @@ class EnvModelsTab(QWidget):
         hl.addWidget(self.lbl_hw)
         hl.addLayout(m_row)
         hl.addLayout(prec_row)
-        hl.addLayout(turbo_row)
+        hl.addWidget(self._turbo_host)
         hl.addLayout(util_row)
         lay.addWidget(hw_card)
 
@@ -537,9 +542,11 @@ class EnvModelsTab(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setMinimumHeight(280)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
-        for c, w in [(0, 156), (1, 148), (2, 232), (3, 76), (4, 118), (5, 148), (6, 102)]:
+        for c, w in [(0, 152), (1, 144), (2, 286), (3, 72), (4, 124), (5, 118), (6, 92)]:
             self.table.setColumnWidth(c, w)
         lay.addWidget(self.table, 1)
         self._page_scroll.setWidget(page_host)
@@ -559,12 +566,15 @@ class EnvModelsTab(QWidget):
 
         if hasattr(self, "lbl_turbo_status"):
             tst = get_optional_whisper_turbo_status()
+            self._turbo_ready = bool(tst["ready"])
             if tst["ready"]:
                 self.lbl_turbo_status.setText(tr("env.turbo_ready", mb=tst["size_mb"], ver=tst["local_version"]))
                 self.btn_dl_turbo.setEnabled(False)
             else:
                 self.lbl_turbo_status.setText(tr("env.turbo_missing"))
                 self.btn_dl_turbo.setEnabled(True)
+            if hasattr(self, "_turbo_host"):
+                self._turbo_host.setVisible(self._turbo_ready or getattr(self, "_env_filter", "all") == "legacy")
 
         self.table.setRowCount(len(items))
         self._model_row_meta: List[Tuple[str, str, bool]] = []  # (key, tier, ready)
@@ -592,9 +602,11 @@ class EnvModelsTab(QWidget):
             st_txt = tr("env.st_ready") if it["ready"] else tr("env.st_missing")
             loc_ver = manifest.get(key, {}).get("local_version", "-")
             if loc_ver == "内置确定性引擎" and get_ui_language() != "zh":
-                loc_ver = {"en": "Built-in (Deterministic)", "ja": "内蔵決定論", "ko": "내장 결정론"}.get(
+                loc_ver = {"en": "Built-in", "ja": "内蔵", "ko": "내장"}.get(
                     get_ui_language(), "Built-in"
                 )
+            elif loc_ver == "未下载" and get_ui_language() != "zh":
+                loc_ver = "-"
             e_name, lang_badge, e_source = tr_engine_meta(key, it["name"], it.get("language_badge", "全球通用"), it["source"])
 
             chk = checked_eng.get(key)
@@ -608,10 +620,21 @@ class EnvModelsTab(QWidget):
                 upd_st = "idle"
 
             sz_txt = f"{it['size_mb']:.1f} MB" if it["size_mb"] > 0 else "-"
-            vals = [e_name, lang_badge, e_source, st_txt, loc_ver, upd_txt, sz_txt, it["path"]]
+            raw_path = str(it["path"] or "")
+            disp_path = raw_path
+            if "models_cache" in raw_path:
+                rel_tail = raw_path.split("models_cache", 1)[1].lstrip("\\/")
+                disp_path = f"models_cache\\{rel_tail}" if rel_tail else "models_cache\\"
+            elif raw_path:
+                try:
+                    disp_path = str(Path(raw_path).resolve().relative_to(ROOT_DIR.resolve()))
+                except Exception:
+                    pass
+            vals = [e_name, lang_badge, e_source, st_txt, loc_ver, upd_txt, sz_txt, disp_path]
             for c, val in enumerate(vals):
                 cell = QTableWidgetItem(val)
                 cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+                cell.setToolTip(raw_path if c == 7 else val)
                 if c in (1, 3, 4, 5, 6):
                     cell.setTextAlignment(Qt.AlignCenter)
                 if c == 1:
@@ -663,6 +686,8 @@ class EnvModelsTab(QWidget):
 
     def _apply_model_filter(self) -> None:
         flt = getattr(self, "_env_filter", "all")
+        if hasattr(self, "_turbo_host"):
+            self._turbo_host.setVisible(bool(getattr(self, "_turbo_ready", False)) or flt == "legacy")
         for row_idx, (_k, tier, is_ready) in enumerate(getattr(self, "_model_row_meta", [])):
             show = True
             if flt == "core":

@@ -8,6 +8,22 @@
 
 ---
 
+## [v0.49.0] - 2026-12-10
+
+### Interactive UI Polish: Zero QComboBox Empty Tail, Material 3 Full-Row Table Selection & Zero Column Truncation
+- **Eliminated Qt6 `QComboBox` Popup Empty Bottom Void (`vc_eval/gui/styles.py`)**:
+  - Added `_ModernComboItemDelegate` (uniform 30px item height, `0px` vertical padding mismatch) and post-show `_sync_combo_popup_geometry()` using actual `QListView.visualRect` bounds without double-counting `frameWidth`, eliminating the `34px` (`TopLangCombo`) to `82px` (`PlayerDeviceCombo`) blank white void below the last dropdown option and clamping edge popups cleanly inside screen bounds.
+- **Global Material 3 Full-Row Table Selection (`vc_eval/gui/styles.py`)**:
+  - Added explicit `QTableWidget::item:selected` (`#E8F0FE` / `#1967D2`), `:selected:!active`, and `:focus` rules plus automatic `polish_table()` (`SelectRows`) across all tables — eliminating harsh Windows native `#0078D7` single-cell highlight blocks.
+- **Model Cache & History Table Zero-Truncation & Hygiene (`vc_eval/gui/tab_env.py`, `vc_eval/gui/tab_history.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/net_env.py`, `vc_eval/i18n.py`)**:
+  - Filtered HuggingFace `.locks/` directories out of `_find_first()` in `net_env.py` so lock directories never appear in `Cache Path` or hijack cache scans.
+  - Rebalanced `EnvModelsTab` 8-column widths, tightened `env.upd_pinned` (`已锁定版本` / `Pinned (Local)`), localized missing/built-in version labels in English (`Built-in`, `-` — zero CJK leak), displayed compact project-relative cache paths (`models_cache\...` / `vendor\...` with full absolute path on tooltip), and tucked the retired `Whisper large-v3-turbo` optional bar away unless cached or browsing Archived Legacy.
+  - Formatted `HistoryTab` timestamps cleanly (`YYYY-MM-DD HH:MM`, full ISO in tooltip) with balanced splitter widths so `Time | Mode | Best Sample | Grade | Score` all display untruncated; ensured `CompareTab` Engine Breakdown headers (`DNSMOS Pro`) never clip.
+- **Permanent Interactive-State Regression Gate (`tests/test_core.py`, `AGENTS.md`)**:
+  - Added `test_v0490_combobox_popup_tail_table_selection_and_zero_truncation_gate` verifying live opened `QComboBox` popup height (`dead_tail <= 10px`), global `SelectRows`, zero `.locks` leaks, zero EN CJK leaks on missing models, and zero non-path column clipping.
+
+---
+
 ## [v0.48.0] - 2026-12-10
 
 ### GitHub Storefront Overhaul: Ultra-Clean Root Layout (34 -> 14 Items), Releases-First README & Refreshed UI Showcase

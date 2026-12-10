@@ -131,7 +131,7 @@ class HistoryTab(QWidget):
         self.table.setSelectionMode(QTableWidget.ExtendedSelection)
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
-        for c, w in [(0, 140), (1, 116), (2, 130), (3, 62), (4, 86)]:
+        for c, w in [(0, 134), (1, 108), (2, 134), (3, 56), (4, 78)]:
             self.table.setColumnWidth(c, w)
         self.table.itemSelectionChanged.connect(self._on_select_single)
 
@@ -181,10 +181,12 @@ class HistoryTab(QWidget):
         tl.addWidget(self.trend_canvas, 1)
         self.right_tabs.addTab(trend_box, tr("hist.tab_trend"))
 
+        self.table.setMinimumWidth(520)
         splitter.addWidget(self.table)
         splitter.addWidget(self.right_tabs)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
+        splitter.setSizes([575, 665])
         lay.addWidget(splitter, 1)
 
     def _populate_sample_combo(self) -> None:
@@ -206,8 +208,10 @@ class HistoryTab(QWidget):
         self.table.setRowCount(len(self._entries))
         for i, e in enumerate(self._entries):
             mode_lbl = tr("hist.mode_src") if e.get("mode") == "source_vs_vcs" else tr("hist.mode_pk")
+            raw_ts = str(e.get("timestamp", ""))
+            disp_ts = raw_ts.replace("T", " ")[:16] if len(raw_ts) >= 16 else raw_ts
             vals = [
-                str(e.get("timestamp", "")),
+                disp_ts,
                 mode_lbl,
                 str(e.get("best_name", "")),
                 str(e.get("best_grade", "-")),
@@ -217,6 +221,7 @@ class HistoryTab(QWidget):
             for c, txt in enumerate(vals):
                 it = QTableWidgetItem(txt)
                 it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                it.setToolTip(raw_ts if c == 0 else txt)
                 it.setData(Qt.UserRole, e.get("run_id"))
                 if c in (1, 3, 4):
                     it.setTextAlignment(Qt.AlignCenter)
