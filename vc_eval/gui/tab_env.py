@@ -319,6 +319,7 @@ class PackTransferWorker(QThread):
 
 class EnvModelsTab(QWidget):
     models_changed = Signal()
+    app_update_requested = Signal()
 
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
@@ -368,10 +369,14 @@ class EnvModelsTab(QWidget):
         self.btn_pull_repo.setObjectName("TonalBtn")
         self.btn_pull_repo.setVisible(False)
         self.btn_pull_repo.clicked.connect(self._pull_repo)
+        self.btn_app_update = QPushButton(tr("env.btn_app_update"))
+        self.btn_app_update.setObjectName("MiniBtn")
+        self.btn_app_update.clicked.connect(self.app_update_requested.emit)
         self.btn_guide = HoverGuideButton("models")
         top_hdr.addWidget(t)
         top_hdr.addWidget(self.lbl_repo, 1)
         top_hdr.addWidget(self.btn_pull_repo)
+        top_hdr.addWidget(self.btn_app_update)
         top_hdr.addWidget(self.btn_guide)
 
         self.lbl_hw = QLabel("")

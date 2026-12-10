@@ -89,14 +89,15 @@ _update_splash_state(30, "loading_torch")
 import torch  # noqa: E402, F401
 _update_splash_state(64, "building_ui")
 import yaml  # noqa: E402
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QIcon  # noqa: E402
+from PySide6.QtCore import QEvent, Qt, QThread, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -140,6 +141,15 @@ from vc_eval.i18n import (  # noqa: E402
 )
 
 USER_PREFS_PATH = ROOT_DIR / "results" / ".user_prefs.json"
+from vc_eval.app_updater import (  # noqa: E402
+    GITHUB_RELEASES_WEB,
+    check_github_release_update,
+    detect_install_mode,
+    load_updater_prefs,
+    perform_app_update,
+    save_updater_prefs,
+    schedule_app_restart,
+)
 from vc_eval.human_aligner import load_evolution_history, load_vote_bank  # noqa: E402
 from vc_eval.net_env import configure_hf_mirror, inspect_models_status  # noqa: E402
 from vc_eval.scoring import (  # noqa: E402
@@ -552,12 +562,331 @@ class ScoringRulesAndWeightsDialog(QDialog):
 ScoringGuideDialog = ScoringRulesAndWeightsDialog
 
 
+class AppUpdateCheckWorker(QThread):
+    checked = Signal(dict)
+
+    def __init__(self, mirror_prefix: str = "", ignore_version: str = "", timeout: float = 4.0, parent=None) -> None:
+        super().__init__(parent)
+        self.mirror_prefix = mirror_prefix
+        self.ignore_version = ignore_version
+        self.timeout = timeout
+
+    def run(self) -> None:
+        info = check_github_release_update(
+            current_version=__version__,
+            timeout=self.timeout,
+            mirror_prefix=self.mirror_prefix,
+            ignore_version=self.ignore_version,
+        )
+        self.checked.emit(info)
+
+
+class AppUpdateApplyWorker(QThread):
+    progress = Signal(int, str)
+    done = Signal(dict)
+
+    def __init__(
+        self,
+        release_info: dict | None = None,
+        local_zip_path: str | None = None,
+        mirror_prefix: str = "",
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.release_info = release_info
+        self.local_zip_path = local_zip_path
+        self.mirror_prefix = mirror_prefix
+
+    def run(self) -> None:
+        try:
+            res = perform_app_update(
+                release_info=self.release_info,
+                local_zip_path=self.local_zip_path,
+                mirror_prefix=self.mirror_prefix,
+                progress_cb=lambda p, m: self.progress.emit(p, m),
+            )
+            self.done.emit(res)
+        except Exception as exc:
+            self.done.emit({"ok": False, "message": str(exc)})
+
+
+class AppUpdateDialog(QDialog):
+    """GitHub Releases dual-channel updater dialog (1-Click Update, Local ZIP Import & Manual GitHub Download)."""
+
+    def __init__(self, parent=None, release_info: dict | None = None, auto_check: bool = False) -> None:
+        super().__init__(parent)
+        self.release_info = dict(release_info) if release_info else None
+        self._check_worker: AppUpdateCheckWorker | None = None
+        self._apply_worker: AppUpdateApplyWorker | None = None
+        self.restarted = False
+        self.skipped_version: str | None = None
+
+        self.setWindowTitle(tr("upd.title"))
+        self.resize(720, 530)
+        self.setMinimumSize(640, 450)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
+
+        # Header card: current vs latest version + install mode + Check Now button
+        hdr_card = QFrame()
+        hdr_card.setObjectName("SubtleCard")
+        hl = QVBoxLayout(hdr_card)
+        hl.setContentsMargins(14, 10, 14, 10)
+        hl.setSpacing(6)
+
+        top_r = QHBoxLayout()
+        self.lbl_ver = QLabel("")
+        self.lbl_ver.setObjectName("SectionTitle")
+        self.btn_check_now = QPushButton(tr("upd.btn_check_now"))
+        self.btn_check_now.setObjectName("MiniBtn")
+        self.btn_check_now.clicked.connect(self.start_check)
+        top_r.addWidget(self.lbl_ver, 1)
+        top_r.addWidget(self.btn_check_now)
+
+        mode = detect_install_mode(ROOT_DIR)
+        self.lbl_mode = QLabel(tr("upd.mode_git" if mode == "git" else "upd.mode_portable"))
+        self.lbl_mode.setObjectName("SubHint")
+        self.lbl_mode.setWordWrap(True)
+
+        self.lbl_status = QLabel("")
+        self.lbl_status.setWordWrap(True)
+        self.lbl_status.setStyleSheet("font-weight: 600; color: #1A73E8; background: transparent;")
+
+        hl.addLayout(top_r)
+        hl.addWidget(self.lbl_mode)
+        hl.addWidget(self.lbl_status)
+        lay.addWidget(hdr_card)
+
+        # Optional GitHub download mirror prefix (saved to untracked results/.user_prefs.json)
+        mir_row = QHBoxLayout()
+        mir_row.setSpacing(8)
+        lbl_mir = QLabel(tr("upd.mirror_lbl"))
+        lbl_mir.setStyleSheet("font-weight: 600; color: #3C4043;")
+        self.inp_mirror = QLineEdit()
+        self.inp_mirror.setPlaceholderText(tr("upd.mirror_ph"))
+        prefs = load_updater_prefs(USER_PREFS_PATH)
+        self.inp_mirror.setText(prefs.get("mirror_prefix", ""))
+        self.inp_mirror.editingFinished.connect(self._save_mirror_pref)
+        mir_row.addWidget(lbl_mir)
+        mir_row.addWidget(self.inp_mirror, 1)
+        lay.addLayout(mir_row)
+
+        # Release notes viewer
+        lbl_notes = QLabel(tr("upd.notes_hdr"))
+        lbl_notes.setObjectName("SectionTitle")
+        lay.addWidget(lbl_notes)
+        self.txt_notes = QTextBrowser()
+        self.txt_notes.setOpenExternalLinks(True)
+        lay.addWidget(self.txt_notes, 1)
+
+        # Progress bar
+        self.progress = QProgressBar()
+        self.progress.setVisible(False)
+        self.lbl_prog = QLabel("")
+        self.lbl_prog.setObjectName("SubHint")
+        self.lbl_prog.setVisible(False)
+        lay.addWidget(self.progress)
+        lay.addWidget(self.lbl_prog)
+
+        # Action footer
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        self.btn_open_gh = QPushButton(tr("upd.btn_open_github"))
+        self.btn_open_gh.setObjectName("MiniBtn")
+        self.btn_open_gh.clicked.connect(self._open_github_page)
+
+        self.btn_import_zip = QPushButton(tr("upd.btn_import_zip"))
+        self.btn_import_zip.setObjectName("TonalBtn")
+        self.btn_import_zip.clicked.connect(self._import_local_zip)
+
+        self.btn_skip = QPushButton(tr("upd.btn_skip_ver"))
+        self.btn_skip.setObjectName("MiniBtn")
+        self.btn_skip.clicked.connect(self._skip_current_release)
+
+        self.btn_update_now = QPushButton(tr("upd.btn_update_now"))
+        self.btn_update_now.setObjectName("PrimaryBtn")
+        self.btn_update_now.setFixedHeight(32)
+        self.btn_update_now.clicked.connect(self._start_online_update)
+
+        btn_close = QPushButton(tr("btn.close"))
+        btn_close.setObjectName("MiniBtn")
+        btn_close.clicked.connect(self.reject)
+
+        foot.addWidget(self.btn_open_gh)
+        foot.addWidget(self.btn_import_zip)
+        foot.addStretch(1)
+        foot.addWidget(self.btn_skip)
+        foot.addWidget(self.btn_update_now)
+        foot.addWidget(btn_close)
+        lay.addLayout(foot)
+
+        self._render_info(self.release_info)
+        if auto_check and not self.release_info:
+            QTimer.singleShot(80, self.start_check)
+
+    def _save_mirror_pref(self) -> None:
+        try:
+            save_updater_prefs(USER_PREFS_PATH, mirror_prefix=self.inp_mirror.text().strip())
+        except Exception:
+            pass
+
+    def _render_info(self, info: dict | None) -> None:
+        self.release_info = info
+        if not info:
+            self.lbl_ver.setText(tr("upd.ver_line", cur=__version__, latest="-"))
+            self.lbl_status.setText("")
+            self.txt_notes.setPlainText(tr("upd.notes_empty"))
+            self.btn_update_now.setEnabled(False)
+            self.btn_skip.setVisible(False)
+            return
+
+        st = info.get("status", "offline")
+        latest = info.get("latest_version") or __version__
+        self.lbl_ver.setText(tr("upd.ver_line", cur=__version__, latest=f"v{latest}"))
+
+        if st == "update_available":
+            sz = float(info.get("asset_size_mb") or 0.0)
+            sz_txt = f"{sz:.1f} MB" if sz > 0 else "Git / ZIP"
+            self.lbl_status.setStyleSheet("font-weight: 600; color: #B06000; background: transparent;")
+            self.lbl_status.setText(tr("upd.status_available", ver=latest, size=sz_txt))
+            self.btn_update_now.setEnabled(True)
+            self.btn_skip.setVisible(True)
+        elif st == "up_to_date":
+            self.lbl_status.setStyleSheet("font-weight: 600; color: #137333; background: transparent;")
+            self.lbl_status.setText(tr("upd.status_up_to_date", cur=__version__))
+            self.btn_update_now.setEnabled(detect_install_mode(ROOT_DIR) == "git")
+            self.btn_skip.setVisible(False)
+        elif st == "no_release":
+            self.lbl_status.setStyleSheet("font-weight: 600; color: #5F6368; background: transparent;")
+            self.lbl_status.setText(tr("upd.status_no_release"))
+            self.btn_update_now.setEnabled(detect_install_mode(ROOT_DIR) == "git")
+            self.btn_skip.setVisible(False)
+        else:
+            self.lbl_status.setStyleSheet("font-weight: 600; color: #C5221F; background: transparent;")
+            self.lbl_status.setText(tr("upd.status_offline", err=info.get("message", "offline")))
+            self.btn_update_now.setEnabled(False)
+            self.btn_skip.setVisible(False)
+
+        notes = str(info.get("release_notes") or "").strip()
+        if notes:
+            self.txt_notes.setMarkdown(notes)
+        else:
+            self.txt_notes.setPlainText(tr("upd.notes_empty"))
+
+    def start_check(self) -> None:
+        if self._check_worker and self._check_worker.isRunning():
+            return
+        self._save_mirror_pref()
+        self.btn_check_now.setEnabled(False)
+        self.lbl_status.setStyleSheet("font-weight: 600; color: #1A73E8; background: transparent;")
+        self.lbl_status.setText(tr("upd.status_checking"))
+        self._check_worker = AppUpdateCheckWorker(
+            mirror_prefix=self.inp_mirror.text().strip(),
+            ignore_version="",
+            timeout=6.0,
+            parent=self,
+        )
+        self._check_worker.checked.connect(self._on_check_done)
+        self._check_worker.start()
+
+    def _on_check_done(self, info: dict) -> None:
+        self.btn_check_now.setEnabled(True)
+        self._render_info(info)
+
+    def _open_github_page(self) -> None:
+        url = str((self.release_info or {}).get("html_url") or GITHUB_RELEASES_WEB)
+        QDesktopServices.openUrl(QUrl(url))
+
+    def _skip_current_release(self) -> None:
+        ver = str((self.release_info or {}).get("latest_version") or "").strip()
+        if ver:
+            save_updater_prefs(USER_PREFS_PATH, ignored_version=ver)
+            self.skipped_version = ver
+        self.accept()
+
+    def _set_busy(self, busy: bool) -> None:
+        self.btn_check_now.setEnabled(not busy)
+        self.btn_update_now.setEnabled(not busy)
+        self.btn_import_zip.setEnabled(not busy)
+        self.btn_skip.setEnabled(not busy)
+        self.progress.setVisible(busy)
+        self.lbl_prog.setVisible(busy)
+
+    def _start_online_update(self) -> None:
+        if self._apply_worker and self._apply_worker.isRunning():
+            return
+        self._save_mirror_pref()
+        self._set_busy(True)
+        self.progress.setValue(4)
+        self._apply_worker = AppUpdateApplyWorker(
+            release_info=self.release_info,
+            mirror_prefix=self.inp_mirror.text().strip(),
+            parent=self,
+        )
+        self._apply_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
+        self._apply_worker.done.connect(self._on_apply_done)
+        self._apply_worker.start()
+
+    def _import_local_zip(self) -> None:
+        if self._apply_worker and self._apply_worker.isRunning():
+            return
+        src_zip, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("upd.dlg_import_zip"),
+            str(ROOT_DIR),
+            tr("upd.zip_filter"),
+        )
+        if not src_zip:
+            return
+        if (
+            QMessageBox.question(
+                self,
+                tr("upd.title"),
+                tr("upd.confirm_zip_body", path=src_zip),
+            )
+            != QMessageBox.Yes
+        ):
+            return
+        self._set_busy(True)
+        self.progress.setValue(5)
+        self._apply_worker = AppUpdateApplyWorker(local_zip_path=src_zip, parent=self)
+        self._apply_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
+        self._apply_worker.done.connect(self._on_apply_done)
+        self._apply_worker.start()
+
+    def _on_apply_done(self, res: dict) -> None:
+        self._set_busy(False)
+        if not res.get("ok"):
+            QMessageBox.warning(self, tr("upd.fail_title"), str(res.get("message") or "Unknown error"))
+            return
+        ans = QMessageBox.question(
+            self,
+            tr("upd.done_restart_title"),
+            tr("upd.done_restart_body", msg=res.get("message", "")),
+        )
+        if ans == QMessageBox.Yes:
+            self.restarted = schedule_app_restart(
+                root_dir=ROOT_DIR,
+                swap_script=res.get("swap_script") or None,
+            )
+            self.accept()
+            app = QApplication.instance()
+            if app is not None and self.restarted:
+                QTimer.singleShot(120, app.quit)
+        else:
+            self.accept()
+
+
 class VCEvalMainWindow(QMainWindow):
     def __init__(self, cfg: dict, initial_page: int = 0) -> None:
         super().__init__()
         self.cfg = cfg
         self._single_instance_server = None
         self._closing = False
+        self._latest_release_info: dict | None = None
+        self._update_check_worker: AppUpdateCheckWorker | None = None
         raw_pref = str(self.cfg.get("runtime", {}).get("ui_language", "auto")).strip().lower()
         self._ui_lang_pref = raw_pref if raw_pref in ("auto", "en", "zh", "ja", "ko") else "auto"
         set_ui_language(self._ui_lang_pref)
@@ -573,6 +902,12 @@ class VCEvalMainWindow(QMainWindow):
             if not getattr(app, "_vc_combo_filter", None):
                 apply_app_theme(app)
             app.installEventFilter(self)
+        if (
+            "unittest" not in sys.modules
+            and os.environ.get("QT_QPA_PLATFORM") != "offscreen"
+            and os.environ.get("VC_EVAL_NO_UPDATE_CHECK") != "1"
+        ):
+            QTimer.singleShot(3500, self._start_background_update_check)
 
     def _stop_all_background_activity(self) -> None:
         """Stop all audio streams, mic capture, and background QThreads before UI rebuild or shutdown."""
@@ -623,6 +958,9 @@ class VCEvalMainWindow(QMainWindow):
                     except Exception:
                         pass
                 w.wait(450)
+        upd_w = getattr(self, "_update_check_worker", None)
+        if upd_w is not None and upd_w.isRunning():
+            upd_w.wait(350)
 
     def closeEvent(self, event) -> None:
         self._closing = True
@@ -750,7 +1088,14 @@ class VCEvalMainWindow(QMainWindow):
         tl.addLayout(nav_row)
         tl.addStretch(1)
 
-        # Right status pills: Global Active Weight & Rules Pill + Model Cache Pill + UI Language
+        # Right status pills: Optional New-Release Pill + Global Weight Pill + Model Cache Pill + UI Language
+        self.btn_update_pill = QPushButton("")
+        self.btn_update_pill.setFixedHeight(26)
+        self.btn_update_pill.setCursor(Qt.PointingHandCursor)
+        self.btn_update_pill.setObjectName("UpdatePill")
+        self.btn_update_pill.setVisible(False)
+        self.btn_update_pill.clicked.connect(self._open_app_update_dialog)
+
         self.btn_weight_pill = QPushButton("")
         self.btn_weight_pill.setFixedHeight(26)
         self.btn_weight_pill.setCursor(Qt.PointingHandCursor)
@@ -775,10 +1120,12 @@ class VCEvalMainWindow(QMainWindow):
         self._sync_ui_lang_combo()
         self.cmb_ui_lang.currentIndexChanged.connect(self._on_ui_lang_changed)
 
+        tl.addWidget(self.btn_update_pill)
         tl.addWidget(self.btn_weight_pill)
         tl.addWidget(self.lbl_model_pill)
         tl.addWidget(self.cmb_ui_lang)
         main_lay.addWidget(topbar)
+        self._refresh_update_pill()
 
         # ===== Main Stacked Pages (Lazy-loaded tabs 1..5 for fast startup) =====
         self.stack = QStackedWidget()
@@ -878,6 +1225,7 @@ class VCEvalMainWindow(QMainWindow):
 
             w = EnvModelsTab(self.cfg)
             w.models_changed.connect(self._refresh_model_pill)
+            w.app_update_requested.connect(self._open_app_update_dialog)
         elif idx == 5:
             from vc_eval.gui.tab_wizard import TestWizardTab
 
@@ -954,6 +1302,53 @@ class VCEvalMainWindow(QMainWindow):
         self.btn_weight_pill.setToolTip(
             tr("top.wpill_tip", src=lbl_src, n=n_p, a=a_p, i=i_p, s=s_p, en=en_cnt, tot=tot_cnt)
         )
+
+    def _start_background_update_check(self) -> None:
+        if getattr(self, "_closing", False):
+            return
+        if self._update_check_worker and self._update_check_worker.isRunning():
+            return
+        prefs = load_updater_prefs(USER_PREFS_PATH)
+        self._update_check_worker = AppUpdateCheckWorker(
+            mirror_prefix=prefs.get("mirror_prefix", ""),
+            ignore_version=prefs.get("ignored_version", ""),
+            timeout=3.5,
+            parent=self,
+        )
+        self._update_check_worker.checked.connect(self._on_update_check_finished)
+        self._update_check_worker.start()
+
+    def _on_update_check_finished(self, info: dict) -> None:
+        if getattr(self, "_closing", False):
+            return
+        self._latest_release_info = dict(info) if info else None
+        self._refresh_update_pill()
+
+    def _refresh_update_pill(self) -> None:
+        if getattr(self, "_closing", False) or not hasattr(self, "btn_update_pill"):
+            return
+        info = self._latest_release_info
+        if info and info.get("update_available"):
+            ver = str(info.get("latest_version") or "").lstrip("vV")
+            self.btn_update_pill.setText(tr("top.update_pill", ver=ver))
+            self.btn_update_pill.setToolTip(tr("top.update_pill_tip", ver=ver))
+            self.btn_update_pill.setVisible(True)
+        else:
+            self.btn_update_pill.setVisible(False)
+
+    def _open_app_update_dialog(self) -> None:
+        dlg = AppUpdateDialog(
+            parent=self,
+            release_info=self._latest_release_info,
+            auto_check=(self._latest_release_info is None),
+        )
+        dlg.exec()
+        if dlg.release_info:
+            self._latest_release_info = dict(dlg.release_info)
+        if dlg.skipped_version and self._latest_release_info:
+            self._latest_release_info["update_available"] = False
+            self._latest_release_info["status"] = "ignored"
+        self._refresh_update_pill()
 
     def _open_rules_and_weights_dialog(self) -> None:
         dlg = ScoringRulesAndWeightsDialog(

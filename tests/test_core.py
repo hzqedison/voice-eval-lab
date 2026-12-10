@@ -724,11 +724,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.46.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.46.0")
+        # 1. Version 0.47.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.47.0")
         plist = plistlib.loads((ROOT / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.46.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.46.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.47.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.47.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -5929,6 +5929,232 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertIn("/11", pill_txt)
                 if lang == "en":
                     self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in pill_txt + pill_tip), f"CJK leak: {pill_txt} / {pill_tip}")
+                win.close()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0470_github_dual_channel_app_updater_and_release_workflow(self) -> None:
+        """v0.47.0: GitHub Releases dual-channel updater, SHA-256/ZipSlip/user-data guards, AV-safe EXE staging, workflow YAML & 4-lang UI."""
+        import copy
+        import io
+        import json
+        import urllib.error
+        import zipfile
+        from unittest import mock
+        import yaml
+        from PySide6.QtWidgets import QApplication
+
+        import gui_app as gui_mod
+        import vc_eval.app_updater as au
+        from vc_eval.gui.session import load_user_ui_language_pref, save_user_ui_language_pref
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        # 1. Semver comparison, mirror prefix, SHA256SUMS parsing & platform asset selection
+        self.assertEqual(au.parse_semver("v0.47.0"), (0, 47, 0))
+        self.assertTrue(au.is_newer_version("v0.48.0", "0.47.0"))
+        self.assertFalse(au.is_newer_version("v0.47.0", "0.47.0"))
+        self.assertFalse(au.is_newer_version("v0.46.9", "0.47.0"))
+
+        self.assertEqual(
+            au.apply_github_mirror("https://github.com/hzqedison/voice-eval-lab/releases/download/v0.48.0/a.zip", "https://gh-proxy.com"),
+            "https://gh-proxy.com/https://github.com/hzqedison/voice-eval-lab/releases/download/v0.48.0/a.zip",
+        )
+        self.assertEqual(au.apply_github_mirror("https://github.com/x/y", "not-a-url"), "https://github.com/x/y")
+
+        h1 = "a" * 64
+        h2 = "b" * 64
+        parsed = au.parse_sha256sums(f"{h1}  VoiceEvalLab-v0.48.0-Windows-Portable.zip\n{h2}  VoiceEvalLab-v0.48.0-macOS.zip\n")
+        self.assertEqual(parsed["VoiceEvalLab-v0.48.0-Windows-Portable.zip"], h1)
+        self.assertEqual(parsed["VoiceEvalLab-v0.48.0-macOS.zip"], h2)
+
+        fake_assets = [
+            {"name": "VoiceEvalLab-v0.48.0-Windows-Portable.zip", "size": 5242880, "browser_download_url": "https://github.com/hzqedison/voice-eval-lab/releases/download/v0.48.0/VoiceEvalLab-v0.48.0-Windows-Portable.zip"},
+            {"name": "VoiceEvalLab-v0.48.0-macOS.zip", "size": 4194304, "browser_download_url": "https://github.com/hzqedison/voice-eval-lab/releases/download/v0.48.0/VoiceEvalLab-v0.48.0-macOS.zip"},
+            {"name": "SHA256SUMS.txt", "size": 256, "browser_download_url": "https://github.com/hzqedison/voice-eval-lab/releases/download/v0.48.0/SHA256SUMS.txt"},
+        ]
+        win_a, csum_a = au.select_platform_release_asset(fake_assets, platform_name="win32")
+        mac_a, _ = au.select_platform_release_asset(fake_assets, platform_name="darwin")
+        self.assertIn("Windows-Portable", win_a["name"])
+        self.assertIn("macOS", mac_a["name"])
+        self.assertEqual(csum_a["name"], "SHA256SUMS.txt")
+
+        # 2. Mocked GitHub Releases API check (newer, ignored, up-to-date, HTTP 404, offline)
+        fake_payload = json.dumps({
+            "tag_name": "v0.48.0",
+            "name": "Voice Eval Lab v0.48.0",
+            "body": "## Highlights\n- Smarter real-time diagnostics",
+            "published_at": "2026-12-15T00:00:00Z",
+            "html_url": "https://github.com/hzqedison/voice-eval-lab/releases/tag/v0.48.0",
+            "assets": fake_assets,
+        }).encode("utf-8")
+
+        with mock.patch.object(au, "_http_get_bytes", return_value=fake_payload):
+            info_new = au.check_github_release_update(current_version="0.47.0", mirror_prefix="https://gh-proxy.com/", platform_name="win32")
+            self.assertTrue(info_new["ok"] and info_new["update_available"])
+            self.assertEqual(info_new["status"], "update_available")
+            self.assertEqual(info_new["latest_version"], "0.48.0")
+            self.assertTrue(info_new["asset_url"].startswith("https://gh-proxy.com/https://github.com/"))
+
+            info_ign = au.check_github_release_update(current_version="0.47.0", ignore_version="0.48.0", platform_name="win32")
+            self.assertEqual(info_ign["status"], "ignored")
+            self.assertFalse(info_ign["update_available"])
+
+            info_same = au.check_github_release_update(current_version="0.48.0", platform_name="win32")
+            self.assertEqual(info_same["status"], "up_to_date")
+            self.assertFalse(info_same["update_available"])
+
+        err_404 = urllib.error.HTTPError("https://api.github.com/x", 404, "Not Found", {}, io.BytesIO(b""))
+        with mock.patch.object(au, "_http_get_bytes", side_effect=err_404):
+            info_404 = au.check_github_release_update(current_version="0.47.0")
+            self.assertTrue(info_404["ok"])
+            self.assertEqual(info_404["status"], "no_release")
+
+        with mock.patch.object(au, "_http_get_bytes", side_effect=TimeoutError("timed out")):
+            info_off = au.check_github_release_update(current_version="0.47.0")
+            self.assertFalse(info_off["ok"])
+            self.assertEqual(info_off["status"], "offline")
+
+        # 3. Portable ZIP apply: SHA-256 guard, ZipSlip guard, user-data preservation, AV-safe unchanged EXE, staged changed EXE & requirements delta
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            app_root = tmp_p / "portable_install"
+            (app_root / "models_cache" / "utmos").mkdir(parents=True)
+            (app_root / "results").mkdir(parents=True)
+            (app_root / ".venv").mkdir(parents=True)
+            (app_root / "vc_eval").mkdir(parents=True)
+
+            (app_root / "models_cache" / "utmos" / "w.bin").write_bytes(b"KEEP_MODEL")
+            (app_root / "results" / "hist.json").write_text('{"keep":true}', encoding="utf-8")
+            (app_root / ".venv" / "marker.txt").write_text("KEEP_VENV", encoding="utf-8")
+            (app_root / "config.yaml").write_text("user_custom: true\n", encoding="utf-8")
+            (app_root / "requirements.txt").write_text("torch==2.6.0\n", encoding="utf-8")
+            (app_root / "vc_eval" / "__init__.py").write_text('__version__ = "0.47.0"\n', encoding="utf-8")
+            (app_root / "VoiceEvalLab.exe").write_bytes(b"SAME_EXE_BYTES")
+            (app_root / "VoiceTestWizard.exe").write_bytes(b"OLD_WIZARD_EXE")
+
+            # Build valid release ZIP wrapped in single top-level folder
+            good_zip = tmp_p / "VoiceEvalLab-v0.48.0-Windows-Portable.zip"
+            pfx = "VoiceEvalLab-v0.48.0-Windows-Portable/"
+            with zipfile.ZipFile(good_zip, "w") as zf:
+                zf.writestr(pfx + "vc_eval/__init__.py", '__version__ = "0.48.0"\n')
+                zf.writestr(pfx + "requirements.txt", "torch==2.6.0\nnewpkg==1.0.0\n")
+                zf.writestr(pfx + "config.yaml", "OVERWRITE_ATTEMPT: true\n")
+                zf.writestr(pfx + "models_cache/utmos/w.bin", b"CORRUPT_MODEL")
+                zf.writestr(pfx + "results/hist.json", '{"overwrite":true}')
+                zf.writestr(pfx + "VoiceEvalLab.exe", b"SAME_EXE_BYTES")
+                zf.writestr(pfx + "VoiceTestWizard.exe", b"NEW_WIZARD_EXE")
+
+            good_sha = au.compute_file_sha256(good_zip)
+
+            # Wrong SHA-256 aborts BEFORE touching anything
+            with self.assertRaises(ValueError):
+                au.apply_portable_zip_update(good_zip, root_dir=app_root, expected_sha256="0" * 64)
+            self.assertIn("0.47.0", (app_root / "vc_eval" / "__init__.py").read_text(encoding="utf-8"))
+
+            # ZipSlip archive aborts atomically before writing
+            bad_zip = tmp_p / "evil.zip"
+            with zipfile.ZipFile(bad_zip, "w") as zf:
+                zf.writestr("vc_eval/ok.py", "x = 1\n")
+                zf.writestr("../../escaped.txt", "evil")
+            with self.assertRaises(ValueError):
+                au.apply_portable_zip_update(bad_zip, root_dir=app_root)
+            self.assertFalse((app_root / "vc_eval" / "ok.py").exists())
+
+            # Valid SHA-256 extraction updates code, preserves user data, skips unchanged EXE, stages changed EXE & detects req delta
+            self.assertEqual(au.detect_install_mode(app_root), "portable")
+            res = au.apply_portable_zip_update(good_zip, root_dir=app_root, expected_sha256=good_sha)
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["deps_changed"])
+            self.assertEqual(res["skipped_unchanged_exe"], 1)
+            self.assertEqual(res["staged_launchers"], ["VoiceTestWizard.exe"])
+            self.assertTrue(Path(res["swap_script"]).is_file())
+            self.assertIn("0.48.0", (app_root / "vc_eval" / "__init__.py").read_text(encoding="utf-8"))
+            self.assertEqual((app_root / "models_cache" / "utmos" / "w.bin").read_bytes(), b"KEEP_MODEL")
+            self.assertEqual((app_root / "results" / "hist.json").read_text(encoding="utf-8"), '{"keep":true}')
+            self.assertEqual((app_root / ".venv" / "marker.txt").read_text(encoding="utf-8"), "KEEP_VENV")
+            self.assertEqual((app_root / "config.yaml").read_text(encoding="utf-8"), "user_custom: true\n")
+            self.assertFalse((app_root / "VoiceEvalLab.exe.new").exists())
+            self.assertEqual((app_root / "VoiceTestWizard.exe.new").read_bytes(), b"NEW_WIZARD_EXE")
+
+            # 4. Updater prefs merge cleanly into .user_prefs.json preserving ui_language
+            prefs_p = app_root / "results" / ".user_prefs.json"
+            save_user_ui_language_pref(prefs_p, "ja")
+            au.save_updater_prefs(prefs_p, ignored_version="0.48.0", mirror_prefix="https://gh-proxy.com")
+            self.assertEqual(load_user_ui_language_pref(prefs_p), "ja")
+            up = au.load_updater_prefs(prefs_p)
+            self.assertEqual(up["ignored_version"], "0.48.0")
+            self.assertEqual(up["mirror_prefix"], "https://gh-proxy.com/")
+
+        # 5. GitHub Actions Release workflow YAML validity & required artifacts
+        wf_path = ROOT / ".github" / "workflows" / "release.yml"
+        self.assertTrue(wf_path.is_file())
+        wf_txt = wf_path.read_text(encoding="utf-8")
+        wf = yaml.safe_load(wf_txt)
+        self.assertIsInstance(wf, dict)
+        self.assertIn("release", wf.get("jobs", {}))
+        self.assertIn("Windows-Portable.zip", wf_txt)
+        self.assertIn("macOS.zip", wf_txt)
+        self.assertIn("SHA256SUMS.txt", wf_txt)
+
+        # 6. GUI TopBar UpdatePill + AppUpdateDialog + EnvModelsTab button across 4 languages (zero CJK leak in EN)
+        app = QApplication.instance() or QApplication([])
+        prev_ui = get_ui_language()
+        try:
+            mock_rel = {
+                "ok": True,
+                "status": "update_available",
+                "update_available": True,
+                "current_version": "0.47.0",
+                "latest_version": "0.48.0",
+                "tag_name": "v0.48.0",
+                "release_notes": "## v0.48.0\n- Faster ONNX inference\n- Better singing alignment",
+                "html_url": "https://github.com/hzqedison/voice-eval-lab/releases/tag/v0.48.0",
+                "asset_name": "VoiceEvalLab-v0.48.0-Windows-Portable.zip",
+                "asset_url": "https://github.com/hzqedison/voice-eval-lab/releases/download/v0.48.0/VoiceEvalLab-v0.48.0-Windows-Portable.zip",
+                "asset_size_mb": 4.8,
+                "checksums_url": "",
+                "install_mode": "portable",
+                "message": "Update available",
+            }
+            for lang in ("zh", "en", "ja", "ko"):
+                set_ui_language(lang)
+                cfg_c = copy.deepcopy(self.cfg)
+                cfg_c.setdefault("runtime", {})["ui_language"] = lang
+                win = gui_mod.VCEvalMainWindow(cfg_c)
+                win.resize(1280, 720)
+                self.assertFalse(win.btn_update_pill.isVisible())
+                win._on_update_check_finished(mock_rel)
+                self.assertTrue(win.btn_update_pill.isVisibleTo(win))
+                self.assertIn("0.48.0", win.btn_update_pill.text())
+
+                dlg = gui_mod.AppUpdateDialog(parent=win, release_info=mock_rel, auto_check=False)
+                dlg.show()
+                app.processEvents()
+                self.assertTrue(dlg.btn_update_now.isEnabled())
+                self.assertTrue(dlg.btn_import_zip.isEnabled())
+                self.assertTrue(dlg.btn_open_gh.isEnabled())
+                for b_check in (dlg.btn_open_gh, dlg.btn_import_zip, dlg.btn_skip, dlg.btn_update_now):
+                    self.assertGreaterEqual(
+                        b_check.width() + 2,
+                        b_check.sizeHint().width(),
+                        f"AppUpdateDialog button clipped in lang={lang}: {b_check.text()} ({b_check.width()} < {b_check.sizeHint().width()})",
+                    )
+                if lang == "en":
+                    for txt in (
+                        win.btn_update_pill.text(),
+                        win.btn_update_pill.toolTip(),
+                        dlg.windowTitle(),
+                        dlg.lbl_ver.text(),
+                        dlg.lbl_status.text(),
+                        dlg.btn_update_now.text(),
+                        dlg.btn_import_zip.text(),
+                        dlg.btn_open_gh.text(),
+                    ):
+                        self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in txt), f"CJK leak in EN updater UI: {txt}")
+                dlg.close()
+
+                env_t = win.tab_env
+                self.assertTrue(hasattr(env_t, "btn_app_update"))
                 win.close()
         finally:
             set_ui_language(prev_ui)

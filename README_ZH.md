@@ -9,7 +9,7 @@
 
 **简体中文** | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.46.0-1A73E8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.47.0-1A73E8?style=flat-square)](CHANGELOG.md)
 [![Engines](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#四内置-21-大开源评测引擎全景)
 [![Human Alignment](https://img.shields.io/badge/Human%20Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-0F9D58?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
 [![Speed](https://img.shields.io/badge/Speed-Fast%205%20(~4s)%20%7C%20Hash%20Cache%200.0s-6366F1?style=flat-square)](#一为什么它是行业标杆级语音评测工作站)
@@ -109,7 +109,7 @@ flowchart LR
 | **批量对标** | 测试 / 产品 | 拖入多产品目录跑全量测试集，产出总榜、**工况×语种×性别热力矩阵**、**音质-延迟-CPU 帕累托前沿**、坏例切片与独立 HTML 战报 |
 | **双盲校准** | 产品 / 听审团队 | 支持 **双盲 A/B** 与 **ITU MUSHRA 0–100**、主动学习专挑高分歧样本、一键导出海外零后端盲测网页、持久化票仓驱动自进化权重 |
 | **历史记录** | 研发 / QA | 自动归档每次评测快照；支持 **按单一样本下拉追踪跨版本趋势**（含 `MM-DD HH:MM`、引擎/权重变更标线、悬停明细卡）与 Ctrl 双选 Diff |
-| **模型缓存** | 全体成员 | **三层分级缓存**（11 核心精锐约 4.96 GB / 3 专项选装 / 7 归档旧版）、**一键清理旧版缓存（释放约 4.7 GB）**、CUDA/MPS 自检、测速切换镜像与 `models_cache.zip` 零网迁移 |
+| **模型缓存** | 全体成员 | **三层分级缓存**（11 核心精锐约 4.96 GB / 3 专项选装 / 7 归档旧版）、**一键清理旧版缓存（释放约 4.2 GB）**、**GitHub Releases 双通道自动更新与离线更新包 ZIP 导入**、CUDA/MPS 自检与 `models_cache.zip` 零网迁移 |
 | **测试向导** | 新手 / 全员 | **4 步傻瓜式向导**：录干音/拉 FLEURS 语料 → **真人开口一麦多录（零虚拟声卡）**或虚拟声卡同源播录 → 同句试听一键送评 → 导出海外盲测页 |
 
 ---

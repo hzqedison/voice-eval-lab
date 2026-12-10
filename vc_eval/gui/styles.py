@@ -297,6 +297,20 @@ QPushButton#WeightPillSinging:hover {
     border-color: #F6AEA9;
 }
 
+QPushButton#UpdatePill {
+    background-color: #FEF7E0;
+    color: #B06000;
+    border: 1px solid #FDE293;
+    border-radius: 13px;
+    padding: 0px 10px;
+    font-size: 12px;
+    font-weight: 700;
+}
+QPushButton#UpdatePill:hover {
+    background-color: #FEEFC3;
+    border-color: #F9AB00;
+}
+
 /* ===== Material 3 Buttons ===== */
 QPushButton {
     background-color: #FFFFFF;

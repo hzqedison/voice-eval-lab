@@ -8,6 +8,20 @@
 
 ---
 
+## [v0.47.0] - 2026-12-10
+
+### GitHub Releases Dual-Channel Auto-Updater, Offline ZIP Import & Automated Release Pipeline
+- **Dual-Channel Self-Updater Core (`vc_eval/app_updater.py`)**:
+  - Added non-blocking GitHub Releases version check (`check_github_release_update()` against `/repos/hzqedison/voice-eval-lab/releases/latest`) with 3.5s background timeout, clean offline/404 fallback, per-version skip preference, and optional user-supplied GitHub download mirror prefix stored strictly in untracked `results/.user_prefs.json`.
+  - **Channel A (Git repo)**: runs safe `git pull --ff-only` with dirty-tree guard and automatic incremental `.venv` `pip install -r requirements.txt` only when `requirements.txt` SHA-256 changes.
+  - **Channel B (Portable ZIP & Manual Offline ZIP Import)**: downloads platform ZIP (`Windows-Portable.zip` / `macOS.zip`) + `SHA256SUMS.txt`, enforces SHA-256 verification and atomic ZipSlip rejection, **strictly preserves `models_cache/`, `results/`, `.venv/`, and user `config.yaml`**, never touches unchanged `VoiceEvalLab.exe` / `VoiceTestWizard.exe` (minimizing antivirus false positives), and stages atomic `.exe.new` post-exit swap scripts only when launcher binaries actually change.
+- **Desktop Update Center UI (`gui_app.py`, `vc_eval/gui/tab_env.py`, `vc_eval/gui/styles.py`, `vc_eval/i18n.py`)**:
+  - Added compact TopBar `↑ 新版 vX.Y.Z` / `↑ vX.Y.Z` update pill (hidden when up-to-date, zero clutter), **App Update** button in `EnvModelsTab`, and full 4-language (`en / zh / ja / ko`) `AppUpdateDialog` offering **1-Click Update & Restart**, **Import Local Update ZIP**, **Open GitHub Releases**, and **Skip This Version**.
+- **Automated GitHub Releases Packaging Workflow (`.github/workflows/release.yml`)**:
+  - Pushing any `v*` tag automatically verifies version parity, builds clean Windows native `.exe` launchers, packages `VoiceEvalLab-<tag>-Windows-Portable.zip` and `VoiceEvalLab-<tag>-macOS.zip` (excluding caches/results/venv), generates `SHA256SUMS.txt`, extracts matching `CHANGELOG.md` notes, and publishes a GitHub Release automatically.
+
+---
+
 ## [v0.46.0] - 2026-12-10
 
 ### Model Slimming & 3-Tier Engine Architecture (11 Core Elite ~4.96 GB · Unified Qwen3-ASR · 1-Click Legacy Cache Purge)
