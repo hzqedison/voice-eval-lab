@@ -6,7 +6,7 @@
 
 ## 1. Repository Layout & Dual-Mode Workstation
 
-- **Desktop Modes (`gui_app.py`)**: Instant zero-destruction in-place switching between **⚡ Pro Mode** (classic 6-tab layout: Compare, Batch Bench, Blind Calib, History, Models, Test Wizard) and **🧭 Guided Mode** (collapsible 4-unit sidebar + 4-step pipeline: Import Materials → Blind Listening → Eval & Calibrate with `LiveEvalStageWidget` → Final Report), separated by a `340ms` frosted veil transition (`_ModeTransitionVeil`).
+- **Desktop Modes & Dual-Theme Studio (`gui_app.py`, `vc_eval/gui/styles.py`, `vc_eval/gui/widgets.py`)**: Instant zero-destruction in-place switching between **⚡ Pro Mode** (classic 6-tab layout: Compare, Batch Bench, Blind Calib, History, Models, Test Wizard) and **🧭 Guided Mode** (collapsible 4-unit sidebar + 4-step pipeline: Import Materials → Blind Listening → Eval & Calibrate with `LiveEvalStageWidget` → Final Report), separated by a `340ms` frosted veil transition (`_ModeTransitionVeil`), paired with instant **Swiss Acoustic Gallery (Light) ↔ Acoustic Obsidian (Dark)** theme switching, a `52px` **96-bin waveform transport deck + 1-click `A/B` toggle**, and dual-theme **Laboratory Acoustic Certificate** exports.
 - **Interactive Visualization Upgrades**: `0–16 kHz` full-band Mel spectrogram with signed `A − B` residual energy heatmap & click-to-seek playback, orthogonal **2D MUSHRA** decoupling (*Naturalness/Cleanliness* vs *Target Timbre Fit*) + optional `7.0 kHz` mid-anchor, and **Batch 4-Tab Analytics** (9-col Leaderboard, Condition × Lang × Gender × Bucket Matrix, Pareto Frontier, Holm-Bonferroni Significance + De-ID / S8 Gates) with resumable `.batch_checkpoint.jsonl` and 5-sheet Excel export.
 
 ```text
@@ -15,7 +15,7 @@ voice-eval-lab/
 ├── assets/                   # App icons (.png/.ico/.icns) & Material 3 UI vector glyphs
 ├── docs/
 │   ├── i18n/                 # Multilingual READMEs (EN / JA / KO / RU / PT / ES)
-│   ├── images/               # Sanitized EN & ZH 9-screen showcase galleries
+│   ├── images/               # Sanitized EN & ZH 11-screen showcase galleries
 │   ├── ARCHITECTURE_AND_CLI.md
 │   ├── AUDIO_ACQUISITION_SOP_ZH.md
 │   ├── CHANGELOG.md
@@ -29,7 +29,7 @@ voice-eval-lab/
 │   ├── run_easy.py           # Zero-arg folder inbox quick runner
 │   ├── setup.ps1             # Windows one-click environment + launcher setup
 │   └── setup_mac.sh          # macOS (Apple Silicon & Intel) one-click setup
-├── tests/                    # Full offline deterministic & 4-lang GUI integrity suite (67 tests)
+├── tests/                    # Full offline deterministic & 4-lang GUI integrity suite (68 tests)
 ├── vc_eval/                  # Core Python package (21 engine plugins, scoring, GUI, updater)
 ├── config.yaml               # Default weights, De-ID gate, penalty caps & 11 Core Elite defaults
 ├── gui_app.py                # Desktop workstation entry point (Pro <-> Guided switcher)
@@ -56,7 +56,7 @@ voice-eval-lab/
 .venv/bin/python scripts/eval_vc.py --lang en --voip discord_32k compare ours_en.mp3 comp_en.mp3 --source src_en.wav --names Ours Comp
 
 # Multi-product Batch Benchmark (5-Sheet Excel + Resume Checkpoint + Paired Wilcoxon + Pareto Frontier + Badcases + HTML Battle Report)
-.venv/bin/python scripts/eval_vc.py --lang en batch --system Cand=./data/ours --system Base=./data/base --source-dir ./data/source
+.venv/bin/python scripts/eval_vc.py --lang en batch --system Cand=./data/ours --system Base=./data/base --source-dir ./data/source --checkpoint results/batch.jsonl --resume
 
 # Human Self-Evolution via ITU MUSHRA or Competitor Pack Import (Group-CV OOF Promotion Gate)
 .venv/bin/python scripts/calibrate.py --eval-csv results/batch_scores.csv --mushra ./mushra_votes.json --evolve
@@ -69,7 +69,7 @@ voice-eval-lab/
 .venv/bin/python scripts/tools/export_blind_web.py export --system Ours=./data/ours --system Comp=./data/comp --out ./blind_web_out
 
 # Build S1-S8 Gaming Stress Corpus or Fetch Google FLEURS Native Dry Speech
-.venv/bin/python scripts/tools/build_gaming_corpus.py build --out ./sample_audio/s1_s8 --wire-baseline-ms 12.5
+.venv/bin/python scripts/tools/build_gaming_corpus.py build --input ./sample_audio/raw_en --out ./sample_audio/s1_s8 --mode extended
 .venv/bin/python scripts/tools/build_gaming_corpus.py fetch --lang en --count 10 --out ./sample_audio/raw_en
 
 # Run Full Offline Deterministic & 6-Tab x 4-Language Native Qt UI Integrity Test Suite
