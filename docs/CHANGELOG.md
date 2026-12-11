@@ -8,6 +8,23 @@
 
 ---
 
+## [v0.57.0] - 2026-12-11
+
+### 12/12 Perceptual Rank Alignment, Zero-Install Web Studio (LAN + GitHub Pages) & Unified 21-Engine SVG Logos
+- **Multi-Dimensional Perceptual Rank-Alignment Optimization (`config.yaml`, `vc_eval/scoring.py`, `vc_eval/human_aligner.py`, `vc_eval/rank_audit.py`)**:
+  - Added deterministic **Robust Consensus Fusion** (`_robust_weighted_avg` / `_robust_weighted_avg_with_diag`) inside `G1`/`G2` with DSP-corroborated exemption so isolated single-engine outliers cannot invert human-audible rankings, plus a **Worst-Window Salience & Cross-Signal Coincidence Guard** capping localized Peak-End glitch penalties (`coincidence_max_penalty: 0.35`, recorded to `raw_metrics["rank_diagnostics"]`).
+  - Added `diagnose_rank_disagreements()` (exact inversion attribution + leave-one-engine-out Kendall τ impact) and `optimize_perceptual_rank_profile()` (pairwise margin + Kendall/Spearman optimization with L2 shrinkage & Group-CV promotion gate).
+  - Created offline 12-archetype perceptual rank audit (`run_perceptual_rank_audit()`) passing **12/12** with **`Kendall τ = 1.0`**, **`100.0%`** pairwise agreement, and **`0.0000`** repeatability drift.
+- **Zero-Install Web Studio, Engine Arsenal & LAN/External Deployment (`vc_eval/web/*`, `scripts/web_app.py`, `.github/workflows/pages.yml`, `docs/ARCHITECTURE_AND_CLI.md`)**:
+  - Built zero-external-dep Python 3.12 stdlib `ThreadingHTTPServer + SSE` studio + lightweight `--export-static` static exporter & GitHub Pages CI workflow (`.github/workflows/pages.yml`), serving REST/SSE `/api/showcase`, `/api/engines` (all 21 models + 12 veto guards), `/api/rank-audit`, `/api/blind/vote`, `/api/evaluate`, and HTTP `Range` media streaming.
+  - Designed the Obsidian Dark / Swiss Light SPA matching Desktop v0.56.0: docked 96-bin Web Audio `-22 dBFS` waveform transport deck with synchronized mid-sentence `A/B` switching, collapsible 310px sidebar with 10s browser PCM16 WAV mic recorder, 60fps `AnalyserNode` FFT oscilloscope, Aurora evaluation stage, 21-engine institution badge wall, and configurable Product Comparison & Blind Arena.
+  - Hardened multi-user LAN & external hosting with a single-concurrency GPU semaphore queue (`status: "queued"`, live `queue_position`), automatic expired job cleanup (`_prune_old_jobs`), CORS preflight support, and optional `--access-token` (`X-Access-Token`) evaluation gate.
+- **Unified 21-Engine Institutional/Model Inline SVG Logos & Updater UX Fix (`vc_eval/gui/shell.py`, `tab_env.py`, `eval_stage.py`, `tab_compare.py`, `gui_app.py`)**:
+  - Synced crisp 2× HiDPI `QSvgRenderer` emblems for all 21 models across `EnvModelsTab`, `LiveEvalStageWidget`, `EnginePickerDialog`, `CompareTab` engine breakdown, and `ScoringRulesAndWeightsDialog` in both Light & Dark themes.
+  - Fixed `AppUpdateDialog` to hide `Update & Restart` cleanly when already on the latest version, synced dark palette tokens, and cleared stray focus rings (`cbd8be5`).
+
+---
+
 ## [v0.56.0] - 2026-12-11
 
 ### Swiss Acoustic Gallery & Acoustic Obsidian Dual-Theme Studio, 96-Bin Waveform Transport Deck & Laboratory Certificates

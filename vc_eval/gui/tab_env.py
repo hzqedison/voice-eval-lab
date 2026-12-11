@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 import yaml
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -40,7 +40,7 @@ from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
 from ..engines import CORE_ENGINE_KEYS, LEGACY_ENGINE_KEYS, SPECIALTY_ENGINE_KEYS, get_engine_tier
 from ..i18n import get_ui_language, resolve_speech_language, tr, tr_engine_meta
-from .shell import StudioPageHeader
+from .shell import StudioPageHeader, make_engine_logo_icon
 from .styles import get_current_theme, get_theme_tokens
 from .widgets import HoverGuideButton
 from ..model_updater import (
@@ -570,14 +570,15 @@ class EnvModelsTab(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setMinimumHeight(280)
+        self.table.setIconSize(QSize(20, 20))
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
-        for c, w in [(0, 146), (1, 140), (2, 176), (3, 108), (4, 124), (5, 116), (6, 92)]:
+        for c, w in [(0, 184), (1, 140), (2, 176), (3, 108), (4, 124), (5, 116), (6, 92)]:
             self.table.setColumnWidth(c, w)
         tcl.addWidget(self.table)
         lay.addWidget(tbl_card, 1)
         self._page_scroll.setWidget(page_host)
 
-    def refresh(self) -> None:
+    def refresh(self, theme: Optional[str] = None) -> None:
         invalidate_models_status_cache()
         hw = get_hardware_summary()
         self.lbl_hw.setText(
@@ -677,10 +678,13 @@ class EnvModelsTab(QWidget):
                 except Exception:
                     pass
             vals = [e_name, lang_badge, e_source, st_txt, loc_ver, upd_txt, sz_txt, disp_path]
-            tok = get_theme_tokens(get_current_theme())
+            theme_name = theme or get_current_theme()
+            tok = get_theme_tokens(theme_name)
             for c, val in enumerate(vals):
                 cell = QTableWidgetItem(val)
                 cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+                if c == 0:
+                    cell.setIcon(make_engine_logo_icon(key, size=18, theme=theme_name))
                 if c == 7:
                     cell.setToolTip(raw_path)
                 elif tier == "legacy" and rep_tip and c in (0, 3, 5):
@@ -867,8 +871,8 @@ class EnvModelsTab(QWidget):
 
         self.refresh()
 
-    def apply_theme(self, _theme: Optional[str] = None) -> None:
-        self.refresh()
+    def apply_theme(self, theme: Optional[str] = None) -> None:
+        self.refresh(theme=theme)
 
     def _on_check_err(self, err: str) -> None:
         self.btn_check.setEnabled(True)

@@ -131,3 +131,12 @@ penalties:
 
 boundary_check:
   edge_window_sec: 1.5
+
+# 感知排序一致性与异常共识/共现保护（纯确定性离线）
+rank_alignment:
+  enabled: true
+  outlier_dampen_threshold: 0.85
+  outlier_peer_spread: 0.45
+  outlier_weight_scale: 0.35
+  coincidence_max_penalty: 0.35
+

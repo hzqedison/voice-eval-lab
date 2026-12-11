@@ -95,3 +95,32 @@ All model weights are strictly isolated inside `<project_root>/models_cache/` (n
 - **New users** download only the **11 Core Elite models (~4.96 GB)** by default.
 - **Team migration**: use **Model Cache -> Export Offline Pack** (`models_cache.zip`) to share the exact verified model bundle offline across teammates.
 - **Desktop Auto-Updater**: portable ZIP upgrades verify `SHA256SUMS.txt`, reject ZipSlip, preserve `models_cache/`, `results/`, `.venv/`, and `config.yaml`, and leave unchanged `.exe` launchers untouched.
+
+---
+
+## 6. Web Studio Deployment (LAN Sharing, GitHub Pages & External HTTPS Tunnel)
+
+Voice Eval Lab ships a zero-dependency Python 3.12 HTTP/SSE Web Studio (`scripts/web_app.py`) with a single-concurrency GPU serialization queue (`_eval_sem`), automatic 1-hour / 30-job temp directory pruning, and optional token protection:
+
+1. **Company LAN Sharing (Full Multi-Engine GPU Server)**:
+   ```powershell
+   # Bind all interfaces so teammates on the LAN can evaluate directly on this GPU host
+   .venv\Scripts\python.exe scripts\web_app.py --host 0.0.0.0 --port 8766
+
+   # Open Windows Defender Firewall inbound TCP port (run once in elevated PowerShell)
+   New-NetFirewallRule -DisplayName "VoiceEvalLab Web 8766" -Direction Inbound -Protocol TCP -LocalPort 8766 -Action Allow
+   ```
+   Concurrent `POST /api/evaluate` uploads automatically enter a FIFO queue (`status: "queued"` with live `queue_position`) so an 8 GB VRAM GPU never OOMs under simultaneous team usage.
+
+2. **Zero-Cost Public GitHub Pages Static Deployment (`.github/workflows/pages.yml`)**:
+   - Every push to `main` (or manual `workflow_dispatch`) runs `python scripts/web_app.py --export-static _site` using only lightweight Python dependencies (`numpy`, `scipy`, `pyyaml`, `soundfile` — zero `torch` or `PySide6`) and publishes the standalone static arena, 21-engine whitepaper, 12-archetype rank audit, and browser-side Web Audio DSP pre-evaluation to GitHub Pages.
+
+3. **External HTTPS GPU Tunneling (Token-Protected)**:
+   ```powershell
+   # Protect GPU evaluation uploads with a shared team token (header X-Access-Token or ?token=...)
+   .venv\Scripts\python.exe scripts\web_app.py --host 127.0.0.1 --port 8766 --access-token "your-team-secret"
+
+   # Expose securely over HTTPS via Cloudflare Tunnel (or Nginx reverse proxy with TLS + SSE buffering off)
+   cloudflared tunnel --url http://127.0.0.1:8766
+   ```
+   Public read-only endpoints (`/`, `/api/health`, `/api/showcase`, `/api/engines`, `/api/rank-audit`, `/api/blind/vote`) stay accessible without a token, while `POST /api/evaluate` returns `401 Unauthorized` unless a valid `X-Access-Token` is provided.

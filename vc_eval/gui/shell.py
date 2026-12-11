@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Dict, Optional, Tuple
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -175,6 +176,286 @@ def make_brand_badge_pixmap(size: int = 24, theme: Optional[str] = None) -> QPix
     p.end()
     px.setDevicePixelRatio(2.0)
     return px
+
+
+_ENGINE_LOGO_CANONICAL_KEYS = (
+    "distillmos",
+    "dnsmos_pro",
+    "dnsmos",
+    "wavlm_sv",
+    "utmos",
+    "scoreq",
+    "nisqa_tts",
+    "nisqa",
+    "squim",
+    "audiobox",
+    "qwen3_asr",
+    "speaker",
+    "asr",
+    "singmos",
+    "emotion",
+    "redimnet2",
+    "aasist3",
+    "whisper",
+    "speech_bert",
+    "authenticity",
+    "sing_pitch",
+)
+
+_ENGINE_LOGO_ALIASES: Dict[str, str] = {
+    "campp": "speaker",
+    "prosody": "speaker",
+    "campp_sim": "speaker",
+    "f0_prosody": "speaker",
+    "speaker_sim": "speaker",
+    "utmosv2": "utmos",
+    "utmos_mos": "utmos",
+    "nisqa_v2": "nisqa",
+    "nisqa_mos": "nisqa",
+    "nisqa_tts_mos": "nisqa_tts",
+    "distillmos_mos": "distillmos",
+    "dnsmos_ovrl": "dnsmos",
+    "dnsmos_sig": "dnsmos",
+    "dnsmos_bak": "dnsmos",
+    "dnsmos_pro_mos": "dnsmos_pro",
+    "scoreq_mos": "scoreq",
+    "squim_mos": "squim",
+    "squim_pesq": "squim",
+    "squim_stoi": "squim",
+    "squim_si_sdr": "squim",
+    "audiobox_mos": "audiobox",
+    "audiobox_ce": "audiobox",
+    "audiobox_pc": "audiobox",
+    "audiobox_pq": "audiobox",
+    "audiobox_cu": "audiobox",
+    "singmos_mos": "singmos",
+    "singmos_pro": "singmos",
+    "aasist3_score": "aasist3",
+    "authenticity_score": "authenticity",
+    "ai_authenticity": "authenticity",
+    "qwen3_asr_cer": "qwen3_asr",
+    "qwen3_asr_wer": "qwen3_asr",
+    "qwen_asr": "qwen3_asr",
+    "whisper_wer": "whisper",
+    "whisper_cer": "whisper",
+    "asr_cer": "asr",
+    "funasr": "asr",
+    "speech_bert_score": "speech_bert",
+    "speechbert": "speech_bert",
+    "wavlm": "wavlm_sv",
+    "wavlm_sim": "wavlm_sv",
+    "redimnet": "redimnet2",
+    "redimnet2_sim": "redimnet2",
+    "emotion_sim": "emotion",
+    "emotion2vec": "emotion",
+    "sing_pitch_score": "sing_pitch",
+}
+
+_ENGINE_LOGO_PREFIX_ORDER = tuple(sorted(_ENGINE_LOGO_CANONICAL_KEYS, key=len, reverse=True))
+_ENGINE_LOGO_PIXMAP_CACHE: Dict[Tuple[str, int, str], QPixmap] = {}
+_ENGINE_LOGO_ICON_CACHE: Dict[Tuple[str, int, str], QIcon] = {}
+
+
+def resolve_engine_logo_key(raw: str) -> str:
+    """Normalize any engine key, score column key, or metric alias to one of the 21 emblem keys."""
+    k = str(raw or "").strip().lower()
+    if not k:
+        return "sing_pitch"
+    if k in _ENGINE_LOGO_CANONICAL_KEYS:
+        return k
+    if k in _ENGINE_LOGO_ALIASES:
+        return _ENGINE_LOGO_ALIASES[k]
+    for cand in _ENGINE_LOGO_PREFIX_ORDER:
+        if k.startswith(cand):
+            return cand
+    if "campp" in k or "prosody" in k:
+        return "speaker"
+    if "utmos" in k:
+        return "utmos"
+    if "qwen" in k:
+        return "qwen3_asr"
+    if "whisper" in k:
+        return "whisper"
+    if "dnsmos_pro" in k:
+        return "dnsmos_pro"
+    if "dnsmos" in k:
+        return "dnsmos"
+    return "sing_pitch"
+
+
+def _build_engine_logo_svg(norm_key: str, theme_norm: str) -> str:
+    """Build SVG Tiny 1.2 markup matching Web Studio renderEngineLogoSvg with explicit theme hex colors."""
+    tok = get_theme_tokens(theme_norm)
+    is_dark = theme_norm == "dark"
+
+    if norm_key in ("distillmos", "dnsmos", "wavlm_sv"):
+        # Microsoft 4-color window tiles
+        svg_body = (
+            "<rect x='2' y='2' width='9' height='9' rx='1.2' fill='#F25022'/>"
+            "<rect x='13' y='2' width='9' height='9' rx='1.2' fill='#7FBA00'/>"
+            "<rect x='2' y='13' width='9' height='9' rx='1.2' fill='#00A4EF'/>"
+            "<rect x='13' y='13' width='9' height='9' rx='1.2' fill='#FFB900'/>"
+        )
+    elif norm_key == "utmos":
+        # UTokyo / VoiceMOS golden ginkgo-crest emblem
+        svg_body = (
+            "<circle cx='12' cy='12' r='10.2' fill='#005BAC'/>"
+            "<path d='M12 18.5V13.2M12 13.5C8.5 13.2 6.2 10.4 6.6 7.5C8.8 7.5 10.6 8.8 12 11"
+            "C13.4 8.8 15.2 7.5 17.4 7.5C17.8 10.4 15.5 13.2 12 13.5Z' "
+            "fill='#F5B800' stroke='#F5B800' stroke-width='1.1' stroke-linejoin='round' stroke-linecap='round'/>"
+        )
+    elif norm_key == "scoreq":
+        # Sony / Surrey NeurIPS geometric S-wave mark
+        bg_hex = tok["canvas"] if is_dark else "#0F172A"
+        svg_body = (
+            f"<rect x='2' y='2' width='20' height='20' rx='5' fill='{bg_hex}' stroke='#38BDF8' stroke-width='1.2'/>"
+            "<path d='M16.2 7.6C14.7 6.5 10.4 6.4 8.8 7.9C7.4 9.2 8.2 11.2 12 12"
+            "C15.8 12.8 16.6 14.8 15.2 16.1C13.6 17.6 9.3 17.5 7.8 16.4' "
+            "fill='none' stroke='#38BDF8' stroke-width='2.3' stroke-linecap='round'/>"
+        )
+    elif norm_key in ("nisqa", "nisqa_tts"):
+        # TU Berlin crimson TU architectural monogram
+        svg_body = (
+            "<rect x='2' y='2' width='20' height='20' rx='4.5' fill='#C50E1F'/>"
+            "<path d='M5 7.5h6.5M8.25 7.5v9M13.5 7.5v6.2a2.6 2.6 0 0 0 5.2 0V7.5' "
+            "fill='none' stroke='#FFFFFF' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/>"
+        )
+    elif norm_key == "squim":
+        # PyTorch flame emblem
+        svg_body = (
+            "<path d='M15.8 7.6a6.2 6.2 0 1 1-7.6 0L12 3.6l1.7 1.7-3.4 3.4a3.6 3.6 0 1 0 5.1 5.1"
+            " 3.6 3.6 0 0 0 .4-4.7l1.5-1.5Z' fill='#EE4C2C'/>"
+            "<circle cx='15.4' cy='5.4' r='1.4' fill='#EE4C2C'/>"
+        )
+    elif norm_key == "audiobox":
+        # Meta infinity loop emblem
+        meta_blue = "#3897FF" if is_dark else "#0668E1"
+        svg_body = (
+            "<path d='M4.2 13.5c0-3.2 2.2-6 4.4-6 1.6 0 2.6 1.2 3.4 2.7.8-1.5 1.8-2.7 3.4-2.7"
+            " 2.2 0 4.4 2.8 4.4 6 0 2.3-1.4 3.6-3.2 3.6-1.6 0-2.8-1.2-4.6-4.1"
+            "-1.8 2.9-3 4.1-4.6 4.1-1.8 0-3.2-1.3-3.2-3.6Z' "
+            f"fill='none' stroke='{meta_blue}' stroke-width='2.2' stroke-linejoin='round'/>"
+        )
+    elif norm_key == "dnsmos_pro":
+        # KTH Royal Institute blue crown/shield emblem
+        svg_body = (
+            "<path d='M12 2.5L20 5.8v5.8c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V5.8L12 2.5Z' fill='#1954A6'/>"
+            "<path d='M7.2 13.5L8.5 8.8l3.5 2.5 3.5-2.5 1.3 4.7H7.2Z' fill='#FFFFFF'/>"
+        )
+    elif norm_key == "qwen3_asr":
+        # Alibaba Qwen violet 6-petal star
+        svg_body = (
+            "<path d='M12 2.4l2.1 5.1 5.3-1.3-3.3 4.4 4.1 3.6-5.4-.3-1.1 5.3-1.7-5.1"
+            "-5.2 1.8 3.2-4.4-4-3.7 5.4.4L12 2.4Z' "
+            "fill='#7C3AED' stroke='#A78BFA' stroke-width='0.9' stroke-linejoin='round'/>"
+            "<circle cx='12' cy='11.8' r='2.2' fill='#FFFFFF'/>"
+        )
+    elif norm_key in ("speaker", "asr"):
+        # Alibaba DAMO / ModelScope orange-indigo wave cube
+        svg_body = (
+            "<polygon points='12,2.4 20.5,7.2 12,12 3.5,7.2' fill='#FF6A00'/>"
+            "<polygon points='3.5,7.2 12,12 12,21.6 3.5,16.8' fill='#624AFF'/>"
+            "<polygon points='20.5,7.2 12,12 12,21.6 20.5,16.8' fill='#8B5CF6'/>"
+        )
+    elif norm_key in ("singmos", "emotion"):
+        # USTC blue academic emblem (note for singmos, wave for emotion)
+        inner_mark = (
+            "<path d='M10.5 15.2V8.2l5-1.2v6.6' fill='none' stroke='#FFFFFF' stroke-width='1.7' "
+            "stroke-linecap='round' stroke-linejoin='round'/>"
+            "<circle cx='9.2' cy='15.4' r='1.6' fill='#FFFFFF'/>"
+            "<circle cx='14.2' cy='14' r='1.6' fill='#FFFFFF'/>"
+            if norm_key == "singmos"
+            else "<path d='M5.5 12c1.4-3.2 2.8-3.2 4.2 0s2.8 3.2 4.2 0 2.6-2.5 4.2 0' "
+                 "fill='none' stroke='#FFFFFF' stroke-width='1.9' stroke-linecap='round'/>"
+        )
+        svg_body = f"<circle cx='12' cy='12' r='10' fill='#0052CC'/>{inner_mark}"
+    elif norm_key == "redimnet2":
+        # PalabraAI / WeSpeaker dual-ring voiceprint emblem
+        svg_body = (
+            "<circle cx='12' cy='12' r='9.5' fill='none' stroke='#10B981' stroke-width='2.1'/>"
+            "<circle cx='12' cy='12' r='5.5' fill='none' stroke='#06B6D4' stroke-width='1.9' stroke-dasharray='3,2'/>"
+            "<circle cx='12' cy='12' r='2.2' fill='#10B981'/>"
+        )
+    elif norm_key == "aasist3":
+        # ASVspoof 5 / Lab260 spectral shield emblem
+        svg_body = (
+            "<path d='M12 2.4L19.6 5.6v5.6c0 4.8-3.2 8.4-7.6 9.8-4.4-1.4-7.6-5-7.6-9.8V5.6L12 2.4Z' fill='#8B5CF6'/>"
+            "<path d='M7.5 12h2.2l1.4-3.6 2 7.2 1.4-3.6h2' fill='none' stroke='#F472B6' "
+            "stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/>"
+        )
+    elif norm_key == "whisper":
+        # OpenAI geometric floral knot
+        fill_op = "0.22" if is_dark else "0.16"
+        svg_body = (
+            f"<circle cx='12' cy='12' r='9.6' fill='#10A37F' fill-opacity='{fill_op}' stroke='#10A37F' stroke-width='1.5'/>"
+            "<path d='M12 6.5l4.8 2.8v5.4L12 17.5l-4.8-2.8V9.3L12 6.5Z' "
+            "fill='none' stroke='#10A37F' stroke-width='1.8' stroke-linejoin='round'/>"
+            "<circle cx='12' cy='12' r='2' fill='#10A37F'/>"
+        )
+    elif norm_key == "speech_bert":
+        # CMU Tartan crimson crest
+        svg_body = (
+            "<rect x='2.5' y='2.5' width='19' height='19' rx='4' fill='#C41230'/>"
+            "<path d='M7 3v18M17 3v18M3 7h18M3 17h18' stroke='#FFFFFF' stroke-opacity='0.35' stroke-width='1.3'/>"
+            "<path d='M8.5 10.2a3.5 3.5 0 1 1 0 3.6' fill='none' stroke='#FFFFFF' stroke-width='2.1' stroke-linecap='round'/>"
+        )
+    elif norm_key == "authenticity":
+        # MelodyMachine amber waveform mark
+        fill_op = "0.22" if is_dark else "0.18"
+        svg_body = (
+            f"<rect x='2.2' y='2.2' width='19.6' height='19.6' rx='5' fill='#F59E0B' fill-opacity='{fill_op}' stroke='#F59E0B' stroke-width='1.4'/>"
+            "<path d='M6 14V10M9.5 16.5v-9M13.5 15V9M17.5 13.5v-3' stroke='#F59E0B' stroke-width='2.1' stroke-linecap='round'/>"
+        )
+    else:
+        # Voice Eval Lab cobalt 3-bar acoustic squircle (sing_pitch & fallback)
+        sq_fill = tok["accent_pro"] if is_dark else tok["accent"]
+        sq_stroke = tok["accent"] if is_dark else "#4EA1F3"
+        svg_body = (
+            f"<rect x='2' y='2' width='20' height='20' rx='5.5' fill='{sq_fill}' stroke='{sq_stroke}' stroke-width='1.1'/>"
+            "<path d='M7.5 9.2v5.6M12 6.2v11.6M16.5 8.8v6.4' stroke='#FFFFFF' stroke-width='2.1' stroke-linecap='round'/>"
+        )
+
+    return f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>{svg_body}</svg>"
+
+
+def make_engine_logo_pixmap(engine_key: str, size: int = 20, theme: Optional[str] = None) -> QPixmap:
+    """Render a crisp 2x HiDPI institutional/model SVG logo pixmap for the given engine key."""
+    norm_key = resolve_engine_logo_key(engine_key)
+    px_size = max(12, int(size))
+    theme_norm = "dark" if str(theme or get_current_theme()).strip().lower() == "dark" else "light"
+    cache_key = (norm_key, px_size, theme_norm)
+    cached = _ENGINE_LOGO_PIXMAP_CACHE.get(cache_key)
+    if cached is not None and not cached.isNull():
+        return cached
+
+    svg_markup = _build_engine_logo_svg(norm_key, theme_norm)
+    renderer = QSvgRenderer(QByteArray(svg_markup.encode("utf-8")))
+    dim = px_size * 2
+    px = QPixmap(dim, dim)
+    px.fill(Qt.transparent)
+    p = QPainter(px)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    renderer.render(p, QRectF(0.0, 0.0, float(dim), float(dim)))
+    p.end()
+    px.setDevicePixelRatio(2.0)
+    _ENGINE_LOGO_PIXMAP_CACHE[cache_key] = px
+    return px
+
+
+def make_engine_logo_icon(engine_key: str, size: int = 18, theme: Optional[str] = None) -> QIcon:
+    """Return a cached 2x HiDPI QIcon for the given engine key and theme."""
+    norm_key = resolve_engine_logo_key(engine_key)
+    px_size = max(12, int(size))
+    theme_norm = "dark" if str(theme or get_current_theme()).strip().lower() == "dark" else "light"
+    cache_key = (norm_key, px_size, theme_norm)
+    cached = _ENGINE_LOGO_ICON_CACHE.get(cache_key)
+    if cached is not None and not cached.isNull():
+        return cached
+
+    icon = QIcon(make_engine_logo_pixmap(norm_key, size=px_size, theme=theme_norm))
+    _ENGINE_LOGO_ICON_CACHE[cache_key] = icon
+    return icon
 
 
 class StudioPageHeader(QFrame):

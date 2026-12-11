@@ -768,3 +768,627 @@ def fit_weights_from_votes(
         inter_rater_kappa=inter_rater_kappa,
         inter_rater_ac2=inter_rater_ac2,
     )
+
+
+def _normalize_eval_record(rec: Any) -> dict:
+    """Convert either a dict record or SampleEvalResult into a canonical flat dict."""
+    if isinstance(rec, dict):
+        return dict(rec)
+    out: Dict[str, Any] = {
+        "name": getattr(rec, "name", ""),
+        "path": getattr(rec, "path", ""),
+        "group": getattr(rec, "group", "default"),
+        "is_source": bool(getattr(rec, "is_source", False)),
+        "total_score": getattr(rec, "total_score", None),
+    }
+    for k, v in (getattr(rec, "dim_scores", None) or {}).items():
+        out[f"dim_{k}"] = v
+    for k, v in (getattr(rec, "engine_scores", None) or {}).items():
+        out[f"eng_{k}"] = v
+    for k, v in (getattr(rec, "raw_metrics", None) or {}).items():
+        out[k] = v
+    for k, v in (getattr(rec, "dsp", None) or {}).items():
+        if k != "edge_flags":
+            out[f"dsp_{k}"] = v
+    return out
+
+
+def _normalize_votes(votes: Iterable[Any]) -> List[Tuple[str, str, str]]:
+    """Accept `(a, b, winner)` tuples or dict records `{a, b, winner}`."""
+    out: List[Tuple[str, str, str]] = []
+    for item in votes or []:
+        if isinstance(item, dict):
+            sa = str(item.get("a") or item.get("a_name") or item.get("left") or "").strip()
+            sb = str(item.get("b") or item.get("b_name") or item.get("right") or "").strip()
+            w = str(item.get("winner") or item.get("vote") or "TIE").strip().upper()
+        elif isinstance(item, (list, tuple)) and len(item) >= 3:
+            sa = str(item[0]).strip()
+            sb = str(item[1]).strip()
+            w = str(item[2] or "TIE").strip().upper()
+        else:
+            continue
+        if w in ("L", "LEFT"):
+            w = "A"
+        elif w in ("R", "RIGHT"):
+            w = "B"
+        elif w not in ("A", "B", "TIE"):
+            w = "TIE"
+        if sa and sb and sa != sb:
+            out.append((sa, sb, w))
+    return out
+
+
+def _resolve_base_weights(cfg: Optional[dict]) -> Tuple[np.ndarray, Dict[str, float], bool]:
+    """Resolve 4-group base weights vector `(w0, w_dict, is_singing)` from config."""
+    c = cfg if isinstance(cfg, dict) else {}
+    is_singing = str(c.get("runtime", {}).get("content_type", "speech")).lower() == "singing"
+    cfg_w = c.get("weights") or {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}
+    if is_singing and cfg_w == {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}:
+        w_src = {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
+    else:
+        w_src = {k: float(cfg_w.get(k, 0.25)) for k, _, _ in DIM_COLS}
+    s = sum(max(0.0, v) for v in w_src.values()) or 1.0
+    w_norm = {k: round(max(0.0, v) / s, 4) for k, v in w_src.items()}
+    w0 = np.array([w_norm[k] for k, _, _ in DIM_COLS], dtype=np.float64)
+    return w0, w_norm, is_singing
+
+
+def _compute_record_total(rec: dict, wv: np.ndarray, dim_overrides: Optional[Dict[str, Optional[float]]] = None) -> float:
+    """Compute record total score from DIM_COLS + optional overrides and De-ID gate cap."""
+    parts: List[Tuple[float, float]] = []
+    for idx, (k, col, _) in enumerate(DIM_COLS):
+        val = dim_overrides.get(k) if (dim_overrides is not None and k in dim_overrides) else rec.get(col)
+        if val is not None and not pd.isna(val):
+            parts.append((float(wv[idx]), float(val)))
+    w_tot = sum(w for w, _ in parts)
+    raw = (sum(w * v for w, v in parts) / w_tot) if w_tot > 0 else float(rec.get("total_score") or 3.0)
+    cap = rec.get("dsp_deid_gate_cap")
+    if cap is not None and not pd.isna(cap):
+        raw = min(raw, float(cap))
+    return round(float(np.clip(raw, 1.0, 5.0)), 4)
+
+
+def _group_aggregate(
+    parts: List[Tuple[float, Optional[float]]],
+    group_key: str,
+    cfg: Optional[dict],
+) -> Optional[float]:
+    from vc_eval.scoring import _robust_weighted_avg, _weighted_avg
+
+    ra_cfg = (cfg or {}).get("rank_alignment", {}) if isinstance(cfg, dict) else {}
+    if bool(ra_cfg.get("enabled", True)) and group_key in ("naturalness", "acoustic"):
+        return _robust_weighted_avg(
+            parts,
+            outlier_dampen_threshold=float(ra_cfg.get("outlier_dampen_threshold", 0.85)),
+            outlier_peer_spread=float(ra_cfg.get("outlier_peer_spread", 0.45)),
+            outlier_weight_scale=float(ra_cfg.get("outlier_weight_scale", 0.35)),
+        )
+    return _weighted_avg(parts)
+
+
+def diagnose_rank_disagreements(
+    votes: Iterable[Any],
+    eval_records: List[Any],
+    cfg: Optional[dict] = None,
+) -> Dict[str, Any]:
+    """Pinpoint human-vs-machine rank inversions, attribute dimensions/engines/penalties, and run LOEO ablation."""
+    from vc_eval.engines import get_score_columns
+    from vc_eval.scoring import _merge_singing_subweights
+
+    norm_votes = _normalize_votes(votes)
+    norm_recs = [_normalize_eval_record(r) for r in (eval_records or [])]
+    lookup = _build_lookup(norm_recs)
+    w0, w0_dict, is_singing = _resolve_base_weights(cfg)
+    c = cfg if isinstance(cfg, dict) else {}
+    tot_margin = float(c.get("pairwise", {}).get("total_tie_margin", 0.04))
+
+    matched_votes: List[Tuple[str, str, str]] = []
+    matched_recs: Dict[str, dict] = {}
+    for sa, sb, w_up in norm_votes:
+        ra = lookup.get(sa) or lookup.get(Path(sa).name)
+        rb = lookup.get(sb) or lookup.get(Path(sb).name)
+        if ra is None or rb is None:
+            continue
+        na = str(ra.get("name") or sa)
+        nb = str(rb.get("name") or sb)
+        matched_votes.append((na, nb, w_up))
+        matched_recs[na] = ra
+        matched_recs[nb] = rb
+
+    if not matched_votes:
+        return {
+            "ok": True,
+            "matched_pairs": 0,
+            "sample_count": 0,
+            "baseline_kendall_tau": 0.0,
+            "baseline_spearman_rho": 0.0,
+            "baseline_pairwise_agreement_pct": 0.0,
+            "inversion_count": 0,
+            "inversions": [],
+            "dimension_attribution_summary": {},
+            "penalty_attribution_summary": {},
+            "leave_one_engine_out": [],
+            "harmful_engines": [],
+        }
+
+    bt = fit_bradley_terry_elo(matched_votes, n_bootstrap=0, seed=42)
+    elo_map = bt["elo_map"]
+    sample_names = sorted(matched_recs.keys())
+    human_vec = [elo_map.get(nm, 1500.0) for nm in sample_names]
+
+    machine_scores: Dict[str, float] = {}
+    for nm in sample_names:
+        rec = matched_recs[nm]
+        ts = rec.get("total_score")
+        machine_scores[nm] = round(float(ts), 4) if (ts is not None and not pd.isna(ts)) else _compute_record_total(rec, w0)
+
+    def _pairwise_acc(scores_map: Dict[str, float]) -> float:
+        hits = 0
+        dec = 0
+        for na, nb, wu in matched_votes:
+            if wu == "TIE":
+                continue
+            dec += 1
+            diff = scores_map[na] - scores_map[nb]
+            if (wu == "A" and diff > 0.0) or (wu == "B" and diff < 0.0):
+                hits += 1
+        return round((hits / dec * 100.0) if dec > 0 else 100.0, 2)
+
+    base_pairwise_acc = _pairwise_acc(machine_scores)
+    base_corr = compute_rank_correlations([machine_scores[nm] for nm in sample_names], human_vec)
+    base_ktau = float(base_corr["ktau"])
+    base_srcc = float(base_corr["srcc"])
+
+    score_cols = get_score_columns()
+    dim_inversion_counts: Dict[str, int] = defaultdict(int)
+    pen_inversion_counts: Dict[str, int] = defaultdict(int)
+    inversions: List[Dict[str, Any]] = []
+
+    pen_keys_check = (
+        "bw_pen", "mud_pen", "wet_pen", "boom_pen", "f0_pen", "bak_pen",
+        "peak_pen", "local_pen", "sing_pen", "metal_pen", "pitch_break_pen",
+        "formant_pen", "click_pen", "coincidence_penalty",
+    )
+
+    for na, nb, wu in matched_votes:
+        if wu == "TIE":
+            continue
+        win_nm, lose_nm = (na, nb) if wu == "A" else (nb, na)
+        s_win, s_lose = machine_scores[win_nm], machine_scores[lose_nm]
+        if s_win > s_lose:
+            continue
+
+        r_win, r_lose = matched_recs[win_nm], matched_recs[lose_nm]
+        # Attribute dimensions pushing loser >= winner
+        dim_contribs: List[Tuple[float, str, float, float]] = []
+        dim_deltas: Dict[str, float] = {}
+        for idx, (dk, dcol, _dlbl) in enumerate(DIM_COLS):
+            vw, vl = r_win.get(dcol), r_lose.get(dcol)
+            if vw is not None and vl is not None and not pd.isna(vw) and not pd.isna(vl):
+                delta = round(float(vl) - float(vw), 4)  # positive = favors human loser
+                dim_deltas[dk] = delta
+                if delta > 0:
+                    dim_contribs.append((float(w0[idx]) * delta, dk, float(vw), float(vl)))
+        dim_contribs.sort(key=lambda x: (-x[0], x[1]))
+        resp_dim = dim_contribs[0][1] if dim_contribs else None
+        if resp_dim:
+            dim_inversion_counts[resp_dim] += 1
+
+        # Attribute sub-engines pushing loser > winner
+        eng_contribs: List[Dict[str, Any]] = []
+        for col in score_cols:
+            ek = f"eng_{col.key}"
+            vw, vl = r_win.get(ek), r_lose.get(ek)
+            if vw is not None and vl is not None and not pd.isna(vw) and not pd.isna(vl):
+                ed = round(float(vl) - float(vw), 4)
+                if ed > 0.05:
+                    eng_contribs.append({
+                        "engine": col.key,
+                        "header": col.header,
+                        "group": col.group,
+                        "human_winner_score": round(float(vw), 4),
+                        "human_loser_score": round(float(vl), 4),
+                        "loser_advantage": ed,
+                    })
+        eng_contribs.sort(key=lambda x: (-x["loser_advantage"], x["engine"]))
+
+        # Attribute penalties / De-ID gate that hit human winner harder than loser
+        resp_pens: List[Dict[str, Any]] = []
+        pb_win = r_win.get("dsp_penalty_breakdown") if isinstance(r_win.get("dsp_penalty_breakdown"), dict) else {}
+        pb_lose = r_lose.get("dsp_penalty_breakdown") if isinstance(r_lose.get("dsp_penalty_breakdown"), dict) else {}
+        for pk in pen_keys_check:
+            pw = float(pb_win.get(pk) or 0.0)
+            pl = float(pb_lose.get(pk) or 0.0)
+            if pw - pl > 0.02:
+                resp_pens.append({"penalty": pk, "winner_pen": round(pw, 4), "loser_pen": round(pl, 4), "delta": round(pw - pl, 4)})
+                pen_inversion_counts[pk] += 1
+        cap_win = r_win.get("dsp_deid_gate_cap")
+        cap_lose = r_lose.get("dsp_deid_gate_cap")
+        if cap_win is not None and (cap_lose is None or float(cap_win) < float(cap_lose)):
+            resp_pens.append({"penalty": "deid_gate_cap", "winner_cap": float(cap_win), "loser_cap": cap_lose, "delta": 1.0})
+            pen_inversion_counts["deid_gate_cap"] += 1
+        resp_pens.sort(key=lambda x: (-x["delta"], x["penalty"]))
+
+        inversions.append({
+            "human_winner": win_nm,
+            "human_loser": lose_nm,
+            "winner_score": s_win,
+            "loser_score": s_lose,
+            "score_gap": round(s_lose - s_win, 4),
+            "severe_inversion": bool((s_lose - s_win) > tot_margin),
+            "responsible_dimension": resp_dim,
+            "dimension_deltas": dim_deltas,
+            "responsible_engines": eng_contribs[:5],
+            "responsible_penalties": resp_pens[:5],
+        })
+
+    inversions.sort(key=lambda x: (-x["score_gap"], x["human_winner"], x["human_loser"]))
+
+    # Leave-One-Engine-Out (LOEO) ablation for Kendall tau & pairwise agreement deltas
+    sw = dict(c.get("sub_weights", {}))
+    if is_singing:
+        _merge_singing_subweights(sw, c)
+
+    cols_by_group: Dict[str, List[Any]] = defaultdict(list)
+    for col in score_cols:
+        cols_by_group[col.group].append(col)
+
+    present_cols = [
+        col for col in score_cols
+        if sum(
+            1 for nm in sample_names
+            if matched_recs[nm].get(f"eng_{col.key}") is not None and not pd.isna(matched_recs[nm].get(f"eng_{col.key}"))
+        ) >= 2
+    ]
+
+    def _raw_group_for_rec(rec: dict, grp: str, skip_key: Optional[str] = None) -> Optional[float]:
+        parts: List[Tuple[float, Optional[float]]] = []
+        for col in cols_by_group.get(grp, []):
+            if skip_key is not None and col.key == skip_key:
+                continue
+            val = rec.get(f"eng_{col.key}")
+            if val is None or pd.isna(val):
+                continue
+            sub_w = float(sw.get(col.sub_weight_key, col.default_sub_weight))
+            parts.append((sub_w, float(val)))
+        return _group_aggregate(parts, grp, c)
+
+    loo_rows: List[Dict[str, Any]] = []
+    for drop_col in present_cols:
+        grp = drop_col.group
+        g3_asr_w = 0.35 if is_singing else 0.60
+        loo_scores: Dict[str, float] = {}
+        for nm in sample_names:
+            rec = matched_recs[nm]
+            if rec.get(f"eng_{drop_col.key}") is None or pd.isna(rec.get(f"eng_{drop_col.key}")):
+                loo_scores[nm] = machine_scores[nm]
+                continue
+            full_raw = _raw_group_for_rec(rec, grp, skip_key=None)
+            drop_raw = _raw_group_for_rec(rec, grp, skip_key=drop_col.key)
+            base_dim = rec.get(f"dim_{grp}")
+            if drop_raw is None:
+                # No remaining engines in this group -> omit group from weighted total
+                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: None})
+            elif base_dim is not None and not pd.isna(base_dim) and full_raw is not None:
+                scale_f = g3_asr_w if grp == "intelligibility" else 1.0
+                new_dim = float(np.clip(float(base_dim) + scale_f * (drop_raw - full_raw), 1.0, 5.0))
+                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: new_dim})
+            else:
+                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: drop_raw})
+
+        loo_acc = _pairwise_acc(loo_scores)
+        loo_corr = compute_rank_correlations([loo_scores[nm] for nm in sample_names], human_vec)
+        loo_rows.append({
+            "engine": drop_col.key,
+            "header": drop_col.header,
+            "group": grp,
+            "loo_kendall_tau": loo_corr["ktau"],
+            "ktau_delta": round(float(loo_corr["ktau"]) - base_ktau, 4),
+            "loo_spearman_rho": loo_corr["srcc"],
+            "loo_pairwise_agreement_pct": loo_acc,
+            "pairwise_delta_pct": round(loo_acc - base_pairwise_acc, 2),
+        })
+
+    loo_rows.sort(key=lambda x: (-x["pairwise_delta_pct"], -x["ktau_delta"], x["engine"]))
+    harmful = [r for r in loo_rows if r["pairwise_delta_pct"] > 0.0 or r["ktau_delta"] > 0.01]
+
+    return {
+        "ok": True,
+        "matched_pairs": len(matched_votes),
+        "sample_count": len(sample_names),
+        "weights_used": w0_dict,
+        "baseline_kendall_tau": base_ktau,
+        "baseline_spearman_rho": base_srcc,
+        "baseline_pairwise_agreement_pct": base_pairwise_acc,
+        "inversion_count": len(inversions),
+        "inversions": inversions,
+        "dimension_attribution_summary": dict(sorted(dim_inversion_counts.items())),
+        "penalty_attribution_summary": dict(sorted(pen_inversion_counts.items())),
+        "leave_one_engine_out": loo_rows,
+        "harmful_engines": harmful,
+    }
+
+
+def _fit_perceptual_weights_with_rank_loss(
+    X: np.ndarray,
+    y: np.ndarray,
+    w0: np.ndarray,
+    D_samples: Optional[np.ndarray] = None,
+    M_samples: Optional[np.ndarray] = None,
+    caps_samples: Optional[np.ndarray] = None,
+    human_elo: Optional[np.ndarray] = None,
+    reg_lambda: float = 0.08,
+) -> np.ndarray:
+    """Optimize 4-group simplex weights with pairwise margin + smooth rank-correlation + L2 shrinkage."""
+    non_tie = y != 0
+    if np.sum(non_tie) < 2:
+        return w0.copy()
+    X_fit, y_fit = X[non_tie], y[non_tie]
+    tie_mask = y == 0
+    X_tie = X[tie_mask] if np.any(tie_mask) else None
+
+    rank_pairs: List[Tuple[int, int]] = []
+    use_rank = (
+        D_samples is not None
+        and M_samples is not None
+        and human_elo is not None
+        and len(human_elo) >= 3
+        and float(np.std(human_elo)) > 1e-9
+    )
+    if use_rank and human_elo is not None:
+        for i in range(len(human_elo)):
+            for j in range(i + 1, len(human_elo)):
+                if human_elo[i] > human_elo[j] + 1e-6:
+                    rank_pairs.append((i, j))
+                elif human_elo[j] > human_elo[i] + 1e-6:
+                    rank_pairs.append((j, i))
+        h_centered = human_elo - float(np.mean(human_elo))
+        h_norm = float(np.linalg.norm(h_centered)) + 1e-9
+    else:
+        h_centered = np.zeros(0, dtype=np.float64)
+        h_norm = 1.0
+
+    def _sample_scores(w: np.ndarray) -> np.ndarray:
+        assert D_samples is not None and M_samples is not None
+        num = (D_samples * M_samples) @ w
+        den = np.maximum(1e-6, M_samples @ w)
+        s = num / den
+        if caps_samples is not None:
+            s = np.minimum(s, caps_samples)
+        return s
+
+    def loss_fn(w: np.ndarray) -> float:
+        # 1. Pairwise margin logistic loss
+        logits = (y_fit * (X_fit @ w) - 0.04) * 5.0
+        loss = float(np.mean(np.logaddexp(0.0, -logits)))
+        if X_tie is not None and len(X_tie) > 0:
+            tie_diffs = np.abs(X_tie @ w) * 4.0
+            loss += 0.35 * float(np.mean(np.logaddexp(0.0, tie_diffs - 0.5)))
+
+        # 2. Smooth rank-concordance + correlation loss against human Elo
+        if use_rank and rank_pairs:
+            s = _sample_scores(w)
+            diffs_r = np.array([s[i] - s[j] for i, j in rank_pairs], dtype=np.float64)
+            loss += 0.55 * float(np.mean(np.logaddexp(0.0, -(diffs_r - 0.03) * 4.5)))
+            s_c = s - float(np.mean(s))
+            s_norm = float(np.linalg.norm(s_c)) + 1e-9
+            corr = float(np.dot(s_c, h_centered) / (s_norm * h_norm))
+            loss += 0.35 * (1.0 - corr)
+
+        # 3. L2 shrinkage toward prior w0
+        loss += float(reg_lambda) * float(np.sum((w - w0) ** 2))
+        return loss
+
+    res = minimize(
+        loss_fn,
+        w0,
+        method="SLSQP",
+        bounds=[(0.05, 0.55)] * len(DIM_COLS),
+        constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
+    )
+    w_opt = np.round(res.x if np.all(np.isfinite(res.x)) else w0, 3)
+    w_opt = np.clip(w_opt, 0.05, 0.55)
+    w_opt = np.round(w_opt / float(np.sum(w_opt)), 3)
+    w_opt[-1] = round(max(0.05, 1.0 - float(np.sum(w_opt[:-1]))), 3)
+    return w_opt
+
+
+def optimize_perceptual_rank_profile(
+    votes: Iterable[Any],
+    eval_records: List[Any],
+    cfg: Optional[dict] = None,
+    l2_lambda: float = 0.08,
+) -> Dict[str, Any]:
+    """Optimize 4-group weights with pairwise margin + Kendall/Spearman rank loss, L2 shrinkage & Group-CV gate."""
+    norm_votes = _normalize_votes(votes)
+    norm_recs = [_normalize_eval_record(r) for r in (eval_records or [])]
+    lookup = _build_lookup(norm_recs)
+    w0, old_weights, is_singing = _resolve_base_weights(cfg)
+
+    X_rows: List[List[float]] = []
+    ys: List[int] = []
+    cv_groups: List[str] = []
+    matched_votes: List[Tuple[str, str, str]] = []
+    matched_recs: Dict[str, dict] = {}
+
+    for sa, sb, w_up in norm_votes:
+        ra = lookup.get(sa) or lookup.get(Path(sa).name)
+        rb = lookup.get(sb) or lookup.get(Path(sb).name)
+        if ra is None or rb is None:
+            continue
+        na = str(ra.get("name") or sa)
+        nb = str(rb.get("name") or sb)
+        ys.append(1 if w_up == "A" else (-1 if w_up == "B" else 0))
+        row_d: List[float] = []
+        for _, col, _ in DIM_COLS:
+            va_r, vb_r = ra.get(col), rb.get(col)
+            if va_r is not None and not pd.isna(va_r) and vb_r is not None and not pd.isna(vb_r):
+                row_d.append(float(va_r) - float(vb_r))
+            else:
+                row_d.append(0.0)
+        X_rows.append(row_d)
+        matched_votes.append((na, nb, w_up))
+        cv_groups.append(f"{min(na, nb)}||{max(na, nb)}")
+        matched_recs[na] = ra
+        matched_recs[nb] = rb
+
+    if not X_rows:
+        raise ValueError("No matched vote/evaluation pairs found for perceptual rank optimization.")
+
+    X = np.array(X_rows, dtype=np.float64)
+    y = np.array(ys, dtype=np.int64)
+    bt = fit_bradley_terry_elo(matched_votes, n_bootstrap=0, seed=42)
+    elo_map = bt["elo_map"]
+    sample_names = sorted(matched_recs.keys())
+    human_elo = np.array([elo_map.get(nm, 1500.0) for nm in sample_names], dtype=np.float64)
+
+    D_samples = np.zeros((len(sample_names), len(DIM_COLS)), dtype=np.float64)
+    M_samples = np.zeros((len(sample_names), len(DIM_COLS)), dtype=np.float64)
+    caps_samples = np.full(len(sample_names), 5.0, dtype=np.float64)
+    for si, nm in enumerate(sample_names):
+        rec = matched_recs[nm]
+        for di, (_k, col, _lbl) in enumerate(DIM_COLS):
+            v = rec.get(col)
+            if v is not None and not pd.isna(v):
+                D_samples[si, di] = float(v)
+                M_samples[si, di] = 1.0
+        cap = rec.get("dsp_deid_gate_cap")
+        if cap is not None and not pd.isna(cap):
+            caps_samples[si] = float(cap)
+
+    w_opt = _fit_perceptual_weights_with_rank_loss(
+        X, y, w0,
+        D_samples=D_samples, M_samples=M_samples, caps_samples=caps_samples,
+        human_elo=human_elo, reg_lambda=float(l2_lambda),
+    )
+
+    def _eval_profile(wv: np.ndarray) -> Dict[str, Any]:
+        scores = [_compute_record_total(matched_recs[nm], wv) for nm in sample_names]
+        s_map = {nm: sc for nm, sc in zip(sample_names, scores)}
+        dec_margins = [
+            (s_map[na] - s_map[nb]) if wu == "A" else (s_map[nb] - s_map[na])
+            for na, nb, wu in matched_votes
+            if wu != "TIE"
+        ]
+        dec_hits = sum(1 for m in dec_margins if m > 0.0)
+        pair_acc = round((dec_hits / len(dec_margins) * 100.0) if dec_margins else 100.0, 2)
+        corr = compute_rank_correlations(scores, list(human_elo))
+        return {
+            "pairwise_agreement_pct": pair_acc,
+            "kendall_tau": corr["ktau"],
+            "spearman_rho": corr["srcc"],
+            "pearson_lcc": corr["lcc"],
+            "mean_pairwise_margin": round(float(np.mean(dec_margins)) if dec_margins else 0.0, 4),
+        }
+
+    before_stats = _eval_profile(w0)
+    after_stats = _eval_profile(w_opt)
+
+    # Group-CV anti-overfitting gate
+    uniq_g = sorted(set(cv_groups))
+    n_groups = len(uniq_g)
+    n_folds = n_groups if n_groups <= 25 else 5
+    cv_blocked_reason: Optional[str] = None
+    if len(y) < 3 or np.sum(y != 0) < 2 or n_groups < 2:
+        cv_before_acc = before_stats["pairwise_agreement_pct"]
+        cv_after_acc = after_stats["pairwise_agreement_pct"]
+        cv_ktau_before = before_stats["kendall_tau"]
+        cv_ktau_after = after_stats["kendall_tau"]
+        cv_srcc_before = before_stats["spearman_rho"]
+        cv_srcc_after = after_stats["spearman_rho"]
+        promoted = False
+        cv_blocked_reason = "Insufficient distinct comparison groups for Group-CV gate"
+    else:
+        grp_to_fold = {g: (gi % n_folds) for gi, g in enumerate(uniq_g)}
+        fold_ids = np.array([grp_to_fold[g] for g in cv_groups], dtype=np.int64)
+        before_hits = 0
+        after_hits = 0
+        total_dec = 0
+        oof_b: List[float] = []
+        oof_a: List[float] = []
+        oof_y: List[float] = []
+
+        for fold in range(n_folds):
+            val_m = fold_ids == fold
+            trn_m = ~val_m
+            if not np.any(val_m) or not np.any(trn_m):
+                continue
+            trn_votes = [matched_votes[idx] for idx in np.flatnonzero(trn_m)]
+            bt_f = fit_bradley_terry_elo(trn_votes, n_bootstrap=0, seed=42)
+            h_f = np.array([bt_f["elo_map"].get(nm, 1500.0) for nm in sample_names], dtype=np.float64)
+            w_fold = _fit_perceptual_weights_with_rank_loss(
+                X[trn_m], y[trn_m], w0,
+                D_samples=D_samples, M_samples=M_samples, caps_samples=caps_samples,
+                human_elo=h_f, reg_lambda=float(l2_lambda),
+            )
+            for idx in np.flatnonzero(val_m):
+                if y[idx] == 0:
+                    continue
+                total_dec += 1
+                s0 = float(X[idx] @ w0)
+                s1 = float(X[idx] @ w_fold)
+                oof_b.append(s0)
+                oof_a.append(s1)
+                oof_y.append(float(y[idx]))
+                if (s0 > 0.0 and y[idx] > 0) or (s0 < 0.0 and y[idx] < 0):
+                    before_hits += 1
+                if (s1 > 0.0 and y[idx] > 0) or (s1 < 0.0 and y[idx] < 0):
+                    after_hits += 1
+
+        cv_before_acc = round((before_hits / total_dec * 100.0) if total_dec > 0 else 100.0, 2)
+        cv_after_acc = round((after_hits / total_dec * 100.0) if total_dec > 0 else 100.0, 2)
+        c_oof_b = compute_rank_correlations(oof_b, oof_y)
+        c_oof_a = compute_rank_correlations(oof_a, oof_y)
+        cv_ktau_before, cv_ktau_after = c_oof_b["ktau"], c_oof_a["ktau"]
+        cv_srcc_before, cv_srcc_after = c_oof_b["srcc"], c_oof_a["srcc"]
+
+        corr_gain = (after_stats["kendall_tau"] + after_stats["spearman_rho"]) - (
+            before_stats["kendall_tau"] + before_stats["spearman_rho"]
+        )
+        oof_corr_gain = (cv_ktau_after + cv_srcc_after) - (cv_ktau_before + cv_srcc_before)
+        if cv_after_acc < cv_before_acc:
+            promoted = False
+            cv_blocked_reason = f"Group-CV agreement regressed ({cv_before_acc:.1f}% -> {cv_after_acc:.1f}%)"
+        elif (cv_after_acc > cv_before_acc + 0.5) or (cv_after_acc >= cv_before_acc and (oof_corr_gain > 0.015 or corr_gain > 0.015 or after_stats["mean_pairwise_margin"] > before_stats["mean_pairwise_margin"] + 0.015)):
+            promoted = True
+        else:
+            promoted = False
+            cv_blocked_reason = "No significant Group-CV perceptual rank improvement over current weights"
+
+    new_weights = {k: round(float(v), 4) for (k, _, _), v in zip(DIM_COLS, w_opt)}
+    weight_deltas = {k: round(new_weights[k] - old_weights[k], 4) for k, _, _ in DIM_COLS}
+
+    top_shift_k = max(weight_deltas.keys(), key=lambda k: abs(weight_deltas[k]))
+    explanation = (
+        f"Mode={'singing' if is_singing else 'speech'}, L2={l2_lambda:.2f}, Group-CV({n_folds} folds): "
+        f"pairwise {before_stats['pairwise_agreement_pct']:.1f}%->{after_stats['pairwise_agreement_pct']:.1f}%, "
+        f"tau {before_stats['kendall_tau']:.3f}->{after_stats['kendall_tau']:.3f}, "
+        f"rho {before_stats['spearman_rho']:.3f}->{after_stats['spearman_rho']:.3f}; "
+        f"largest weight shift {top_shift_k} ({weight_deltas[top_shift_k]:+.3f}); "
+        f"promoted={promoted}" + (f" ({cv_blocked_reason})" if cv_blocked_reason else "")
+    )
+
+    return {
+        "ok": True,
+        "matched_pairs": int(len(y)),
+        "sample_count": len(sample_names),
+        "old_weights": old_weights,
+        "new_weights": new_weights,
+        "weight_deltas": weight_deltas,
+        "before": before_stats,
+        "after": after_stats,
+        "cv_gate": {
+            "n_folds": n_folds,
+            "cv_before_acc": cv_before_acc,
+            "cv_after_acc": cv_after_acc,
+            "cv_ktau_before": cv_ktau_before,
+            "cv_ktau_after": cv_ktau_after,
+            "cv_srcc_before": cv_srcc_before,
+            "cv_srcc_after": cv_srcc_after,
+            "l2_lambda": float(l2_lambda),
+            "promoted": promoted,
+            "blocked_reason": cv_blocked_reason,
+        },
+        "promoted": promoted,
+        "explanation": explanation,
+    }

@@ -76,7 +76,7 @@ from .battle_card import render_comparison_card_pixmap
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
 from .eval_stage import FluidWaveProgressBar, LiveEvalStageWidget
 from .session import DEFAULT_WEIGHTS, WEIGHT_PRESET_MAP
-from .shell import AcousticScoreSeal, make_studio_icon
+from .shell import AcousticScoreSeal, make_engine_logo_icon, make_studio_icon
 from .styles import get_current_theme, get_theme_tokens
 from .widgets import (
     GOOGLE_PALETTE,
@@ -310,7 +310,7 @@ class CompareTab(QWidget):
         # Build Categorized EnginePickerDialog holding live QCheckBox references
         self.engine_picker_dlg = QDialog(self)
         self.engine_picker_dlg.setWindowTitle(tr("cmp.eng_dlg_title"))
-        self.engine_picker_dlg.resize(740, 560)
+        self.engine_picker_dlg.resize(760, 560)
         dlg_root = QVBoxLayout(self.engine_picker_dlg)
         dlg_root.setContentsMargins(16, 14, 16, 14)
         dlg_root.setSpacing(10)
@@ -378,6 +378,8 @@ class CompareTab(QWidget):
                 e_name, e_badge, e_src = tr_engine_meta(s.key, s.name, s.language_badge, s.desc)
                 self._engine_base_names[s.key] = e_name
                 cb = QCheckBox(f"{e_name}  [{e_badge}]")
+                cb.setIconSize(QSize(18, 18))
+                cb.setIcon(make_engine_logo_icon(s.key, size=18))
                 cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
                 cb.setChecked(bool(init_defaults.get(s.key, s.default_enabled)))
                 cb.stateChanged.connect(self._sync_engine_count_label)
@@ -401,6 +403,8 @@ class CompareTab(QWidget):
                 e_name, e_badge, e_src = tr_engine_meta(s.key, s.name, s.language_badge, s.desc)
                 self._engine_base_names[s.key] = e_name
                 cb = QCheckBox(f"{e_name}  [{e_badge}]" if s.key not in {"asr", "whisper"} else e_name)
+                cb.setIconSize(QSize(18, 18))
+                cb.setIcon(make_engine_logo_icon(s.key, size=18))
                 cb.setToolTip(f"[{e_badge}] {e_src}\nRepo: {s.upstream_repo}")
                 cb.setChecked(bool(init_defaults.get(s.key, False)))
                 cb.stateChanged.connect(self._sync_engine_count_label)
@@ -854,6 +858,7 @@ class CompareTab(QWidget):
             eng_flt_row.setColumnStretch(col_f, 1)
 
         self.tbl_eng = QTableWidget(0, 1 + len(self._score_columns))
+        self.tbl_eng.setIconSize(QSize(18, 18))
         loc_cols = [tr_score_col(c.key, c.header, c.tooltip) for c in self._score_columns]
         self.tbl_eng.setHorizontalHeaderLabels([tr("cmp.eng_sample_col")] + [hdr for hdr, _ in loc_cols])
         self.tbl_eng.verticalHeader().setVisible(False)
@@ -1074,6 +1079,8 @@ class CompareTab(QWidget):
             self.timeline_widget.apply_theme(t_name)
         if hasattr(self, "spec_widget") and hasattr(self.spec_widget, "apply_theme"):
             self.spec_widget.apply_theme(t_name)
+        for eng_k, cb in getattr(self, "engine_checks", {}).items():
+            cb.setIcon(make_engine_logo_icon(eng_k, size=18, theme=t_name))
         if self.results:
             self._render_results()
         else:
@@ -1895,6 +1902,9 @@ class CompareTab(QWidget):
             self.tbl_eng.setRowCount(0)
             return
 
+        theme_name = get_current_theme()
+        self.tbl_eng.setIconSize(QSize(18, 18))
+
         if not getattr(self, "_eng_matrix_vertical", True):
             # Horizontal fallback table
             if display_rows:
@@ -1902,9 +1912,10 @@ class CompareTab(QWidget):
             loc_cols = [tr_score_col(c.key, c.header, c.tooltip) for c in cols]
             self.tbl_eng.setColumnCount(1 + len(cols))
             self.tbl_eng.setHorizontalHeaderLabels([tr("cmp.eng_sample_col")] + [h for h, _ in loc_cols])
-            for idx, (_h, tip) in enumerate(loc_cols, 1):
+            for idx, (col, (_h, tip)) in enumerate(zip(cols, loc_cols), 1):
                 hi = self.tbl_eng.horizontalHeaderItem(idx)
                 if hi:
+                    hi.setIcon(make_engine_logo_icon(col.key, size=18, theme=theme_name))
                     hi.setToolTip(tip)
             self.tbl_eng.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
             self.tbl_eng.setColumnWidth(0, 140)
@@ -1912,7 +1923,7 @@ class CompareTab(QWidget):
                 self.tbl_eng.horizontalHeader().setSectionResizeMode(c_i, QHeaderView.ResizeToContents)
                 hdr_item = self.tbl_eng.horizontalHeaderItem(c_i)
                 if hdr_item is not None:
-                    min_w = max(84, self.tbl_eng.fontMetrics().horizontalAdvance(hdr_item.text()) + 28)
+                    min_w = max(108, self.tbl_eng.fontMetrics().horizontalAdvance(hdr_item.text()) + 50)
                     if self.tbl_eng.columnWidth(c_i) < min_w:
                         self.tbl_eng.horizontalHeader().setMinimumSectionSize(84)
                         self.tbl_eng.setColumnWidth(c_i, min_w)
@@ -1976,6 +1987,7 @@ class CompareTab(QWidget):
             _, col, vals, spread = item
             hdr_name, tip = tr_score_col(col.key, col.header, col.tooltip)
             it_m = QTableWidgetItem(hdr_name)
+            it_m.setIcon(make_engine_logo_icon(col.key, size=18, theme=theme_name))
             it_m.setToolTip(tip)
             it_m.setFlags(it_m.flags() & ~Qt.ItemIsEditable)
             self.tbl_eng.setItem(row_idx, 0, it_m)

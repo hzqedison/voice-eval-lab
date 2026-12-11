@@ -8,7 +8,7 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | **Русский** | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.56.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.57.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-эволюция-21-движка-и-трёхуровневая-архитектура-1184-гб--496-гб)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
@@ -29,6 +29,7 @@
 
 ## 1. Ключевые возможности
 
+- **🌐 Веб-студия без установки и логотипы 21 движка**: веб-сервер с LAN GPU-очередью и токеном ([scripts/web_app.py](../../scripts/web_app.py)) + автопубликация на [GitHub Pages](../../.github/workflows/pages.yml), осциллограф FFT 60fps, **12/12 согласованность со слухом (`Kendall τ = 1.0`)** и SVG-эмблемы институтов в Web и Desktop.
 - **🎨 Две темы (Light / Obsidian Dark) и 96-биновая волна**: мгновенное переключение **Swiss Acoustic Gallery ↔ Acoustic Obsidian**, **96-биновая полоса прокрутки формы волны + `A/B` тумблер** и экспорт **Лабораторного сертификата**.
 - **🔀 Два режима без потери данных (Pro ↔ Guided)**: мгновенное переключение с `340ms` матовым переходом между классическим 6-вкладочным режимом **⚡ Pro** и 4-шаговым мастером **🧭 Guided** (сворачиваемый сайдбар + пошаговый конвейер).
 - **🎯 11 базовых элитных движков (~4.96 ГБ)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, единый мультиязычный `Qwen3-ASR 0.6B` (30+ языков), `ReDimNet2-B6`, `emotion2vec+` (**-58%** объёма по умолчанию), плюс 3 спецмодели и 7 архивных.

@@ -38,6 +38,77 @@ def _weighted_avg(parts: List[Tuple[float, Optional[float]]]) -> Optional[float]
     return round(_clip(sum(w * v for w, v in valid) / wsum), 4)
 
 
+def _robust_weighted_avg_with_diag(
+    parts: List[Tuple[float, Optional[float]]],
+    outlier_dampen_threshold: float = 0.85,
+    outlier_peer_spread: float = 0.45,
+    outlier_weight_scale: float = 0.35,
+    engine_names: Optional[List[str]] = None,
+    exempt_downward_names: Optional[set] = None,
+) -> Tuple[Optional[float], float, List[str]]:
+    """Deterministic Robust Consensus Fusion returning `(score, consensus_spread, outlier_engines)`."""
+    valid: List[Tuple[int, str, float, float]] = []
+    for idx, (w, v) in enumerate(parts):
+        if v is None or w <= 0:
+            continue
+        fv = float(v)
+        if math.isfinite(fv):
+            nm = engine_names[idx] if (engine_names is not None and idx < len(engine_names)) else f"eng_{idx}"
+            valid.append((idx, nm, float(w), fv))
+    if not valid:
+        return None, 0.0, []
+
+    vals = [x[3] for x in valid]
+    spread = round(float(max(vals) - min(vals)), 4) if len(vals) >= 2 else 0.0
+    outliers: List[str] = []
+    weights_eff = [x[2] for x in valid]
+
+    if len(valid) >= 3:
+        med = float(np.median(vals))
+        best_out_pos: Optional[int] = None
+        best_dev = 0.0
+        for pos, (_idx, nm, _w, fv) in enumerate(valid):
+            if exempt_downward_names and fv < med and nm in exempt_downward_names:
+                continue
+            dev = abs(fv - med)
+            if dev > float(outlier_dampen_threshold):
+                peers = [vals[j] for j in range(len(valid)) if j != pos]
+                peer_spread = float(max(peers) - min(peers)) if len(peers) >= 2 else 0.0
+                if peer_spread <= float(outlier_peer_spread) and dev > best_dev:
+                    best_dev = dev
+                    best_out_pos = pos
+        if best_out_pos is not None:
+            weights_eff[best_out_pos] = weights_eff[best_out_pos] * max(0.05, float(outlier_weight_scale))
+            outliers.append(valid[best_out_pos][1])
+
+    wsum = sum(weights_eff)
+    if wsum <= 0.0:
+        return None, spread, outliers
+    score = round(_clip(sum(we * x[3] for we, x in zip(weights_eff, valid)) / wsum), 4)
+    return score, spread, outliers
+
+
+def _robust_weighted_avg(
+    parts: List[Tuple[float, Optional[float]]],
+    outlier_dampen_threshold: float = 0.85,
+    outlier_peer_spread: float = 0.45,
+    outlier_weight_scale: float = 0.35,
+) -> Optional[float]:
+    """Deterministic Robust Consensus Fusion for G1/G2 sub-engines.
+
+    When >=3 engines exist and one engine deviates from the median by more than
+    `outlier_dampen_threshold` while remaining peers cluster within `outlier_peer_spread`,
+    dampen the outlier weight by `outlier_weight_scale`.
+    """
+    score, _spread, _outliers = _robust_weighted_avg_with_diag(
+        parts,
+        outlier_dampen_threshold=outlier_dampen_threshold,
+        outlier_peer_spread=outlier_peer_spread,
+        outlier_weight_scale=outlier_weight_scale,
+    )
+    return score
+
+
 GROUP_META = [
     ("naturalness", "自然度与听感", "UTMOSv2 + DistillMOS + SCOREQ (+ AASIST3/SingMOS)"),
     ("acoustic", "声学重建与抗噪", "NISQA v2 + DNSMOS P.835 + DNSMOS Pro + SQUIM"),
@@ -346,6 +417,12 @@ def compute_scores(
         "intelligibility": [],
         "stability": [],
     }
+    group_engine_names: Dict[str, List[str]] = {
+        "naturalness": [],
+        "acoustic": [],
+        "intelligibility": [],
+        "stability": [],
+    }
     diags: List[str] = []
 
     if result.dsp.get("edge_flags"):
@@ -432,6 +509,7 @@ def compute_scores(
             sub_w = float(sw.get(col.sub_weight_key, col.default_sub_weight))
             if col.group in group_parts:
                 group_parts[col.group].append((sub_w, val))
+                group_engine_names[col.group].append(col.key)
         try:
             diags.extend(plugin.check_diagnostics(result, cfg=cfg))
         except TypeError:
@@ -439,9 +517,80 @@ def compute_scores(
 
     result.engine_scores = eng_scores
 
-    # 2. Aggregate 4 capability groups dynamically
-    g1 = _weighted_avg(group_parts["naturalness"])
-    g2 = _weighted_avg(group_parts["acoustic"])
+    # 2. Aggregate 4 capability groups dynamically (with Robust Consensus Fusion for G1/G2)
+    ra_cfg = cfg.get("rank_alignment", {}) if isinstance(cfg, dict) else {}
+    ra_enabled = bool(ra_cfg.get("enabled", True))
+    out_thr = float(ra_cfg.get("outlier_dampen_threshold", 0.85))
+    peer_spr = float(ra_cfg.get("outlier_peer_spread", 0.45))
+    out_scale = float(ra_cfg.get("outlier_weight_scale", 0.35))
+    coinc_max = max(0.0, float(ra_cfg.get("coincidence_max_penalty", 0.35)))
+
+    # Pre-check DSP defect detectors so corroborated downward drops in primary engines are never dampened away
+    mud_thresh_pre = -1.0 if is_singing else 0.5
+    wet_thresh_pre = 35.0 if is_singing else 20.0
+    hf_glitch_val = result.dsp.get("hf_glitch_per_10s")
+    peak_pre = result.dsp.get("peak_db")
+    clip_pre = result.dsp.get("clip_pct")
+    dsp_hits_pre: List[str] = []
+    dsp_sevs_pre: List[float] = []
+    if metal_idx is not None and float(metal_idx) >= metal_thr:
+        dsp_hits_pre.append("metallic")
+        dsp_sevs_pre.append(min(1.0, max(0.45, (float(metal_idx) - metal_thr + 10.0) / 40.0)))
+    if buzz_idx is not None and float(buzz_idx) >= buzz_thr:
+        dsp_hits_pre.append("buzz")
+        dsp_sevs_pre.append(min(1.0, max(0.45, (float(buzz_idx) - buzz_thr + 10.0) / 40.0)))
+    if clk_cnt is not None and int(clk_cnt) >= 3:
+        dsp_hits_pre.append("click")
+        dsp_sevs_pre.append(min(1.0, max(0.45, (int(clk_cnt) - 1) / 6.0)))
+    if wet_pct is not None and float(wet_pct) > wet_thresh_pre:
+        dsp_hits_pre.append("wet_smear")
+        dsp_sevs_pre.append(min(1.0, max(0.45, (float(wet_pct) - wet_thresh_pre + 5.0) / 35.0)))
+    if (not is_singing) and ((pg_pct is not None and float(pg_pct) >= 2.5) or (pg_cnt is not None and int(pg_cnt) >= 3)):
+        dsp_hits_pre.append("octave_jump")
+        dsp_sevs_pre.append(min(1.0, max(0.45, max(float(pg_pct or 0.0) / 8.0, int(pg_cnt or 0) / 6.0))))
+    if pump_idx is not None and float(pump_idx) >= 28.0:
+        dsp_hits_pre.append("chunk_pumping")
+        dsp_sevs_pre.append(min(1.0, max(0.45, (float(pump_idx) - 20.0) / 30.0)))
+    if (not is_singing) and hf_glitch_val is not None and float(hf_glitch_val) >= 18.0:
+        dsp_hits_pre.append("hf_glitch")
+        dsp_sevs_pre.append(min(1.0, max(0.45, float(hf_glitch_val) / 35.0)))
+    if (not is_singing) and ((peak_pre is not None and float(peak_pre) >= -0.30) or (clip_pre is not None and float(clip_pre) >= 0.50)):
+        dsp_hits_pre.append("clip_peak")
+        dsp_sevs_pre.append(min(1.0, max(0.45, max((float(peak_pre or -1.0) + 0.35) / 0.35, float(clip_pre or 0.0) / 2.0))))
+
+    dsp_corroborated = (not result.is_source) and (
+        bool(dsp_hits_pre)
+        or (bw98 is not None and 0 < float(bw98) < 5200.0)
+        or (mid_hnr is not None and float(mid_hnr) < mud_thresh_pre)
+    )
+    exempt_downward = (
+        {"utmos", "scoreq", "distillmos", "singmos", "nisqa", "dnsmos_pro", "squim"}
+        if dsp_corroborated
+        else None
+    )
+
+    if ra_enabled:
+        g1, g1_spread, g1_outliers = _robust_weighted_avg_with_diag(
+            group_parts["naturalness"],
+            outlier_dampen_threshold=out_thr,
+            outlier_peer_spread=peer_spr,
+            outlier_weight_scale=out_scale,
+            engine_names=group_engine_names["naturalness"],
+            exempt_downward_names=exempt_downward,
+        )
+        g2, g2_spread, g2_outliers = _robust_weighted_avg_with_diag(
+            group_parts["acoustic"],
+            outlier_dampen_threshold=out_thr,
+            outlier_peer_spread=peer_spr,
+            outlier_weight_scale=out_scale,
+            engine_names=group_engine_names["acoustic"],
+            exempt_downward_names=exempt_downward,
+        )
+    else:
+        g1 = _weighted_avg(group_parts["naturalness"])
+        g2 = _weighted_avg(group_parts["acoustic"])
+        g1_spread, g2_spread = 0.0, 0.0
+        g1_outliers, g2_outliers = [], []
 
     # G3 intelligibility: unify ASR accuracy (0.60) with acoustic vocal clarity SIG/STOI/MidHNR (0.40)
     asr_g3 = _weighted_avg(group_parts["intelligibility"])
@@ -626,6 +775,62 @@ def compute_scores(
         else 0.0
     )
 
+    # Worst-Window Salience & Cross-Signal Coincidence Guard:
+    # When BOTH neural tail signals AND DSP artifact detectors flag severe localized defects simultaneously,
+    # apply a bounded coincidence penalty so brief ear-grating glitches dominate rankings like Peak-End perception.
+    tail_pairs = (
+        [("singmos_mos", ("singmos_min", "singmos_p20"))]
+        if is_singing
+        else [
+            ("utmosv2_mos", ("utmosv2_min", "utmosv2_p20")),
+            ("scoreq_mos", ("scoreq_min", "scoreq_p20")),
+            ("distillmos_mos", ("distillmos_min", "distillmos_p20")),
+        ]
+    )
+    tail_drops: List[float] = []
+    for mean_k, tail_ks in tail_pairs:
+        mv = m.get(mean_k)
+        if mv is None or not math.isfinite(float(mv)):
+            continue
+        t_vals = [float(m[tk]) for tk in tail_ks if m.get(tk) is not None and math.isfinite(float(m[tk]))]
+        if t_vals:
+            tail_drops.append(max(0.0, float(mv) - min(t_vals)))
+    salience_tail_drop = round(max(tail_drops, default=0.0), 4)
+
+    tail_sevs: List[float] = []
+    if is_singing:
+        sm_min = m.get("singmos_min")
+        sm_p20 = m.get("singmos_p20")
+        if sm_min is not None and float(sm_min) < 2.05:
+            tail_sevs.append(min(1.0, max(0.35, (2.10 - float(sm_min)) / 0.85)))
+        if sm_p20 is not None and float(sm_p20) < 2.20:
+            tail_sevs.append(min(1.0, max(0.35, (2.25 - float(sm_p20)) / 0.85)))
+    else:
+        u_p20 = m.get("utmosv2_p20")
+        s_p20 = m.get("scoreq_p20")
+        if u_min is not None and float(u_min) < 2.00:
+            tail_sevs.append(min(1.0, max(0.35, (2.05 - float(u_min)) / 0.85)))
+        if u_p20 is not None and float(u_p20) < 2.15:
+            tail_sevs.append(min(1.0, max(0.35, (2.25 - float(u_p20)) / 0.85)))
+        if s_p20 is not None and float(s_p20) < 2.35:
+            tail_sevs.append(min(1.0, max(0.35, (2.45 - float(s_p20)) / 0.85)))
+        low_tail_present = any(
+            v is not None and float(v) < 2.65 for v in (u_min, u_p20, s_p20)
+        )
+        if salience_tail_drop >= 0.75 and low_tail_present:
+            tail_sevs.append(min(1.0, max(0.40, (salience_tail_drop - 0.55) / 1.25)))
+    tail_sev = max(tail_sevs, default=0.0)
+
+    dsp_hits = dsp_hits_pre
+    dsp_sevs = dsp_sevs_pre
+
+    if ra_enabled and (not result.is_source) and tail_sev > 0.0 and dsp_hits and coinc_max > 0.0:
+        multi_bonus = min(0.15, 0.07 * max(0, len(dsp_hits) - 1))
+        coinc_factor = min(1.0, 0.55 * tail_sev + 0.45 * max(dsp_sevs) + multi_bonus)
+        coincidence_penalty = round(min(coinc_max, coinc_max * coinc_factor), 4)
+    else:
+        coincidence_penalty = 0.0
+
     # Prevent double-counting mild local UTMOS tail dips while retaining group-level catastrophic veto (< 1.50)
     utmos_already_tail = (
         eng_scores.get("utmos") is not None
@@ -633,18 +838,30 @@ def compute_scores(
         and float(u_min) < 1.60
     )
     g1_local_eff = (0.50 * local_pen) if (not utmos_already_tail or (u_min is not None and float(u_min) < 1.50)) else 0.0
-    g1_pen_raw = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + g1_local_eff + 0.35 * sing_pen + metal_pen + 0.55 * pitch_break_pen + formant_pen
-    g2_pen_raw = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen + 0.45 * metal_pen + click_pen
+    g1_pen_raw = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + g1_local_eff + 0.35 * sing_pen + metal_pen + 0.55 * pitch_break_pen + formant_pen + coincidence_penalty
+    g2_pen_raw = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen + 0.45 * metal_pen + click_pen + 0.85 * coincidence_penalty
     g4_pen_raw = sing_pen + 0.70 * pitch_break_pen + 0.80 * formant_pen
 
     if pen_enabled:
         g1_pen = min(g1_pen_raw, g1_max_pen)
         g2_pen = min(g2_pen_raw, g2_max_pen)
         g4_pen = min(g4_pen_raw, g4_max_pen)
+        eff_coincidence_pen = coincidence_penalty
     else:
         g1_pen = 0.0
         g2_pen = 0.0
         g4_pen = 0.0
+        eff_coincidence_pen = 0.0
+
+    result.raw_metrics["rank_diagnostics"] = {
+        "consensus_spread": round(max(g1_spread, g2_spread), 4),
+        "g1_spread": g1_spread,
+        "g2_spread": g2_spread,
+        "outlier_engines": sorted(set(g1_outliers + g2_outliers)),
+        "coincidence_penalty": round(eff_coincidence_pen, 4),
+        "coincidence_triggers": list(dsp_hits) if eff_coincidence_pen > 0.0 else [],
+        "salience_tail_drop": salience_tail_drop,
+    }
 
     result.dsp["penalty_breakdown"] = {
         "enabled": pen_enabled,
@@ -661,6 +878,7 @@ def compute_scores(
         "pitch_break_pen": round(pitch_break_pen, 4),
         "formant_pen": round(formant_pen, 4),
         "click_pen": round(click_pen, 4),
+        "coincidence_penalty": round(eff_coincidence_pen, 4),
         "g1_pen_raw": round(g1_pen_raw, 4),
         "g1_pen_capped": round(g1_pen, 4),
         "g1_max_pen": round(g1_max_pen, 4),

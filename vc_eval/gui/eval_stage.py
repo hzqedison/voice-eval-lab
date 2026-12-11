@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr, tr_engine_meta
+from .shell import make_engine_logo_pixmap
 from .styles import get_current_theme, get_theme_tokens
 
 
@@ -438,6 +439,8 @@ class LiveEvalStageWidget(QWidget):
         self._non_cached_done = 0
         self._non_cached_elapsed_sum = 0.0
         self._running_keys: List[str] = []
+        self._theme_name: str = get_current_theme()
+        self._chip_logo_map: Dict[str, QLabel] = {}
         self._chip_map: Dict[str, Tuple[QFrame, QLabel, QLabel, str]] = {}
         self._chip_states: Dict[str, Tuple[str, float]] = {}
 
@@ -553,7 +556,9 @@ class LiveEvalStageWidget(QWidget):
         self._clock_timer.timeout.connect(self._tick_clock)
 
     def apply_theme(self, theme: Optional[str] = None) -> None:
-        tok = get_theme_tokens(theme or get_current_theme())
+        t_name = theme or get_current_theme()
+        self._theme_name = t_name
+        tok = get_theme_tokens(t_name)
         self.lbl_title.setStyleSheet(f"font-size: 15.5px; font-weight: 700; color: {tok['ink']};")
         self.lbl_hw_pill.setStyleSheet(
             f"background:{tok['accent_soft']};color:{tok['accent']};border:1px solid {tok['accent_border']};"
@@ -571,12 +576,15 @@ class LiveEvalStageWidget(QWidget):
             f"font-size: 11.5px; color: {tok['emerald']}; background: {tok['emerald_soft']};"
             f"border: 1px solid {tok['emerald_border']}; border-radius: 6px; padding: 5px 8px; margin-top: 4px;"
         )
+        for eng_key, lbl_logo in list(self._chip_logo_map.items()):
+            lbl_logo.setPixmap(make_engine_logo_pixmap(eng_key, size=18, theme=t_name))
         for key, (st, el) in list(self._chip_states.items()):
             self._set_chip_state(key, st, el)
         self.wave_canvas.update()
         self.stage_bar.update()
 
     def _clear_wall(self) -> None:
+        self._chip_logo_map.clear()
         self._chip_map.clear()
         self._chip_states.clear()
         while self.wall_grid.count():
@@ -603,8 +611,14 @@ class LiveEvalStageWidget(QWidget):
             chip.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             chip.setToolTip(loc_desc)
             cl = QHBoxLayout(chip)
-            cl.setContentsMargins(10, 0, 10, 0)
+            cl.setContentsMargins(8, 0, 10, 0)
             cl.setSpacing(6)
+
+            lbl_logo = QLabel()
+            lbl_logo.setFixedSize(18, 18)
+            lbl_logo.setAlignment(Qt.AlignCenter)
+            lbl_logo.setStyleSheet("border: none; background: transparent;")
+            lbl_logo.setPixmap(make_engine_logo_pixmap(key, size=18, theme=self._theme_name))
 
             lbl_name = QLabel(f"○  {loc_name}")
             lbl_name.setMinimumWidth(0)
@@ -612,10 +626,12 @@ class LiveEvalStageWidget(QWidget):
             lbl_stat = QLabel(tr("stage.chip_queued"))
             lbl_stat.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
+            cl.addWidget(lbl_logo)
             cl.addWidget(lbl_name, 1)
             cl.addWidget(lbl_stat)
 
             self.wall_grid.addWidget(chip, idx // cols, idx % cols)
+            self._chip_logo_map[key] = lbl_logo
             self._chip_map[key] = (chip, lbl_name, lbl_stat, loc_name)
             self._set_chip_state(key, "queued", 0.0)
         for c in range(cols):
@@ -627,7 +643,7 @@ class LiveEvalStageWidget(QWidget):
         if entry is None:
             return
         chip, lbl_name, lbl_stat, loc_name = entry
-        tok = get_theme_tokens(get_current_theme())
+        tok = get_theme_tokens(self._theme_name or get_current_theme())
         if state == "running":
             chip.setStyleSheet(
                 f"QFrame {{ background:{tok['accent_soft']}; border:1.5px solid {tok['accent']}; border-radius:8px; }}"

@@ -132,7 +132,7 @@ from vc_eval.gui.session import (  # noqa: E402
     save_user_ui_mode_pref,
 )
 from vc_eval.engines import get_all_plugins  # noqa: E402
-from vc_eval.gui.shell import make_brand_badge_pixmap, make_studio_icon  # noqa: E402
+from vc_eval.gui.shell import make_brand_badge_pixmap, make_engine_logo_icon, make_studio_icon  # noqa: E402
 from vc_eval.gui.styles import APP_QSS, apply_app_theme, get_current_theme, get_theme_tokens  # noqa: E402
 from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
@@ -325,6 +325,7 @@ class ScoringRulesAndWeightsDialog(QDialog):
             t1_l.addLayout(qp_grid)
 
         self.tbl_eff = QTableWidget(0, 5)
+        self.tbl_eff.setIconSize(QSize(18, 18))
         self.tbl_eff.setHorizontalHeaderLabels(tr("guide.tbl_eff_hdrs").split("|"))
         self.tbl_eff.verticalHeader().setVisible(False)
         self.tbl_eff.verticalHeader().setDefaultSectionSize(28)
@@ -472,15 +473,19 @@ class ScoringRulesAndWeightsDialog(QDialog):
 
         rows = bd["rows"]
         self.tbl_eff.setRowCount(len(rows))
-        tok = get_theme_tokens(get_current_theme())
+        theme_name = get_current_theme()
+        tok = get_theme_tokens(theme_name)
         for i, row in enumerate(rows):
             grp_txt = tr("grp." + row["group"])
             eng_hdr, eng_tip = tr_score_col(row["col_key"], row["header"], row["tooltip"])
             st_txt = tr("guide.status_on") if row["enabled"] else tr("guide.status_off")
             in_g = f"{row['group_share_pct']:.1f}%" if row["enabled"] else "-"
             tot_s = f"{row['total_share_pct']:.1f}%" if row["enabled"] else "-"
+            eng_logo_key = row.get("engine_key") or row.get("col_key", "")
             for c_i, txt in enumerate([grp_txt, eng_hdr, st_txt, in_g, tot_s]):
                 it = QTableWidgetItem(txt)
+                if c_i == 1:
+                    it.setIcon(make_engine_logo_icon(eng_logo_key, size=16, theme=theme_name))
                 it.setToolTip(eng_tip)
                 if c_i in (2, 3, 4):
                     it.setTextAlignment(Qt.AlignCenter)
