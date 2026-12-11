@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.57.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.58.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#1-why-voice-eval-lab)
@@ -33,7 +33,7 @@
 
 | Capability | What It Solves |
 | :--- | :--- |
-| **🌐 Zero-Install Web Studio & 21-Engine SVG Logos** | Browser-native workstation ([scripts/web_app.py](../../scripts/web_app.py)) with **LAN multi-user GPU queue + access token** and **zero-cost GitHub Pages deploy ([pages.yml](../../.github/workflows/pages.yml))**, 60fps `AnalyserNode` FFT oscilloscope, mid-sentence A/B switch, and unified **21-engine institutional inline SVG logos** synced across Web & Desktop. |
+| **🌐 Zero-Install Web Studio & Desktop Parity** | Browser-native workstation ([scripts/web_app.py](../../scripts/web_app.py)) fully unified with Desktop: **Blind A/B + ITU MUSHRA 2D calibration loop (3.5 kHz anchor + Bradley-Terry Elo)**, clickable DAW anomaly timeline, live global Rules/Weights modal & zero-recompute tuning, plus **LAN GPU queue + access token** and **GitHub Pages CI ([pages.yml](../../.github/workflows/pages.yml))**. |
 | **📏 12/12 Perceptual Rank Alignment (`τ = 1.0`)** | Robust consensus outlier dampening + Peak-End × DSP coincidence guard eliminates single-engine rank inversions, passing our 12-archetype benchmark **12/12 (`Kendall τ = 1.0`, `0.0000` drift)** with human-vs-machine inversion diagnosis. |
 | **🎨 Light Gallery ↔ Obsidian Dark + Waveform Deck** | Instant Light (**Swiss Acoustic Gallery**) ↔ Dark (**Acoustic Obsidian**) theme switch in the TopBar, paired with a **96-bin amplitude waveform transport deck + 1-click `A/B` toggle** and dual-theme **Laboratory Acoustic Certificate** exports. |
 | **🔀 Seamless Pro ↔ Guided Dual Mode** | Switch losslessly anytime between **⚡ Pro Mode (classic 6-tab workstation, default)** and **🧭 Guided Mode (collapsible 4-unit sidebar + 4-step quality pipeline)** via the prominent TopBar pill with a `340ms` frosted transition veil — loaded clips and scores carry straight across. |
@@ -168,5 +168,5 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Dual-mode workstation, repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
-| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.57.0` |
+| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.58.0` |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |

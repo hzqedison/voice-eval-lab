@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice Eval Lab v0.57.0 — Acoustic Studio &amp; Perceptual Benchmark</title>
+  <title>Voice Eval Lab v0.58.0 — Acoustic Studio &amp; Perceptual Calibration</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%2325578A'/%3E%3Cpath d='M10 12v8M16 8v16M22 11v10' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- ==================== 52px GLASSMORPHIC TOPBAR ==================== -->
+    <!-- ==================== 52px SINGLE-ROW GLASSMORPHIC TOPBAR ==================== -->
     <header class="topbar" role="banner">
       <div class="topbar-inner">
         <div class="brand-cluster">
@@ -30,7 +30,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <span class="brand-name">Voice Eval Lab</span>
-              <span class="version-pill" id="appVersionBadge">v0.57.0</span>
+              <span class="version-pill" id="appVersionBadge">v0.58.0</span>
               <span class="topbar-divider" aria-hidden="true"></span>
               <span class="brand-sub" id="modeStatusLine">Acoustic Obsidian · 21-Engine VC Studio</span>
             </div>
@@ -42,7 +42,14 @@
             <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
               <path d="M3 10h2.5M7.5 5.5v9M12.5 3.5v13M16.5 7v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </svg>
-            <span data-i18n="nav.eval">评测台</span>
+            <span data-i18n="nav.eval">对比评测</span>
+          </button>
+          <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="blind" id="tabBtnBlind">
+            <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
+              <path d="M3 15l4-4 3 3 7-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="17" cy="6" r="1.5" fill="currentColor"/>
+            </svg>
+            <span data-i18n="nav.blind">双盲校准</span>
           </button>
           <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="engines" id="tabBtnEngines">
             <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
@@ -53,19 +60,12 @@
             </svg>
             <span data-i18n="nav.engines">引擎矩阵</span>
           </button>
-          <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="audit" id="tabBtnAudit">
-            <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-              <path d="M3 15l4-4 3 3 7-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-              <circle cx="17" cy="6" r="1.5" fill="currentColor"/>
-            </svg>
-            <span data-i18n="nav.audit">听感对齐</span>
-          </button>
           <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="arena" id="tabBtnArena">
             <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
               <rect x="3.5" y="4.5" width="5.5" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
               <rect x="11" y="4.5" width="5.5" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
             </svg>
-            <span data-i18n="nav.arena">盲听擂台</span>
+            <span data-i18n="nav.arena">产品擂台</span>
           </button>
         </nav>
 
@@ -74,10 +74,15 @@
             <span class="status-dot" id="runtimeModeDot"></span>
             <span class="mono-text" id="runtimeModeText">Connecting...</span>
           </div>
-          <button type="button" class="audit-header-pill mono-text" id="rankAuditHeaderPill" title="Open Rank Alignment Lab">
-            <span class="audit-pill-dot"></span>
-            <span id="rankAuditPillText">12/12 听感对齐</span>
+          <button type="button" class="weight-header-pill mono-text" id="globalWeightPill" title="Open Weight & Engine Rules">
+            <span aria-hidden="true">&#9878;</span>
+            <span id="globalWeightPillText">30/30/20/20</span>
           </button>
+          <button type="button" class="audit-header-pill mono-text" id="rankAuditHeaderPill" title="Open 12-Archetype Audit">
+            <span class="audit-pill-dot"></span>
+            <span id="rankAuditPillText">12/12 对齐</span>
+          </button>
+          <button type="button" class="icon-btn icon-btn-sq" id="helpModalBtn" title="Methodology & Shortcuts (?)" aria-label="Help and Shortcuts">?</button>
           <label class="sr-only" for="langSelect">Language</label>
           <select id="langSelect" class="lang-select" aria-label="Language">
             <option value="zh">简体中文</option>
@@ -86,11 +91,11 @@
             <option value="ko">한국어</option>
           </select>
           <button type="button" id="themeToggleBtn" class="icon-btn" aria-label="Toggle Theme" title="Switch Light / Dark Theme">
-            <svg id="themeSunIcon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" hidden>
+            <svg id="themeSunIcon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" hidden>
               <circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/>
               <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
-            <svg id="themeMoonIcon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <svg id="themeMoonIcon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
               <path d="M15.8 12.6A6.5 6.5 0 0 1 7.4 4.2a6.6 6.6 0 1 0 8.4 8.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
             </svg>
             <span id="themeToggleLabel" class="theme-label">Obsidian</span>
@@ -102,7 +107,7 @@
     <!-- ==================== MAIN WORKSPACE VIEWPORT ==================== -->
     <main class="main-container">
 
-      <!-- ==================== TAB 1 (DEFAULT): COMPARE STUDIO WORKBENCH ==================== -->
+      <!-- ==================== TAB 1: COMPARE STUDIO WORKBENCH ==================== -->
       <section id="tab-eval" class="tab-panel active" role="tabpanel" aria-labelledby="tabBtnEval">
         <div class="eval-workbench" id="evalWorkbench">
           <!-- LEFT 310px PRECISION PARAMETER SIDEBAR -->
@@ -116,7 +121,7 @@
                 </div>
               </div>
 
-              <!-- Parameters Row -->
+              <!-- Parameters Grid -->
               <div class="sidebar-section">
                 <div class="sidebar-params-grid">
                   <div class="field-group">
@@ -140,14 +145,36 @@
                     </select>
                   </div>
                 </div>
-                <div class="field-group" style="margin-top:8px;">
-                  <label for="evalPresetSelect" data-i18n="eval.cfg_preset">评测预设</label>
-                  <select id="evalPresetSelect" class="compact-select">
-                    <option value="balanced" data-i18n="eval.preset_balanced">均衡标准 (Standard)</option>
-                    <option value="strict_naturalness" data-i18n="eval.preset_nat">严苛自然度 (Flagship)</option>
-                    <option value="voip_comm" data-i18n="eval.preset_voip">VoIP 实时通话 (Fast)</option>
-                    <option value="singing_pro" data-i18n="eval.preset_sing">专业歌声 (Singing)</option>
-                  </select>
+                <div class="sidebar-params-grid" style="margin-top:7px;">
+                  <div class="field-group">
+                    <label for="evalPresetSelect" data-i18n="eval.cfg_preset">评测预设</label>
+                    <select id="evalPresetSelect" class="compact-select">
+                      <option value="balanced" data-i18n="eval.preset_balanced">均衡标准</option>
+                      <option value="strict_naturalness" data-i18n="eval.preset_nat">严苛自然度</option>
+                      <option value="voip_comm" data-i18n="eval.preset_voip">VoIP 实时</option>
+                      <option value="singing_pro" data-i18n="eval.preset_sing">专业歌声</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label for="evalVoipSelect" data-i18n="eval.cfg_voip">VoIP 链路仿真</label>
+                    <select id="evalVoipSelect" class="compact-select">
+                      <option value="none" data-i18n="eval.voip_none">直通无损</option>
+                      <option value="discord_32k">Discord 32k</option>
+                      <option value="discord_32k_loss5">Discord 32k 5%丢包</option>
+                      <option value="discord_64k">Discord 64k</option>
+                      <option value="game_voip_24k">Game VoIP 24k</option>
+                      <option value="game_voip_24k_loss10">Game 24k 10%丢包</option>
+                      <option value="tiktok_live_48k">TikTok Live 48k</option>
+                    </select>
+                  </div>
+                </div>
+                <!-- De-ID Gate Mode Toggle -->
+                <div class="field-group" style="margin-top:7px;">
+                  <label data-i18n="eval.deid_gate_lbl">去原声门控</label>
+                  <div class="segmented-control" role="group" aria-label="De-ID Gate Mode">
+                    <button type="button" class="seg-btn active" id="deidModeStandardBtn" data-deid-mode="standard" data-i18n="eval.deid_standard">跨声线标准</button>
+                    <button type="button" class="seg-btn" id="deidModeMildBtn" data-deid-mode="mild_beautify" data-i18n="eval.deid_mild">同声线微美化</button>
+                  </div>
                 </div>
               </div>
 
@@ -163,7 +190,7 @@
                 <div class="drop-zone compact-drop" id="sourceDropZone" tabindex="0" role="button" aria-label="Drop source audio">
                   <input type="file" id="sourceFileInput" accept=".wav,.mp3,.flac,.ogg,.m4a,.mp4,.mov" hidden />
                   <div class="drop-zone-inner">
-                    <svg viewBox="0 0 24 24" width="20" height="20" class="drop-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" class="drop-ico" aria-hidden="true">
                       <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
                     <div class="drop-title" data-i18n="eval.drop_source">拖入或点击上传原声</div>
@@ -214,7 +241,7 @@
                 <div class="drop-zone compact-drop" id="samplesDropZone" tabindex="0" role="button" aria-label="Drop candidate audio clips">
                   <input type="file" id="samplesFileInput" accept=".wav,.mp3,.flac,.ogg,.m4a,.mp4,.mov" multiple hidden />
                   <div class="drop-zone-inner">
-                    <svg viewBox="0 0 24 24" width="20" height="20" class="drop-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" class="drop-ico" aria-hidden="true">
                       <path d="M4 12h3l2-5 4 10 2-5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
                     <div class="drop-title" data-i18n="eval.drop_samples">拖入 1–6 条变声音频</div>
@@ -251,7 +278,19 @@
 
           <!-- RIGHT FULL-BLEED STUDIO RESULTS WORKSPACE -->
           <div class="eval-workspace" id="evalWorkspace">
-            <!-- Mode / Demo Subtle Notice Pill -->
+            <!-- Dismissible 3-Step Quick-Start Strip -->
+            <div class="quickstart-strip card" id="quickStartStrip">
+              <div class="quickstart-steps">
+                <span class="qs-step"><b class="mono-text">1</b> <span data-i18n="eval.qs_1">选场景或上传音频</span></span>
+                <span class="qs-arrow" aria-hidden="true">→</span>
+                <span class="qs-step"><b class="mono-text">2</b> <span data-i18n="eval.qs_2">看雷达 / 排障曲线 / 调权重</span></span>
+                <span class="qs-arrow" aria-hidden="true">→</span>
+                <span class="qs-step"><b class="mono-text">3</b> <span data-i18n="eval.qs_3">导入双盲校准对齐人耳</span></span>
+              </div>
+              <button type="button" class="remove-chip-btn" id="dismissQuickStartBtn" aria-label="Dismiss">&times;</button>
+            </div>
+
+            <!-- Workspace Top Action Strip -->
             <div class="workspace-top-strip">
               <div class="workspace-strip-left">
                 <button type="button" class="btn-secondary btn-sm" id="sidebarToggleBtn">
@@ -263,6 +302,8 @@
                 </div>
               </div>
               <div class="workspace-strip-right">
+                <button type="button" id="sendToBlindBtn" class="btn-secondary btn-sm" data-i18n="eval.send_to_blind">导入双盲校准 →</button>
+                <button type="button" id="copyAiLogBtn" class="btn-secondary btn-sm" data-i18n="eval.copy_ai_log">复制 AI 排障日志</button>
                 <button type="button" id="exportCertBtn" class="btn-secondary btn-sm">
                   <svg viewBox="0 0 18 18" width="14" height="14" aria-hidden="true">
                     <rect x="2.5" y="2" width="13" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
@@ -293,9 +334,8 @@
               </div>
             </div>
 
-            <!-- Results Workspace (Hero Verdict + Sub-Tabs) -->
+            <!-- Results Workspace (Hero Verdict + 5 Sub-Tabs) -->
             <div id="evalResultsWrap">
-              <!-- Hero Verdict Header -->
               <div class="card hero-verdict-card">
                 <div class="spectrum-trim" aria-hidden="true"></div>
                 <div class="hero-verdict-inner">
@@ -313,11 +353,13 @@
                 </div>
               </div>
 
-              <!-- Studio Sub-Tabs -->
+              <!-- 5 Desktop-Aligned Sub-Tabs -->
               <div class="subtab-bar" role="tablist" aria-label="Workbench Views">
                 <button type="button" class="subtab-btn active" role="tab" aria-selected="true" data-subtab="overview" id="evalSubTabOverview" data-i18n="eval.sub_overview">概览与雷达</button>
                 <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="engines" id="evalSubTabEngines" data-i18n="eval.sub_engines">引擎明细</button>
-                <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="spectrum" id="evalSubTabSpectrum" data-i18n="eval.sub_spectrum">实时声学频谱与诊断</button>
+                <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="timeline" id="evalSubTabTimeline" data-i18n="eval.sub_timeline">秒级排障曲线</button>
+                <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="spectrum" id="evalSubTabSpectrum" data-i18n="eval.sub_spectrum">实时频谱与诊断</button>
+                <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="weights" id="evalSubTabWeights" data-i18n="eval.sub_weights">权重调优</button>
               </div>
 
               <!-- SUB-TAB 1: OVERVIEW & RADAR -->
@@ -381,7 +423,35 @@
                 </div>
               </div>
 
-              <!-- SUB-TAB 3: LIVE OSCILLOSCOPE + FFT SPECTRUM & DIAGNOSTICS -->
+              <!-- SUB-TAB 3: INTERACTIVE DAW MULTI-TRACK TIMELINE -->
+              <div class="subtab-panel" id="evalSubTimeline" hidden>
+                <div class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title" data-i18n="eval.timeline_title">秒级多轨排障曲线与卡点定位</h2>
+                      <p class="card-sub" data-i18n="eval.timeline_sub">点击任意时间点立即在底部控制台定位播放 · 红色 × 标记局部崩坏卡点</p>
+                    </div>
+                    <div class="timeline-controls">
+                      <div id="timelineSamplePills" class="filter-pills"></div>
+                      <button type="button" class="btn-secondary btn-sm" id="timelinePrevAnomalyBtn" data-i18n="eval.prev_anomaly">◀ 上一卡点</button>
+                      <button type="button" class="btn-secondary btn-sm" id="timelineNextAnomalyBtn" data-i18n="eval.next_anomaly">下一卡点 ▶</button>
+                      <span class="count-pill mono-text" id="timelineAnomalyCount">0 anomalies</span>
+                    </div>
+                  </div>
+                  <div class="timeline-canvas-wrap" id="timelineCanvasWrap">
+                    <canvas id="timelineCanvas" class="timeline-canvas"></canvas>
+                  </div>
+                  <div class="timeline-legend">
+                    <span class="tl-leg-item"><span class="tl-dot utmos"></span>UTMOSv2</span>
+                    <span class="tl-leg-item"><span class="tl-dot clarity"></span>Clarity</span>
+                    <span class="tl-leg-item"><span class="tl-dot timbre"></span>Timbre</span>
+                    <span class="tl-leg-item"><span class="tl-x">×</span> <span data-i18n="eval.anomaly_legend">局部崩坏卡点（点击跳转试听）</span></span>
+                  </div>
+                  <div id="timelineAnomaliesList" class="timeline-anomalies-list"></div>
+                </div>
+              </div>
+
+              <!-- SUB-TAB 4: LIVE OSCILLOSCOPE + FFT SPECTRUM & DIAGNOSTICS -->
               <div class="subtab-panel" id="evalSubSpectrum" hidden>
                 <div class="card spectrum-lab-card">
                   <div class="card-header">
@@ -403,35 +473,380 @@
                   <div id="evalDiagCardsGrid" class="diag-cards-grid"></div>
                 </div>
               </div>
+
+              <!-- SUB-TAB 5: LIVE WEIGHT TUNING PANEL -->
+              <div class="subtab-panel" id="evalSubWeights" hidden>
+                <div class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title" data-i18n="eval.weights_title">四维感知权重实时调优与重算</h2>
+                      <p class="card-sub" data-i18n="eval.weights_sub">零重新推理成本 · 滑块拖动即时调用 /api/recompute 更新榜单、雷达与评级</p>
+                    </div>
+                    <div class="filter-pills">
+                      <button type="button" class="btn-secondary btn-sm" id="resetWeightsBtn" data-i18n="eval.reset_weights">恢复默认</button>
+                    </div>
+                  </div>
+                  <div class="weight-presets-row" id="weightPresetPills">
+                    <button type="button" class="btn-pill active" data-wpreset="balanced">Balanced (30/30/20/20)</button>
+                    <button type="button" class="btn-pill" data-wpreset="strict_naturalness">Strict Naturalness (40/25/20/15)</button>
+                    <button type="button" class="btn-pill" data-wpreset="clarity_first">Clarity First (25/25/35/15)</button>
+                    <button type="button" class="btn-pill" data-wpreset="singing_pro">Singing Pro (40/30/10/20)</button>
+                  </div>
+                  <div class="weight-sliders-grid" id="weightSlidersGrid">
+                    <div class="weight-slider-card">
+                      <div class="ws-hdr"><span data-i18n="col.nat">自然度</span><span class="mono-text" id="wValNat">30%</span></div>
+                      <input type="range" min="0" max="100" value="30" class="studio-slider" id="wSliderNat" data-wdim="naturalness" />
+                    </div>
+                    <div class="weight-slider-card">
+                      <div class="ws-hdr"><span data-i18n="col.aco">声学</span><span class="mono-text" id="wValAco">30%</span></div>
+                      <input type="range" min="0" max="100" value="30" class="studio-slider" id="wSliderAco" data-wdim="acoustic" />
+                    </div>
+                    <div class="weight-slider-card">
+                      <div class="ws-hdr"><span data-i18n="col.int">清晰度</span><span class="mono-text" id="wValInt">20%</span></div>
+                      <input type="range" min="0" max="100" value="20" class="studio-slider" id="wSliderInt" data-wdim="intelligibility" />
+                    </div>
+                    <div class="weight-slider-card">
+                      <div class="ws-hdr"><span data-i18n="col.sta">稳定性</span><span class="mono-text" id="wValSta">20%</span></div>
+                      <input type="range" min="0" max="100" value="20" class="studio-slider" id="wSliderSta" data-wdim="stability" />
+                    </div>
+                  </div>
+                  <div class="weight-deid-row">
+                    <span class="toolbar-kicker" data-i18n="eval.deid_gate_lbl">去原声门控模式</span>
+                    <div class="segmented-control" style="max-width:300px;">
+                      <button type="button" class="seg-btn active" id="weightsDeidStdBtn" data-deid-mode="standard" data-i18n="eval.deid_standard">跨声线标准</button>
+                      <button type="button" class="seg-btn" id="weightsDeidMildBtn" data-deid-mode="mild_beautify" data-i18n="eval.deid_mild">同声线微美化</button>
+                    </div>
+                    <span class="card-sub mono-text" id="recomputeStatusLabel">Ready</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- ==================== TAB 2: ENGINE ARSENAL & SCIENTIFIC MOAT ==================== -->
+      <!-- ==================== TAB 2: UNIFIED BLIND CALIBRATION & RANK ALIGNMENT ==================== -->
+      <section id="tab-blind" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnBlind" hidden>
+        <!-- 3 Sub-View Pills -->
+        <div class="blind-subnav-bar card">
+          <div class="filter-pills" id="blindSubViewPills" role="tablist">
+            <button type="button" class="btn-pill active" data-blind-view="session" id="blindViewSessionBtn" data-i18n="blind.sub_session">双盲听测 &amp; MUSHRA</button>
+            <button type="button" class="btn-pill" data-blind-view="report" id="blindViewReportBtn" data-i18n="blind.sub_report">校准报告 &amp; 自进化</button>
+            <button type="button" class="btn-pill" data-blind-view="audit" id="blindViewAuditBtn" data-i18n="blind.sub_audit">12 类人耳基准审计</button>
+          </div>
+          <div class="blind-subnav-meta">
+            <span class="count-pill mono-text" id="blindProtocolBadge">ITU-R BS.1534 / Bradley-Terry</span>
+          </div>
+        </div>
+
+        <!-- SUB-VIEW 1: BLIND LISTENING & MUSHRA -->
+        <div id="blindViewSession" class="blind-subpanel">
+          <div class="card blind-controls-card">
+            <div class="blind-controls-grid">
+              <div class="field-group">
+                <label for="blindSourceSelect" data-i18n="blind.source_sel">听测样本来源</label>
+                <select id="blindSourceSelect" class="compact-select"></select>
+              </div>
+              <div class="field-group">
+                <label data-i18n="blind.protocol_lbl">盲测协议</label>
+                <div class="segmented-control">
+                  <button type="button" class="seg-btn active" id="protoAbBtn" data-protocol="ab" data-i18n="blind.proto_ab">双盲 A/B 对比</button>
+                  <button type="button" class="seg-btn" id="protoMushraBtn" data-protocol="mushra" data-i18n="blind.proto_mushra">ITU-R BS.1534 MUSHRA</button>
+                </div>
+              </div>
+              <div class="blind-start-actions">
+                <button type="button" class="btn-secondary btn-sm" id="rebuildBlindTrialBtn" data-i18n="blind.rebuild_trial">洗牌 / 重建盲测</button>
+              </div>
+            </div>
+
+            <!-- MUSHRA Specific Options -->
+            <div class="mushra-options-bar" id="mushraOptionsBar" hidden>
+              <div class="segmented-control" style="max-width:260px;">
+                <button type="button" class="seg-btn active" id="mushra5LevelBtn" data-rating-style="5level" data-i18n="blind.rate_5lvl">5级快捷 90/70/50/30/10</button>
+                <button type="button" class="seg-btn" id="mushraSliderBtn" data-rating-style="slider100" data-i18n="blind.rate_slider">0–100 滑块</button>
+              </div>
+              <label class="checkbox-pill">
+                <input type="checkbox" id="mushra2dCheckbox" />
+                <span data-i18n="blind.opt_2d">二维正交解耦（自然度 × 音色贴合）</span>
+              </label>
+              <label class="checkbox-pill">
+                <input type="checkbox" id="mushraAnchorCheckbox" checked />
+                <span data-i18n="blind.opt_anchor">包含 3.5 kHz 隐藏锚点</span>
+              </label>
+              <button type="button" class="btn-secondary btn-sm" id="mushraPlayRefBtn" data-i18n="blind.play_ref">播放参考原声 Ref</button>
+            </div>
+          </div>
+
+          <!-- A/B Mode Container -->
+          <div id="blindAbContainer">
+            <div class="card" id="blindAbCard">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title" id="abPairTitle">A/B Pair 1 / 3</h2>
+                  <p class="card-sub" data-i18n="blind.ab_sub">品牌已彻底隐匿 · 试听 Voice A 与 Voice B（快捷键 1 / 2），选择听感更优者</p>
+                </div>
+                <span class="count-pill mono-text" id="abProgressPill">0 / 3</span>
+              </div>
+              <div class="ab-pair-grid" id="abPairGrid"></div>
+              <div class="ab-vote-actions" id="abVoteActions">
+                <button type="button" class="btn-primary" id="abVoteABtn" data-ab-choice="A" data-i18n="blind.vote_a">A 更好</button>
+                <button type="button" class="btn-secondary" id="abVoteTieBtn" data-ab-choice="TIE" data-i18n="blind.vote_tie">差不多 (平局)</button>
+                <button type="button" class="btn-primary" id="abVoteBBtn" data-ab-choice="B" data-i18n="blind.vote_b">B 更好</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title" data-i18n="blind.ab_log_title">A/B 盲听试验记录</h2>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Pair</th>
+                      <th data-i18n="blind.col_choice">投票选择</th>
+                    </tr>
+                  </thead>
+                  <tbody id="abTrialsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- MUSHRA Mode Container -->
+          <div id="blindMushraContainer" hidden>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title" data-i18n="blind.mushra_title">ITU-R BS.1534 多刺激盲听打分面板 (S1–Sn)</h2>
+                  <p class="card-sub" data-i18n="blind.mushra_sub">按键盘 1–9 即时切换并同步试听对应匿名刺激 · 包含隐藏参考与 3.5 kHz 锚点质控</p>
+                </div>
+                <span class="count-pill mono-text" id="mushraTrialIdPill">Trial —</span>
+              </div>
+              <div id="mushraStimuliList" class="mushra-stimuli-list"></div>
+            </div>
+          </div>
+
+          <!-- Primary Reveal & Calibrate CTA -->
+          <div class="card blind-calibrate-cta-card">
+            <div>
+              <div style="font-weight:700;font-size:14px;" data-i18n="blind.cta_title">完成主观听测？一键揭晓真实样本并拟合人耳权重</div>
+              <div class="card-sub" data-i18n="blind.cta_sub">运行 Bradley-Terry Elo 95% 置信区间 + 人耳对齐权重优化器（不篡改仓库默认配置）</div>
+            </div>
+            <button type="button" class="btn-primary btn-glow" id="runCalibrateBtn" data-i18n="blind.cta_btn">揭晓真相并运行人耳权重校准</button>
+          </div>
+        </div>
+
+        <!-- SUB-VIEW 2: CALIBRATION REPORT & SELF-EVOLUTION -->
+        <div id="blindViewReport" class="blind-subpanel" hidden>
+          <div id="calibrationReportEmpty" class="card">
+            <div class="card-title" data-i18n="blind.report_empty_title">尚未运行本次盲听校准</div>
+            <p class="card-sub" data-i18n="blind.report_empty_sub">请在「双盲听测 &amp; MUSHRA」完成打分或投票后点击「揭晓真相并运行人耳权重校准」。</p>
+          </div>
+
+          <div id="calibrationReportBody" hidden>
+            <!-- Assessor Screening & Action Banner -->
+            <div class="card cal-hero-card">
+              <div class="cal-hero-left">
+                <span class="gate-pill pass" id="calScreeningBadge">PASS</span>
+                <div>
+                  <div class="card-title" id="calScreeningHeadline">ITU-R BS.1534 Assessor Screening</div>
+                  <div class="card-sub mono-text" id="calScreeningMetrics">—</div>
+                </div>
+              </div>
+              <div class="cal-hero-actions">
+                <button type="button" class="btn-primary btn-glow" id="applyCalibratedWeightsBtn" data-i18n="blind.apply_weights">应用校准权重到评测台</button>
+                <button type="button" class="btn-secondary btn-sm" id="inspectTab1AfterCalBtn" data-i18n="blind.goto_eval">前往对比评测查看新榜 →</button>
+              </div>
+            </div>
+
+            <div id="calTimbreAlerts" class="cal-alerts-wrap"></div>
+
+            <!-- Revealed Identity & MUSHRA Leaderboard + Bradley-Terry Elo -->
+            <div class="analytics-grid">
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title" data-i18n="blind.revealed_title">揭晓真实身份与 MUSHRA 榜</h2>
+                </div>
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Blind</th>
+                        <th data-i18n="blind.col_true_name">真实名称 / 锚点</th>
+                        <th class="num" data-i18n="blind.col_score">自然度分</th>
+                        <th class="num" data-i18n="blind.col_timbre">音色贴合</th>
+                      </tr>
+                    </thead>
+                    <tbody id="calRevealedBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title" data-i18n="blind.elo_title">Bradley-Terry Elo 95% CI 与引擎一致度</h2>
+                </div>
+                <div id="calEloList" class="insights-list"></div>
+                <div style="margin-top:12px;">
+                  <div class="toolbar-kicker" style="margin-bottom:6px;" data-i18n="blind.engine_agree_lbl">单引擎人耳偏好一致度</div>
+                  <div id="calEngineAgreeBars" class="engine-agree-bars"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Before vs After Weight & Rank Shift Preview -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title" data-i18n="blind.shift_title">校准前后权重与排名变化预览 (Before vs After)</h2>
+                  <p class="card-sub mono-text" id="calWeightsDiffLine">—</p>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="col.candidate">样本</th>
+                      <th class="num" data-i18n="blind.col_before">校准前得分 / 排名</th>
+                      <th class="num" data-i18n="blind.col_after">校准后得分 / 排名</th>
+                      <th class="num">Δ</th>
+                      <th data-i18n="blind.col_shift">名次变化</th>
+                    </tr>
+                  </thead>
+                  <tbody id="calShiftBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-VIEW 3: 12-ARCHETYPE PERCEPTUAL RANK ALIGNMENT AUDIT -->
+        <div id="blindViewAudit" class="blind-subpanel" hidden>
+          <div class="kpi-grid" id="auditKpiGrid">
+            <div class="card kpi-card kpi-ring-card">
+              <div class="kpi-ring-wrap">
+                <svg viewBox="0 0 64 64" width="60" height="60" class="audit-ring-svg" aria-hidden="true">
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="var(--hairline)" stroke-width="5"/>
+                  <circle id="auditRingArc" cx="32" cy="32" r="26" fill="none" stroke="var(--emerald)" stroke-width="5" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="163.36" transform="rotate(-90 32 32)"/>
+                </svg>
+                <div>
+                  <div class="kpi-label" data-i18n="audit.kpi_pass">12 类人耳原型通过率</div>
+                  <div class="kpi-value-row">
+                    <span class="kpi-value mono-text" id="auditPassVal">—</span>
+                    <span class="kpi-badge emerald" id="auditPassBadge">100%</span>
+                  </div>
+                </div>
+              </div>
+              <div class="kpi-sub" data-i18n="audit.kpi_pass_sub">12 类人耳感知故障原型确定性基准</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label" data-i18n="audit.kpi_tau">Kendall τ 秩相关</div>
+              <div class="kpi-value-row">
+                <span class="kpi-value mono-text" id="auditTauVal">—</span>
+              </div>
+              <div class="kpi-sub" data-i18n="audit.kpi_tau_sub">机器排序与人耳单调一致性</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label" data-i18n="audit.kpi_pair">成对偏好一致率</div>
+              <div class="kpi-value-row">
+                <span class="kpi-value mono-text" id="auditPairVal">—</span>
+              </div>
+              <div class="kpi-sub" data-i18n="audit.kpi_pair_sub">零逆序人耳偏好匹配度</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label" data-i18n="audit.kpi_drift">复现零漂移</div>
+              <div class="kpi-value-row">
+                <span class="kpi-value mono-text" id="auditDriftVal">0.0000</span>
+              </div>
+              <div class="kpi-sub" data-i18n="audit.kpi_drift_sub">100% 离线确定性零抖动</div>
+            </div>
+          </div>
+
+          <div class="card agreement-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title" data-i18n="audit.meter_title">盲听人耳 vs 机器排序一致度仪表</h2>
+                <p class="card-sub" data-i18n="audit.meter_sub">实时追踪盲听投票与机器榜首的吻合度及分歧归因</p>
+              </div>
+              <button type="button" id="refreshAuditBtn" class="btn-secondary btn-sm" data-i18n="audit.refresh">刷新审计</button>
+            </div>
+            <div class="agreement-meter-grid">
+              <div class="meter-stat">
+                <span class="meter-lbl" data-i18n="audit.total_votes">累计盲听投票</span>
+                <span class="meter-num mono-text" id="meterTotalVotes">0</span>
+              </div>
+              <div class="meter-stat">
+                <span class="meter-lbl" data-i18n="audit.our_win">我方方案胜率</span>
+                <span class="meter-num mono-text" id="meterOurWin">—</span>
+              </div>
+              <div class="meter-stat">
+                <span class="meter-lbl" data-i18n="audit.ear_machine">人耳-机器一致率</span>
+                <span class="meter-num mono-text" id="meterAgreement">—</span>
+              </div>
+            </div>
+            <div class="meter-bar-track">
+              <div class="meter-bar-fill" id="meterAgreementFill" style="width:0%"></div>
+            </div>
+            <div class="meter-diagnosis" id="meterDiagnosisText" data-i18n="audit.no_votes_yet">在「产品擂台」或「双盲校准」完成投票后，此处将展示实时人耳-机器对齐统计。</div>
+          </div>
+
+          <div class="card scorecard-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title" data-i18n="audit.matrix_title">12 类人耳感知排序一致性基准矩阵</h2>
+                <p class="card-sub" data-i18n="audit.matrix_sub">验证 Peak-End 突发伪影加权、去原声门控、削波惩罚与鲁棒共识抑制</p>
+              </div>
+              <div class="filter-pills" id="auditFilterPills">
+                <button type="button" class="btn-pill active" data-filter="all" data-i18n="audit.filter_all">全部 (12)</button>
+                <button type="button" class="btn-pill" data-filter="pass" data-i18n="audit.filter_pass">已通过</button>
+                <button type="button" class="btn-pill" data-filter="outlier" data-i18n="audit.filter_outlier">门控与异常抑制</button>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="auditMatrixTable">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th data-i18n="audit.col_archetype">评测原型场景</th>
+                    <th data-i18n="audit.col_expected">人耳公认更优</th>
+                    <th data-i18n="audit.col_challenger">缺陷 / 对比组</th>
+                    <th class="num" data-i18n="audit.col_scores">得分 (优 vs 劣)</th>
+                    <th class="num" data-i18n="audit.col_margin">分差 Δ</th>
+                    <th data-i18n="audit.col_guards">排序诊断信号</th>
+                    <th data-i18n="audit.col_status">状态</th>
+                  </tr>
+                </thead>
+                <tbody id="auditMatrixBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: ENGINE ARSENAL & SCIENTIFIC MOAT ==================== -->
       <section id="tab-engines" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnEngines" hidden>
-        <!-- Hero Authority Banner -->
         <div class="card engines-hero-card">
           <div class="spectrum-trim" aria-hidden="true"></div>
           <div class="engines-hero-top">
             <div>
               <div class="hero-kicker" data-i18n="engines.hero_kicker">SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE</div>
-              <h1 class="engines-hero-title" data-i18n="engines.hero_title">为什么 11+3 顶会神经引擎 + 10+ 条心理声学否决门控，远胜单一 MOS 打分？</h1>
+              <h1 class="engines-hero-title" data-i18n="engines.hero_title">为什么 11+3 顶会神经引擎 + 12 条心理声学否决门控，远胜单一 MOS 打分？</h1>
               <p class="engines-hero-sub" data-i18n="engines.hero_sub">单一模型极易被高频截断、声码器金属蜂鸣、未变声直通或 1 秒突发爆音欺骗。我们将东京大学、Sony、Microsoft、TU Berlin、Alibaba Qwen 与 ASVspoof 5 顶会感知引擎和心理声学物理护盾耦合，建立 100% 离线确定性的听觉评价壁垒。</p>
               <div class="engines-origin-strip" id="enginesOriginStrip"></div>
             </div>
           </div>
 
-          <!-- 4 Kinetic KPI Cards -->
           <div class="engines-kpi-grid" id="enginesKpiGrid">
             <div class="engines-kpi-item">
               <div class="kpi-label" data-i18n="engines.kpi_1_lbl">精锐评估矩阵</div>
-              <div class="engines-kpi-val mono-text" id="engKpiCount">11 核心 + 3 专项</div>
+              <div class="engines-kpi-val mono-text" id="engKpiCount">11 + 3</div>
               <div class="kpi-sub" id="engKpiCountSub" data-i18n="engines.kpi_1_sub">21 引擎全量注册 · 优胜劣汰演进</div>
             </div>
             <div class="engines-kpi-item">
               <div class="kpi-label" data-i18n="engines.kpi_2_lbl">心理声学否决护盾</div>
-              <div class="engines-kpi-val mono-text" id="engKpiVeto">12 条门控</div>
+              <div class="engines-kpi-val mono-text" id="engKpiVeto">12</div>
               <div class="kpi-sub" data-i18n="engines.kpi_2_sub">一票否决刺耳/漏底/咔嗒/共现缺陷</div>
             </div>
             <div class="engines-kpi-item">
@@ -446,17 +861,30 @@
             </div>
           </div>
 
+          <!-- 5-Stage Deterministic Scoring Pipeline Flow -->
+          <div class="pipeline-flow-wrap">
+            <div class="weight-arch-hdr">
+              <span class="toolbar-kicker" data-i18n="engines.pipeline_title">5 步确定性评分与风控流水线 (ITU-R BS.1534 · VoiceMOS · NeurIPS · ASVspoof 5)</span>
+            </div>
+            <div class="pipeline-flow-grid" id="enginesPipelineFlow">
+              <div class="pipe-node"><span class="pipe-num mono-text">01</span><b data-i18n="engines.pipe_1_t">标准化 &amp; VoIP 链路</b><span data-i18n="engines.pipe_1_s">16k/24k · -22 dBFS · Opus/丢包</span></div>
+              <div class="pipe-node"><span class="pipe-num mono-text">02</span><b data-i18n="engines.pipe_2_t">21 引擎并行推理</b><span data-i18n="engines.pipe_2_s">UTokyo · Sony · MS · Qwen · DAMO</span></div>
+              <div class="pipe-node"><span class="pipe-num mono-text">03</span><b data-i18n="engines.pipe_3_t">12 条心理声学护盾</b><span data-i18n="engines.pipe_3_s">De-ID 封顶 · 金属音 · 咔嗒/削波</span></div>
+              <div class="pipe-node"><span class="pipe-num mono-text">04</span><b data-i18n="engines.pipe_4_t">鲁棒共识 &amp; Peak-End</b><span data-i18n="engines.pipe_4_s">离群压降 ×0.35 · 最差尾段共现</span></div>
+              <div class="pipe-node"><span class="pipe-num mono-text">05</span><b data-i18n="engines.pipe_5_t">四维加权 &amp; S/A/B/C</b><span data-i18n="engines.pipe_5_s">0.0000 漂移 · 12/12 听感零逆序</span></div>
+            </div>
+          </div>
+
           <!-- Interactive 4-Group Weight Architecture Bar -->
           <div class="weight-arch-wrap">
             <div class="weight-arch-hdr">
               <span class="toolbar-kicker" data-i18n="engines.weight_bar_title">四维感知加权架构（点击维度过滤下方引擎）</span>
-              <span class="card-sub mono-text">100% Deterministic Weighted Consensus</span>
+              <span class="card-sub mono-text" id="enginesWeightSyncNote">Live Rules Sync</span>
             </div>
             <div class="weight-arch-bar" id="enginesGroupBar"></div>
           </div>
         </div>
 
-        <!-- Tier & Group Filter Toolbar -->
         <div class="card engines-filter-bar">
           <div class="filter-pills" id="enginesTierPills" role="group" aria-label="Engine Tiers">
             <button type="button" class="btn-pill active" data-tier="core" data-i18n="engines.tier_core">核心精锐 (11)</button>
@@ -473,10 +901,8 @@
           </div>
         </div>
 
-        <!-- Engine Spec Cards Grid -->
         <div id="enginesArsenalGrid" class="engines-arsenal-grid"></div>
 
-        <!-- Psychoacoustic Veto & Consensus Guards Matrix -->
         <div class="card veto-section-card">
           <div class="card-header">
             <div>
@@ -489,111 +915,7 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 3: PERCEPTUAL RANK ALIGNMENT LAB ==================== -->
-      <section id="tab-audit" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnAudit" hidden>
-        <div class="kpi-grid" id="auditKpiGrid">
-          <div class="card kpi-card kpi-ring-card">
-            <div class="kpi-ring-wrap">
-              <svg viewBox="0 0 64 64" width="60" height="60" class="audit-ring-svg" aria-hidden="true">
-                <circle cx="32" cy="32" r="26" fill="none" stroke="var(--hairline)" stroke-width="5"/>
-                <circle id="auditRingArc" cx="32" cy="32" r="26" fill="none" stroke="var(--emerald)" stroke-width="5" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="163.36" transform="rotate(-90 32 32)"/>
-              </svg>
-              <div>
-                <div class="kpi-label" data-i18n="audit.kpi_pass">12 类人耳原型通过率</div>
-                <div class="kpi-value-row">
-                  <span class="kpi-value mono-text" id="auditPassVal">—</span>
-                  <span class="kpi-badge emerald" id="auditPassBadge">100%</span>
-                </div>
-              </div>
-            </div>
-            <div class="kpi-sub" data-i18n="audit.kpi_pass_sub">12 类人耳感知故障原型确定性基准</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label" data-i18n="audit.kpi_tau">Kendall τ 秩相关</div>
-            <div class="kpi-value-row">
-              <span class="kpi-value mono-text" id="auditTauVal">—</span>
-            </div>
-            <div class="kpi-sub" data-i18n="audit.kpi_tau_sub">机器排序与人耳单调一致性</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label" data-i18n="audit.kpi_pair">成对偏好一致率</div>
-            <div class="kpi-value-row">
-              <span class="kpi-value mono-text" id="auditPairVal">—</span>
-            </div>
-            <div class="kpi-sub" data-i18n="audit.kpi_pair_sub">零逆序人耳偏好匹配度</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label" data-i18n="audit.kpi_drift">复现零漂移</div>
-            <div class="kpi-value-row">
-              <span class="kpi-value mono-text" id="auditDriftVal">0.0000</span>
-            </div>
-            <div class="kpi-sub" data-i18n="audit.kpi_drift_sub">100% 离线确定性零抖动</div>
-          </div>
-        </div>
-
-        <!-- Blind Ear-vs-Machine Agreement Meter -->
-        <div class="card agreement-card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title" data-i18n="audit.meter_title">盲听人耳 vs 机器排序一致度仪表</h2>
-              <p class="card-sub" data-i18n="audit.meter_sub">实时追踪盲听投票与机器榜首的吻合度及分歧归因</p>
-            </div>
-            <button type="button" id="refreshAuditBtn" class="btn-secondary btn-sm" data-i18n="audit.refresh">刷新审计</button>
-          </div>
-          <div class="agreement-meter-grid">
-            <div class="meter-stat">
-              <span class="meter-lbl" data-i18n="audit.total_votes">累计盲听投票</span>
-              <span class="meter-num mono-text" id="meterTotalVotes">0</span>
-            </div>
-            <div class="meter-stat">
-              <span class="meter-lbl" data-i18n="audit.our_win">我方方案胜率</span>
-              <span class="meter-num mono-text" id="meterOurWin">—</span>
-            </div>
-            <div class="meter-stat">
-              <span class="meter-lbl" data-i18n="audit.ear_machine">人耳-机器一致率</span>
-              <span class="meter-num mono-text" id="meterAgreement">—</span>
-            </div>
-          </div>
-          <div class="meter-bar-track">
-            <div class="meter-bar-fill" id="meterAgreementFill" style="width:0%"></div>
-          </div>
-          <div class="meter-diagnosis" id="meterDiagnosisText" data-i18n="audit.no_votes_yet">在「产品盲听擂台」完成盲听投票后，此处将展示实时人耳-机器对齐统计。</div>
-        </div>
-
-        <!-- 12-Archetype Matrix -->
-        <div class="card scorecard-card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title" data-i18n="audit.matrix_title">12 类人耳感知排序一致性基准矩阵</h2>
-              <p class="card-sub" data-i18n="audit.matrix_sub">验证 Peak-End 突发伪影加权、去原声门控、削波惩罚与鲁棒共识抑制</p>
-            </div>
-            <div class="filter-pills" id="auditFilterPills">
-              <button type="button" class="btn-pill active" data-filter="all" data-i18n="audit.filter_all">全部 (12)</button>
-              <button type="button" class="btn-pill" data-filter="pass" data-i18n="audit.filter_pass">已通过</button>
-              <button type="button" class="btn-pill" data-filter="outlier" data-i18n="audit.filter_outlier">门控与异常抑制</button>
-            </div>
-          </div>
-          <div class="table-scroll">
-            <table class="data-table" id="auditMatrixTable">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th data-i18n="audit.col_archetype">评测原型场景</th>
-                  <th data-i18n="audit.col_expected">人耳公认更优</th>
-                  <th data-i18n="audit.col_challenger">缺陷 / 对比组</th>
-                  <th class="num" data-i18n="audit.col_scores">得分 (优 vs 劣)</th>
-                  <th class="num" data-i18n="audit.col_margin">分差 Δ</th>
-                  <th data-i18n="audit.col_guards">排序诊断信号</th>
-                  <th data-i18n="audit.col_status">状态</th>
-                </tr>
-              </thead>
-              <tbody id="auditMatrixBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== TAB 3: PRODUCT COMPARISON & BLIND ARENA ==================== -->
+      <!-- ==================== TAB 4: PRODUCT COMPARISON & BLIND ARENA ==================== -->
       <section id="tab-arena" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnArena" hidden>
         <div class="arena-toolbar card">
           <div class="scenario-pills-wrap">
@@ -601,6 +923,8 @@
             <div id="scenarioPills" class="scenario-pills" role="group" aria-label="Benchmark Scenarios"></div>
           </div>
           <div class="arena-mode-actions">
+            <span class="count-pill mono-text" title="Active speech loudness aligned">-22 dBFS Fair-Eq</span>
+            <button type="button" id="arenaToMushraBtn" class="btn-secondary btn-sm" data-i18n="arena.to_mushra">用 ITU MUSHRA 深度盲测此场景 →</button>
             <button type="button" id="blindToggleBtn" class="blind-toggle-btn" aria-pressed="false">
               <span class="blind-indicator"></span>
               <span data-i18n="arena.blind_toggle">先盲听后揭晓模式</span>
@@ -608,13 +932,12 @@
           </div>
         </div>
 
-        <!-- Candidate Deck (A/B/C/D Synchronized Waveform Cards) -->
+        <div class="arena-shortcut-hint" data-i18n="arena.hint_bar">快捷键：Space 播放/暂停 · 1–9 句中无延迟切换 · S 瞬切原声 · E 等响度对齐</div>
+
         <div id="arenaCandidatesGrid" class="candidates-grid"></div>
 
-        <!-- Blind Voting / Reveal Celebration Panel -->
         <div id="blindArenaBanner" class="blind-banner card" hidden></div>
 
-        <!-- Hero Analytics Row: 4-Axis SVG Radar + Winner Conversion CTA Card -->
         <div id="arenaAnalyticsRow" class="analytics-grid">
           <div class="card radar-card">
             <div class="card-header">
@@ -633,7 +956,6 @@
           </div>
         </div>
 
-        <!-- Structured Scorecard Table -->
         <div class="card scorecard-card" id="arenaScorecardWrap">
           <div class="card-header">
             <div>
@@ -664,6 +986,82 @@
         </div>
       </section>
     </main>
+
+    <!-- ==================== GLOBAL 3-TAB RULES & ENGINE SHARE MODAL ==================== -->
+    <div class="modal-backdrop" id="rulesModal" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle" hidden>
+      <div class="modal-dialog card">
+        <div class="modal-header">
+          <div>
+            <h2 class="card-title" id="rulesModalTitle" data-i18n="modal.title">Voice Eval Lab · 评分体系与引擎占比细则</h2>
+            <p class="card-sub" data-i18n="modal.sub">实时同步评测台权重配置与去原声门控模式</p>
+          </div>
+          <button type="button" class="remove-chip-btn" id="closeRulesModalBtn" aria-label="Close">&times;</button>
+        </div>
+
+        <div class="subtab-bar" role="tablist" id="rulesModalTabs">
+          <button type="button" class="subtab-btn active" data-modal-tab="weights" data-i18n="modal.tab_weights">权重与真实引擎占比</button>
+          <button type="button" class="subtab-btn" data-modal-tab="guards" data-i18n="modal.tab_guards">评级与一票否决护盾</button>
+          <button type="button" class="subtab-btn" data-modal-tab="guide" data-i18n="modal.tab_guide">方法论与快捷键</button>
+        </div>
+
+        <div class="modal-body-scroll">
+          <!-- Modal Tab 1: Weights & Effective Engine Shares -->
+          <div id="modalTabWeights">
+            <div class="weight-presets-row" id="modalPresetPills">
+              <button type="button" class="btn-pill active" data-wpreset="balanced">Balanced (30/30/20/20)</button>
+              <button type="button" class="btn-pill" data-wpreset="strict_naturalness">Strict Naturalness (40/25/20/15)</button>
+              <button type="button" class="btn-pill" data-wpreset="clarity_first">Clarity First (25/25/35/15)</button>
+              <button type="button" class="btn-pill" data-wpreset="singing_pro">Singing Pro (40/30/10/20)</button>
+            </div>
+            <div class="modal-dim-summary" id="modalDimSummary"></div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="modal.col_dim">维度</th>
+                    <th data-i18n="modal.col_eng">引擎</th>
+                    <th class="num" data-i18n="modal.col_grp_pct">组内占比</th>
+                    <th class="num" data-i18n="modal.col_tot_pct">总分真实占比</th>
+                    <th data-i18n="modal.col_status">状态</th>
+                  </tr>
+                </thead>
+                <tbody id="modalRulesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Modal Tab 2: Grades & Veto Guards -->
+          <div id="modalTabGuards" hidden>
+            <div class="modal-grades-row" id="modalGradesRow"></div>
+            <div class="weight-deid-row" style="margin-bottom:12px;">
+              <span class="toolbar-kicker" data-i18n="eval.deid_gate_lbl">去原声门控模式</span>
+              <div class="segmented-control" style="max-width:300px;">
+                <button type="button" class="seg-btn active" id="modalDeidStdBtn" data-deid-mode="standard" data-i18n="eval.deid_standard">跨声线标准</button>
+                <button type="button" class="seg-btn" id="modalDeidMildBtn" data-deid-mode="mild_beautify" data-i18n="eval.deid_mild">同声线微美化</button>
+              </div>
+            </div>
+            <div id="modalVetoList" class="veto-guards-grid"></div>
+          </div>
+
+          <!-- Modal Tab 3: Methodology & Shortcuts -->
+          <div id="modalTabGuide" hidden>
+            <div class="guide-block">
+              <h3 class="card-title" data-i18n="modal.formula_title">确定性评分合成公式</h3>
+              <p class="mono-text guide-formula">Total = Clamp( Σ w_g · (RobustConsensus(G_g) - Coincidence/VetoPen_g) , 1.0, 5.0 ) → De-ID Gate Cap</p>
+              <p class="card-sub" data-i18n="modal.formula_desc">通过全段 4s 确定性滑窗 + 离群单引擎权重衰减（×0.35）+ 神经尾段/DSP物理共现护盾，确保每次运行结果零漂移且与人耳感知单调对齐。</p>
+            </div>
+            <div class="guide-shortcuts-grid">
+              <div class="shortcut-row"><kbd>Space</kbd><span data-i18n="modal.sc_space">播放 / 暂停当前激活音轨</span></div>
+              <div class="shortcut-row"><kbd>S</kbd><span data-i18n="modal.sc_ab">原声与当前候选句中零延迟 A/B 瞬切</span></div>
+              <div class="shortcut-row"><kbd>E</kbd><span data-i18n="modal.sc_eq">切换 -22 dBFS 等响度对齐开关</span></div>
+              <div class="shortcut-row"><kbd>1 – 9</kbd><span data-i18n="modal.sc_nums">切换对应编号候选 / MUSHRA 刺激 S1–S9</span></div>
+              <div class="shortcut-row"><kbd>← / →</kbd><span data-i18n="modal.sc_seek">快退 / 快进 2 秒</span></div>
+              <div class="shortcut-row"><kbd>?</kbd><span data-i18n="modal.sc_help">打开本规则与快捷键指南</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- ==================== PERMANENT DOCKED 60px STUDIO TRANSPORT DECK ==================== -->
     <footer class="dock-transport" id="dockTransport" role="region" aria-label="Studio Transport Deck">
@@ -704,6 +1102,9 @@
         </div>
       </div>
     </footer>
+
+    <!-- Toast Notification -->
+    <div class="toast-banner" id="toastBanner" role="status" hidden></div>
 
     <!-- Hidden HiDPI Certificate Canvas -->
     <canvas id="certificateCanvas" hidden></canvas>

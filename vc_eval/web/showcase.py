@@ -19,7 +19,14 @@ from scipy.signal import butter, sosfilt
 from vc_eval import __version__
 from vc_eval.audio_io import AUDIO_EXTS, AudioData, compute_dsp_stats, extract_waveform_envelope, load_audio_multi
 from vc_eval.engines import get_all_plugins, get_engine_tier
-from vc_eval.scoring import GROUP_META, PERCEPTUAL_VETO_RULES, SampleEvalResult, compute_scores
+from vc_eval.scoring import (
+    GROUP_META,
+    PERCEPTUAL_VETO_RULES,
+    SampleEvalResult,
+    build_actionable_recommendations,
+    compute_effective_weight_breakdown,
+    compute_scores,
+)
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -39,6 +46,147 @@ DEFAULT_BRAND_CONFIG: Dict[str, Any] = {
 
 _SHOWCASE_LOCK = threading.Lock()
 _SHOWCASE_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+_COMPACT_DSP_KEYS = (
+    "duration_sec",
+    "active_rms_db",
+    "effective_bw98_hz",
+    "mid_hnr_db",
+    "metallic_harshness_index",
+    "vocoder_buzz_index",
+    "pitch_glitch_count",
+    "pitch_glitch_pct",
+    "chunk_click_count",
+    "f0_dynamic_std_st",
+    "deid_gate_status",
+    "deid_gate_cap",
+    "raw_total_score",
+    "penalty_breakdown",
+)
+
+RULES_GRADE_THRESHOLDS: List[Dict[str, Any]] = [
+    {"grade": "S", "min": 4.30},
+    {"grade": "A", "min": 3.80},
+    {"grade": "B", "min": 3.20},
+    {"grade": "C", "min": 0.0},
+]
+
+RULES_PRESETS: Dict[str, Dict[str, float]] = {
+    "balanced": {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20},
+    "strict_naturalness": {"naturalness": 0.40, "acoustic": 0.25, "intelligibility": 0.20, "stability": 0.15},
+    "clarity_first": {"naturalness": 0.25, "acoustic": 0.25, "intelligibility": 0.35, "stability": 0.15},
+    "singing_pro": {"naturalness": 0.40, "acoustic": 0.30, "intelligibility": 0.10, "stability": 0.20},
+}
+
+
+def _extract_timeline_anomalies(timelines: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Find localized drops (v < 2.6 or drop from track mean >= 0.55), sorted by t, capped at 8."""
+    if not isinstance(timelines, dict):
+        return []
+    anomalies: List[Dict[str, Any]] = []
+    for metric, pts in timelines.items():
+        if metric == "anomalies" or not isinstance(pts, list):
+            continue
+        vals: List[Tuple[float, float]] = []
+        for pt in pts:
+            if not isinstance(pt, dict):
+                continue
+            t_v = pt.get("t")
+            y_v = pt.get("v")
+            if t_v is None or y_v is None:
+                continue
+            try:
+                tf = float(t_v)
+                yf = float(y_v)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(tf) and math.isfinite(yf):
+                vals.append((tf, yf))
+        if not vals:
+            continue
+        mean_v = sum(v for _, v in vals) / float(len(vals))
+        for tf, yf in vals:
+            drop = mean_v - yf
+            if yf < 2.6 or drop >= 0.55:
+                sev = "critical" if (yf < 2.0 or drop >= 0.90) else "warning"
+                anomalies.append({
+                    "t": round(tf, 2),
+                    "metric": str(metric),
+                    "value": round(yf, 3),
+                    "severity": sev,
+                    "label": f"{metric} dip ({yf:.2f})",
+                })
+    anomalies.sort(key=lambda x: (float(x["t"]), float(x["value"]), str(x["metric"])))
+    return anomalies[:8]
+
+
+def _serialize_compact_dsp(dsp: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not isinstance(dsp, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for k in _COMPACT_DSP_KEYS:
+        if k not in dsp:
+            continue
+        v = dsp[k]
+        if isinstance(v, dict):
+            out[k] = {
+                str(dk): (round(float(dv), 4) if isinstance(dv, (int, float)) and not isinstance(dv, bool) else dv)
+                for dk, dv in v.items()
+            }
+        elif isinstance(v, bool) or v is None or isinstance(v, str):
+            out[k] = v
+        elif isinstance(v, (int, float)) and math.isfinite(float(v)):
+            out[k] = round(float(v), 4) if isinstance(v, float) else int(v)
+    return out
+
+
+def _serialize_scalar_raw_metrics(raw_metrics: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not isinstance(raw_metrics, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for k, v in raw_metrics.items():
+        if isinstance(v, (bool, str)) or v is None:
+            out[str(k)] = v
+        elif isinstance(v, (int, float)):
+            fv = float(v)
+            if math.isfinite(fv):
+                out[str(k)] = round(fv, 4) if isinstance(v, float) else int(v)
+    return out
+
+
+def _serialize_recommendations(
+    res: SampleEvalResult,
+    source_ref: Optional[SampleEvalResult] = None,
+) -> List[Dict[str, Any]]:
+    try:
+        recs = build_actionable_recommendations(res, source=source_ref)
+    except Exception:
+        return []
+    out: List[Dict[str, Any]] = []
+    for rec in recs or []:
+        ev = str(rec.get("evidence") or "").strip()
+        act = str(rec.get("action") or "").strip()
+        detail = " — ".join(p for p in (ev, act) if p)
+        out.append({
+            "priority": str(rec.get("severity") or rec.get("tag") or "info"),
+            "tag": str(rec.get("tag") or ""),
+            "title": str(rec.get("title") or ""),
+            "detail": detail,
+            "evidence": ev,
+            "action": act,
+        })
+    return out
+
+
+def _attach_timeline_anomalies(timelines: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    tl: Dict[str, Any] = {}
+    if isinstance(timelines, dict):
+        for k, v in timelines.items():
+            if k != "anomalies" and isinstance(v, list):
+                tl[str(k)] = list(v)
+    tl["anomalies"] = _extract_timeline_anomalies(tl)
+    return tl
 
 
 def _load_base_cfg() -> dict:
@@ -936,6 +1084,9 @@ def build_showcase_payload(
         src_res, src_wf, src_dur, src_rms = _score_candidate(
             src_spec, src_wav_path, base_cfg, ctype, lang, is_source=True, source_ref=None
         )
+        src_eng_map = {k: round(float(v), 3) for k, v in src_res.engine_scores.items() if v is not None}
+        if "speaker" not in src_eng_map and src_eng_map.get("campp") is not None:
+            src_eng_map["speaker"] = src_eng_map["campp"]
         source_payload = {
             "id": "source",
             "name": str(src_spec.get("name") or "Source Reference"),
@@ -946,6 +1097,13 @@ def build_showcase_payload(
             "total_score": round(float(src_res.total_score), 3),
             "grade": str(src_res.grade),
             "dim_scores": {k: (round(float(v), 3) if v is not None else None) for k, v in src_res.dim_scores.items()},
+            "engine_scores": src_eng_map,
+            "raw_metrics": _serialize_scalar_raw_metrics(src_res.raw_metrics),
+            "dsp": _serialize_compact_dsp(src_res.dsp),
+            "rank_diagnostics": dict(src_res.raw_metrics.get("rank_diagnostics") or {}),
+            "diagnostics": list(src_res.diagnostics),
+            "actionable_recommendations": _serialize_recommendations(src_res, source_ref=None),
+            "timelines": _attach_timeline_anomalies(src_res.timelines),
         }
 
         # 2. Candidate tracks
@@ -987,10 +1145,13 @@ def build_showcase_payload(
                 "deid_gate": str(res.dsp.get("deid_gate_status") or res.raw_metrics.get("deid_gate_status") or "G_NA"),
                 "dim_scores": {k: (round(float(v), 3) if v is not None else None) for k, v in res.dim_scores.items()},
                 "engine_scores": eng_map,
+                "raw_metrics": _serialize_scalar_raw_metrics(res.raw_metrics),
+                "dsp": _serialize_compact_dsp(res.dsp),
                 "rank_diagnostics": dict(res.raw_metrics.get("rank_diagnostics") or {}),
                 "key_advantages": [],
                 "diagnostics": list(res.diagnostics),
-                "timelines": res.timelines,
+                "actionable_recommendations": _serialize_recommendations(res, source_ref=src_res),
+                "timelines": _attach_timeline_anomalies(res.timelines),
             })
 
         ranked_order = sorted(scored_cands, key=lambda c: (-float(c["total_score"]), str(c["id"])))
@@ -1712,6 +1873,62 @@ def build_engines_catalog_payload(force_refresh: bool = False) -> Dict[str, Any]
     return payload
 
 
+def build_rules_breakdown_payload(
+    cfg_override: Optional[dict] = None,
+    w_nat: Optional[float] = None,
+    w_aco: Optional[float] = None,
+    w_int: Optional[float] = None,
+    w_sta: Optional[float] = None,
+    content_type: Optional[str] = None,
+    deid_mode: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build live effective engine weights, veto guards, grade bands, and presets breakdown."""
+    cfg = copy.deepcopy(cfg_override) if isinstance(cfg_override, dict) else _load_base_cfg()
+    rt = cfg.setdefault("runtime", {})
+    eff_ctype = str(content_type or rt.get("content_type") or "speech").strip().lower()
+    if eff_ctype not in ("speech", "singing"):
+        eff_ctype = "speech"
+    rt["content_type"] = eff_ctype
+
+    dg = cfg.setdefault("deid_gate", {})
+    eff_deid = str(deid_mode or dg.get("mode") or "standard").strip().lower()
+    if eff_deid not in ("standard", "mild_beautify"):
+        eff_deid = "standard"
+    dg["mode"] = eff_deid
+
+    weights_override: Optional[Dict[str, float]] = None
+    if any(v is not None for v in (w_nat, w_aco, w_int, w_sta)):
+        base_w = cfg.get("weights") or {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}
+        raw_w = {
+            "naturalness": max(0.0, float(w_nat if w_nat is not None else base_w.get("naturalness", 0.30))),
+            "acoustic": max(0.0, float(w_aco if w_aco is not None else base_w.get("acoustic", 0.30))),
+            "intelligibility": max(0.0, float(w_int if w_int is not None else base_w.get("intelligibility", 0.20))),
+            "stability": max(0.0, float(w_sta if w_sta is not None else base_w.get("stability", 0.20))),
+        }
+        wsum = sum(raw_w.values())
+        if wsum > 0:
+            weights_override = {k: round(v / wsum, 4) for k, v in raw_w.items()}
+            cfg["weights"] = dict(weights_override)
+
+    bd = compute_effective_weight_breakdown(cfg, weights_override=weights_override, content_type=eff_ctype)
+    catalog = build_engines_catalog_payload()
+    return {
+        "ok": True,
+        "content_type": str(bd.get("content_type") or eff_ctype),
+        "deid_mode": eff_deid,
+        "group_weights": dict(bd.get("group_weights") or {}),
+        "effective_group_weights": dict(bd.get("effective_group_weights") or {}),
+        "active_engine_count": int(bd.get("active_engine_count") or 0),
+        "total_engine_count": int(bd.get("total_engine_count") or 0),
+        "g3_has_asr": bool(bd.get("g3_has_asr", True)),
+        "g3_acoustic_clarity_total_pct": float(bd.get("g3_acoustic_clarity_total_pct") or 0.0),
+        "rows": list(bd.get("rows") or []),
+        "veto_rules": list(catalog.get("veto_rules") or []),
+        "grades": copy.deepcopy(RULES_GRADE_THRESHOLDS),
+        "presets": copy.deepcopy(RULES_PRESETS),
+    }
+
+
 def load_rank_audit_payload() -> Dict[str, Any]:
     """Load perceptual rank alignment audit with graceful fallback if module is absent."""
     try:
@@ -1757,6 +1974,7 @@ def export_static_web_arena(out_dir: str | Path, showcase_cfg: Optional[Dict[str
     )
     rank_audit = load_rank_audit_payload()
     engines_catalog = build_engines_catalog_payload()
+    rules_breakdown = build_rules_breakdown_payload()
 
     static_data = {
         "version": __version__,
@@ -1765,6 +1983,7 @@ def export_static_web_arena(out_dir: str | Path, showcase_cfg: Optional[Dict[str
         "scenarios": payload["scenarios"],
         "rank_audit": rank_audit,
         "engines_catalog": engines_catalog,
+        "rules_breakdown": rules_breakdown,
     }
     static_js = "window.__VC_EVAL_STATIC_DATA__ = " + json.dumps(static_data, ensure_ascii=False, indent=2) + ";\n"
     (dest / "static_data.js").write_text(static_js, encoding="utf-8")

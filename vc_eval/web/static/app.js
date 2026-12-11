@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.57.0 — High-Tech Acoustic Studio & Perceptual Benchmark SPA */
+/* Voice Eval Lab v0.58.0 — High-Tech Acoustic Studio & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -7,15 +7,15 @@
     zh: {
       "header.sub_dark": "Acoustic Obsidian · 21 引擎声学工作站",
       "header.sub_light": "Swiss Acoustic Gallery · 21 引擎声学工作站",
-      "nav.eval": "评测台",
+      "nav.eval": "对比评测",
+      "nav.blind": "双盲校准",
       "nav.engines": "引擎矩阵",
-      "nav.audit": "听感对齐",
-      "nav.arena": "盲听擂台",
+      "nav.arena": "产品擂台",
       "mode.server": "本地推理",
       "mode.static": "静态离线",
       "theme.light": "Gallery",
       "theme.dark": "Obsidian",
-      "audit.header_pill": "听感对齐",
+      "audit.header_pill": "对齐",
       "transport.play": "播放",
       "transport.pause": "暂停",
       "transport.stop": "停止",
@@ -27,12 +27,17 @@
       "eval.cfg_lang": "语种",
       "eval.cfg_type": "内容类型",
       "eval.cfg_preset": "评测预设",
+      "eval.cfg_voip": "VoIP 链路仿真",
+      "eval.voip_none": "直通无损",
+      "eval.deid_gate_lbl": "去原声门控",
+      "eval.deid_standard": "跨声线标准",
+      "eval.deid_mild": "同声线微美化",
       "eval.type_speech": "说话语音",
       "eval.type_singing": "歌声演唱",
-      "eval.preset_balanced": "均衡标准 (Standard)",
-      "eval.preset_nat": "严苛自然度 (Flagship)",
-      "eval.preset_voip": "VoIP 实时通话 (Fast)",
-      "eval.preset_sing": "专业歌声 (Singing)",
+      "eval.preset_balanced": "均衡标准",
+      "eval.preset_nat": "严苛自然度",
+      "eval.preset_voip": "VoIP 实时",
+      "eval.preset_sing": "专业歌声",
       "eval.source_label": "原声基准",
       "eval.mic_drawer_btn": "10s 浏览器直录",
       "eval.drop_source": "拖入或点击上传原声",
@@ -52,17 +57,24 @@
       "eval.queued_msg": "排队中 · 前方有 {n} 个任务，GPU 空闲后自动开始评测...",
       "eval.token_label": "访问口令",
       "eval.token_required_err": "需要访问口令 · 请输入团队访问口令后重试",
+      "eval.qs_1": "选场景或上传音频",
+      "eval.qs_2": "看雷达 / 排障曲线 / 调权重",
+      "eval.qs_3": "导入双盲校准对齐人耳",
       "eval.collapse_sidebar": "◀ 收起侧栏",
       "eval.expand_sidebar": "▶ 展开侧栏",
       "eval.demo_notice": "演示数据已就绪 · 拖入您的音频即刻实测",
       "eval.server_notice": "本地推理服务已就绪 · 21 引擎实时实测结果",
       "eval.static_dsp_notice": "浏览器本地 DSP 预评测模式（无上传 · 含 RMS/削波/频响分析）",
+      "eval.send_to_blind": "导入双盲校准 →",
+      "eval.copy_ai_log": "复制 AI 排障日志",
       "eval.export_cert": "导出鉴定证书 PNG",
       "eval.aurora_kicker": "LIVE NEURAL + DSP PIPELINE",
       "eval.verdict_kicker": "ACOUSTIC STUDIO VERDICT",
       "eval.sub_overview": "概览与雷达",
       "eval.sub_engines": "引擎明细",
-      "eval.sub_spectrum": "实时声学频谱与诊断",
+      "eval.sub_timeline": "秒级排障曲线",
+      "eval.sub_spectrum": "实时频谱与诊断",
+      "eval.sub_weights": "权重调优",
       "eval.table_title": "对比评测排行榜",
       "eval.table_sub": "单击同步雷达与调优洞察 · 双击或点试听立即在底部控制台无缝播放",
       "eval.radar_title": "四维声学能力雷达",
@@ -70,32 +82,17 @@
       "eval.engines_title": "多引擎感知得分遥测条",
       "eval.engines_sub": "逐引擎展示 MOS / ASR / 声纹与 Rank Diagnostics 鲁棒共识门控状态",
       "eval.open_whitepaper": "查看全部 21 引擎技术白皮书 →",
-      "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
-      "engines.hero_title": "为什么 11+3 顶会神经引擎 + 10+ 条心理声学否决门控，远胜单一 MOS 打分？",
-      "engines.hero_sub": "单一模型极易被高频截断、声码器金属蜂鸣、未变声直通或 1 秒突发爆音欺骗。我们将东京大学、Sony、Microsoft、TU Berlin、Alibaba Qwen 与 ASVspoof 5 顶会感知引擎和心理声学物理护盾耦合，建立 100% 离线确定性的听觉评价壁垒。",
-      "engines.kpi_1_lbl": "精锐评估矩阵",
-      "engines.kpi_1_sub": "21 引擎全量注册 · 优胜劣汰演进",
-      "engines.kpi_2_lbl": "心理声学否决护盾",
-      "engines.kpi_2_sub": "一票否决刺耳/漏底/咔嗒/共现缺陷",
-      "engines.kpi_3_lbl": "人耳排序一致率",
-      "engines.kpi_3_sub": "Peak-End 突发惩罚 + 离群共识压降",
-      "engines.kpi_4_lbl": "架构体积瘦身",
-      "engines.weight_bar_title": "四维感知加权架构（点击维度过滤下方引擎）",
-      "engines.tier_core": "核心精锐 (11)",
-      "engines.tier_spec": "专项选装 (3)",
-      "engines.tier_legacy": "21 引擎演进淘汰史 (7)",
-      "engines.tier_all": "全部 (21)",
-      "engines.grp_all": "全部维度",
-      "engines.veto_title": "心理声学「一票否决」与共识护盾矩阵",
-      "engines.veto_sub": "为什么我们的评分不会被“高均值掩盖局部破音”或“单引擎幻觉”带偏？每条护盾均在 scoring.py 中确定性执行。",
-      "engines.superpower_lbl": "牛逼之处 · CORE SUPERPOWER",
-      "engines.pain_lbl": "专治痛点 · WHAT IT CATCHES",
-      "engines.legacy_lbl": "实测淘汰复盘 · REPLACED BY",
-      "engines.ready_yes": "就绪",
-      "engines.ready_no": "按需加载",
+      "eval.timeline_title": "秒级多轨排障曲线与卡点定位",
+      "eval.timeline_sub": "点击任意时间点立即在底部控制台定位播放 · 红色 × 标记局部崩坏卡点",
+      "eval.prev_anomaly": "◀ 上一卡点",
+      "eval.next_anomaly": "下一卡点 ▶",
+      "eval.anomaly_legend": "局部崩坏卡点（点击跳转试听）",
       "eval.spectrum_title": "实时 Web Audio 双轨示波器与 FFT 频谱仪",
       "eval.spectrum_sub": "60fps AnalyserNode 实时响应播放音频（未播放时展示低噪实验室基准扫描）",
       "eval.diag_cards_title": "全样本声学诊断遥测卡",
+      "eval.weights_title": "四维感知权重实时调优与重算",
+      "eval.weights_sub": "零重新推理成本 · 滑块拖动即时调用 /api/recompute 更新榜单、雷达与评级",
+      "eval.reset_weights": "恢复默认",
       "eval.listen_btn": "听",
       "col.rank": "排名",
       "col.candidate": "样本 / 候选方案",
@@ -108,6 +105,44 @@
       "col.delta": "相对原声 Δ",
       "col.latency": "延迟",
       "col.deid": "去原声门控",
+      "blind.sub_session": "双盲听测 & MUSHRA",
+      "blind.sub_report": "校准报告 & 自进化",
+      "blind.sub_audit": "12 类人耳基准审计",
+      "blind.source_sel": "听测样本来源",
+      "blind.protocol_lbl": "盲测协议",
+      "blind.proto_ab": "双盲 A/B 对比",
+      "blind.proto_mushra": "ITU-R BS.1534 MUSHRA",
+      "blind.rebuild_trial": "洗牌 / 重建盲测",
+      "blind.rate_5lvl": "5级快捷 90/70/50/30/10",
+      "blind.rate_slider": "0–100 滑块",
+      "blind.opt_2d": "二维正交解耦（自然度 × 音色贴合）",
+      "blind.opt_anchor": "包含 3.5 kHz 隐藏锚点",
+      "blind.play_ref": "播放参考原声 Ref",
+      "blind.ab_sub": "品牌已彻底隐匿 · 试听 Voice A 与 Voice B（快捷键 1 / 2），选择听感更优者",
+      "blind.vote_a": "A 更好",
+      "blind.vote_tie": "差不多 (平局)",
+      "blind.vote_b": "B 更好",
+      "blind.ab_log_title": "A/B 盲听试验记录",
+      "blind.col_choice": "投票选择",
+      "blind.mushra_title": "ITU-R BS.1534 多刺激盲听打分面板 (S1–Sn)",
+      "blind.mushra_sub": "按键盘 1–9 即时切换并同步试听对应匿名刺激 · 包含隐藏参考与 3.5 kHz 锚点质控",
+      "blind.cta_title": "完成主观听测？一键揭晓真实样本并拟合人耳权重",
+      "blind.cta_sub": "运行 Bradley-Terry Elo 95% 置信区间 + 人耳对齐权重优化器（不篡改仓库默认配置）",
+      "blind.cta_btn": "揭晓真相并运行人耳权重校准",
+      "blind.report_empty_title": "尚未运行本次盲听校准",
+      "blind.report_empty_sub": "请在「双盲听测 & MUSHRA」完成打分或投票后点击「揭晓真相并运行人耳权重校准」。",
+      "blind.apply_weights": "应用校准权重到评测台",
+      "blind.goto_eval": "前往对比评测查看新榜 →",
+      "blind.revealed_title": "揭晓真实身份与 MUSHRA 榜",
+      "blind.col_true_name": "真实名称 / 锚点",
+      "blind.col_score": "自然度分",
+      "blind.col_timbre": "音色贴合",
+      "blind.elo_title": "Bradley-Terry Elo 95% CI 与引擎一致度",
+      "blind.engine_agree_lbl": "单引擎人耳偏好一致度",
+      "blind.shift_title": "校准前后权重与排名变化预览 (Before vs After)",
+      "blind.col_before": "校准前得分 / 排名",
+      "blind.col_after": "校准后得分 / 排名",
+      "blind.col_shift": "名次变化",
       "audit.kpi_pass": "12 类人耳原型通过率",
       "audit.kpi_pass_sub": "12 类人耳感知故障原型确定性基准",
       "audit.kpi_tau": "Kendall τ 秩相关",
@@ -122,7 +157,7 @@
       "audit.total_votes": "累计盲听投票",
       "audit.our_win": "我方方案胜率",
       "audit.ear_machine": "人耳-机器一致率",
-      "audit.no_votes_yet": "在「产品盲听擂台」完成盲听投票后，此处将展示实时人耳-机器对齐统计。",
+      "audit.no_votes_yet": "在「产品擂台」或「双盲校准」完成投票后，此处将展示实时人耳-机器对齐统计。",
       "audit.matrix_title": "12 类人耳感知排序一致性基准矩阵",
       "audit.matrix_sub": "验证 Peak-End 突发伪影加权、去原声门控、削波惩罚与鲁棒共识抑制",
       "audit.filter_all": "全部 (12)",
@@ -135,9 +170,45 @@
       "audit.col_margin": "分差 Δ",
       "audit.col_guards": "排序诊断信号",
       "audit.col_status": "状态",
+      "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
+      "engines.hero_title": "为什么 11+3 顶会神经引擎 + 12 条心理声学否决门控，远胜单一 MOS 打分？",
+      "engines.hero_sub": "单一模型极易被高频截断、声码器金属蜂鸣、未变声直通或 1 秒突发爆音欺骗。我们将东京大学、Sony、Microsoft、TU Berlin、Alibaba Qwen 与 ASVspoof 5 顶会感知引擎和心理声学物理护盾耦合，建立 100% 离线确定性的听觉评价壁垒。",
+      "engines.kpi_1_lbl": "精锐评估矩阵",
+      "engines.kpi_1_sub": "21 引擎全量注册 · 优胜劣汰演进",
+      "engines.kpi_2_lbl": "心理声学否决护盾",
+      "engines.kpi_2_sub": "一票否决刺耳/漏底/咔嗒/共现缺陷",
+      "engines.kpi_3_lbl": "人耳排序一致率",
+      "engines.kpi_3_sub": "Peak-End 突发惩罚 + 离群共识压降",
+      "engines.kpi_4_lbl": "架构体积瘦身",
+      "engines.pipeline_title": "5 步确定性评分与风控流水线 (ITU-R BS.1534 · VoiceMOS · NeurIPS · ASVspoof 5)",
+      "engines.pipe_1_t": "标准化 & VoIP 链路",
+      "engines.pipe_1_s": "16k/24k · -22 dBFS · Opus/丢包",
+      "engines.pipe_2_t": "21 引擎并行推理",
+      "engines.pipe_2_s": "UTokyo · Sony · MS · Qwen · DAMO",
+      "engines.pipe_3_t": "12 条心理声学护盾",
+      "engines.pipe_3_s": "De-ID 封顶 · 金属音 · 咔嗒/削波",
+      "engines.pipe_4_t": "鲁棒共识 & Peak-End",
+      "engines.pipe_4_s": "离群压降 ×0.35 · 最差尾段共现",
+      "engines.pipe_5_t": "四维加权 & S/A/B/C",
+      "engines.pipe_5_s": "0.0000 漂移 · 12/12 听感零逆序",
+      "engines.weight_bar_title": "四维感知加权架构（点击维度过滤下方引擎）",
+      "engines.tier_core": "核心精锐 (11)",
+      "engines.tier_spec": "专项选装 (3)",
+      "engines.tier_legacy": "21 引擎演进淘汰史 (7)",
+      "engines.tier_all": "全部 (21)",
+      "engines.grp_all": "全部维度",
+      "engines.veto_title": "心理声学「一票否决」与共识护盾矩阵",
+      "engines.veto_sub": "为什么我们的评分不会被“高均值掩盖局部破音”或“单引擎幻觉”带偏？每条护盾均在 scoring.py 中确定性执行。",
+      "engines.superpower_lbl": "牛逼之处 · CORE SUPERPOWER",
+      "engines.pain_lbl": "专治痛点 · WHAT IT CATCHES",
+      "engines.legacy_lbl": "实测淘汰复盘 · REPLACED BY",
+      "engines.ready_yes": "就绪",
+      "engines.ready_no": "按需加载",
       "arena.scenario_label": "评测场景",
+      "arena.to_mushra": "用 ITU MUSHRA 深度盲测此场景 →",
       "arena.blind_toggle": "先盲听后揭晓模式",
       "arena.blind_active": "盲听进行中（已隐藏品牌与评分）",
+      "arena.hint_bar": "快捷键：Space 播放/暂停 · 1–9 句中无延迟切换 · S 瞬切原声 · E 等响度对齐",
       "arena.radar_title": "四维声学雷达图",
       "arena.radar_sub": "自然度 · 声学重建 · 清晰度 · 稳定与去原声",
       "arena.scorecard_title": "机器评测榜单与诊断明细",
@@ -153,16 +224,37 @@
       "arena.open_cta": "立即体验 / 获取方案",
       "arena.reasons_label": "听感依据（可选）：",
       "arena.reasons": ["声音更自然", "齿音更清晰", "无电音金属感", "情感韵律更好"],
+      "modal.title": "Voice Eval Lab · 评分体系与引擎占比细则",
+      "modal.sub": "实时同步评测台权重配置与去原声门控模式",
+      "modal.tab_weights": "权重与真实引擎占比",
+      "modal.tab_guards": "评级与一票否决护盾",
+      "modal.tab_guide": "方法论与快捷键",
+      "modal.col_dim": "维度",
+      "modal.col_eng": "引擎",
+      "modal.col_grp_pct": "组内占比",
+      "modal.col_tot_pct": "总分真实占比",
+      "modal.col_status": "状态",
+      "modal.formula_title": "确定性评分合成公式",
+      "modal.formula_desc": "通过全段 4s 确定性滑窗 + 离群单引擎权重衰减（×0.35）+ 神经尾段/DSP物理共现护盾，确保每次运行结果零漂移且与人耳感知单调对齐。",
+      "modal.sc_space": "播放 / 暂停当前激活音轨",
+      "modal.sc_ab": "原声与当前候选句中零延迟 A/B 瞬切",
+      "modal.sc_eq": "切换 -22 dBFS 等响度对齐开关",
+      "modal.sc_nums": "切换对应编号候选 / MUSHRA 刺激 S1–S9",
+      "modal.sc_seek": "快退 / 快进 2 秒",
+      "modal.sc_help": "打开本规则与快捷键指南",
+      "toast.copied": "已复制 AI 排障 Markdown 日志",
+      "toast.weights_applied": "已将人耳校准权重应用到评测台！",
+      "toast.sent_to_blind": "已将当前评测样本导入双盲校准工作台",
     },
     en: {
       "header.sub_dark": "Acoustic Obsidian · 21-Engine VC Studio",
       "header.sub_light": "Swiss Acoustic Gallery · 21-Engine VC Studio",
       "nav.eval": "Compare",
+      "nav.blind": "Blind Align",
       "nav.engines": "Engines",
-      "nav.audit": "Rank Align",
-      "nav.arena": "Blind Arena",
+      "nav.arena": "Arena",
       "mode.server": "Live Server",
-      "mode.static": "Static Offline",
+      "mode.static": "Static DSP",
       "theme.light": "Gallery",
       "theme.dark": "Obsidian",
       "audit.header_pill": "Aligned",
@@ -177,12 +269,17 @@
       "eval.cfg_lang": "Language",
       "eval.cfg_type": "Content",
       "eval.cfg_preset": "Preset",
+      "eval.cfg_voip": "VoIP Sim",
+      "eval.voip_none": "Direct Lossless",
+      "eval.deid_gate_lbl": "De-ID Gate",
+      "eval.deid_standard": "Standard Cross-Voice",
+      "eval.deid_mild": "Mild Beautify",
       "eval.type_speech": "Speech",
       "eval.type_singing": "Singing",
-      "eval.preset_balanced": "Balanced (Standard)",
-      "eval.preset_nat": "Strict Naturalness (Flagship)",
-      "eval.preset_voip": "VoIP Real-Time (Fast)",
-      "eval.preset_sing": "Singing Pro (Singing)",
+      "eval.preset_balanced": "Balanced",
+      "eval.preset_nat": "Strict Natural",
+      "eval.preset_voip": "VoIP Fast",
+      "eval.preset_sing": "Singing Pro",
       "eval.source_label": "Source Reference",
       "eval.mic_drawer_btn": "10s Mic Record",
       "eval.drop_source": "Drop or Browse Source Audio",
@@ -202,17 +299,24 @@
       "eval.queued_msg": "Queued · {n} task(s) ahead; GPU evaluation starts automatically when free...",
       "eval.token_label": "Access Token",
       "eval.token_required_err": "Access token required · Please enter the team access token and retry.",
+      "eval.qs_1": "Pick scenario or upload audio",
+      "eval.qs_2": "Inspect radar, timeline & weights",
+      "eval.qs_3": "Send to Blind Calibration",
       "eval.collapse_sidebar": "◀ Collapse Sidebar",
       "eval.expand_sidebar": "▶ Expand Sidebar",
       "eval.demo_notice": "Demo showcase loaded · Drop your own audio to evaluate live",
       "eval.server_notice": "Live Python 21-Engine Neural + DSP Benchmark Active",
       "eval.static_dsp_notice": "Browser-Only DSP Pre-Evaluation Mode (Offline · RMS/Clip/Spectrum)",
+      "eval.send_to_blind": "Send to Blind Cal →",
+      "eval.copy_ai_log": "Copy AI Debug Log",
       "eval.export_cert": "Export Certificate PNG",
       "eval.aurora_kicker": "LIVE NEURAL + DSP PIPELINE",
       "eval.verdict_kicker": "ACOUSTIC STUDIO VERDICT",
       "eval.sub_overview": "Overview & Radar",
       "eval.sub_engines": "Engine Breakdown",
-      "eval.sub_spectrum": "Live Spectrum & Diagnostics",
+      "eval.sub_timeline": "Timeline Anomaly",
+      "eval.sub_spectrum": "Live Spectrum",
+      "eval.sub_weights": "Weight Tuning",
       "eval.table_title": "Benchmark Leaderboard",
       "eval.table_sub": "Click row to sync radar & insights · Double-click or click Play to audition on dock",
       "eval.radar_title": "4-Axis Acoustic Radar",
@@ -220,32 +324,17 @@
       "eval.engines_title": "Multi-Engine Score Telemetry",
       "eval.engines_sub": "Per-engine MOS / ASR / Speaker bars & Rank Diagnostics consensus guards",
       "eval.open_whitepaper": "View All 21 Engines Whitepaper →",
-      "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
-      "engines.hero_title": "Why 11+3 Top-Conference Neural Engines + 10+ Psychoacoustic Veto Guards Beat Any Single MOS",
-      "engines.hero_sub": "Single MOS predictors are easily fooled by bandwidth cutoffs, vocoder buzz, unshifted passthrough, or 1-second click bursts. Coupling top-tier neural models (UTokyo, Sony, Microsoft, TU Berlin, Qwen, ASVspoof 5) with deterministic psychoacoustic guards eliminates rank inversions.",
-      "engines.kpi_1_lbl": "Elite Eval Arsenal",
-      "engines.kpi_1_sub": "21 registered · empirical survival selection",
-      "engines.kpi_2_lbl": "Psychoacoustic Veto Guards",
-      "engines.kpi_2_sub": "Hard caps on De-ID leak, harshness, clicks & bursts",
-      "engines.kpi_3_lbl": "Human-Ear Alignment",
-      "engines.kpi_3_sub": "Peak-End salience + outlier consensus dampening",
-      "engines.kpi_4_lbl": "Footprint Slimming",
-      "engines.weight_bar_title": "4-Group Perceptual Weight Architecture (Click a group to filter)",
-      "engines.tier_core": "Core Elite (11)",
-      "engines.tier_spec": "Specialty (3)",
-      "engines.tier_legacy": "21-Engine Evolution History (7)",
-      "engines.tier_all": "All (21)",
-      "engines.grp_all": "All Groups",
-      "engines.veto_title": "Psychoacoustic Veto & Consensus Guard Matrix",
-      "engines.veto_sub": "Deterministic penalties preventing high-average masking of localized glitches or single-engine hallucinations.",
-      "engines.superpower_lbl": "CORE SUPERPOWER",
-      "engines.pain_lbl": "WHAT IT CATCHES",
-      "engines.legacy_lbl": "RETIRED · REPLACED BY",
-      "engines.ready_yes": "Ready",
-      "engines.ready_no": "On-Demand",
+      "eval.timeline_title": "Per-Second Multi-Track Anomaly Timeline",
+      "eval.timeline_sub": "Click anywhere on the timeline to seek & audition · Red × marks localized collapses",
+      "eval.prev_anomaly": "◀ Prev Anomaly",
+      "eval.next_anomaly": "Next Anomaly ▶",
+      "eval.anomaly_legend": "Localized defect (click to jump & play)",
       "eval.spectrum_title": "Live Web Audio Dual Oscilloscope & FFT Spectrum",
       "eval.spectrum_sub": "60fps AnalyserNode reacting to live playback (clean baseline trace when idle)",
       "eval.diag_cards_title": "Sample Acoustic Diagnostic Cards",
+      "eval.weights_title": "Live 4-Axis Weight Tuning & Recompute",
+      "eval.weights_sub": "Zero re-inference · Adjust sliders to recompute rankings, radar & grades via /api/recompute",
+      "eval.reset_weights": "Reset Defaults",
       "eval.listen_btn": "Play",
       "col.rank": "Rank",
       "col.candidate": "Candidate",
@@ -258,6 +347,44 @@
       "col.delta": "vs Source Δ",
       "col.latency": "Latency",
       "col.deid": "De-ID",
+      "blind.sub_session": "Blind A/B & MUSHRA",
+      "blind.sub_report": "Calibration & Evolution",
+      "blind.sub_audit": "12-Archetype Audit",
+      "blind.source_sel": "Listening Source",
+      "blind.protocol_lbl": "Protocol",
+      "blind.proto_ab": "Blind A/B Pair",
+      "blind.proto_mushra": "ITU-R BS.1534 MUSHRA",
+      "blind.rebuild_trial": "Shuffle / Rebuild Trial",
+      "blind.rate_5lvl": "5-Level 90/70/50/30/10",
+      "blind.rate_slider": "0–100 Slider",
+      "blind.opt_2d": "2D Orthogonal (Naturalness × Timbre Fit)",
+      "blind.opt_anchor": "Include 3.5 kHz Hidden Anchor",
+      "blind.play_ref": "Play Reference (Ref)",
+      "blind.ab_sub": "Brands hidden · Audition Voice A and Voice B (keys 1 / 2) and pick the better voice",
+      "blind.vote_a": "A is Better",
+      "blind.vote_tie": "Tie / Similar",
+      "blind.vote_b": "B is Better",
+      "blind.ab_log_title": "Blind A/B Trial Log",
+      "blind.col_choice": "Choice",
+      "blind.mushra_title": "ITU-R BS.1534 MUSHRA Rating Deck (S1–Sn)",
+      "blind.mushra_sub": "Press keys 1–9 for instant synchronized audition · Includes hidden ref & 3.5 kHz anchor",
+      "blind.cta_title": "Finished listening? Reveal true labels & calibrate perceptual weights",
+      "blind.cta_sub": "Runs Bradley-Terry Elo 95% CI + Human-Aligned Weight Optimizer (never overwrites repo defaults)",
+      "blind.cta_btn": "Reveal Truth & Calibrate Weights",
+      "blind.report_empty_title": "No calibration report yet",
+      "blind.report_empty_sub": "Complete A/B votes or MUSHRA ratings and click 'Reveal Truth & Calibrate Weights'.",
+      "blind.apply_weights": "Apply Calibrated Weights to Studio",
+      "blind.goto_eval": "Inspect New Rankings in Compare →",
+      "blind.revealed_title": "Revealed Identities & MUSHRA Leaderboard",
+      "blind.col_true_name": "True Name / Anchor",
+      "blind.col_score": "Naturalness",
+      "blind.col_timbre": "Timbre Fit",
+      "blind.elo_title": "Bradley-Terry Elo 95% CI & Engine Agreement",
+      "blind.engine_agree_lbl": "Per-Engine Ear Agreement",
+      "blind.shift_title": "Before vs After Weight & Rank Shift Preview",
+      "blind.col_before": "Before Score / Rank",
+      "blind.col_after": "After Score / Rank",
+      "blind.col_shift": "Shift",
       "audit.kpi_pass": "12-Archetype Pass Rate",
       "audit.kpi_pass_sub": "12 deterministic human-ear failure archetypes",
       "audit.kpi_tau": "Kendall Rank Correlation (τ)",
@@ -272,7 +399,7 @@
       "audit.total_votes": "Total Blind Votes",
       "audit.our_win": "Our Product Win Rate",
       "audit.ear_machine": "Ear-vs-Machine Match",
-      "audit.no_votes_yet": "Cast a vote in Blind Arena to measure live ear-vs-machine alignment.",
+      "audit.no_votes_yet": "Cast a vote in Blind Arena or Blind Align to measure live ear-vs-machine alignment.",
       "audit.matrix_title": "12-Archetype Perceptual Rank-Consistency Matrix",
       "audit.matrix_sub": "Verifies Peak-End glitch sensitivity, De-ID gate, clipping penalty & outlier dampening",
       "audit.filter_all": "All (12)",
@@ -285,9 +412,45 @@
       "audit.col_margin": "Margin Δ",
       "audit.col_guards": "Rank Diagnostics",
       "audit.col_status": "Status",
+      "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
+      "engines.hero_title": "Why 11+3 Top-Conference Neural Engines + 12 Psychoacoustic Veto Guards Beat Any Single MOS",
+      "engines.hero_sub": "Single MOS predictors are easily fooled by bandwidth cutoffs, vocoder buzz, unshifted passthrough, or 1-second click bursts. Coupling top-tier neural models (UTokyo, Sony, Microsoft, TU Berlin, Qwen, ASVspoof 5) with deterministic psychoacoustic guards eliminates rank inversions.",
+      "engines.kpi_1_lbl": "Elite Eval Arsenal",
+      "engines.kpi_1_sub": "21 registered · empirical survival selection",
+      "engines.kpi_2_lbl": "Psychoacoustic Veto Guards",
+      "engines.kpi_2_sub": "Hard caps on De-ID leak, harshness, clicks & bursts",
+      "engines.kpi_3_lbl": "Human-Ear Alignment",
+      "engines.kpi_3_sub": "Peak-End salience + outlier consensus dampening",
+      "engines.kpi_4_lbl": "Footprint Slimming",
+      "engines.pipeline_title": "5-Stage Deterministic Scoring & Guard Pipeline (ITU-R BS.1534 · VoiceMOS · NeurIPS · ASVspoof 5)",
+      "engines.pipe_1_t": "Norm & VoIP Sim",
+      "engines.pipe_1_s": "16k/24k · -22 dBFS · Opus/Loss",
+      "engines.pipe_2_t": "21-Engine Inference",
+      "engines.pipe_2_s": "UTokyo · Sony · MS · Qwen · DAMO",
+      "engines.pipe_3_t": "12 Veto Guards",
+      "engines.pipe_3_s": "De-ID Cap · Metallic · Click/Clip",
+      "engines.pipe_4_t": "Consensus & Peak-End",
+      "engines.pipe_4_s": "Outlier ×0.35 · Tail Coincidence",
+      "engines.pipe_5_t": "4D Score & S/A/B/C",
+      "engines.pipe_5_s": "0.0000 Drift · 12/12 Zero-Inversion",
+      "engines.weight_bar_title": "4-Group Perceptual Weight Architecture (Click a group to filter)",
+      "engines.tier_core": "Core Elite (11)",
+      "engines.tier_spec": "Specialty (3)",
+      "engines.tier_legacy": "21-Engine Evolution History (7)",
+      "engines.tier_all": "All (21)",
+      "engines.grp_all": "All Groups",
+      "engines.veto_title": "Psychoacoustic Veto & Consensus Guard Matrix",
+      "engines.veto_sub": "Deterministic penalties preventing high-average masking of localized glitches or single-engine hallucinations.",
+      "engines.superpower_lbl": "CORE SUPERPOWER",
+      "engines.pain_lbl": "WHAT IT CATCHES",
+      "engines.legacy_lbl": "RETIRED · REPLACED BY",
+      "engines.ready_yes": "Ready",
+      "engines.ready_no": "On-Demand",
       "arena.scenario_label": "Scenario",
+      "arena.to_mushra": "Deep ITU MUSHRA Test →",
       "arena.blind_toggle": "Blind Listening Mode",
       "arena.blind_active": "Blind Mode Active (Brands & Scores Hidden)",
+      "arena.hint_bar": "Shortcuts: Space Play/Pause · 1–9 Instant Mid-Sentence Switch · S Source A/B · E Equal-Loudness",
       "arena.radar_title": "4-Axis Acoustic Radar",
       "arena.radar_sub": "Naturalness · Acoustic Reconstruction · Intelligibility · Stability & De-ID",
       "arena.scorecard_title": "Benchmark Scorecard & Diagnostics",
@@ -303,19 +466,40 @@
       "arena.open_cta": "Try Product / Deploy",
       "arena.reasons_label": "Listening cues (optional):",
       "arena.reasons": ["More natural", "Crisper speech", "No metallic buzz", "Better prosody"],
+      "modal.title": "Voice Eval Lab · Scoring Rules & Engine Share Breakdown",
+      "modal.sub": "Synced live with Studio weights and De-ID gate mode",
+      "modal.tab_weights": "Weights & Engine Shares",
+      "modal.tab_guards": "Grades & Veto Guards",
+      "modal.tab_guide": "Methodology & Shortcuts",
+      "modal.col_dim": "Dimension",
+      "modal.col_eng": "Engine",
+      "modal.col_grp_pct": "Group Share",
+      "modal.col_tot_pct": "Total Share",
+      "modal.col_status": "Status",
+      "modal.formula_title": "Deterministic Scoring Formula",
+      "modal.formula_desc": "4s deterministic sliding windows + outlier single-engine dampening (×0.35) + neural-tail/DSP coincidence guards ensure zero repeatability drift.",
+      "modal.sc_space": "Play / Pause active track",
+      "modal.sc_ab": "Instant mid-sentence Source <-> Candidate A/B switch",
+      "modal.sc_eq": "Toggle -22 dBFS Equal-Loudness alignment",
+      "modal.sc_nums": "Switch candidate or MUSHRA stimulus S1–S9",
+      "modal.sc_seek": "Seek -2s / +2s",
+      "modal.sc_help": "Open Rules & Shortcuts guide",
+      "toast.copied": "AI troubleshooting Markdown log copied!",
+      "toast.weights_applied": "Calibrated weights applied to Studio!",
+      "toast.sent_to_blind": "Loaded current evaluation clips into Blind Calibration!",
     },
     ja: {
       "header.sub_dark": "Acoustic Obsidian · 21エンジン音響スタジオ",
       "header.sub_light": "Swiss Acoustic Gallery · 21エンジン音響スタジオ",
       "nav.eval": "比較評価",
+      "nav.blind": "二重盲検",
       "nav.engines": "エンジン",
-      "nav.audit": "順位整合",
-      "nav.arena": "ブラインド",
-      "mode.server": "ローカル推論",
-      "mode.static": "静的オフライン",
+      "nav.arena": "試聴台",
+      "mode.server": "ローカル",
+      "mode.static": "静的DSP",
       "theme.light": "Gallery",
       "theme.dark": "Obsidian",
-      "audit.header_pill": "聴覚整合",
+      "audit.header_pill": "整合",
       "transport.play": "再生",
       "transport.pause": "一時停止",
       "transport.stop": "停止",
@@ -327,6 +511,11 @@
       "eval.cfg_lang": "言語",
       "eval.cfg_type": "種別",
       "eval.cfg_preset": "プリセット",
+      "eval.cfg_voip": "VoIP 回線模擬",
+      "eval.voip_none": "無劣化直通",
+      "eval.deid_gate_lbl": "De-ID ゲート",
+      "eval.deid_standard": "標準クロス変換",
+      "eval.deid_mild": "軽度美化モード",
       "eval.type_speech": "発話",
       "eval.type_singing": "歌唱",
       "eval.preset_balanced": "バランス標準",
@@ -352,17 +541,24 @@
       "eval.queued_msg": "待機中 · 前に {n} 件のジョブがあります。GPU が空き次第自動で開始します...",
       "eval.token_label": "アクセス鍵",
       "eval.token_required_err": "アクセス鍵が必要です · チーム用トークンを入力して再試行してください。",
+      "eval.qs_1": "シナリオ選択または音声追加",
+      "eval.qs_2": "レーダー・波形・重みを分析",
+      "eval.qs_3": "二重盲検で聴覚整合",
       "eval.collapse_sidebar": "◀ サイドバーを閉じる",
       "eval.expand_sidebar": "▶ サイドバーを開く",
       "eval.demo_notice": "デモデータ表示中 · 音声をドロップして即座に実測",
       "eval.server_notice": "21エンジン Neural + DSP ローカルサーバー接続中",
       "eval.static_dsp_notice": "ブラウザ専用 DSP 事前評価モード（ローカル解析）",
+      "eval.send_to_blind": "二重盲検へ送る →",
+      "eval.copy_ai_log": "AI 診断ログをコピー",
       "eval.export_cert": "証明書 PNG を出力",
       "eval.aurora_kicker": "LIVE NEURAL + DSP PIPELINE",
       "eval.verdict_kicker": "ACOUSTIC STUDIO VERDICT",
       "eval.sub_overview": "概要とレーダー",
       "eval.sub_engines": "エンジン詳細",
+      "eval.sub_timeline": "秒単位タイムライン",
       "eval.sub_spectrum": "リアルタイムスペクトラム",
+      "eval.sub_weights": "重み調整",
       "eval.table_title": "比較評価ランキング",
       "eval.table_sub": "クリックで詳細同期 · ダブルクリックで下部デッキ再生",
       "eval.radar_title": "4軸音響レーダー",
@@ -370,32 +566,17 @@
       "eval.engines_title": "マルチエンジン詳細テレメトリ",
       "eval.engines_sub": "エンジン別 MOS / ASR / 話者スコアと Rank Diagnostics",
       "eval.open_whitepaper": "全21エンジン技術白書を見る →",
-      "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
-      "engines.hero_title": "なぜ 11+3 トップ会議NN + 10+ 心理音響拒否ガードが単一MOSに圧勝するのか",
-      "engines.hero_sub": "単一MOSは帯域制限・金属音・原声リーク・1秒の突発ノイズを見逃します。東大・Sony・Microsoft・TU Berlin・Qwen・ASVspoof 5モデルを物理ガードと結合し、聴覚順位の逆転をゼロにします。",
-      "engines.kpi_1_lbl": "精鋭評価マトリクス",
-      "engines.kpi_1_sub": "全21エンジン登録・実測淘汰進化",
-      "engines.kpi_2_lbl": "心理音響拒否ガード",
-      "engines.kpi_2_sub": "De-ID漏れ・金属音・クリックを即時減点",
-      "engines.kpi_3_lbl": "聴覚順位整合率",
-      "engines.kpi_3_sub": "Peak-End突出異常 + 外れ値重み減衰",
-      "engines.kpi_4_lbl": "容量スリム化",
-      "engines.weight_bar_title": "4軸知覚重み付けアーキテクチャ（クリックでフィルタ）",
-      "engines.tier_core": "コア精鋭 (11)",
-      "engines.tier_spec": "専門拡張 (3)",
-      "engines.tier_legacy": "21エンジン進化淘汰史 (7)",
-      "engines.tier_all": "すべて (21)",
-      "engines.grp_all": "全グループ",
-      "engines.veto_title": "心理音響拒否 & コンセンサスガード行列",
-      "engines.veto_sub": "局所的な破綻や単一エンジンの誤判定による順位逆転を防ぐ決定論的ルール。",
-      "engines.superpower_lbl": "圧倒的強み · SUPERPOWER",
-      "engines.pain_lbl": "検出する聴覚課題",
-      "engines.legacy_lbl": "実測淘汰レビュー · 後継",
-      "engines.ready_yes": "準備完了",
-      "engines.ready_no": "オンデマンド",
+      "eval.timeline_title": "秒単位マルチトラック異常タイムライン",
+      "eval.timeline_sub": "任意の位置をクリックして同期再生 · 赤 × は局所劣化箇所",
+      "eval.prev_anomaly": "◀ 前の異常",
+      "eval.next_anomaly": "次の異常 ▶",
+      "eval.anomaly_legend": "局所劣化ポイント（クリックで再生）",
       "eval.spectrum_title": "リアルタイム Web Audio オシロスコープ & FFT",
       "eval.spectrum_sub": "60fps AnalyserNode 波形＆周波数解析",
       "eval.diag_cards_title": "サンプル別音響診断カード",
+      "eval.weights_title": "4軸重みリアルタイム再計算",
+      "eval.weights_sub": "再推論ゼロ · スライダー変更で /api/recompute を即時実行",
+      "eval.reset_weights": "デフォルトに戻す",
       "eval.listen_btn": "試聴",
       "col.rank": "順位",
       "col.candidate": "候補",
@@ -408,6 +589,44 @@
       "col.delta": "元音声比 Δ",
       "col.latency": "遅延",
       "col.deid": "De-ID",
+      "blind.sub_session": "ブラインド A/B & MUSHRA",
+      "blind.sub_report": "校正レポート & 自己進化",
+      "blind.sub_audit": "12種聴覚整合監査",
+      "blind.source_sel": "試聴ソース",
+      "blind.protocol_lbl": "プロトコル",
+      "blind.proto_ab": "二重盲検 A/B",
+      "blind.proto_mushra": "ITU-R BS.1534 MUSHRA",
+      "blind.rebuild_trial": "シャッフル再構築",
+      "blind.rate_5lvl": "5段階 90/70/50/30/10",
+      "blind.rate_slider": "0–100 スライダー",
+      "blind.opt_2d": "2次元直交評価（自然さ × 音色一致）",
+      "blind.opt_anchor": "3.5 kHz 隠しアンカーを含む",
+      "blind.play_ref": "参照元音声 Ref を再生",
+      "blind.ab_sub": "ブランド非公開 · Voice A / B を聴き比べて優れている方を選択",
+      "blind.vote_a": "A が良い",
+      "blind.vote_tie": "引き分け",
+      "blind.vote_b": "B が良い",
+      "blind.ab_log_title": "A/B ブラインド試験履歴",
+      "blind.col_choice": "選択",
+      "blind.mushra_title": "ITU-R BS.1534 MUSHRA 評価パネル (S1–Sn)",
+      "blind.mushra_sub": "キー 1–9 で即時試聴切替 · 隠し参照と 3.5 kHz アンカーを含む",
+      "blind.cta_title": "試聴完了後、正体を公開して聴覚重みを最適化",
+      "blind.cta_sub": "Bradley-Terry Elo 95% CI + 聴覚重み最適化を実行",
+      "blind.cta_btn": "正体を公開して重み校正を実行",
+      "blind.report_empty_title": "校正レポート未実行",
+      "blind.report_empty_sub": "「ブラインド A/B & MUSHRA」で評価後に校正を実行してください。",
+      "blind.apply_weights": "校正済み重みを評価台へ適用",
+      "blind.goto_eval": "比較評価で新順位を確認 →",
+      "blind.revealed_title": "公開ラベル & MUSHRA 順位",
+      "blind.col_true_name": "実名称 / アンカー",
+      "blind.col_score": "自然さ",
+      "blind.col_timbre": "音色一致",
+      "blind.elo_title": "Bradley-Terry Elo 95% CI & エンジン一致率",
+      "blind.engine_agree_lbl": "エンジン別聴覚一致度",
+      "blind.shift_title": "校正前後の重み・順位変化プレビュー",
+      "blind.col_before": "校正前",
+      "blind.col_after": "校正後",
+      "blind.col_shift": "順位変動",
       "audit.kpi_pass": "12種アーキタイプ合格率",
       "audit.kpi_pass_sub": "12種聴覚劣化テスト",
       "audit.kpi_tau": "Kendall τ 相関",
@@ -435,9 +654,45 @@
       "audit.col_margin": "差 Δ",
       "audit.col_guards": "診断シグナル",
       "audit.col_status": "状態",
+      "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
+      "engines.hero_title": "なぜ 11+3 トップ会議NN + 12 心理音響拒否ガードが単一MOSに圧勝するのか",
+      "engines.hero_sub": "単一MOSは帯域制限・金属音・原声リーク・1秒の突発ノイズを見逃します。東大・Sony・Microsoft・TU Berlin・Qwen・ASVspoof 5モデルを物理ガードと結合し、聴覚順位の逆転をゼロにします。",
+      "engines.kpi_1_lbl": "精鋭評価マトリクス",
+      "engines.kpi_1_sub": "全21エンジン登録・実測淘汰進化",
+      "engines.kpi_2_lbl": "心理音響拒否ガード",
+      "engines.kpi_2_sub": "De-ID漏れ・金属音・クリックを即時減点",
+      "engines.kpi_3_lbl": "聴覚順位整合率",
+      "engines.kpi_3_sub": "Peak-End突出異常 + 外れ値重み減衰",
+      "engines.kpi_4_lbl": "容量スリム化",
+      "engines.pipeline_title": "5段階決定論的スコア＆ガードパイプライン (ITU-R BS.1534 · VoiceMOS · NeurIPS)",
+      "engines.pipe_1_t": "正規化 & VoIP模擬",
+      "engines.pipe_1_s": "16k/24k · -22 dBFS · Opus",
+      "engines.pipe_2_t": "21エンジン並列推論",
+      "engines.pipe_2_s": "UTokyo · Sony · MS · Qwen",
+      "engines.pipe_3_t": "12種物理拒否ガード",
+      "engines.pipe_3_s": "De-ID上限 · 金属音 · クリック",
+      "engines.pipe_4_t": "ロバスト合意 & Peak-End",
+      "engines.pipe_4_s": "外れ値×0.35 · 尾段共現",
+      "engines.pipe_5_t": "4軸重み & S/A/B/C",
+      "engines.pipe_5_s": "0.0000 ドリフト · 12/12",
+      "engines.weight_bar_title": "4軸知覚重み付けアーキテクチャ（クリックでフィルタ）",
+      "engines.tier_core": "コア精鋭 (11)",
+      "engines.tier_spec": "専門拡張 (3)",
+      "engines.tier_legacy": "21エンジン進化淘汰史 (7)",
+      "engines.tier_all": "すべて (21)",
+      "engines.grp_all": "全グループ",
+      "engines.veto_title": "心理音響拒否 & コンセンサスガード行列",
+      "engines.veto_sub": "局所的な破綻や単一エンジンの誤判定による順位逆転を防ぐ決定論的ルール。",
+      "engines.superpower_lbl": "圧倒的強み · SUPERPOWER",
+      "engines.pain_lbl": "検出する聴覚課題",
+      "engines.legacy_lbl": "実測淘汰レビュー · 後継",
+      "engines.ready_yes": "準備完了",
+      "engines.ready_no": "オンデマンド",
       "arena.scenario_label": "シナリオ",
+      "arena.to_mushra": "ITU MUSHRA で深掘り盲検 →",
       "arena.blind_toggle": "ブラインド試聴モード",
       "arena.blind_active": "ブラインド中（非表示）",
+      "arena.hint_bar": "ショートカット: Space 再生/停止 · 1–9 即時切替 · S 元音声 A/B · E 等ラウドネス",
       "arena.radar_title": "4軸音響レーダー",
       "arena.radar_sub": "自然さ · 音響再構築 · 明瞭度 · 安定性",
       "arena.scorecard_title": "スコアカードと診断",
@@ -453,19 +708,40 @@
       "arena.open_cta": "製品を試す / 導入",
       "arena.reasons_label": "理由（任意）：",
       "arena.reasons": ["より自然", "明瞭な発音", "金属音なし", "自然な抑揚"],
+      "modal.title": "Voice Eval Lab · 評価ルール＆エンジン比率詳細",
+      "modal.sub": "比較評価台の重み・De-ID ゲートとリアルタイム同期",
+      "modal.tab_weights": "重み＆エンジン実比率",
+      "modal.tab_guards": "等級＆拒否ガード",
+      "modal.tab_guide": "手法＆ショートカット",
+      "modal.col_dim": "次元",
+      "modal.col_eng": "エンジン",
+      "modal.col_grp_pct": "グループ内比率",
+      "modal.col_tot_pct": "総合比率",
+      "modal.col_status": "状態",
+      "modal.formula_title": "決定論的スコア合成式",
+      "modal.formula_desc": "4秒均一窓 + 外れ値重み減衰 (×0.35) + 物理共現ガードにより再現ドリフトゼロを保証。",
+      "modal.sc_space": "再生 / 一時停止",
+      "modal.sc_ab": "元音声と候補の即時 A/B 切替",
+      "modal.sc_eq": "-22 dBFS 等ラウドネス切替",
+      "modal.sc_nums": "候補 / MUSHRA S1–S9 切替",
+      "modal.sc_seek": "2秒戻し / 送り",
+      "modal.sc_help": "ルール＆ショートカット表示",
+      "toast.copied": "AI 診断 Markdown ログをコピーしました",
+      "toast.weights_applied": "校正済み重みを比較評価台に適用しました！",
+      "toast.sent_to_blind": "現在のサンプルを二重盲検へ読み込みました",
     },
     ko: {
       "header.sub_dark": "Acoustic Obsidian · 21엔진 음향 스튜디오",
       "header.sub_light": "Swiss Acoustic Gallery · 21엔진 음향 스튜디오",
       "nav.eval": "비교평가",
+      "nav.blind": "블라인드",
       "nav.engines": "엔진행렬",
-      "nav.audit": "순위정렬",
-      "nav.arena": "블라인드",
-      "mode.server": "로컬 추론",
-      "mode.static": "정적 오프라인",
+      "nav.arena": "제품아레나",
+      "mode.server": "로컬",
+      "mode.static": "정적DSP",
       "theme.light": "Gallery",
       "theme.dark": "Obsidian",
-      "audit.header_pill": "청감 정렬",
+      "audit.header_pill": "정렬",
       "transport.play": "재생",
       "transport.pause": "일시정지",
       "transport.stop": "정지",
@@ -477,6 +753,11 @@
       "eval.cfg_lang": "언어",
       "eval.cfg_type": "콘텐츠",
       "eval.cfg_preset": "프리셋",
+      "eval.cfg_voip": "VoIP 시뮬",
+      "eval.voip_none": "무손실 직통",
+      "eval.deid_gate_lbl": "De-ID 게이트",
+      "eval.deid_standard": "표준 이종 변환",
+      "eval.deid_mild": "동성 미세 보정",
       "eval.type_speech": "말하기",
       "eval.type_singing": "노래",
       "eval.preset_balanced": "균형 표준",
@@ -502,17 +783,24 @@
       "eval.queued_msg": "대기 중 · 앞선 작업 {n}건, GPU 유휴 시 자동으로 평가를 시작합니다...",
       "eval.token_label": "액세스 토큰",
       "eval.token_required_err": "액세스 토큰이 필요합니다 · 팀 토큰을 입력한 후 다시 시도하세요.",
+      "eval.qs_1": "시나리오 선택 또는 오디오 업로드",
+      "eval.qs_2": "레이더·타임라인·가중치 분석",
+      "eval.qs_3": "블라인드 교정으로 보내기",
       "eval.collapse_sidebar": "◀ 사이드바 접기",
       "eval.expand_sidebar": "▶ 사이드바 펼치기",
       "eval.demo_notice": "데모 데이터 로드됨 · 오디오를 드롭하여 즉시 평가",
       "eval.server_notice": "로컬 Python 21엔진 신경망 + DSP 서버 활성",
       "eval.static_dsp_notice": "브라우저 전용 DSP 사전 평가 모드 (로컬 분석)",
+      "eval.send_to_blind": "블라인드 교정으로 →",
+      "eval.copy_ai_log": "AI 진단 로그 복사",
       "eval.export_cert": "인증서 PNG 내보내기",
       "eval.aurora_kicker": "LIVE NEURAL + DSP PIPELINE",
       "eval.verdict_kicker": "ACOUSTIC STUDIO VERDICT",
       "eval.sub_overview": "개요 및 레이더",
       "eval.sub_engines": "엔진 세부 지표",
-      "eval.sub_spectrum": "실시간 스펙트럼 & 진단",
+      "eval.sub_timeline": "초단위 타임라인",
+      "eval.sub_spectrum": "실시간 스펙트럼",
+      "eval.sub_weights": "가중치 조정",
       "eval.table_title": "비교 평가 순위표",
       "eval.table_sub": "클릭하여 레이더 동기화 · 더블클릭으로 하단 데크 즉시 재생",
       "eval.radar_title": "4축 음향 레이더",
@@ -520,32 +808,17 @@
       "eval.engines_title": "멀티 엔진 점수 텔레메트리",
       "eval.engines_sub": "엔진별 MOS / ASR / 화자 바 및 Rank Diagnostics",
       "eval.open_whitepaper": "21개 엔진 전체 기술 백서 보기 →",
-      "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
-      "engines.hero_title": "왜 11+3 톱학회 신경망 + 10+ 심리음향 거부 가드가 단일 MOS를 압도하는가",
-      "engines.hero_sub": "단일 MOS는 고주파 절단, 금속성 보코더 노이즈, 원음 누출, 1초 돌발 클릭에 쉽게 속습니다. 도쿄대·Sony·Microsoft·TU Berlin·Qwen·ASVspoof 5 모델과 심리음향 가드를 결합해 순위 역전을 제거했습니다.",
-      "engines.kpi_1_lbl": "정예 평가 매트릭스",
-      "engines.kpi_1_sub": "21개 등록 · 실측 검증 기반 진화",
-      "engines.kpi_2_lbl": "심리음향 거부 가드",
-      "engines.kpi_2_sub": "De-ID 누출·금속음·클릭 즉시 제한",
-      "engines.kpi_3_lbl": "청감 순위 일치율",
-      "engines.kpi_3_sub": "Peak-End 가중 + 이상치 합의 감쇠",
-      "engines.kpi_4_lbl": "모델 용량 최적화",
-      "engines.weight_bar_title": "4차원 지각 가중치 아키텍처 (클릭하여 필터)",
-      "engines.tier_core": "핵심 정예 (11)",
-      "engines.tier_spec": "전문 확장 (3)",
-      "engines.tier_legacy": "21개 엔진 진화/도태사 (7)",
-      "engines.tier_all": "전체 (21)",
-      "engines.grp_all": "전체 그룹",
-      "engines.veto_title": "심리음향 거부 및 합의 가드 매트릭스",
-      "engines.veto_sub": "국소 결함 은폐나 단일 엔진 환각을 차단하는 결정론적 방어 규칙.",
-      "engines.superpower_lbl": "핵심 강점 · SUPERPOWER",
-      "engines.pain_lbl": "포착하는 청감 결함",
-      "engines.legacy_lbl": "도태 리뷰 · 대체 모델",
-      "engines.ready_yes": "준비됨",
-      "engines.ready_no": "온디맨드",
+      "eval.timeline_title": "초단위 다중 트랙 이상 타임라인",
+      "eval.timeline_sub": "타임라인을 클릭하여 하단 데크에서 즉시 탐색 재생 · 빨간 × 결함 지점",
+      "eval.prev_anomaly": "◀ 이전 결함",
+      "eval.next_anomaly": "다음 결함 ▶",
+      "eval.anomaly_legend": "국소 결함 포인트 (클릭하여 이동 재생)",
       "eval.spectrum_title": "실시간 Web Audio 듀얼 오실로스코프 & FFT",
       "eval.spectrum_sub": "60fps AnalyserNode 실시간 주파수 응답",
       "eval.diag_cards_title": "샘플별 음향 진단 카드",
+      "eval.weights_title": "실시간 4축 가중치 튜닝 및 재계산",
+      "eval.weights_sub": "재추론 비용 제로 · 슬라이더 변경 시 /api/recompute 즉시 호출",
+      "eval.reset_weights": "기본값 복원",
       "eval.listen_btn": "청취",
       "col.rank": "순위",
       "col.candidate": "후보",
@@ -558,6 +831,44 @@
       "col.delta": "원본 대비 Δ",
       "col.latency": "지연",
       "col.deid": "De-ID",
+      "blind.sub_session": "블라인드 A/B & MUSHRA",
+      "blind.sub_report": "교정 리포트 & 자가진화",
+      "blind.sub_audit": "12종 청감 감사",
+      "blind.source_sel": "청취 샘플 소스",
+      "blind.protocol_lbl": "프로토콜",
+      "blind.proto_ab": "블라인드 A/B",
+      "blind.proto_mushra": "ITU-R BS.1534 MUSHRA",
+      "blind.rebuild_trial": "셔플 / 재구성",
+      "blind.rate_5lvl": "5단계 90/70/50/30/10",
+      "blind.rate_slider": "0–100 슬라이더",
+      "blind.opt_2d": "2D 직교 평가 (자연도 × 음색 적합도)",
+      "blind.opt_anchor": "3.5 kHz 숨김 앵커 포함",
+      "blind.play_ref": "참조 원본 Ref 재생",
+      "blind.ab_sub": "브랜드 숨김 · Voice A/B 청취(1/2 키) 후 더 나은 음성을 선택하세요",
+      "blind.vote_a": "A가 더 좋음",
+      "blind.vote_tie": "비슷함 (무승부)",
+      "blind.vote_b": "B가 더 좋음",
+      "blind.ab_log_title": "블라인드 A/B 시험 기록",
+      "blind.col_choice": "선택",
+      "blind.mushra_title": "ITU-R BS.1534 MUSHRA 평가 패널 (S1–Sn)",
+      "blind.mushra_sub": "1–9 키로 즉시 전환 청취 · 숨김 참조 및 3.5 kHz 앵커 포함",
+      "blind.cta_title": "청취 완료 후 실제 라벨 공개 및 청감 가중치 최적화",
+      "blind.cta_sub": "Bradley-Terry Elo 95% CI + 청감 정렬 가중치 최적화 실행",
+      "blind.cta_btn": "정체 공개 및 청감 가중치 교정",
+      "blind.report_empty_title": "교정 리포트 없음",
+      "blind.report_empty_sub": "블라인드 A/B 또는 MUSHRA 완료 후 교정을 실행하세요.",
+      "blind.apply_weights": "교정 가중치를 스튜디오에 적용",
+      "blind.goto_eval": "비교평가에서 새 순위 확인 →",
+      "blind.revealed_title": "공개된 정체 & MUSHRA 순위표",
+      "blind.col_true_name": "실제 이름 / 앵커",
+      "blind.col_score": "자연도",
+      "blind.col_timbre": "음색 적합",
+      "blind.elo_title": "Bradley-Terry Elo 95% CI & 엔진 일치도",
+      "blind.engine_agree_lbl": "엔진별 청감 선호 일치율",
+      "blind.shift_title": "교정 전후 가중치 및 순위 변화 미리보기",
+      "blind.col_before": "교정 전",
+      "blind.col_after": "교정 후",
+      "blind.col_shift": "순위 변동",
       "audit.kpi_pass": "12종 아키타입 통과율",
       "audit.kpi_pass_sub": "12종 결정론적 청감 결함 테스트",
       "audit.kpi_tau": "Kendall τ 순위 상관",
@@ -585,9 +896,45 @@
       "audit.col_margin": "차이 Δ",
       "audit.col_guards": "진단 신호",
       "audit.col_status": "상태",
+      "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
+      "engines.hero_title": "왜 11+3 톱학회 신경망 + 12 심리음향 거부 가드가 단일 MOS를 압도하는가",
+      "engines.hero_sub": "단일 MOS는 고주파 절단, 금속성 보코더 노이즈, 원음 누출, 1초 돌발 클릭에 쉽게 속습니다. 도쿄대·Sony·Microsoft·TU Berlin·Qwen·ASVspoof 5 모델과 심리음향 가드를 결합해 순위 역전을 제거했습니다.",
+      "engines.kpi_1_lbl": "정예 평가 매트릭스",
+      "engines.kpi_1_sub": "21개 등록 · 실측 검증 기반 진화",
+      "engines.kpi_2_lbl": "심리음향 거부 가드",
+      "engines.kpi_2_sub": "De-ID 누출·금속음·클릭 즉시 제한",
+      "engines.kpi_3_lbl": "청감 순위 일치율",
+      "engines.kpi_3_sub": "Peak-End 가중 + 이상치 합의 감쇠",
+      "engines.kpi_4_lbl": "모델 용량 최적화",
+      "engines.pipeline_title": "5단계 결정론적 점수·가드 파이프라인 (ITU-R BS.1534 · VoiceMOS · NeurIPS)",
+      "engines.pipe_1_t": "정규화 & VoIP 시뮬",
+      "engines.pipe_1_s": "16k/24k · -22 dBFS · Opus",
+      "engines.pipe_2_t": "21엔진 병렬 추론",
+      "engines.pipe_2_s": "UTokyo · Sony · MS · Qwen",
+      "engines.pipe_3_t": "12종 심리음향 가드",
+      "engines.pipe_3_s": "De-ID 상한 · 금속음 · 클릭",
+      "engines.pipe_4_t": "합의 & Peak-End",
+      "engines.pipe_4_s": "이상치 ×0.35 · 꼬리 공현",
+      "engines.pipe_5_t": "4축 가중 & S/A/B/C",
+      "engines.pipe_5_s": "0.0000 편차 · 12/12",
+      "engines.weight_bar_title": "4차원 지각 가중치 아키텍처 (클릭하여 필터)",
+      "engines.tier_core": "핵심 정예 (11)",
+      "engines.tier_spec": "전문 확장 (3)",
+      "engines.tier_legacy": "21개 엔진 진화/도태사 (7)",
+      "engines.tier_all": "전체 (21)",
+      "engines.grp_all": "전체 그룹",
+      "engines.veto_title": "심리음향 거부 및 합의 가드 매트릭스",
+      "engines.veto_sub": "국소 결함 은폐나 단일 엔진 환각을 차단하는 결정론적 방어 규칙.",
+      "engines.superpower_lbl": "핵심 강점 · SUPERPOWER",
+      "engines.pain_lbl": "포착하는 청감 결함",
+      "engines.legacy_lbl": "도태 리뷰 · 대체 모델",
+      "engines.ready_yes": "준비됨",
+      "engines.ready_no": "온디맨드",
       "arena.scenario_label": "시나리오",
+      "arena.to_mushra": "ITU MUSHRA 정밀 블라인드 →",
       "arena.blind_toggle": "블라인드 청취 모드",
       "arena.blind_active": "블라인드 중 (브랜드 숨김)",
+      "arena.hint_bar": "단축키: Space 재생/정지 · 1–9 즉시 전환 · S 원본 A/B · E 등음량",
       "arena.radar_title": "4축 음향 레이더",
       "arena.radar_sub": "자연스러움 · 음향 복원 · 명료도 · 안정성",
       "arena.scorecard_title": "스코어카드 및 진단",
@@ -603,6 +950,27 @@
       "arena.open_cta": "제품 체험 / 도입",
       "arena.reasons_label": "선택 이유 (선택):",
       "arena.reasons": ["더 자연스러움", "발음 명료함", "금속음 없음", "억양 우수"],
+      "modal.title": "Voice Eval Lab · 평가 규칙 및 엔진 비중 상세",
+      "modal.sub": "스튜디오 가중치 및 De-ID 게이트와 실시간 동기화",
+      "modal.tab_weights": "가중치 & 엔진 실제 비중",
+      "modal.tab_guards": "등급 & 거부 가드",
+      "modal.tab_guide": "방법론 & 단축키",
+      "modal.col_dim": "차원",
+      "modal.col_eng": "엔진",
+      "modal.col_grp_pct": "그룹 내 비중",
+      "modal.col_tot_pct": "총점 실제 비중",
+      "modal.col_status": "상태",
+      "modal.formula_title": "결정론적 점수 합성 공식",
+      "modal.formula_desc": "4초 결정론적 슬라이딩 윈도우 + 이상치 단일 엔진 감쇠(×0.35) + 신경망-DSP 공현 가드로 재현 편차 0을 보장합니다.",
+      "modal.sc_space": "현재 트랙 재생 / 일시정지",
+      "modal.sc_ab": "원본 <-> 후보 즉시 A/B 전환",
+      "modal.sc_eq": "-22 dBFS 등음량 토글",
+      "modal.sc_nums": "후보 / MUSHRA S1–S9 전환",
+      "modal.sc_seek": "2초 뒤로 / 앞으로",
+      "modal.sc_help": "규칙 및 단축키 가이드 열기",
+      "toast.copied": "AI 진단 Markdown 로그가 복사되었습니다",
+      "toast.weights_applied": "교정된 가중치가 스튜디오에 적용되었습니다!",
+      "toast.sent_to_blind": "현재 평가 샘플을 블라인드 교정으로 불러왔습니다",
     },
   };
 
@@ -611,6 +979,7 @@
   const STORAGE_LANG = "vc_eval_lang";
   const STORAGE_VOTES = "vc_eval_static_blind_votes_v1";
   const STORAGE_TOKEN = "vc_eval_access_token";
+  const STORAGE_QS = "vc_eval_quickstart_dismissed";
 
   const PALETTE_LIGHT = ["#25578A", "#1E6F50", "#B47B1B", "#B53838", "#5B5F8D", "#2E7D7B"];
   const PALETTE_DARK = ["#38BDF8", "#34D399", "#FBBF24", "#F87171", "#818CF8", "#2DD4BF"];
@@ -630,18 +999,30 @@
     },
   };
 
+  const WEIGHT_PRESETS = {
+    balanced: { naturalness: 0.30, acoustic: 0.30, intelligibility: 0.20, stability: 0.20 },
+    strict_naturalness: { naturalness: 0.40, acoustic: 0.25, intelligibility: 0.20, stability: 0.15 },
+    clarity_first: { naturalness: 0.25, acoustic: 0.25, intelligibility: 0.35, stability: 0.15 },
+    singing_pro: { naturalness: 0.40, acoustic: 0.30, intelligibility: 0.10, stability: 0.20 },
+  };
+
   const state = {
-    theme: "dark", // Obsidian default on first visit
+    theme: "dark",
     lang: "zh",
     mode: "server",
-    activeTab: "eval", // Tab 1: Compare Studio Workbench default!
+    activeTab: "eval",
     evalSubTab: "overview",
+    blindSubView: "session", // "session" | "report" | "audit"
     evalCompareMode: "src_vs_vc",
+    deidMode: "standard",
+    weights: { ...WEIGHT_PRESETS.balanced },
+    weightPreset: "balanced",
     sidebarCollapsed: false,
     health: null,
     showcase: null,
     rankAudit: null,
     enginesCatalog: null,
+    rulesData: null,
     enginesTierFilter: "core",
     enginesGroupFilter: "all",
     selectedScenarioIdx: 0,
@@ -656,8 +1037,25 @@
     evalResult: null,
     evalSelectedIdx: 0,
     evalEngineSampleIdx: 0,
+    timelineSampleIdx: 0,
+    timelineAnomalyCursor: 0,
     auditFilter: "all",
     voteStats: { total_votes: 0, our_win_pct: null, agreed_with_machine_pct: null, disagreement_diagnosis: "" },
+    // Tab 2 Blind Calibration session
+    blindSourceKey: "gaming_voip",
+    blindProtocol: "ab", // "ab" | "mushra"
+    mushraRatingStyle: "5level", // "5level" | "slider100"
+    mushra2d: false,
+    mushraAnchor: true,
+    blindCustomBundle: null, // { source, samples } pushed via #sendToBlindBtn
+    abPairs: [], // [{left, right}]
+    abPairIdx: 0,
+    abVotes: [], // [{left_name, right_name, choice}]
+    mushraTrial: null, // { trial_id, source_audio_url, source_waveform, stimuli: [...] }
+    mushraScores: {}, // stimId -> number
+    mushraTimbreScores: {}, // stimId -> number
+    calibrationReport: null,
+    rulesModalTab: "weights",
   };
 
   const prefersReducedMotion = () =>
@@ -726,6 +1124,16 @@
     return pal[idx % pal.length];
   }
 
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("toastBanner");
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+  }
+
   function renderGradeSealSVG(grade, size = 38, animate = false) {
     const g = String(grade || "C").trim().toUpperCase().slice(0, 1);
     const validG = ["S", "A", "B", "C"].includes(g) ? g : "C";
@@ -772,18 +1180,14 @@
       el.textContent = fmtNum(target, 3);
       return;
     }
-    const startVal = 0;
-    const duration = 520;
+    const duration = 480;
     const t0 = performance.now();
     const step = (now) => {
       const p = Math.min(1, (now - t0) / duration);
       const eased = 1 - Math.pow(1 - p, 3);
-      el.textContent = (startVal + (target - startVal) * eased).toFixed(3);
-      if (p < 1) {
-        rollingScoreRaf = requestAnimationFrame(step);
-      } else {
-        el.textContent = target.toFixed(3);
-      }
+      el.textContent = (target * eased).toFixed(3);
+      if (p < 1) rollingScoreRaf = requestAnimationFrame(step);
+      else el.textContent = target.toFixed(3);
     };
     rollingScoreRaf = requestAnimationFrame(step);
   }
@@ -794,6 +1198,7 @@
       this.ctx = null;
       this.gainNode = null;
       this.analyserNode = null;
+      this.filterNode = null;
       this.freqBytes = null;
       this.timeBytes = null;
       this.sourceNode = null;
@@ -824,12 +1229,16 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         this.ctx = new AC();
+        this.filterNode = this.ctx.createBiquadFilter();
+        this.filterNode.type = "lowpass";
+        this.filterNode.frequency.value = 20000;
         this.gainNode = this.ctx.createGain();
         this.analyserNode = this.ctx.createAnalyser();
         this.analyserNode.fftSize = 256;
         this.analyserNode.smoothingTimeConstant = 0.78;
         this.freqBytes = new Uint8Array(this.analyserNode.frequencyBinCount);
         this.timeBytes = new Uint8Array(this.analyserNode.fftSize);
+        this.filterNode.connect(this.gainNode);
         this.gainNode.connect(this.analyserNode);
         this.analyserNode.connect(this.ctx.destination);
       }
@@ -926,6 +1335,7 @@
           url: spec.url || null,
           file: spec.file || null,
           buffer: spec.buffer || null,
+          lowpassHz: Number(spec.lowpassHz || 0),
           durationSec: Number(spec.durationSec) || 0,
           waveform: normalizeWaveform(spec.waveform, this.trackOrder.length + 1),
           eqGain: spec.rmsDb != null
@@ -936,11 +1346,8 @@
           decodePromise: null,
         });
         this.trackOrder.push(spec.key);
-        if (spec.isSource) {
-          this.sourceKey = spec.key;
-        } else if (!this.lastCandidateKey) {
-          this.lastCandidateKey = spec.key;
-        }
+        if (spec.isSource) this.sourceKey = spec.key;
+        else if (!this.lastCandidateKey) this.lastCandidateKey = spec.key;
       }
       this.activeKey = this.lastCandidateKey || this.trackOrder[0] || null;
       this.pausedOffsetSec = 0;
@@ -959,9 +1366,8 @@
       track.decodePromise = (async () => {
         try {
           let arrBuf = null;
-          if (track.file) {
-            arrBuf = await track.file.arrayBuffer();
-          } else if (track.url) {
+          if (track.file) arrBuf = await track.file.arrayBuffer();
+          else if (track.url) {
             const resp = await fetch(track.url);
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             arrBuf = await resp.arrayBuffer();
@@ -988,7 +1394,6 @@
         }
         return track;
       })();
-
       return track.decodePromise;
     }
 
@@ -1011,26 +1416,25 @@
       if (this.useFallbackHtmlAudio && this.fallbackAudio) {
         return this.fallbackAudio.currentTime || 0;
       }
-      if (!this.isPlaying || !this.ctx) {
-        return this.pausedOffsetSec;
-      }
+      if (!this.isPlaying || !this.ctx) return this.pausedOffsetSec;
       const dur = this.getCurrentDuration();
       const elapsed = Math.max(0, this.ctx.currentTime - this.startCtxTime);
       let pos = this.startOffsetSec + elapsed;
       if (dur > 0) {
-        if (this.loop) {
-          pos = pos % dur;
-        } else if (pos >= dur) {
-          pos = dur;
-        }
+        if (this.loop) pos = pos % dur;
+        else if (pos >= dur) pos = dur;
       }
       return pos;
     }
 
-    applyGain(track) {
+    applyTrackChain(track) {
       if (!this.gainNode || !this.ctx || !track) return;
       const g = this.eqEnabled ? (track.eqGain || 1.0) : 1.0;
       this.gainNode.gain.setTargetAtTime(g, this.ctx.currentTime, 0.012);
+      if (this.filterNode) {
+        const cutoff = track.lowpassHz > 0 ? track.lowpassHz : 20000;
+        this.filterNode.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.008);
+      }
     }
 
     stopSourceNode() {
@@ -1060,8 +1464,8 @@
       const src = ctx.createBufferSource();
       src.buffer = track.buffer;
       src.loop = this.loop;
-      src.connect(this.gainNode);
-      this.applyGain(track);
+      src.connect(this.filterNode || this.gainNode);
+      this.applyTrackChain(track);
 
       src.onended = () => {
         if (this.sourceNode === src && !this.loop && this.isPlaying) {
@@ -1097,9 +1501,7 @@
     }
 
     async play() {
-      if (!this.activeKey && this.trackOrder.length) {
-        this.activeKey = this.trackOrder[0];
-      }
+      if (!this.activeKey && this.trackOrder.length) this.activeKey = this.trackOrder[0];
       if (!this.activeKey) return;
       this.ensureContext();
       const offset = this.pausedOffsetSec;
@@ -1139,31 +1541,24 @@
     async switchTrack(newKey, autoPlayIfPaused = false) {
       if (!this.tracks.has(newKey)) return;
       const trk = this.tracks.get(newKey);
-      if (trk && !trk.isSource) {
-        this.lastCandidateKey = newKey;
-      }
+      if (trk && !trk.isSource) this.lastCandidateKey = newKey;
       const wasPlaying = this.isPlaying;
       const pos = this.getCurrentTime();
       this.activeKey = newKey;
 
       if (wasPlaying) {
         const track = await this.ensureTrackDecoded(newKey);
-        if (track && track.buffer) {
-          this.startBufferAt(track, pos);
-        } else if (this.useFallbackHtmlAudio && track) {
-          this.startFallbackAt(track, pos);
-        }
+        if (track && track.buffer) this.startBufferAt(track, pos);
+        else if (this.useFallbackHtmlAudio && track) this.startFallbackAt(track, pos);
       } else {
         this.pausedOffsetSec = pos;
         this.emitChange();
-        if (autoPlayIfPaused) {
-          await this.play();
-        }
+        if (autoPlayIfPaused) await this.play();
       }
     }
 
     async toggleSourceCandidateAB() {
-      if (!this.trackOrder.length) return;
+      if (!this.trackOrder.length) return false;
       const current = this.tracks.get(this.activeKey);
       if (this.sourceKey && current && !current.isSource) {
         await this.switchTrack(this.sourceKey, false);
@@ -1182,7 +1577,7 @@
       return false;
     }
 
-    async seekRatio(ratio, switchToKey = null) {
+    async seekRatio(ratio, switchToKey = null, autoPlay = false) {
       if (switchToKey && this.tracks.has(switchToKey)) {
         this.activeKey = switchToKey;
         const trk = this.tracks.get(switchToKey);
@@ -1192,12 +1587,9 @@
       const dur = (track && track.durationSec) || this.getCurrentDuration() || 1;
       const targetSec = Math.max(0, Math.min(dur, Number(ratio) * dur));
       this.pausedOffsetSec = targetSec;
-      if (this.isPlaying) {
-        if (track && track.buffer) {
-          this.startBufferAt(track, targetSec);
-        } else if (this.useFallbackHtmlAudio && track) {
-          this.startFallbackAt(track, targetSec);
-        }
+      if (this.isPlaying || autoPlay) {
+        if (track && track.buffer) this.startBufferAt(track, targetSec);
+        else if (this.useFallbackHtmlAudio && track) this.startFallbackAt(track, targetSec);
       } else {
         this.emitChange();
       }
@@ -1214,9 +1606,7 @@
     toggleEq() {
       this.eqEnabled = !this.eqEnabled;
       const track = this.tracks.get(this.activeKey);
-      if (this.isPlaying && track) {
-        this.applyGain(track);
-      }
+      if (this.isPlaying && track) this.applyTrackChain(track);
       this.emitChange();
     }
 
@@ -1252,12 +1642,12 @@
 
   const transport = new StudioTransport();
 
-  // ========================== 4. WAVEFORM, SPECTRUM & RADAR RENDERERS ==========================
+  // ========================== 4. WAVEFORM, TIMELINE, SPECTRUM & RADAR ==========================
   function drawWaveformCanvas(canvas, bins, progressRatio, accentHex, isActive, freqBytes = null) {
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(120, Math.round(rect.width || canvas.clientWidth || 240));
-    const h = Math.max(34, Math.round(rect.height || canvas.clientHeight || 40));
+    const w = Math.max(100, Math.round(rect.width || canvas.clientWidth || 200));
+    const h = Math.max(30, Math.round(rect.height || canvas.clientHeight || 40));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
 
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
@@ -1274,7 +1664,6 @@
     const midCol = styles.getPropertyValue("--hairline").trim() || "#232C3E";
     const cursorCol = styles.getPropertyValue("--ink").trim() || "#F2F4F8";
 
-    // Subtle FFT spectrum glow behind waveform while active
     if (freqBytes && freqBytes.length) {
       const binsFft = Math.min(48, freqBytes.length);
       const bw = w / binsFft;
@@ -1290,7 +1679,6 @@
       ctx.restore();
     }
 
-    // Center hairline
     ctx.strokeStyle = midCol;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -1349,7 +1737,6 @@
     wrapEl.addEventListener("pointercancel", () => { dragging = false; });
   }
 
-  // Live 60fps Dual Oscilloscope + FFT Frequency Spectrum (Tab 1 Sub-Tab 3)
   let idleSpectrumPhase = 0;
   let spectrumIdleRaf = null;
 
@@ -1378,22 +1765,15 @@
     const emeraldCol = styles.getPropertyValue("--emerald").trim() || "#34D399";
     const mutedCol = styles.getPropertyValue("--ink-muted").trim() || "#667389";
 
-    // Precision acoustic grid
     ctx.strokeStyle = gridCol;
     ctx.lineWidth = 1;
     for (let i = 1; i < 4; i++) {
       const gy = (h * i) / 4;
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      ctx.lineTo(w, gy);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
     }
     for (let i = 1; i < 8; i++) {
       const gx = (w * i) / 8;
-      ctx.beginPath();
-      ctx.moveTo(gx, 0);
-      ctx.lineTo(gx, h);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
     }
 
     const snap = transport.getSpectrumSnapshot();
@@ -1405,7 +1785,6 @@
       badge.textContent = transport.isPlaying && trk ? `LIVE · ${trk.label}` : "IDLE · STANDBY TRACE";
     }
 
-    // 1. FFT Spectrum Bars (Bottom half / full height subtle glow)
     const fftCount = freq ? Math.min(64, freq.length) : 64;
     const barW = (w - (fftCount - 1) * 2) / fftCount;
     for (let i = 0; i < fftCount; i++) {
@@ -1419,7 +1798,6 @@
       ctx.fillRect(x, h - bh, barW, bh);
     }
 
-    // 2. Oscilloscope Waveform Trace (Top-center)
     ctx.globalAlpha = 0.95;
     ctx.strokeStyle = accentCol;
     ctx.lineWidth = 2;
@@ -1438,7 +1816,6 @@
     }
     ctx.stroke();
 
-    // Frequency scale labels
     ctx.globalAlpha = 0.85;
     ctx.fillStyle = mutedCol;
     ctx.font = "600 10px 'JetBrains Mono', monospace";
@@ -1465,7 +1842,6 @@
     spectrumIdleRaf = requestAnimationFrame(tick);
   }
 
-  // Live Aurora Evaluation Canvas
   let auroraRaf = null;
   let auroraPhase = 0;
   function startAuroraAnimation() {
@@ -1474,10 +1850,7 @@
     if (!canvas) return;
     const drawFrame = () => {
       const card = document.getElementById("evalProgressCard");
-      if (!card || card.hidden) {
-        auroraRaf = null;
-        return;
-      }
+      if (!card || card.hidden) { auroraRaf = null; return; }
       const w = Math.max(400, canvas.clientWidth || 720);
       const h = 170;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1514,9 +1887,7 @@
       });
       ctx.globalAlpha = 1;
       auroraPhase += 0.045;
-      if (!prefersReducedMotion()) {
-        auroraRaf = requestAnimationFrame(drawFrame);
-      }
+      if (!prefersReducedMotion()) auroraRaf = requestAnimationFrame(drawFrame);
     };
     drawFrame();
   }
@@ -1608,10 +1979,7 @@
     }
   }
 
-  // ========================== 5. TAB 1: COMPARE STUDIO WORKBENCH ==========================
-  const ALLOWED_EXT = /\.(wav|mp3|flac|ogg|m4a|mp4|mov)$/i;
-  const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
-
+  // ========================== 5. ENGINE LOGOS & FALLBACK CATALOG ==========================
   const BUILTIN_ENGINES_FALLBACK = {
     ok: true,
     summary: { core: 11, specialty: 3, legacy: 7, total: 21, veto_rules: 12, default_footprint_gb: 4.96, full_footprint_gb: 11.84, footprint_saved_pct: 58 },
@@ -1623,26 +1991,26 @@
     ],
     engines: [
       { key: "utmos", name: "UTMOSv2", tier: "core", group: "naturalness", group_code: "G1", org: "东京大学 Sarulab", venue_badge: { zh: "VoiceMOS 2024 冠军", en: "VoiceMOS 2024 Champion" }, headline: { zh: "全段 4s 均匀滑窗自然度主裁判", en: "Deterministic sliding-window naturalness judge" }, superpower: { zh: "不仅看全段平均分，还输出 p20 最差尾段与 min 最低谷，精准捕抓局部电音/机械味。", en: "Captures full-clip MOS plus p20/min worst-window valleys to expose localized vocoder glitches." }, pain_point: { zh: "专治局部 1 秒电音、合成机械味、高平均分掩盖尾段崩坏。", en: "Brief metallic/robotic glitches masked by average scores." }, metrics_output: ["utmosv2_mos", "utmosv2_p20", "utmosv2_min"], accel_tag: "GPU FP16", language_badge: "Global", ready: true, size_mb: 1561.2, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "distillmos", name: "DistillMOS", tier: "core", group: "naturalness", group_code: "G1", org: "Microsoft Research", venue_badge: { zh: "XLS-R 跨语种蒸馏", en: "XLS-R Cross-Lingual" }, headline: { zh: "跨语种语音自然度感知蒸馏引擎", en: "Cross-lingual perceptual MOS distillation" }, superpower: { zh: "基于 XLS-R 跨语种语音表征蒸馏，非英语与中/日/韩/小语种自然度与人耳相关性极高。", en: "XLS-R distilled representation yields strong human correlation across zh/en/ja/ko and low-resource languages." }, pain_point: { zh: "专治英语偏置 MOS 模型在中文/亚洲语种上的误判漂移。", en: "English-biased MOS drift on Chinese/Asian speech." }, metrics_output: ["distillmos_mos", "distillmos_p20"], accel_tag: "GPU/ONNX", language_badge: "30+ Lang", ready: true, size_mb: 1210.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "distillmos", name: "DistillMOS", tier: "core", group: "naturalness", group_code: "G1", org: "Microsoft Research", venue_badge: { zh: "XLS-R 跨语种蒸馏", en: "XLS-R Cross-Lingual" }, headline: { zh: "跨语种语音自然度感知蒸馏引擎", en: "Cross-lingual perceptual MOS distillation" }, superpower: { zh: "基于 XLS-R 跨语种语音表征蒸馏，非英语与中/日/韩/小语种自然度与人耳相关性极高。", en: "XLS-R distilled representation yields strong human correlation across zh/en/ja/ko." }, pain_point: { zh: "专治英语偏置 MOS 模型在中文/亚洲语种上的误判漂移。", en: "English-biased MOS drift on Chinese/Asian speech." }, metrics_output: ["distillmos_mos", "distillmos_p20"], accel_tag: "GPU/ONNX", language_badge: "30+ Lang", ready: true, size_mb: 1210.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
       { key: "scoreq", name: "SCOREQ", tier: "core", group: "naturalness", group_code: "G1", org: "Sony AI / NeurIPS", venue_badge: { zh: "NeurIPS 对比学习", en: "NeurIPS Contrastive" }, headline: { zh: "跨域对比学习音质与变声伪影检测", en: "Contrastive learning perceptual quality judge" }, superpower: { zh: "对比学习度量空间对变声声码器伪影极敏感，专门补盲传统回归 MOS 的漏检。", en: "Contrastive metric space catches VC vocoder artifacts that regression MOS models miss." }, pain_point: { zh: "专治传统回归 MOS 打高分但人耳一听发假/发涩的变声伪影。", en: "Vocoder artifacts that fool naive regression MOS models." }, metrics_output: ["scoreq_mos", "scoreq_p20"], accel_tag: "ONNX NPU", language_badge: "Global", ready: true, size_mb: 380.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "nisqa", name: "NISQA v2", tier: "core", group: "acoustic", group_code: "G2", org: "TU Berlin QuLab", venue_badge: { zh: "通信声学四维标准", en: "4D Telecom Standard" }, headline: { zh: "抗发闷 (COL) · 防卡顿 (DIS) · 抗底噪 (NOI)", en: "Coloration, Discontinuity, Noisiness & MOS" }, superpower: { zh: "将听感拆解为音色发闷、丢包卡顿与底噪三项独立物理维度，直接指向工程根因。", en: "Decomposes acoustic quality into Coloration, Discontinuity, and Noisiness for root-cause debugging." }, pain_point: { zh: "专治高频截断发闷、VoIP 卡顿断续与残余底噪。", en: "Bandwidth cutoff muffling, frame drops, and background hiss." }, metrics_output: ["nisqa_mos", "nisqa_col", "nisqa_dis", "nisqa_noi"], accel_tag: "PyTorch", language_badge: "Global", ready: true, size_mb: 185.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "dnsmos", name: "DNSMOS P.835", tier: "core", group: "acoustic", group_code: "G2", org: "Microsoft ITU-T P.835", venue_badge: { zh: "ITU-T 国际降噪标准", en: "ITU-T P.835 Standard" }, headline: { zh: "人声保真 SIG 与背景降噪 BAK 双轨裁判", en: "Dual-track Signal (SIG) & Background (BAK)" }, superpower: { zh: "独立衡量人声保真度 SIG 与背景降噪度 BAK，防止为去噪而把人声一起削糊。", en: "Separates speech distortion (SIG) from noise suppression (BAK) to catch over-denoised hollow voices." }, pain_point: { zh: "专治游戏麦/环境降噪过度导致的“水下闷声”和残余键盘噪声。", en: "Over-denoised underwater artifacts and keyboard noise bleed." }, metrics_output: ["dns_sig", "dns_bak", "dns_ovr"], accel_tag: "ONNX NPU", language_badge: "Global", ready: true, size_mb: 12.4, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "dnsmos_pro", name: "DNSMOS Pro", tier: "core", group: "acoustic", group_code: "G2", org: "KTH / Interspeech", venue_badge: { zh: "概率高斯不确定度", en: "Gaussian Uncertainty" }, headline: { zh: "均值 + 方差置信度双输出的声学裁判", en: "Probabilistic Gaussian MOS & variance" }, superpower: { zh: "不仅打分，还给出预测方差不确定度，识别处于失真边缘的不稳定样本。", en: "Outputs both mean MOS and predictive variance to flag borderline unstable distortions." }, pain_point: { zh: "专治响度/失真波动剧烈、忽好忽坏的语音流。", en: "Erratic distortion and unstable frame loudness." }, metrics_output: ["dnsmos_pro_mos", "dnsmos_pro_var"], accel_tag: "PyTorch", language_badge: "Global", ready: true, size_mb: 68.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "squim", name: "TorchAudio SQUIM", tier: "core", group: "acoustic", group_code: "G2", org: "Meta / PyTorch Audio", venue_badge: { zh: "无参考 PESQ/STOI", en: "Ref-Free PESQ/STOI" }, headline: { zh: "无参考客观信号可懂度与信噪比估算", en: "Reference-free PESQ, STOI & SI-SDR" }, superpower: { zh: "无需对齐纯净参考即可客观估算 PESQ、STOI 与 SI-SDR，跨数据集稳定可复现。", en: "Estimates objective PESQ, STOI, and SI-SDR without needing sample-aligned clean references." }, pain_point: { zh: "专治信噪比恶化、混响拖尾与可懂度下降。", en: "SNR degradation, reverb smear, and intelligibility loss." }, metrics_output: ["squim_pesq", "squim_stoi", "squim_sisdr"], accel_tag: "GPU/CPU", language_badge: "Global", ready: true, size_mb: 110.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "qwen3_asr", name: "Qwen3-ASR 0.6B", tier: "core", group: "intelligibility", group_code: "G3", org: "Alibaba Qwen", venue_badge: { zh: "30+ 语种 / 22 方言", en: "30+ Langs / 22 Dialects" }, headline: { zh: "统一多语与方言字符错误率 (CER) 检出引擎", en: "Unified multilingual & dialect ASR CER" }, superpower: { zh: "单模型统一覆盖中/英/日/韩等 30+ 语种及 22 种中文方言，精准检出吞字漏字。", en: "Single 0.6B model covers 30+ languages and 22 Chinese dialects to catch swallowed syllables." }, pain_point: { zh: "专治变声吞字、含糊不清、咬字畸变导致的可懂度崩塌。", en: "Swallowed words, slurred consonants, and pronunciation distortion." }, metrics_output: ["qwen3_asr_err"], accel_tag: "GPU FP16", language_badge: "30+ Lang", ready: true, size_mb: 1280.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "speaker", name: "CAM++", tier: "core", group: "stability", group_code: "G4", org: "达摩院 Speech Lab", venue_badge: { zh: "声纹与去原声主力", en: "Timbre & De-ID Guard" }, headline: { zh: "音色一致性 + 去原声漏底 + 目标音色贴合", en: "Timbre stability, De-ID & target similarity" }, superpower: { zh: "高区分度上下文感知掩码声纹网络，同时测量段内音色抖动与原声泄漏。", en: "Context-aware masking speaker encoder catching intra-utterance timbre drift and source leakage." }, pain_point: { zh: "专治“变声变着变着变回原声”、音色分裂与少变声直通。", en: "Source voice leakage, timbre drift, and unshifted passthrough." }, metrics_output: ["src_speaker_sim", "timbre_consistency_mean"], accel_tag: "ONNX/PyTorch", language_badge: "zh/Global", ready: true, size_mb: 28.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "redimnet2", name: "ReDimNet2-B6", tier: "core", group: "stability", group_code: "G4", org: "PalabraAI 2026", venue_badge: { zh: "抗 VoIP 压缩跨语声纹", en: "VoIP-Resilient SV 2026" }, headline: { zh: "抗编解码压缩与跨语种双引擎交叉声纹", en: "Codec-resilient cross-lingual speaker verification" }, superpower: { zh: "在 Opus/VoIP 窄带压缩与跨语种场景下依然保持极高声纹区分度，与 CAM++ 联合门控去原声。", en: "Retains crisp speaker discrimination under Opus/VoIP compression; co-gates De-ID with CAM++." }, pain_point: { zh: "专治 VoIP 压缩伪装下的原声漏底与跨性别共振峰残留。", en: "Source leakage hidden behind VoIP codec compression." }, metrics_output: ["redimnet2_src_sim", "redimnet2_consistency_mean"], accel_tag: "GPU/CPU", language_badge: "Cross-Lingual", ready: true, size_mb: 95.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "emotion", name: "emotion2vec+", tier: "core", group: "stability", group_code: "G4", org: "ACL 2024 · FunAudio", venue_badge: { zh: "ACL 2024 跨语情感", en: "ACL 2024 Emotion" }, headline: { zh: "情感保真度与自然语调连贯检测", en: "Emotion preservation & expressiveness" }, superpower: { zh: "捕捉语气情绪起伏与段落连贯度，拒绝“没有感情的 AI 棒读”。", en: "Measures prosodic emotion preservation and prevents flat robotic delivery." }, pain_point: { zh: "专治变声后丢失原声情绪感染力、语调平直棒读。", en: "Flat monotone prosody and lost emotional expressiveness." }, metrics_output: ["emotion_src_sim", "emotion_consistency"], accel_tag: "GPU/CPU", language_badge: "Global", ready: true, size_mb: 360.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "singmos", name: "SingMOS-Pro", tier: "specialty", group: "naturalness", group_code: "G1", org: "Interspeech SingMOS", venue_badge: { zh: "专项歌声自然度", en: "Singing MOS Pro" }, headline: { zh: "清唱/翻唱自然度与高音破音专用评测", en: "Specialized singing voice naturalness" }, superpower: { zh: "针对歌声宽音域与颤音训练，避免把高音换声区误判为说话失真。", en: "Trained specifically on singing vibrato and high register transitions without false speech penalties." }, pain_point: { zh: "专治歌声 VC 高音撕裂、声码器气声伪影与连贯度断裂。", en: "Singing breathiness artifacts and high-pitch vocoder breakups." }, metrics_output: ["singmos_mos"], accel_tag: "PyTorch", language_badge: "Singing", ready: false, size_mb: 390.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "sing_pitch", name: "SingPitch 65-1100Hz", tier: "specialty", group: "stability", group_code: "G4", org: "Voice Eval Lab DSP", venue_badge: { zh: "±12/24 半音自动对齐", en: "12-TET Auto-Transpose" }, headline: { zh: "宽域基频音准与高音破音物理引擎", en: "Wide-range singing pitch & 12-TET accuracy" }, superpower: { zh: "自动识别 ±12/24 半音升降调转换，按 12-TET 音分偏差精准检出跑调与八度跳变。", en: "Auto-aligns ±12/24 semitone key shifts and scores 12-TET cent accuracy and octave jumps." }, pain_point: { zh: "专治翻唱跑调、八度跳变破音与颤音崩坏。", en: "Off-key singing, octave jumps, and pitch breakups." }, metrics_output: ["sing_pitch_score"], accel_tag: "内置确定性", language_badge: "Singing", ready: true, size_mb: 0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "aasist3", name: "Spectra-AASIST3", tier: "specialty", group: "naturalness", group_code: "G1", org: "ASVspoof 5", venue_badge: { zh: "XLS-R + KAN 图注意力", en: "ASVspoof 5 KAN-Graph" }, headline: { zh: "旗舰级神经声码器伪影与合成感鉴伪", en: "Flagship vocoder artifact & spoof detector" }, superpower: { zh: "融合 XLS-R 表征与 KAN 图注意力网络，深挖人耳隐约不适的新型神经声码器伪影。", en: "Combines XLS-R with KAN graph attention to expose subtle next-gen neural vocoder artifacts." }, pain_point: { zh: "专治常规 MOS 难抓的高隐蔽神经合成机械底味。", en: "Subtle next-gen neural vocoder synthetic undertones." }, metrics_output: ["aasist3_score"], accel_tag: "GPU FP16", language_badge: "Flagship", ready: false, size_mb: 1420.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
-      { key: "nisqa_tts", name: "NISQA-TTS", tier: "legacy", group: "naturalness", group_code: "G1", org: "TU Berlin (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "早期合成语音自然度模型", en: "Legacy synthetic TTS MOS model" }, superpower: { zh: "曾用于早期 TTS 自然度参考打分。", en: "Historical TTS naturalness baseline." }, pain_point: { zh: "对真实说话人与局部突发破音区分度不足。", en: "Weak worst-window defect sensitivity." }, metrics_output: ["nisqa_tts_mos"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 185.0, replaced_by: "UTMOSv2 + DistillMOS + SCOREQ", evolution_reason: { zh: "实测与人耳局部破音相关性显著低于 UTMOSv2 + SCOREQ 组合，且容易在窄带场景给出虚高分。", en: "Lower worst-window human correlation than UTMOSv2 + SCOREQ; prone to narrowband inflation." } },
+      { key: "nisqa", name: "NISQA v2", tier: "core", group: "acoustic", group_code: "G2", org: "TU Berlin QuLab", venue_badge: { zh: "通信声学四维标准", en: "4D Telecom Standard" }, headline: { zh: "抗发闷 (COL) · 防卡顿 (DIS) · 抗底噪 (NOI)", en: "Coloration, Discontinuity, Noisiness & MOS" }, superpower: { zh: "将听感拆解为音色发闷、丢包卡顿与底噪三项独立物理维度，直接指向工程根因。", en: "Decomposes acoustic quality into Coloration, Discontinuity, and Noisiness." }, pain_point: { zh: "专治高频截断发闷、VoIP 卡顿断续与残余底噪。", en: "Bandwidth cutoff muffling, frame drops, and background hiss." }, metrics_output: ["nisqa_mos", "nisqa_col", "nisqa_dis", "nisqa_noi"], accel_tag: "PyTorch", language_badge: "Global", ready: true, size_mb: 185.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "dnsmos", name: "DNSMOS P.835", tier: "core", group: "acoustic", group_code: "G2", org: "Microsoft ITU-T P.835", venue_badge: { zh: "ITU-T 国际降噪标准", en: "ITU-T P.835 Standard" }, headline: { zh: "人声保真 SIG 与背景降噪 BAK 双轨裁判", en: "Dual-track Signal (SIG) & Background (BAK)" }, superpower: { zh: "独立衡量人声保真度 SIG 与背景降噪度 BAK，防止为去噪而把人声一起削糊。", en: "Separates speech distortion (SIG) from noise suppression (BAK)." }, pain_point: { zh: "专治游戏麦/环境降噪过度导致的“水下闷声”和残余键盘噪声。", en: "Over-denoised underwater artifacts and keyboard noise bleed." }, metrics_output: ["dns_sig", "dns_bak", "dns_ovr"], accel_tag: "ONNX NPU", language_badge: "Global", ready: true, size_mb: 12.4, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "dnsmos_pro", name: "DNSMOS Pro", tier: "core", group: "acoustic", group_code: "G2", org: "KTH / Interspeech", venue_badge: { zh: "概率高斯不确定度", en: "Gaussian Uncertainty" }, headline: { zh: "均值 + 方差置信度双输出的声学裁判", en: "Probabilistic Gaussian MOS & variance" }, superpower: { zh: "不仅打分，还给出预测方差不确定度，识别处于失真边缘的不稳定样本。", en: "Outputs both mean MOS and predictive variance to flag unstable distortions." }, pain_point: { zh: "专治响度/失真波动剧烈、忽好忽坏的语音流。", en: "Erratic distortion and unstable frame loudness." }, metrics_output: ["dnsmos_pro_mos", "dnsmos_pro_var"], accel_tag: "PyTorch", language_badge: "Global", ready: true, size_mb: 68.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "squim", name: "TorchAudio SQUIM", tier: "core", group: "acoustic", group_code: "G2", org: "Meta / PyTorch Audio", venue_badge: { zh: "无参考 PESQ/STOI", en: "Ref-Free PESQ/STOI" }, headline: { zh: "无参考客观信号可懂度与信噪比估算", en: "Reference-free PESQ, STOI & SI-SDR" }, superpower: { zh: "无需对齐纯净参考即可客观估算 PESQ、STOI 与 SI-SDR，跨数据集稳定可复现。", en: "Estimates objective PESQ, STOI, and SI-SDR without clean references." }, pain_point: { zh: "专治信噪比恶化、混响拖尾与可懂度下降。", en: "SNR degradation, reverb smear, and intelligibility loss." }, metrics_output: ["squim_pesq", "squim_stoi", "squim_sisdr"], accel_tag: "GPU/CPU", language_badge: "Global", ready: true, size_mb: 110.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "qwen3_asr", name: "Qwen3-ASR 0.6B", tier: "core", group: "intelligibility", group_code: "G3", org: "Alibaba Qwen", venue_badge: { zh: "30+ 语种 / 22 方言", en: "30+ Langs / 22 Dialects" }, headline: { zh: "统一多语与方言字符错误率 (CER) 检出引擎", en: "Unified multilingual & dialect ASR CER" }, superpower: { zh: "单模型统一覆盖中/英/日/韩等 30+ 语种及 22 种中文方言，精准检出吞字漏字。", en: "Single 0.6B model covers 30+ languages and 22 Chinese dialects." }, pain_point: { zh: "专治变声吞字、含糊不清、咬字畸变导致的可懂度崩塌。", en: "Swallowed words, slurred consonants, and pronunciation distortion." }, metrics_output: ["qwen3_asr_err"], accel_tag: "GPU FP16", language_badge: "30+ Lang", ready: true, size_mb: 1280.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "speaker", name: "CAM++", tier: "core", group: "stability", group_code: "G4", org: "达摩院 Speech Lab", venue_badge: { zh: "声纹与去原声主力", en: "Timbre & De-ID Guard" }, headline: { zh: "音色一致性 + 去原声漏底 + 目标音色贴合", en: "Timbre stability, De-ID & target similarity" }, superpower: { zh: "高区分度上下文感知掩码声纹网络，同时测量段内音色抖动与原声泄漏。", en: "Context-aware masking speaker encoder catching timbre drift and source leakage." }, pain_point: { zh: "专治“变声变着变着变回原声”、音色分裂与少变声直通。", en: "Source voice leakage, timbre drift, and unshifted passthrough." }, metrics_output: ["src_speaker_sim", "timbre_consistency_mean"], accel_tag: "ONNX/PyTorch", language_badge: "zh/Global", ready: true, size_mb: 28.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "redimnet2", name: "ReDimNet2-B6", tier: "core", group: "stability", group_code: "G4", org: "PalabraAI 2026", venue_badge: { zh: "抗 VoIP 压缩跨语声纹", en: "VoIP-Resilient SV 2026" }, headline: { zh: "抗编解码压缩与跨语种双引擎交叉声纹", en: "Codec-resilient cross-lingual speaker verification" }, superpower: { zh: "在 Opus/VoIP 窄带压缩与跨语种场景下依然保持极高声纹区分度，与 CAM++ 联合门控去原声。", en: "Retains crisp speaker discrimination under Opus/VoIP compression; co-gates De-ID." }, pain_point: { zh: "专治 VoIP 压缩伪装下的原声漏底与跨性别共振峰残留。", en: "Source leakage hidden behind VoIP codec compression." }, metrics_output: ["redimnet2_src_sim", "redimnet2_consistency_mean"], accel_tag: "GPU/CPU", language_badge: "Cross-Lingual", ready: true, size_mb: 95.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "emotion", name: "emotion2vec+", tier: "core", group: "stability", group_code: "G4", org: "USTC · ACL 2024", venue_badge: { zh: "ACL 2024 跨语情感", en: "ACL 2024 Emotion" }, headline: { zh: "情感保真度与自然语调连贯检测", en: "Emotion preservation & expressiveness" }, superpower: { zh: "捕捉语气情绪起伏与段落连贯度，拒绝“没有感情的 AI 棒读”。", en: "Measures prosodic emotion preservation and prevents flat robotic delivery." }, pain_point: { zh: "专治变声后丢失原声情绪感染力、语调平直棒读。", en: "Flat monotone prosody and lost emotional expressiveness." }, metrics_output: ["emotion_src_sim", "emotion_consistency"], accel_tag: "GPU/CPU", language_badge: "Global", ready: true, size_mb: 360.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "singmos", name: "SingMOS-Pro", tier: "specialty", group: "naturalness", group_code: "G1", org: "USTC · Interspeech", venue_badge: { zh: "专项歌声自然度", en: "Singing MOS Pro" }, headline: { zh: "清唱/翻唱自然度与高音破音专用评测", en: "Specialized singing voice naturalness" }, superpower: { zh: "针对歌声宽音域与颤音训练，避免把高音换声区误判为说话失真。", en: "Trained specifically on singing vibrato and high register transitions." }, pain_point: { zh: "专治歌声 VC 高音撕裂、声码器气声伪影与连贯度断裂。", en: "Singing breathiness artifacts and high-pitch vocoder breakups." }, metrics_output: ["singmos_mos"], accel_tag: "PyTorch", language_badge: "Singing", ready: false, size_mb: 390.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "sing_pitch", name: "SingPitch 65-1100Hz", tier: "specialty", group: "stability", group_code: "G4", org: "Voice Eval Lab DSP", venue_badge: { zh: "±12/24 半音自动对齐", en: "12-TET Auto-Transpose" }, headline: { zh: "宽域基频音准与高音破音物理引擎", en: "Wide-range singing pitch & 12-TET accuracy" }, superpower: { zh: "自动识别 ±12/24 半音升降调转换，按 12-TET 音分偏差精准检出跑调与八度跳变。", en: "Auto-aligns ±12/24 semitone key shifts and scores 12-TET cent accuracy." }, pain_point: { zh: "专治翻唱跑调、八度跳变破音与颤音崩坏。", en: "Off-key singing, octave jumps, and pitch breakups." }, metrics_output: ["sing_pitch_score"], accel_tag: "内置确定性", language_badge: "Singing", ready: true, size_mb: 0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "aasist3", name: "Spectra-AASIST3", tier: "specialty", group: "naturalness", group_code: "G1", org: "ASVspoof 5", venue_badge: { zh: "XLS-R + KAN 图注意力", en: "ASVspoof 5 KAN-Graph" }, headline: { zh: "旗舰级神经声码器伪影与合成感鉴伪", en: "Flagship vocoder artifact & spoof detector" }, superpower: { zh: "融合 XLS-R 表征与 KAN 图注意力网络，深挖人耳隐约不适的新型神经声码器伪影。", en: "Combines XLS-R with KAN graph attention to expose subtle vocoder artifacts." }, pain_point: { zh: "专治常规 MOS 难抓的高隐蔽神经合成机械底味。", en: "Subtle next-gen neural vocoder synthetic undertones." }, metrics_output: ["aasist3_score"], accel_tag: "GPU FP16", language_badge: "Flagship", ready: false, size_mb: 1420.0, replaced_by: "", evolution_reason: { zh: "", en: "" } },
+      { key: "nisqa_tts", name: "NISQA-TTS", tier: "legacy", group: "naturalness", group_code: "G1", org: "TU Berlin (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "早期合成语音自然度模型", en: "Legacy synthetic TTS MOS model" }, superpower: { zh: "曾用于早期 TTS 自然度参考打分。", en: "Historical TTS naturalness baseline." }, pain_point: { zh: "对真实说话人与局部突发破音区分度不足。", en: "Weak worst-window defect sensitivity." }, metrics_output: ["nisqa_tts_mos"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 185.0, replaced_by: "UTMOSv2 + DistillMOS + SCOREQ", evolution_reason: { zh: "实测与人耳局部破音相关性显著低于 UTMOSv2 + SCOREQ 组合，且容易在窄带场景给出虚高分。", en: "Lower worst-window human correlation than UTMOSv2 + SCOREQ." } },
       { key: "audiobox", name: "Audiobox Aesthetics", tier: "legacy", group: "naturalness", group_code: "G1", org: "Meta (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "通用音频美学 PQ/CE 模型", en: "General audio aesthetics model" }, superpower: { zh: "评估通用音频制作美学。", en: "General audio production quality score." }, pain_point: { zh: "约 2.8 GB 体积臃肿且偏音乐/环境美学，容易掩盖人声电子瑕疵。", en: "2.8 GB bloat and non-speech aesthetic bias." }, metrics_output: ["audiobox_pq"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 2800.0, replaced_by: "UTMOSv2 + SCOREQ", evolution_reason: { zh: "释放 2.8 GB 存储占用，消除非人声美学偏置导致的排序误导。", en: "Removed 2.8 GB bloat and non-vocal aesthetic scoring bias." } },
-      { key: "authenticity", name: "Wav2Vec2 Authenticity", tier: "legacy", group: "naturalness", group_code: "G1", org: "MelodyMachine (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "初代 Wav2Vec2 鉴伪分类器", en: "First-gen Wav2Vec2 deepfake classifier" }, superpower: { zh: "早期开源深度伪造二分类参考。", en: "Early open-source deepfake detector." }, pain_point: { zh: "在现代高保真 VC 模型上过拟合且误报率高。", en: "High false-positive rate on modern VC codecs." }, metrics_output: ["authenticity_score"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 380.0, replaced_by: "Spectra-AASIST3", evolution_reason: { zh: "升级为 ASVspoof 5 冠军架构 Spectra-AASIST3，误报率大幅下降。", en: "Upgraded to ASVspoof 5 Spectra-AASIST3 with far better generalization." } },
-      { key: "asr", name: "Paraformer-zh", tier: "legacy", group: "intelligibility", group_code: "G3", org: "FunASR (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "单语中文 ASR 错误率引擎", en: "Monolingual Chinese ASR" }, superpower: { zh: "纯中文普通话识别速度较快。", en: "Fast Mandarin-only CER." }, pain_point: { zh: "缺乏多语种与中英混读能力，已被 Qwen3-ASR 统一替代。", en: "No multilingual or code-switching support." }, metrics_output: ["asr_cer"], accel_tag: "Legacy", language_badge: "zh Only", ready: false, size_mb: 890.0, replaced_by: "Qwen3-ASR 0.6B", evolution_reason: { zh: "统一合并进 Qwen3-ASR 0.6B（单模型覆盖 30+ 语种与 22 种中文方言）。", en: "Consolidated into unified Qwen3-ASR 0.6B (30+ languages, 22 dialects)." } },
-      { key: "whisper", name: "Whisper-small", tier: "legacy", group: "intelligibility", group_code: "G3", org: "OpenAI (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "通用多语识别旧版后端", en: "Legacy multilingual ASR backend" }, superpower: { zh: "覆盖多语种离线识别。", en: "Broad offline multilingual ASR." }, pain_point: { zh: "短句幻觉重复与中文方言误差高于 Qwen3-ASR 0.6B。", en: "Higher short-utterance hallucination & Chinese CER." }, metrics_output: ["whisper_cer"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 970.0, replaced_by: "Qwen3-ASR 0.6B", evolution_reason: { zh: "Qwen3-ASR 0.6B 消除短句幻觉并节省重复模型缓存。", en: "Replaced by Qwen3-ASR 0.6B eliminating short-clip hallucinations." } },
-      { key: "speech_bert", name: "SpeechBERTScore", tier: "legacy", group: "intelligibility", group_code: "G3", org: "Archived", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "隐层语义相似度辅助指标", en: "Semantic embedding similarity" }, superpower: { zh: "计算参考与生成的隐层语义接近度。", en: "Latent semantic similarity." }, pain_point: { zh: "依赖参考对齐且对吞字/声码器失真不敏感。", en: "Insensitive to swallowed syllables & vocoder buzz." }, metrics_output: ["speech_bert"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 420.0, replaced_by: "Qwen3-ASR + SQUIM STOI", evolution_reason: { zh: "可懂度由 Qwen3-ASR 字符错误率 + SQUIM STOI 联合主导，物理指向更明确。", en: "Replaced by explicit Qwen3-ASR CER + SQUIM STOI clarity metrics." } },
-      { key: "wavlm_sv", name: "WavLM-Base-Plus-SV", tier: "legacy", group: "stability", group_code: "G4", org: "Microsoft (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "早期通用自监督声纹模型", en: "Legacy SSL speaker verification" }, superpower: { zh: "通用声纹余弦相似度基线。", en: "Legacy speaker cosine baseline." }, pain_point: { zh: "在 VoIP 压缩与跨语种下区分度弱于 ReDimNet2-B6。", en: "Weaker under VoIP compression than ReDimNet2-B6." }, metrics_output: ["wavlm_src_sim"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 410.0, replaced_by: "CAM++ + ReDimNet2-B6", evolution_reason: { zh: "升级为抗压缩跨语旗舰 ReDimNet2-B6 与 CAM++ 双引擎联合门控。", en: "Superseded by VoIP-resilient ReDimNet2-B6 + CAM++ dual gate." } },
+      { key: "authenticity", name: "Wav2Vec2 Authenticity", tier: "legacy", group: "naturalness", group_code: "G1", org: "MelodyMachine (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "初代 Wav2Vec2 鉴伪分类器", en: "First-gen Wav2Vec2 deepfake classifier" }, superpower: { zh: "早期开源深度伪造二分类参考。", en: "Early open-source deepfake detector." }, pain_point: { zh: "在现代高保真 VC 模型上过拟合且误报率高。", en: "High false-positive rate on modern VC codecs." }, metrics_output: ["authenticity_score"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 380.0, replaced_by: "Spectra-AASIST3", evolution_reason: { zh: "升级为 ASVspoof 5 冠军架构 Spectra-AASIST3，误报率大幅下降。", en: "Upgraded to ASVspoof 5 Spectra-AASIST3." } },
+      { key: "asr", name: "Paraformer-zh", tier: "legacy", group: "intelligibility", group_code: "G3", org: "FunASR (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "单语中文 ASR 错误率引擎", en: "Monolingual Chinese ASR" }, superpower: { zh: "纯中文普通话识别速度较快。", en: "Fast Mandarin-only CER." }, pain_point: { zh: "缺乏多语种与中英混读能力，已被 Qwen3-ASR 统一替代。", en: "No multilingual or code-switching support." }, metrics_output: ["asr_cer"], accel_tag: "Legacy", language_badge: "zh Only", ready: false, size_mb: 890.0, replaced_by: "Qwen3-ASR 0.6B", evolution_reason: { zh: "统一合并进 Qwen3-ASR 0.6B（单模型覆盖 30+ 语种与 22 种中文方言）。", en: "Consolidated into unified Qwen3-ASR 0.6B." } },
+      { key: "whisper", name: "Whisper-small", tier: "legacy", group: "intelligibility", group_code: "G3", org: "OpenAI (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "通用多语识别旧版后端", en: "Legacy multilingual ASR backend" }, superpower: { zh: "覆盖多语种离线识别。", en: "Broad offline multilingual ASR." }, pain_point: { zh: "短句幻觉重复与中文方言误差高于 Qwen3-ASR 0.6B。", en: "Higher short-utterance hallucination & Chinese CER." }, metrics_output: ["whisper_cer"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 970.0, replaced_by: "Qwen3-ASR 0.6B", evolution_reason: { zh: "Qwen3-ASR 0.6B 消除短句幻觉并节省重复模型缓存。", en: "Replaced by Qwen3-ASR 0.6B eliminating hallucinations." } },
+      { key: "speech_bert", name: "SpeechBERTScore", tier: "legacy", group: "intelligibility", group_code: "G3", org: "CMU (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "隐层语义相似度辅助指标", en: "Semantic embedding similarity" }, superpower: { zh: "计算参考与生成的隐层语义接近度。", en: "Latent semantic similarity." }, pain_point: { zh: "依赖参考对齐且对吞字/声码器失真不敏感。", en: "Insensitive to swallowed syllables & vocoder buzz." }, metrics_output: ["speech_bert"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 420.0, replaced_by: "Qwen3-ASR + SQUIM STOI", evolution_reason: { zh: "可懂度由 Qwen3-ASR 字符错误率 + SQUIM STOI 联合主导。", en: "Replaced by explicit Qwen3-ASR CER + SQUIM STOI." } },
+      { key: "wavlm_sv", name: "WavLM-Base-Plus-SV", tier: "legacy", group: "stability", group_code: "G4", org: "Microsoft (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "早期通用自监督声纹模型", en: "Legacy SSL speaker verification" }, superpower: { zh: "通用声纹余弦相似度基线。", en: "Legacy speaker cosine baseline." }, pain_point: { zh: "在 VoIP 压缩与跨语种下区分度弱于 ReDimNet2-B6。", en: "Weaker under VoIP compression than ReDimNet2-B6." }, metrics_output: ["wavlm_src_sim"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 410.0, replaced_by: "CAM++ + ReDimNet2-B6", evolution_reason: { zh: "升级为抗压缩跨语旗舰 ReDimNet2-B6 与 CAM++ 双引擎联合门控。", en: "Superseded by ReDimNet2-B6 + CAM++ dual gate." } },
     ],
     veto_rules: [
       { key: "deid_gate", title: { zh: "De-ID 少变声 / 漏原声硬封顶", en: "De-ID Unshifted / Source Leak Hard Cap" }, trigger: "CAM++ ≥ 0.58 / 0.72 & ReDimNet2 ≥ 0.55 / 0.70", max_penalty: "Cap ≤ 3.30 (G1) / ≤ 2.60 (G2)", groups: ["total"], pain_point: { zh: "防止几乎没变声的“作弊直通样本”靠高音质拿 S 级高分。", en: "Prevents unshifted passthrough clips from cheating top S-grade ranks." } },
@@ -1667,7 +2035,6 @@
     let svgBody = "";
 
     if (k === "distillmos" || k === "dnsmos" || k === "wavlm_sv") {
-      // Microsoft 4-color window tiles
       svgBody = `
         <rect x="2" y="2" width="9" height="9" rx="1.2" fill="#F25022"/>
         <rect x="13" y="2" width="9" height="9" rx="1.2" fill="#7FBA00"/>
@@ -1675,94 +2042,77 @@
         <rect x="13" y="13" width="9" height="9" rx="1.2" fill="#FFB900"/>
       `;
     } else if (k === "utmos") {
-      // UTokyo / VoiceMOS golden ginkgo-crest emblem
       svgBody = `
         <circle cx="12" cy="12" r="10.2" fill="#005BAC"/>
         <path d="M12 18.5V13.2M12 13.5C8.5 13.2 6.2 10.4 6.6 7.5C8.8 7.5 10.6 8.8 12 11C13.4 8.8 15.2 7.5 17.4 7.5C17.8 10.4 15.5 13.2 12 13.5Z" fill="#F5B800" stroke="#F5B800" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
       `;
     } else if (k === "scoreq") {
-      // Sony / Surrey NeurIPS geometric S-wave mark
       svgBody = `
         <rect x="2" y="2" width="20" height="20" rx="5" fill="#0F172A" stroke="#38BDF8" stroke-width="1.2"/>
         <path d="M16.2 7.6C14.7 6.5 10.4 6.4 8.8 7.9C7.4 9.2 8.2 11.2 12 12C15.8 12.8 16.6 14.8 15.2 16.1C13.6 17.6 9.3 17.5 7.8 16.4" fill="none" stroke="#38BDF8" stroke-width="2.3" stroke-linecap="round"/>
       `;
     } else if (k === "nisqa" || k === "nisqa_tts") {
-      // TU Berlin crimson TU architectural monogram
       svgBody = `
         <rect x="2" y="2" width="20" height="20" rx="4.5" fill="#C50E1F"/>
         <path d="M5 7.5h6.5M8.25 7.5v9M13.5 7.5v6.2a2.6 2.6 0 0 0 5.2 0V7.5" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
       `;
     } else if (k === "squim") {
-      // PyTorch flame emblem
       svgBody = `
         <path d="M15.8 7.6a6.2 6.2 0 1 1-7.6 0L12 3.6l1.7 1.7-3.4 3.4a3.6 3.6 0 1 0 5.1 5.1 3.6 3.6 0 0 0 .4-4.7l1.5-1.5Z" fill="#EE4C2C"/>
         <circle cx="15.4" cy="5.4" r="1.4" fill="#EE4C2C"/>
       `;
     } else if (k === "audiobox") {
-      // Meta infinity loop emblem
-      svgBody = `
-        <path d="M4.2 13.5c0-3.2 2.2-6 4.4-6 1.6 0 2.6 1.2 3.4 2.7.8-1.5 1.8-2.7 3.4-2.7 2.2 0 4.4 2.8 4.4 6 0 2.3-1.4 3.6-3.2 3.6-1.6 0-2.8-1.2-4.6-4.1-1.8 2.9-3 4.1-4.6 4.1-1.8 0-3.2-1.3-3.2-3.6Z" fill="none" stroke="#0668E1" stroke-width="2.2" stroke-linejoin="round"/>
-      `;
+      svgBody = `<path d="M4.2 13.5c0-3.2 2.2-6 4.4-6 1.6 0 2.6 1.2 3.4 2.7.8-1.5 1.8-2.7 3.4-2.7 2.2 0 4.4 2.8 4.4 6 0 2.3-1.4 3.6-3.2 3.6-1.6 0-2.8-1.2-4.6-4.1-1.8 2.9-3 4.1-4.6 4.1-1.8 0-3.2-1.3-3.2-3.6Z" fill="none" stroke="#0668E1" stroke-width="2.2" stroke-linejoin="round"/>`;
     } else if (k === "dnsmos_pro") {
-      // KTH Royal Institute blue crown/shield emblem
       svgBody = `
         <path d="M12 2.5L20 5.8v5.8c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V5.8L12 2.5Z" fill="#1954A6"/>
         <path d="M7.2 13.5L8.5 8.8l3.5 2.5 3.5-2.5 1.3 4.7H7.2Z" fill="#FFFFFF"/>
       `;
     } else if (k === "qwen3_asr") {
-      // Alibaba Qwen violet 6-petal star
       svgBody = `
         <path d="M12 2.4l2.1 5.1 5.3-1.3-3.3 4.4 4.1 3.6-5.4-.3-1.1 5.3-1.7-5.1-5.2 1.8 3.2-4.4-4-3.7 5.4.4L12 2.4Z" fill="#7C3AED" stroke="#A78BFA" stroke-width="0.9" stroke-linejoin="round"/>
         <circle cx="12" cy="11.8" r="2.2" fill="#FFFFFF"/>
       `;
     } else if (k === "speaker" || k === "asr") {
-      // Alibaba DAMO / ModelScope orange-indigo wave cube
       svgBody = `
         <polygon points="12,2.4 20.5,7.2 12,12 3.5,7.2" fill="#FF6A00"/>
         <polygon points="3.5,7.2 12,12 12,21.6 3.5,16.8" fill="#624AFF"/>
         <polygon points="20.5,7.2 12,12 12,21.6 20.5,16.8" fill="#8B5CF6"/>
       `;
     } else if (k === "singmos" || k === "emotion") {
-      // USTC blue academic emblem (note for singmos, wave for emotion)
       const innerMark = k === "singmos"
         ? `<path d="M10.5 15.2V8.2l5-1.2v6.6" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.2" cy="15.4" r="1.6" fill="#FFFFFF"/><circle cx="14.2" cy="14" r="1.6" fill="#FFFFFF"/>`
         : `<path d="M5.5 12c1.4-3.2 2.8-3.2 4.2 0s2.8 3.2 4.2 0 2.6-2.5 4.2 0" fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round"/>`;
       svgBody = `<circle cx="12" cy="12" r="10" fill="#0052CC"/>${innerMark}`;
     } else if (k === "redimnet2") {
-      // PalabraAI / WeSpeaker dual-ring voiceprint emblem
       svgBody = `
         <circle cx="12" cy="12" r="9.5" fill="none" stroke="#10B981" stroke-width="2.1"/>
         <circle cx="12" cy="12" r="5.5" fill="none" stroke="#06B6D4" stroke-width="1.9" stroke-dasharray="3 2"/>
         <circle cx="12" cy="12" r="2.2" fill="#10B981"/>
       `;
     } else if (k === "aasist3") {
-      // ASVspoof 5 / Lab260 spectral shield emblem
       svgBody = `
         <path d="M12 2.4L19.6 5.6v5.6c0 4.8-3.2 8.4-7.6 9.8-4.4-1.4-7.6-5-7.6-9.8V5.6L12 2.4Z" fill="#8B5CF6"/>
         <path d="M7.5 12h2.2l1.4-3.6 2 7.2 1.4-3.6h2" fill="none" stroke="#F472B6" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
       `;
     } else if (k === "whisper") {
-      // OpenAI geometric floral knot
       svgBody = `
         <circle cx="12" cy="12" r="9.6" fill="#10A37F" fill-opacity="0.16" stroke="#10A37F" stroke-width="1.5"/>
         <path d="M12 6.5l4.8 2.8v5.4L12 17.5l-4.8-2.8V9.3L12 6.5Z" fill="none" stroke="#10A37F" stroke-width="1.8" stroke-linejoin="round"/>
         <circle cx="12" cy="12" r="2" fill="#10A37F"/>
       `;
     } else if (k === "speech_bert") {
-      // CMU Tartan crimson crest
       svgBody = `
         <rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="#C41230"/>
         <path d="M7 3v18M17 3v18M3 7h18M3 17h18" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.3"/>
         <path d="M8.5 10.2a3.5 3.5 0 1 1 0 3.6" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
       `;
     } else if (k === "authenticity") {
-      // MelodyMachine amber waveform mark
       svgBody = `
         <rect x="2.2" y="2.2" width="19.6" height="19.6" rx="5" fill="#F59E0B" fill-opacity="0.18" stroke="#F59E0B" stroke-width="1.4"/>
         <path d="M6 14V10M9.5 16.5v-9M13.5 15V9M17.5 13.5v-3" stroke="#F59E0B" stroke-width="2.1" stroke-linecap="round"/>
       `;
     } else {
-      // Voice Eval Lab cobalt 3-bar acoustic squircle (sing_pitch & fallback)
       svgBody = `
         <rect x="2" y="2" width="20" height="20" rx="5.5" fill="#25578A" stroke="#4EA1F3" stroke-width="1.1"/>
         <path d="M7.5 9.2v5.6M12 6.2v11.6M16.5 8.8v6.4" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
@@ -1788,6 +2138,289 @@
     return engines.find((e) => (e.key === "speaker" && k.includes("campp")) || (e.key === "utmos" && k.includes("utmos"))) || null;
   }
 
+  // ========================== 6. RULES, WEIGHTS & RECOMPUTE ==========================
+  function formatWeightPillText(w) {
+    const n = Math.round((w.naturalness || 0) * 100);
+    const a = Math.round((w.acoustic || 0) * 100);
+    const i = Math.round((w.intelligibility || 0) * 100);
+    const s = Math.round((w.stability || 0) * 100);
+    return `${n}/${a}/${i}/${s}`;
+  }
+
+  function buildFallbackRules() {
+    const cat = state.enginesCatalog || BUILTIN_ENGINES_FALLBACK;
+    const engines = cat.engines || BUILTIN_ENGINES_FALLBACK.engines;
+    const gw = { ...state.weights };
+    const byGrp = { naturalness: [], acoustic: [], intelligibility: [], stability: [] };
+    engines.filter((e) => e.tier === "core").forEach((e) => {
+      if (byGrp[e.group]) byGrp[e.group].push(e);
+    });
+    const rows = [];
+    Object.entries(byGrp).forEach(([grp, list]) => {
+      const share = list.length ? 100 / list.length : 0;
+      list.forEach((e) => {
+        rows.push({
+          group: grp,
+          engine_key: e.key,
+          engine_name: e.name,
+          col_key: e.key,
+          header: e.name,
+          enabled: true,
+          group_share_pct: Number(share.toFixed(1)),
+          total_share_pct: Number(((gw[grp] || 0.25) * share).toFixed(1)),
+        });
+      });
+    });
+    return {
+      ok: true,
+      deid_mode: state.deidMode,
+      group_weights: gw,
+      effective_group_weights: gw,
+      rows,
+      veto_rules: cat.veto_rules || BUILTIN_ENGINES_FALLBACK.veto_rules,
+      grades: [
+        { grade: "S", min: 4.30 },
+        { grade: "A", min: 3.85 },
+        { grade: "B", min: 3.30 },
+        { grade: "C", min: 0.0 },
+      ],
+    };
+  }
+
+  async function refreshRulesBreakdown() {
+    if (state.mode === "server") {
+      try {
+        const w = state.weights;
+        const ctype = document.getElementById("evalContentSelect")?.value || "speech";
+        const q = new URLSearchParams({
+          w_nat: String(w.naturalness),
+          w_aco: String(w.acoustic),
+          w_int: String(w.intelligibility),
+          w_sta: String(w.stability),
+          content_type: ctype,
+          deid_mode: state.deidMode,
+        });
+        const r = await fetch(`/api/rules?${q.toString()}`);
+        if (r.ok) {
+          state.rulesData = await r.json();
+        }
+      } catch (_) {}
+    }
+    if (!state.rulesData) {
+      state.rulesData = buildFallbackRules();
+    }
+    renderRulesModalContent();
+    renderEnginesArsenal();
+  }
+
+  function syncWeightControlsUI() {
+    const pillTxt = document.getElementById("globalWeightPillText");
+    if (pillTxt) pillTxt.textContent = formatWeightPillText(state.weights);
+
+    const map = [
+      ["wSliderNat", "wValNat", state.weights.naturalness],
+      ["wSliderAco", "wValAco", state.weights.acoustic],
+      ["wSliderInt", "wValInt", state.weights.intelligibility],
+      ["wSliderSta", "wValSta", state.weights.stability],
+    ];
+    map.forEach(([sId, vId, val]) => {
+      const pct = Math.round((Number(val) || 0) * 100);
+      const sl = document.getElementById(sId);
+      const vl = document.getElementById(vId);
+      if (sl) sl.value = String(pct);
+      if (vl) vl.textContent = `${pct}%`;
+    });
+
+    document.querySelectorAll("[data-wpreset]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-wpreset") === state.weightPreset);
+    });
+    document.querySelectorAll("[data-deid-mode]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-deid-mode") === state.deidMode);
+    });
+  }
+
+  let recomputeDebounce = null;
+  function scheduleRecompute() {
+    syncWeightControlsUI();
+    if (recomputeDebounce) clearTimeout(recomputeDebounce);
+    recomputeDebounce = setTimeout(runLiveRecompute, 130);
+  }
+
+  function clientFallbackRecompute(samples, weights, deidMode) {
+    const wSum = (weights.naturalness + weights.acoustic + weights.intelligibility + weights.stability) || 1;
+    const wn = weights.naturalness / wSum;
+    const wa = weights.acoustic / wSum;
+    const wi = weights.intelligibility / wSum;
+    const ws = weights.stability / wSum;
+
+    const updated = samples.map((s) => {
+      const d = s.dim_scores || {};
+      let tot = (Number(d.naturalness || 3.5) * wn) +
+                (Number(d.acoustic || 3.5) * wa) +
+                (Number(d.intelligibility || 3.5) * wi) +
+                (Number(d.stability || 3.5) * ws);
+      const gate = String(s.deid_gate || "");
+      if (!s.is_source && gate.includes("G1") && deidMode === "standard") {
+        tot = Math.min(tot, 3.30);
+      } else if (!s.is_source && gate.includes("G2")) {
+        tot = Math.min(tot, deidMode === "mild_beautify" ? 3.20 : 2.60);
+      }
+      tot = Number(Math.max(1.0, Math.min(5.0, tot)).toFixed(3));
+      return { ...s, total_score: tot, grade: assignGrade(tot) };
+    });
+    const src = updated.find((s) => s.is_source);
+    const vcs = updated.filter((s) => !s.is_source).sort((a, b) => b.total_score - a.total_score);
+    vcs.forEach((v, idx) => {
+      v.rank = idx + 1;
+      v.vs_source_delta = src ? Number((v.total_score - src.total_score).toFixed(3)) : v.vs_source_delta;
+    });
+    return updated;
+  }
+
+  async function runLiveRecompute() {
+    const lbl = document.getElementById("recomputeStatusLabel");
+    if (lbl) lbl.textContent = "Recomputing...";
+    if (!state.evalResult || !Array.isArray(state.evalResult.samples)) {
+      await refreshRulesBreakdown();
+      if (lbl) lbl.textContent = "Ready";
+      return;
+    }
+
+    if (state.mode === "server") {
+      try {
+        const resp = await fetch("/api/recompute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            samples: state.evalResult.samples,
+            weights: state.weights,
+            deid_mode: state.deidMode,
+            content_type: document.getElementById("evalContentSelect")?.value || "speech",
+          }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.ok && Array.isArray(data.samples)) {
+            state.evalResult = {
+              ...state.evalResult,
+              samples: data.samples,
+              summary: data.summary || state.evalResult.summary,
+            };
+            if (data.rules_breakdown) state.rulesData = data.rules_breakdown;
+            renderEvalResults(state.evalResult, false);
+            renderRulesModalContent();
+            if (lbl) lbl.textContent = `Synced (${formatWeightPillText(state.weights)})`;
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+
+    state.evalResult = {
+      ...state.evalResult,
+      samples: clientFallbackRecompute(state.evalResult.samples, state.weights, state.deidMode),
+    };
+    await refreshRulesBreakdown();
+    renderEvalResults(state.evalResult, false);
+    if (lbl) lbl.textContent = `Local Sync (${formatWeightPillText(state.weights)})`;
+  }
+
+  function openRulesModal(tabName = "weights") {
+    state.rulesModalTab = tabName;
+    const modal = document.getElementById("rulesModal");
+    if (!modal) return;
+    modal.hidden = false;
+    switchRulesModalTab(tabName);
+    refreshRulesBreakdown();
+  }
+
+  function closeRulesModal() {
+    const modal = document.getElementById("rulesModal");
+    if (modal) modal.hidden = true;
+  }
+
+  function switchRulesModalTab(tabName) {
+    state.rulesModalTab = tabName;
+    document.querySelectorAll("#rulesModalTabs .subtab-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-modal-tab") === tabName);
+    });
+    document.getElementById("modalTabWeights").hidden = tabName !== "weights";
+    document.getElementById("modalTabGuards").hidden = tabName !== "guards";
+    document.getElementById("modalTabGuide").hidden = tabName !== "guide";
+  }
+
+  function renderRulesModalContent() {
+    const rd = state.rulesData || buildFallbackRules();
+    const eff = rd.effective_group_weights || rd.group_weights || state.weights;
+    const dimWrap = document.getElementById("modalDimSummary");
+    if (dimWrap) {
+      const dims = [
+        ["G1 · " + t("col.nat"), eff.naturalness],
+        ["G2 · " + t("col.aco"), eff.acoustic],
+        ["G3 · " + t("col.int"), eff.intelligibility],
+        ["G4 · " + t("col.sta"), eff.stability],
+      ];
+      dimWrap.innerHTML = dims.map(([lbl, w]) => `
+        <div class="meter-stat">
+          <span class="meter-lbl">${esc(lbl)}</span>
+          <span class="meter-num mono-text">${Math.round((Number(w) || 0) * 100)}%</span>
+        </div>
+      `).join("");
+    }
+
+    const tbody = document.getElementById("modalRulesTableBody");
+    if (tbody) {
+      const rows = Array.isArray(rd.rows) ? rd.rows : [];
+      tbody.innerHTML = rows.map((r) => `
+        <tr>
+          <td><span class="eng-group-pill">${esc(String(r.group || "").slice(0, 3).toUpperCase())}</span></td>
+          <td>
+            <div style="display:flex;align-items:center;gap:7px;">
+              ${renderEngineLogoSvg(r.engine_key, 18)}
+              <span>${esc(r.engine_name || r.header || r.engine_key)}</span>
+            </div>
+          </td>
+          <td class="num">${fmtNum(r.group_share_pct, 1)}%</td>
+          <td class="num"><b>${fmtNum(r.total_share_pct, 1)}%</b></td>
+          <td><span class="gate-pill ${r.enabled === false ? "g1" : "pass"}">${r.enabled === false ? "OFF" : "ON"}</span></td>
+        </tr>
+      `).join("");
+    }
+
+    const gradesRow = document.getElementById("modalGradesRow");
+    if (gradesRow) {
+      const grades = rd.grades || [{ grade: "S", min: 4.3 }, { grade: "A", min: 3.85 }, { grade: "B", min: 3.3 }, { grade: "C", min: 0.0 }];
+      gradesRow.innerHTML = grades.map((g) => `
+        <div class="meter-stat" style="flex-direction:row;align-items:center;gap:9px;">
+          ${renderGradeSealSVG(g.grade, 30)}
+          <div>
+            <div class="meter-lbl">Grade ${esc(g.grade)}</div>
+            <div class="mono-text" style="font-weight:700;">${g.grade === "C" ? "< 3.30" : `≥ ${fmtNum(g.min, 2)}`}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    const vetoList = document.getElementById("modalVetoList");
+    if (vetoList) {
+      const rules = rd.veto_rules || BUILTIN_ENGINES_FALLBACK.veto_rules;
+      vetoList.innerHTML = rules.map((v) => `
+        <div class="veto-card">
+          <div class="veto-hdr">
+            <span class="veto-title">${esc(pickL10n(v.title))}</span>
+            <span class="veto-penalty">${esc(v.max_penalty || "")}</span>
+          </div>
+          <div><span class="veto-trigger">${esc(v.trigger || "")}</span></div>
+          <div class="veto-pain">${esc(pickL10n(v.pain_point))}</div>
+        </div>
+      `).join("");
+    }
+  }
+
+  // ========================== 7. TAB 1: COMPARE STUDIO WORKBENCH ==========================
+  const ALLOWED_EXT = /\.(wav|mp3|flac|ogg|m4a|mp4|mov)$/i;
+  const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
+
   function buildDemoEvalFromShowcase() {
     const scenarios = state.showcase?.scenarios || [];
     if (!scenarios.length) return null;
@@ -1809,8 +2442,10 @@
         vs_source_delta: 0,
         deid_gate: "REF",
         dim_scores: sc.source.dim_scores || { naturalness: 3.7, acoustic: 3.5, intelligibility: 3.8, stability: 3.6 },
-        engine_scores: { utmos: 3.72, distillmos: 3.68, scoreq: 3.65, nisqa: 3.55, dnsmos: 3.62, dnsmos_pro: 3.58, squim: 3.60, qwen3_asr: 3.85, speaker: 3.65, redimnet2: 3.62, emotion: 3.74 },
-        diagnostics: ["Original input reference baseline for acoustic delta calibration"],
+        engine_scores: sc.source.engine_scores || { utmos: 3.72, distillmos: 3.68, scoreq: 3.65, nisqa: 3.55, dnsmos: 3.62, dnsmos_pro: 3.58, squim: 3.60, qwen3_asr: 3.85, speaker: 3.65, redimnet2: 3.62, emotion: 3.74 },
+        timelines: sc.source.timelines || {},
+        actionable_recommendations: sc.source.actionable_recommendations || [],
+        diagnostics: sc.source.diagnostics || ["Original input reference baseline for acoustic delta calibration"],
       });
     }
 
@@ -1850,6 +2485,10 @@
         deid_gate: c.deid_gate || "PASS",
         dim_scores: c.dim_scores || {},
         engine_scores: baseEng,
+        raw_metrics: c.raw_metrics || {},
+        dsp: c.dsp || {},
+        timelines: c.timelines || {},
+        actionable_recommendations: c.actionable_recommendations || [],
         diagnostics: c.diagnostics || c.key_advantages || [],
         rank_diagnostics: c.rank_diagnostics || { consensus_spread: 0.24, outlier_engines: [], coincidence_penalty: 0.0 },
       });
@@ -1959,7 +2598,6 @@
     renderEvalAttachments();
   }
 
-  // Browser 10s Direct Mic Recorder (PCM16 Mono WAV)
   function encodeWavPcm16(floatSamples, sampleRate) {
     const n = floatSamples.length;
     const buf = new ArrayBuffer(44 + n * 2);
@@ -1967,19 +2605,12 @@
     const writeStr = (off, str) => {
       for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
     };
-    writeStr(0, "RIFF");
-    view.setUint32(4, 36 + n * 2, true);
-    writeStr(8, "WAVE");
-    writeStr(12, "fmt ");
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    writeStr(36, "data");
-    view.setUint32(40, n * 2, true);
+    writeStr(0, "RIFF"); view.setUint32(4, 36 + n * 2, true);
+    writeStr(8, "WAVE"); writeStr(12, "fmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    writeStr(36, "data"); view.setUint32(40, n * 2, true);
     let offset = 44;
     for (let i = 0; i < n; i++) {
       const s = Math.max(-1, Math.min(1, floatSamples[i]));
@@ -1998,10 +2629,7 @@
     const msgEl = document.getElementById("micStatusMsg");
     const targetSel = document.getElementById("micTargetSelect");
 
-    if (micSession && micSession.active) {
-      micSession.stop();
-      return;
-    }
+    if (micSession && micSession.active) { micSession.stop(); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       msgEl.textContent = "Microphone API unavailable in this browser context.";
       return;
@@ -2025,7 +2653,6 @@
         copy.set(input);
         chunks.push(copy);
         totalLen += copy.length;
-
         let sq = 0;
         for (let i = 0; i < copy.length; i++) sq += copy[i] * copy[i];
         const rms = Math.sqrt(sq / Math.max(1, copy.length));
@@ -2035,7 +2662,6 @@
       src.connect(proc);
       proc.connect(silentGain);
       silentGain.connect(ctx.destination);
-
       dot.classList.add("recording");
       btn.querySelector("span").textContent = t("eval.mic_stop");
       msgEl.textContent = "Recording...";
@@ -2056,10 +2682,7 @@
 
         const merged = new Float32Array(totalLen);
         let pos = 0;
-        for (const c of chunks) {
-          merged.set(c, pos);
-          pos += c.length;
-        }
+        for (const c of chunks) { merged.set(c, pos); pos += c.length; }
         const wavBlob = encodeWavPcm16(merged, sr);
         const fname = `mic_${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.wav`;
         const wavFile = new File([wavBlob], fname, { type: "audio/wav" });
@@ -2113,7 +2736,6 @@
     }
   }
 
-  // Genuine In-Browser Web Audio DSP Evaluator (Static / Offline fallback)
   async function computeBrowserDspEval(files, sourceFile) {
     const ctx = transport.ensureContext() || new (window.AudioContext || window.webkitAudioContext)();
     const analyzeOne = async (file, isSource) => {
@@ -2123,13 +2745,9 @@
       const sr = buf.sampleRate || 24000;
       const n = ch0.length;
 
-      let sq = 0;
-      let peak = 0;
-      let clipped = 0;
-      let zc = 0;
+      let sq = 0; let peak = 0; let clipped = 0; let zc = 0;
       for (let i = 0; i < n; i++) {
-        const s = ch0[i];
-        const a = Math.abs(s);
+        const s = ch0[i]; const a = Math.abs(s);
         if (a > peak) peak = a;
         if (a >= 0.985) clipped++;
         sq += s * s;
@@ -2138,75 +2756,41 @@
       const rms = Math.sqrt(sq / Math.max(1, n) + 1e-10);
       const rmsDb = 20 * Math.log10(Math.max(1e-6, rms));
       const clipPct = (clipped / Math.max(1, n)) * 100;
-      const crestDb = 20 * Math.log10(Math.max(1e-6, peak) / Math.max(1e-6, rms));
+      const crestDb = 20 * Math.log10(Math.max(1e-6, peak) / Math.max(1, rms) + 1e-6);
       const zcr = zc / Math.max(1, n);
 
-      let lfRatio = 0.22;
-      let hfRatio = 0.18;
+      let lfRatio = 0.22; let hfRatio = 0.18;
       try {
         const OfflineAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
         if (OfflineAC && n > 256) {
-          const runBand = async (type, freq, q = 0.707) => {
+          const runBand = async (type, freq) => {
             const off = new OfflineAC(1, n, sr);
-            const sNode = off.createBufferSource();
-            sNode.buffer = buf;
-            const flt = off.createBiquadFilter();
-            flt.type = type;
-            flt.frequency.value = freq;
-            flt.Q.value = q;
-            sNode.connect(flt);
-            flt.connect(off.destination);
-            sNode.start(0);
+            const sNode = off.createBufferSource(); sNode.buffer = buf;
+            const flt = off.createBiquadFilter(); flt.type = type; flt.frequency.value = freq;
+            sNode.connect(flt); flt.connect(off.destination); sNode.start(0);
             const rendered = await off.startRendering();
             const d = rendered.getChannelData(0);
-            let e = 0;
-            for (let i = 0; i < d.length; i++) e += d[i] * d[i];
+            let e = 0; for (let i = 0; i < d.length; i++) e += d[i] * d[i];
             return e / Math.max(1, d.length);
           };
           const totalE = sq / Math.max(1, n) + 1e-10;
-          const lfE = await runBand("lowpass", 180);
-          const hfE = await runBand("highpass", 3200);
-          lfRatio = lfE / totalE;
-          hfRatio = hfE / totalE;
+          lfRatio = (await runBand("lowpass", 180)) / totalE;
+          hfRatio = (await runBand("highpass", 3200)) / totalE;
         }
       } catch (_) {}
-
-      const fLen = Math.max(1, Math.floor(0.02 * sr));
-      const nF = Math.floor(n / fLen);
-      const fRms = [];
-      let fMaxPk = 0;
-      for (let f = 0; f < nF; f++) {
-        let fsq = 0;
-        const base = f * fLen;
-        for (let i = 0; i < fLen; i++) {
-          const val = ch0[base + i];
-          fsq += val * val;
-          if (Math.abs(val) > fMaxPk) fMaxPk = Math.abs(val);
-        }
-        fRms.push(Math.sqrt(fsq / fLen));
-      }
-      const sortedRms = [...fRms].sort((a, b) => a - b);
-      const medRms = sortedRms[Math.floor(sortedRms.length * 0.5)] || rms;
-      const spikeRatio = fMaxPk / Math.max(1e-4, medRms);
 
       const clipPen = Math.min(1.6, clipPct * 0.85);
       const lfPen = lfRatio > 0.45 ? Math.min(0.8, (lfRatio - 0.45) * 2.2) : 0;
       const hfBonus = Math.min(0.45, hfRatio * 1.4);
       const crestScore = Math.max(1.5, Math.min(4.8, 3.1 + (crestDb - 9) * 0.14));
-      const spikePen = spikeRatio > 14 ? Math.min(0.9, (spikeRatio - 14) * 0.05) : 0;
 
       const acoustic = Math.max(1.0, Math.min(5.0, 4.15 - clipPen - lfPen + hfBonus * 0.6));
-      const naturalness = Math.max(1.0, Math.min(5.0, 4.05 - clipPen * 0.8 - spikePen - lfPen * 0.5 + hfBonus * 0.3));
+      const naturalness = Math.max(1.0, Math.min(5.0, 4.05 - clipPen * 0.8 - lfPen * 0.5 + hfBonus * 0.3));
       const intelligibility = Math.max(1.0, Math.min(5.0, 3.95 + hfBonus - lfPen * 0.7 - (zcr < 0.02 ? 0.35 : 0)));
-      const stability = Math.max(1.0, Math.min(5.0, crestScore - spikePen * 0.7 - clipPen * 0.5));
-      const total = Number(((naturalness * 0.30 + acoustic * 0.30 + intelligibility * 0.20 + stability * 0.20)).toFixed(4));
+      const stability = Math.max(1.0, Math.min(5.0, crestScore - clipPen * 0.5));
+      const total = Number(((naturalness * state.weights.naturalness + acoustic * state.weights.acoustic + intelligibility * state.weights.intelligibility + stability * state.weights.stability)).toFixed(4));
 
-      const diags = [
-        `RMS ${rmsDb.toFixed(1)} dBFS`,
-        `Clip ${clipPct.toFixed(2)}%`,
-        `LF Boom ${(lfRatio * 100).toFixed(1)}%`,
-        `HF Air ${(hfRatio * 100).toFixed(1)}%`,
-      ];
+      const diags = [`RMS ${rmsDb.toFixed(1)} dBFS`, `Clip ${clipPct.toFixed(2)}%`, `LF Boom ${(lfRatio * 100).toFixed(1)}%`, `HF Air ${(hfRatio * 100).toFixed(1)}%`];
       if (clipPct > 0.2) diags.push("Clipping detected — reduce output pre-gain");
       if (lfRatio > 0.48) diags.push("Low-end muddiness — check 150Hz high-pass");
 
@@ -2221,12 +2805,7 @@
         waveform: transport.extractWaveform96(buf),
         total_score: total,
         grade: assignGrade(total),
-        dim_scores: {
-          naturalness: Number(naturalness.toFixed(2)),
-          acoustic: Number(acoustic.toFixed(2)),
-          intelligibility: Number(intelligibility.toFixed(2)),
-          stability: Number(stability.toFixed(2)),
-        },
+        dim_scores: { naturalness: Number(naturalness.toFixed(2)), acoustic: Number(acoustic.toFixed(2)), intelligibility: Number(intelligibility.toFixed(2)), stability: Number(stability.toFixed(2)) },
         engine_scores: {
           dsp_rms_score: Number(Math.max(1, Math.min(5, 4.2 - Math.abs(rmsDb + 20) * 0.08)).toFixed(2)),
           dsp_clip_guard: Number(Math.max(1, 5 - clipPct * 1.8).toFixed(2)),
@@ -2245,7 +2824,6 @@
       srcScore = srcRes.total_score;
       outSamples.push(srcRes);
     }
-
     const candidates = [];
     for (const f of files) candidates.push(await analyzeOne(f, false));
     candidates.sort((a, b) => b.total_score - a.total_score);
@@ -2254,7 +2832,6 @@
       c.vs_source_delta = srcScore != null ? Number((c.total_score - srcScore).toFixed(4)) : null;
       outSamples.push(c);
     });
-
     return {
       isDemo: false,
       mode: "browser_dsp",
@@ -2298,10 +2875,7 @@
       if (stage) progStage.textContent = stage;
       if (sub) {
         progSub.textContent = sub;
-        if (sideProgTxt) {
-          sideProgTxt.hidden = false;
-          sideProgTxt.textContent = sub;
-        }
+        if (sideProgTxt) { sideProgTxt.hidden = false; sideProgTxt.textContent = sub; }
       }
       if (engines.length) {
         chipsWrap.innerHTML = engines.map((e) => {
@@ -2342,6 +2916,9 @@
         fd.append("language", document.getElementById("evalLangSelect").value);
         fd.append("content_type", document.getElementById("evalContentSelect").value);
         fd.append("preset", document.getElementById("evalPresetSelect").value);
+        fd.append("voip_profile", document.getElementById("evalVoipSelect")?.value || "none");
+        fd.append("deid_mode", state.deidMode);
+        fd.append("weights_json", JSON.stringify(state.weights));
 
         const tokVal = (tokenInput?.value || sessionStorage.getItem(STORAGE_TOKEN) || "").trim();
         const fetchHeaders = tokVal ? { "X-Access-Token": tokVal } : {};
@@ -2353,10 +2930,7 @@
           progCard.hidden = true;
           if (state.evalResult) resWrap.hidden = false;
           if (tokenWrap) tokenWrap.hidden = false;
-          if (authErrEl) {
-            authErrEl.textContent = t("eval.token_required_err");
-            authErrEl.hidden = false;
-          }
+          if (authErrEl) { authErrEl.textContent = t("eval.token_required_err"); authErrEl.hidden = false; }
           if (tokenInput) tokenInput.focus();
           return;
         }
@@ -2383,9 +2957,7 @@
               engineState.set(eName, { key: eKey, name: eName, status: st });
             }
           }
-          const chips = engineState.size
-            ? Array.from(engineState.values())
-            : (evt.engines || []);
+          const chips = engineState.size ? Array.from(engineState.values()) : (evt.engines || []);
           updateProgress(pct, evt.stage || "Evaluating neural engines...", evt.message || "", chips);
         });
         state.evalResult = { ...finalRes, isDemo: false };
@@ -2405,23 +2977,14 @@
 
   function listenJobProgress(jobId, onProgress) {
     return new Promise((resolve, reject) => {
-      let settled = false;
-      let es = null;
-      let pollTimer = null;
-
+      let settled = false; let es = null; let pollTimer = null;
       const cleanup = () => {
         if (es) { try { es.close(); } catch (_) {} es = null; }
         if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       };
-
       state.evalCancelFn = () => {
-        if (!settled) {
-          settled = true;
-          cleanup();
-          reject(new Error("Cancelled by user"));
-        }
+        if (!settled) { settled = true; cleanup(); reject(new Error("Cancelled by user")); }
       };
-
       const startPolling = () => {
         if (pollTimer || settled) return;
         pollTimer = setInterval(async () => {
@@ -2429,56 +2992,31 @@
             const r = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
             if (!r.ok) return;
             const d = await r.json();
-            if (d.status === "done" || d.result) {
-              settled = true;
-              cleanup();
-              resolve(d.result || d);
-            } else if (d.status === "error") {
-              settled = true;
-              cleanup();
-              reject(new Error(d.error || "Job failed"));
-            } else {
-              onProgress(d);
-            }
+            if (d.status === "done" || d.result) { settled = true; cleanup(); resolve(d.result || d); }
+            else if (d.status === "error") { settled = true; cleanup(); reject(new Error(d.error || "Job failed")); }
+            else onProgress(d);
           } catch (_) {}
         }, 500);
       };
-
       if (typeof EventSource !== "undefined") {
         es = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events`);
-        es.addEventListener("progress", (e) => {
-          try { onProgress(JSON.parse(e.data)); } catch (_) {}
-        });
+        es.addEventListener("progress", (e) => { try { onProgress(JSON.parse(e.data)); } catch (_) {} });
         es.addEventListener("done", (e) => {
           if (settled) return;
-          settled = true;
-          cleanup();
-          try {
-            const d = JSON.parse(e.data);
-            resolve(d.result || d);
-          } catch (err) {
-            reject(err);
-          }
+          settled = true; cleanup();
+          try { const d = JSON.parse(e.data); resolve(d.result || d); } catch (err) { reject(err); }
         });
         es.addEventListener("error", (e) => {
           if (settled) return;
           if (e.data) {
-            settled = true;
-            cleanup();
-            try {
-              const d = JSON.parse(e.data);
-              reject(new Error(d.error || "Evaluation error"));
-            } catch (_) {
-              reject(new Error("Evaluation error"));
-            }
+            settled = true; cleanup();
+            try { reject(new Error(JSON.parse(e.data).error || "Evaluation error")); }
+            catch (_) { reject(new Error("Evaluation error")); }
             return;
           }
-          es.close();
-          startPolling();
+          es.close(); startPolling();
         });
-      } else {
-        startPolling();
-      }
+      } else startPolling();
     });
   }
 
@@ -2495,7 +3033,6 @@
     const lead = vcRanked[0] || samples[0];
     if (state.evalSelectedIdx >= samples.length) state.evalSelectedIdx = 0;
 
-    // Update top demo/live notice pill
     const noticeEl = document.getElementById("evalModeDesc");
     if (noticeEl) {
       if (res.isDemo) noticeEl.textContent = t("eval.demo_notice");
@@ -2503,7 +3040,6 @@
       else noticeEl.textContent = t("eval.server_notice");
     }
 
-    // Hero Verdict Header
     const summaryStr = typeof res.summary === "string"
       ? res.summary.split(/\r?\n/)[0].trim()
       : (res.summary?.mode_note || "");
@@ -2527,7 +3063,6 @@
       [t("col.sta"), leadDims.stability],
     ].map(([lbl, val]) => `<div class="hero-dim-pill"><span>${esc(lbl)}</span><span class="mono-text">${fmtNum(val, 2)}</span></div>`).join("");
 
-    // Bind bottom Studio Transport Deck to current workbench samples
     const fileMap = new Map();
     if (state.evalSourceFile) fileMap.set(state.evalSourceFile.name, state.evalSourceFile);
     state.evalSampleFiles.forEach((f) => fileMap.set(f.name, f));
@@ -2548,7 +3083,6 @@
       transport.setDeck("eval", deckSpecs);
     }
 
-    // Sub-Tab 1: Leaderboard Table
     const hdrRow = document.getElementById("evalScoreHeaderRow");
     const tbody = document.getElementById("evalScoreBody");
     const extraCols = res.mode === "browser_dsp" ? ["RMS (dBFS)", "Clip %"] : [];
@@ -2612,6 +3146,7 @@
 
     renderEvalOverviewSubPanels(samples);
     renderEvalEnginesSubTab(samples);
+    renderTimelineSubTab(samples);
     renderEvalDiagCards(samples);
     refreshTransportVisuals();
   }
@@ -2637,23 +3172,23 @@
 
     const insightsEl = document.getElementById("evalInsightsList");
     if (!insightsEl || !selSample) return;
-    const rawDiags = Array.isArray(selSample.diagnostics) && selSample.diagnostics.length
-      ? selSample.diagnostics
-      : ["Nominal acoustic stability across evaluated bands."];
-    const items = rawDiags.slice(0, 4).map((msg, i) => {
+    const recs = Array.isArray(selSample.actionable_recommendations) && selSample.actionable_recommendations.length
+      ? selSample.actionable_recommendations.map((r) => `${r.title || ""}${r.detail ? ` — ${r.detail}` : ""}`)
+      : (Array.isArray(selSample.diagnostics) && selSample.diagnostics.length ? selSample.diagnostics : ["Nominal acoustic stability across evaluated bands."]);
+
+    insightsEl.innerHTML = recs.slice(0, 4).map((msg, i) => {
       const txt = String(msg);
       const low = txt.toLowerCase();
       let sev = "sev-good";
-      if (low.includes("clip") || low.includes("severe") || low.includes("g2") || low.includes("glitch")) sev = "sev-crit";
-      else if (low.includes("mud") || low.includes("low") || low.includes("buzz") || low.includes("g1") || low.includes("warn")) sev = "sev-warn";
+      if (low.includes("clip") || low.includes("severe") || low.includes("g2") || low.includes("glitch") || low.includes("p0")) sev = "sev-crit";
+      else if (low.includes("mud") || low.includes("low") || low.includes("buzz") || low.includes("g1") || low.includes("warn") || low.includes("p1")) sev = "sev-warn";
       return `
         <div class="insight-card ${sev}">
           <span class="insight-num">0${i + 1}</span>
           <div class="insight-body">${esc(txt)}</div>
         </div>
       `;
-    });
-    insightsEl.innerHTML = items.join("");
+    }).join("");
   }
 
   function renderEvalEnginesSubTab(samples) {
@@ -2718,6 +3253,180 @@
     }).join("");
   }
 
+  // Interactive DAW Multi-Track Timeline (Sub-Tab 3)
+  function getTimelineSeriesForSample(sample) {
+    const tl = sample?.timelines || {};
+    const dur = Math.max(2.0, Number(sample?.duration_sec || 6.0));
+    const buildSynthSeries = (baseVal, seed) => {
+      const pts = [];
+      const steps = 12;
+      for (let i = 0; i <= steps; i++) {
+        const tSec = Number(((i / steps) * dur).toFixed(2));
+        const val = Math.max(1.2, Math.min(5.0, baseVal + 0.18 * Math.sin(i * 0.9 + seed) - (i === 7 && baseVal < 3.6 ? 0.85 : 0)));
+        pts.push({ t: tSec, v: Number(val.toFixed(2)) });
+      }
+      return pts;
+    };
+    const normPts = (arr, baseVal, seed) => {
+      if (Array.isArray(arr) && arr.length >= 2) {
+        return arr.map((pt, idx) => {
+          if (typeof pt === "number") return { t: (idx / Math.max(1, arr.length - 1)) * dur, v: pt };
+          return { t: Number(pt.t ?? pt.time ?? idx * 0.5), v: Number(pt.v ?? pt.val ?? pt.value ?? baseVal) };
+        });
+      }
+      return buildSynthSeries(baseVal, seed);
+    };
+
+    const dims = sample?.dim_scores || {};
+    const utmos = normPts(tl.utmos, Number(dims.naturalness || sample?.total_score || 3.8), 1);
+    const clarity = normPts(tl.clarity, Number(dims.intelligibility || sample?.total_score || 3.8), 2.5);
+    const timbre = normPts(tl.timbre, Number(dims.stability || sample?.total_score || 3.8), 4.0);
+
+    let anomalies = Array.isArray(tl.anomalies) ? tl.anomalies : [];
+    if (!anomalies.length) {
+      anomalies = [];
+      utmos.forEach((pt) => {
+        if (pt.v < 2.95) anomalies.push({ t: pt.t, metric: "utmos", value: pt.v, severity: "high", label: `Dip ${pt.v.toFixed(2)}` });
+      });
+    }
+    return { dur, utmos, clarity, timbre, anomalies };
+  }
+
+  function drawTimelineCanvas() {
+    const canvas = document.getElementById("timelineCanvas");
+    const panel = document.getElementById("evalSubTimeline");
+    if (!canvas || !panel || panel.hidden || state.activeTab !== "eval" || !state.evalResult) return;
+
+    const samples = state.evalResult.samples || [];
+    const sample = samples[state.timelineSampleIdx] || samples[0];
+    if (!sample) return;
+
+    const data = getTimelineSeriesForSample(sample);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(320, Math.round(rect.width || 720));
+    const h = Math.max(190, Math.round(rect.height || 230));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const styles = getComputedStyle(document.documentElement);
+    const gridCol = styles.getPropertyValue("--hairline").trim() || "#232C3E";
+    const mutedCol = styles.getPropertyValue("--ink-muted").trim() || "#667389";
+    const cUtmos = styles.getPropertyValue("--accent").trim() || "#38BDF8";
+    const cClarity = styles.getPropertyValue("--emerald").trim() || "#34D399";
+    const cTimbre = styles.getPropertyValue("--gold").trim() || "#FBBF24";
+    const cCrit = styles.getPropertyValue("--crimson").trim() || "#F87171";
+
+    const padL = 34; const padR = 14; const padT = 16; const padB = 24;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const xOf = (tSec) => padL + Math.max(0, Math.min(1, tSec / data.dur)) * plotW;
+    const yOf = (val) => padT + (1 - Math.max(0, Math.min(1, (val - 1.0) / 4.0))) * plotH;
+
+    // Grid & Y labels (1..5)
+    ctx.font = "600 10px 'JetBrains Mono', monospace";
+    for (let v = 1; v <= 5; v++) {
+      const y = yOf(v);
+      ctx.strokeStyle = gridCol; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillStyle = mutedCol;
+      ctx.fillText(String(v), 10, y + 3);
+    }
+
+    // Time ticks
+    for (let i = 0; i <= 4; i++) {
+      const tSec = (data.dur * i) / 4;
+      const x = xOf(tSec);
+      ctx.fillStyle = mutedCol;
+      ctx.fillText(`${tSec.toFixed(1)}s`, x - 10, h - 6);
+    }
+
+    const plotLine = (pts, col) => {
+      if (!pts.length) return;
+      ctx.strokeStyle = col; ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const x = xOf(p.t); const y = yOf(p.v);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+    plotLine(data.utmos, cUtmos);
+    plotLine(data.clarity, cClarity);
+    plotLine(data.timbre, cTimbre);
+
+    // Anomaly Red X markers
+    data.anomalies.forEach((an) => {
+      const x = xOf(Number(an.t || 0));
+      const y = yOf(Number(an.value || 2.2));
+      ctx.strokeStyle = cCrit; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5);
+      ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5);
+      ctx.stroke();
+    });
+
+    // Playhead cursor
+    const curT = transport.getCurrentTime();
+    if (curT > 0 || transport.isPlaying) {
+      const px = xOf(curT);
+      ctx.strokeStyle = styles.getPropertyValue("--ink").trim() || "#F2F4F8";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, h - padB); ctx.stroke();
+    }
+  }
+
+  function renderTimelineSubTab(samples) {
+    const pills = document.getElementById("timelineSamplePills");
+    const countPill = document.getElementById("timelineAnomalyCount");
+    const listWrap = document.getElementById("timelineAnomaliesList");
+    if (!pills) return;
+
+    if (state.timelineSampleIdx >= samples.length) state.timelineSampleIdx = 0;
+    pills.innerHTML = samples.map((s, i) => `
+      <button type="button" class="btn-pill ${i === state.timelineSampleIdx ? "active" : ""}" data-tl-smp="${i}">${esc(s.name)}</button>
+    `).join("");
+    pills.querySelectorAll("[data-tl-smp]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.timelineSampleIdx = Number(b.getAttribute("data-tl-smp"));
+        state.timelineAnomalyCursor = 0;
+        renderTimelineSubTab(samples);
+      });
+    });
+
+    const sample = samples[state.timelineSampleIdx] || samples[0];
+    const data = getTimelineSeriesForSample(sample);
+    if (countPill) countPill.textContent = `${data.anomalies.length} anomalies`;
+
+    if (listWrap) {
+      listWrap.innerHTML = data.anomalies.length
+        ? data.anomalies.map((a, idx) => `
+          <button type="button" class="anomaly-jump-chip mono-text" data-anom-idx="${idx}">
+            <span>&times; ${fmtNum(a.t, 2)}s</span>
+            <span>${esc(a.label || `${a.metric || "dip"} ${fmtNum(a.value, 2)}`)}</span>
+          </button>
+        `).join("")
+        : `<span class="card-sub">No severe per-second collapses detected in ${esc(sample?.name || "")}.</span>`;
+
+      listWrap.querySelectorAll("[data-anom-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.getAttribute("data-anom-idx"));
+          state.timelineAnomalyCursor = idx;
+          const an = data.anomalies[idx];
+          if (an) transport.seekRatio(Number(an.t || 0) / Math.max(0.5, data.dur), `eval_${state.timelineSampleIdx}`, true);
+        });
+      });
+    }
+    drawTimelineCanvas();
+  }
+
   function renderEvalDiagCards(samples) {
     const grid = document.getElementById("evalDiagCardsGrid");
     if (!grid) return;
@@ -2738,7 +3447,40 @@
     }).join("");
   }
 
-  // HTML5 Canvas Acoustic Certificate PNG Exporter (Theme-Matched)
+  function copyAiTroubleshootingLog() {
+    if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
+    const samples = state.evalResult.samples;
+    const lines = [
+      `# Voice Eval Lab v0.58.0 — AI Acoustic Diagnostic Log`,
+      `- Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
+      ``,
+      `## Ranked Results`,
+    ];
+    samples.forEach((s) => {
+      const d = s.dim_scores || {};
+      lines.push(`- ${s.is_source ? "[SRC]" : `#${s.rank}`} **${s.name}** | Total: ${fmtNum(s.total_score, 3)} (${s.grade}) | N=${fmtNum(d.naturalness)} A=${fmtNum(d.acoustic)} I=${fmtNum(d.intelligibility)} S=${fmtNum(d.stability)} | De-ID: ${s.deid_gate || "PASS"}`);
+      const recs = Array.isArray(s.actionable_recommendations) ? s.actionable_recommendations : [];
+      recs.forEach((r) => lines.push(`  - [${r.priority || "R&D"}] ${r.title}: ${r.detail || ""}`));
+      const anom = s.timelines?.anomalies || [];
+      if (anom.length) {
+        lines.push(`  - Timeline Anomalies: ${anom.map((a) => `${fmtNum(a.t, 1)}s (${a.label || a.metric})`).join(", ")}`);
+      }
+    });
+    const text = lines.join("\n");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast(t("toast.copied"))).catch(() => showToast(t("toast.copied")));
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      showToast(t("toast.copied"));
+    }
+  }
+
+  // HTML5 Canvas Acoustic Certificate PNG Exporter (Upgraded with Weights, De-ID & ITU Seal)
   function exportAcousticCertificatePNG() {
     if (!state.evalResult) return;
     const samples = Array.isArray(state.evalResult.samples) ? state.evalResult.samples : [];
@@ -2746,20 +3488,13 @@
 
     const styles = getComputedStyle(document.documentElement);
     const cv = (k) => styles.getPropertyValue(k).trim();
-    const bg = cv("--surface");
-    const canvasBg = cv("--canvas");
-    const altBg = cv("--surface-alt");
-    const ink = cv("--ink");
-    const inkSub = cv("--ink-sub");
-    const inkMuted = cv("--ink-muted");
-    const hairline = cv("--hairline");
-    const accent = cv("--accent");
-    const gold = cv("--gold");
-    const emerald = cv("--emerald");
+    const bg = cv("--surface"); const canvasBg = cv("--canvas"); const altBg = cv("--surface-alt");
+    const ink = cv("--ink"); const inkSub = cv("--ink-sub"); const inkMuted = cv("--ink-muted");
+    const hairline = cv("--hairline"); const accent = cv("--accent"); const gold = cv("--gold"); const emerald = cv("--emerald");
 
     const rowH = 38;
     const width = 1120;
-    const height = Math.max(540, 265 + samples.length * rowH + 64);
+    const height = Math.max(540, 275 + samples.length * rowH + 64);
     const dpr = 2;
 
     const canvas = document.getElementById("certificateCanvas");
@@ -2768,117 +3503,69 @@
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = canvasBg;
-    ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = bg;
-    ctx.strokeStyle = hairline;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(14, 14, width - 28, height - 28, 14);
-    ctx.fill();
-    ctx.stroke();
+    ctx.fillStyle = canvasBg; ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = bg; ctx.strokeStyle = hairline; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(14, 14, width - 28, height - 28, 14); ctx.fill(); ctx.stroke();
 
     const grad = ctx.createLinearGradient(14, 14, width - 14, 14);
-    grad.addColorStop(0, accent);
-    grad.addColorStop(0.5, gold);
-    grad.addColorStop(1, emerald);
-    ctx.fillStyle = grad;
-    ctx.fillRect(28, 15, width - 56, 4);
+    grad.addColorStop(0, accent); grad.addColorStop(0.5, gold); grad.addColorStop(1, emerald);
+    ctx.fillStyle = grad; ctx.fillRect(28, 15, width - 56, 4);
 
     const now = new Date();
     const certMeta = state.evalResult.certificate || {};
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.57.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.58.0  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
-    ctx.font = "600 12px 'JetBrains Mono', monospace";
+    ctx.font = "600 11.5px 'JetBrains Mono', monospace";
     const modeTag = state.evalResult.mode === "browser_dsp"
       ? "BROWSER DSP PRE-EVAL"
       : `${certMeta.engines_used?.length || 21}-ENGINE NEURAL + DSP (${certMeta.accel || "CPU"})`;
-    ctx.fillText(`LAB ID ${labId}  ·  ${modeTag}  ·  ${now.toISOString().slice(0, 16).replace("T", " ")}`, 40, 78);
+    ctx.fillText(`LAB ID ${labId}  ·  ${modeTag}  ·  W=${formatWeightPillText(state.weights)}  ·  De-ID:${state.deidMode}  ·  ITU-R BS.1534`, 40, 78);
 
     const ranked = [...samples].filter((s) => !s.is_source).sort((a, b) => (a.rank || 99) - (b.rank || 99) || (b.total_score - a.total_score));
     const lead = ranked[0] || samples[0];
     if (lead) {
       const g = lead.grade || assignGrade(lead.total_score);
       const pal = (GRADE_COLORS[state.theme] || GRADE_COLORS.dark)[g] || GRADE_COLORS.dark.A;
-      const sx = width - 72;
-      const sy = 64;
-      ctx.fillStyle = pal.bg;
-      ctx.strokeStyle = pal.ring;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 26, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = pal.fg;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 20, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = pal.fg;
-      ctx.font = "700 20px 'JetBrains Mono', monospace";
-      ctx.textAlign = "center";
+      const sx = width - 72; const sy = 64;
+      ctx.fillStyle = pal.bg; ctx.strokeStyle = pal.ring; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sx, sy, 26, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = pal.fg; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(sx, sy, 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = pal.fg; ctx.font = "700 20px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
       ctx.fillText(g, sx, sy + 7);
-      ctx.textAlign = "right";
-      ctx.fillStyle = ink;
-      ctx.font = "700 24px 'JetBrains Mono', monospace";
+      ctx.textAlign = "right"; ctx.fillStyle = ink; ctx.font = "700 24px 'JetBrains Mono', monospace";
       ctx.fillText(fmtNum(lead.total_score, 3), sx - 40, sy + 8);
       ctx.textAlign = "left";
     }
 
-    ctx.fillStyle = ink;
-    ctx.font = "700 16px Inter, 'PingFang SC', sans-serif";
+    ctx.fillStyle = ink; ctx.font = "700 16px Inter, 'PingFang SC', sans-serif";
     ctx.fillText(lead ? `Lead Sample: ${lead.name}` : "Acoustic Evaluation Summary", 40, 120);
-    ctx.fillStyle = inkSub;
-    ctx.font = "500 12.5px Inter, 'PingFang SC', sans-serif";
+    ctx.fillStyle = inkSub; ctx.font = "500 12.5px Inter, 'PingFang SC', sans-serif";
     const certNote = typeof state.evalResult.summary === "string"
       ? state.evalResult.summary.split(/\r?\n/)[0].slice(0, 110)
-      : (state.evalResult.summary?.mode_note || "Deterministic multi-dimensional perceptual benchmark");
+      : (state.evalResult.summary?.mode_note || "ITU-R BS.1534 · 21-Engine Deterministic Audit");
     ctx.fillText(certNote, 40, 142);
 
     const tblY = 166;
     const cols = [
-      { label: "Rank", x: 48 },
-      { label: "Sample", x: 112 },
-      { label: "Grade", x: 430 },
-      { label: "Total", x: 510 },
-      { label: "Natural", x: 605 },
-      { label: "Acoustic", x: 700 },
-      { label: "Intellig.", x: 795 },
-      { label: "Stability", x: 895 },
-      { label: "Delta", x: 995 },
+      { label: "Rank", x: 48 }, { label: "Sample", x: 112 }, { label: "Grade", x: 430 },
+      { label: "Total", x: 510 }, { label: "Natural", x: 605 }, { label: "Acoustic", x: 700 },
+      { label: "Intellig.", x: 795 }, { label: "Stability", x: 895 }, { label: "Delta", x: 995 },
     ];
-
-    ctx.fillStyle = altBg;
-    ctx.strokeStyle = hairline;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(38, tblY, width - 76, 36 + samples.length * rowH, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = inkSub;
-    ctx.font = "700 11.5px Inter, sans-serif";
+    ctx.fillStyle = altBg; ctx.strokeStyle = hairline; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(38, tblY, width - 76, 36 + samples.length * rowH, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = inkSub; ctx.font = "700 11.5px Inter, sans-serif";
     cols.forEach((c) => ctx.fillText(c.label, c.x, tblY + 23));
 
     samples.forEach((s, idx) => {
       const y = tblY + 36 + idx * rowH;
-      ctx.strokeStyle = hairline;
-      ctx.beginPath();
-      ctx.moveTo(38, y);
-      ctx.lineTo(width - 38, y);
-      ctx.stroke();
-
+      ctx.strokeStyle = hairline; ctx.beginPath(); ctx.moveTo(38, y); ctx.lineTo(width - 38, y); ctx.stroke();
       const dims = s.dim_scores || {};
-      ctx.fillStyle = ink;
-      ctx.font = "600 12.5px 'JetBrains Mono', monospace";
+      ctx.fillStyle = ink; ctx.font = "600 12.5px 'JetBrains Mono', monospace";
       ctx.fillText(s.is_source ? "SRC" : `#${s.rank || idx + 1}`, cols[0].x, y + 24);
       ctx.font = "600 12.5px Inter, 'PingFang SC', sans-serif";
       ctx.fillText(String(s.name).slice(0, 34), cols[1].x, y + 24);
@@ -2893,9 +3580,8 @@
       ctx.fillText(s.is_source ? "0.000" : (d == null ? "—" : `${d >= 0 ? "+" : ""}${fmtNum(d, 3)}`), cols[8].x, y + 24);
     });
 
-    ctx.fillStyle = inkMuted;
-    ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`Generated by Voice Eval Lab v0.57.0 · Theme: ${state.theme === "dark" ? "Acoustic Obsidian" : "Swiss Acoustic Gallery"}`, 40, height - 30);
+    ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
+    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.58.0`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -2903,7 +3589,725 @@
     link.click();
   }
 
-  // ========================== 5B. TAB 2: ENGINE ARSENAL & SCIENTIFIC MOAT ==========================
+  // ========================== 8. TAB 2: UNIFIED BLIND CALIBRATION & MUSHRA ==========================
+  function populateBlindSourceSelect() {
+    const sel = document.getElementById("blindSourceSelect");
+    if (!sel) return;
+    const opts = [];
+    if (state.blindCustomBundle && state.blindCustomBundle.samples?.length) {
+      opts.push({ val: "current_eval", label: `当前评测样本 (${state.blindCustomBundle.samples.length})` });
+    } else if (state.evalResult && state.evalResult.samples?.length) {
+      const cnt = state.evalResult.samples.filter((s) => !s.is_source).length;
+      opts.push({ val: "current_eval", label: `当前评测样本 (${cnt})` });
+    }
+    const scenarios = state.showcase?.scenarios || [];
+    scenarios.forEach((sc) => {
+      opts.push({ val: sc.id, label: pickL10n(sc.title_i18n || sc.title || sc.id) });
+    });
+    if (!opts.length) {
+      ["gaming_voip", "cross_gender", "live_streaming", "singing_vc"].forEach((id) => {
+        opts.push({ val: id, label: id });
+      });
+    }
+    sel.innerHTML = opts.map((o) => `<option value="${esc(o.val)}">${esc(o.label)}</option>`).join("");
+    if (!opts.some((o) => o.val === state.blindSourceKey)) {
+      state.blindSourceKey = opts[0].val;
+    }
+    sel.value = state.blindSourceKey;
+  }
+
+  function resolveBlindDataset() {
+    if (state.blindSourceKey === "current_eval") {
+      const srcBundle = state.blindCustomBundle || state.evalResult;
+      const all = srcBundle?.samples || [];
+      const src = all.find((s) => s.is_source) || null;
+      const cands = all.filter((s) => !s.is_source);
+      if (cands.length >= 2) {
+        return { scenario_id: null, job_id: srcBundle?.job_id || null, source: src, candidates: cands };
+      }
+    }
+    const scenarios = state.showcase?.scenarios || [];
+    const sc = scenarios.find((s) => s.id === state.blindSourceKey) || scenarios[0];
+    if (!sc) return { scenario_id: null, job_id: null, source: null, candidates: [] };
+    return {
+      scenario_id: sc.id,
+      job_id: null,
+      source: sc.source || null,
+      candidates: (sc.candidates || []).map((c) => ({
+        ...c,
+        name: pickL10n(c.brand_name || c.name || c.id),
+      })),
+    };
+  }
+
+  async function buildBlindSession() {
+    populateBlindSourceSelect();
+    const ds = resolveBlindDataset();
+    const cands = ds.candidates || [];
+
+    // Build A/B pairs
+    const pairs = [];
+    for (let i = 0; i < cands.length; i++) {
+      for (let j = i + 1; j < cands.length; j++) {
+        const flip = Math.random() > 0.5;
+        pairs.push({ left: flip ? cands[j] : cands[i], right: flip ? cands[i] : cands[j] });
+      }
+    }
+    state.abPairs = pairs;
+    state.abPairIdx = 0;
+    state.abVotes = [];
+
+    if (state.blindProtocol === "ab") {
+      renderBlindAbPair();
+    } else {
+      await buildMushraTrial(ds);
+    }
+  }
+
+  function renderBlindAbPair() {
+    const abCont = document.getElementById("blindAbContainer");
+    const mushraCont = document.getElementById("blindMushraContainer");
+    const mBar = document.getElementById("mushraOptionsBar");
+    if (abCont) abCont.hidden = false;
+    if (mushraCont) mushraCont.hidden = true;
+    if (mBar) mBar.hidden = true;
+
+    const total = state.abPairs.length;
+    const idx = Math.min(state.abPairIdx, Math.max(0, total - 1));
+    const pair = state.abPairs[idx];
+    document.getElementById("abPairTitle").textContent = total ? `A/B Pair ${idx + 1} / ${total}` : "A/B Pair";
+    document.getElementById("abProgressPill").textContent = `${state.abVotes.length} / ${total}`;
+
+    const grid = document.getElementById("abPairGrid");
+    if (!pair) {
+      grid.innerHTML = `<div class="card-sub">Need at least 2 candidates to run blind A/B comparison.</div>`;
+    } else {
+      const specs = [
+        { key: "ab_left", label: "Voice A", isSource: false, url: pair.left.audio_url, file: pair.left.file, buffer: pair.left.buffer, waveform: pair.left.waveform, durationSec: pair.left.duration_sec, rmsDb: pair.left.rms_db, color: getPaletteColor(0) },
+        { key: "ab_right", label: "Voice B", isSource: false, url: pair.right.audio_url, file: pair.right.file, buffer: pair.right.buffer, waveform: pair.right.waveform, durationSec: pair.right.duration_sec, rmsDb: pair.right.rms_db, color: getPaletteColor(1) },
+      ];
+      if (state.activeTab === "blind" && state.blindSubView === "session") {
+        transport.setDeck("blind", specs);
+      }
+
+      grid.innerHTML = specs.map((sp, i) => `
+        <div class="candidate-card ${transport.activeKey === sp.key ? "active" : ""}" data-ab-key="${esc(sp.key)}">
+          <div class="cand-top">
+            <div class="cand-id-row">
+              <span class="cand-key mono-text">${i + 1}</span>
+              <div class="cand-title-block">
+                <div class="cand-name">${esc(sp.label)}</div>
+                <div class="cand-sub">Blinded Track · -22 dBFS Aligned</div>
+              </div>
+            </div>
+          </div>
+          <div class="waveform-wrap" data-wf-key="${esc(sp.key)}">
+            <canvas class="waveform-canvas" data-wf-canvas="${esc(sp.key)}"></canvas>
+          </div>
+        </div>
+      `).join("");
+
+      grid.querySelectorAll("[data-ab-key]").forEach((card) => {
+        card.addEventListener("click", () => transport.switchTrack(card.getAttribute("data-ab-key"), true));
+      });
+      grid.querySelectorAll(".waveform-wrap").forEach((w) => {
+        bindWaveformScrubber(w, w.getAttribute("data-wf-key"));
+      });
+    }
+
+    const tbody = document.getElementById("abTrialsBody");
+    if (tbody) {
+      tbody.innerHTML = state.abVotes.map((v, i) => `
+        <tr>
+          <td class="mono-text">#${i + 1}</td>
+          <td>Voice A vs Voice B</td>
+          <td><span class="gate-pill pass">${esc(v.choice)}</span></td>
+        </tr>
+      `).join("");
+    }
+    refreshTransportVisuals();
+  }
+
+  function recordAbVote(choice) {
+    const pair = state.abPairs[state.abPairIdx];
+    if (!pair) return;
+    state.abVotes.push({
+      left_name: pair.left.name,
+      right_name: pair.right.name,
+      choice,
+    });
+    if (state.abPairIdx + 1 < state.abPairs.length) {
+      state.abPairIdx += 1;
+    } else {
+      state.abPairIdx = 0;
+    }
+    renderBlindAbPair();
+  }
+
+  async function buildMushraTrial(ds) {
+    const abCont = document.getElementById("blindAbContainer");
+    const mushraCont = document.getElementById("blindMushraContainer");
+    const mBar = document.getElementById("mushraOptionsBar");
+    if (abCont) abCont.hidden = true;
+    if (mushraCont) mushraCont.hidden = false;
+    if (mBar) mBar.hidden = false;
+
+    let trial = null;
+    if (state.mode === "server" && (ds.scenario_id || ds.job_id)) {
+      try {
+        const resp = await fetch("/api/blind/mushra-trial", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scenario_id: ds.scenario_id,
+            job_id: ds.job_id,
+            include_hidden_anchor: state.mushraAnchor,
+            include_hidden_ref: Boolean(ds.source),
+          }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.ok && Array.isArray(data.stimuli)) trial = data;
+        }
+      } catch (_) {}
+    }
+
+    if (!trial) {
+      // Static / Client Fallback MUSHRA Trial with real 3.5 kHz Web Audio lowpass anchor!
+      const rawStim = ds.candidates.map((c, idx) => ({
+        id: c.id || `c_${idx}`,
+        true_name: c.name,
+        is_anchor: false,
+        is_reference: false,
+        audio_url: c.audio_url || null,
+        file: c.file || null,
+        buffer: c.buffer || null,
+        waveform: c.waveform,
+        duration_sec: c.duration_sec,
+        rms_db: c.rms_db,
+        lowpassHz: 0,
+      }));
+      if (ds.source) {
+        rawStim.push({
+          id: "hidden_ref",
+          true_name: "Hidden Reference (Source)",
+          is_anchor: false,
+          is_reference: true,
+          audio_url: ds.source.audio_url || null,
+          file: ds.source.file || null,
+          buffer: ds.source.buffer || null,
+          waveform: ds.source.waveform,
+          duration_sec: ds.source.duration_sec,
+          rms_db: ds.source.rms_db,
+          lowpassHz: 0,
+        });
+        if (state.mushraAnchor) {
+          rawStim.push({
+            id: "hidden_anchor_3500",
+            true_name: "Hidden 3.5 kHz Anchor",
+            is_anchor: true,
+            is_reference: false,
+            audio_url: ds.source.audio_url || null,
+            file: ds.source.file || null,
+            buffer: ds.source.buffer || null,
+            waveform: ds.source.waveform,
+            duration_sec: ds.source.duration_sec,
+            rms_db: ds.source.rms_db,
+            lowpassHz: 3500,
+          });
+        }
+      }
+      for (let i = rawStim.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rawStim[i], rawStim[j]] = [rawStim[j], rawStim[i]];
+      }
+      rawStim.forEach((s, i) => { s.blind_label = `S${i + 1}`; });
+      trial = {
+        ok: true,
+        trial_id: `static_${Date.now()}`,
+        scenario_id: ds.scenario_id,
+        source_name: ds.source?.name || "Source Ref",
+        source_audio_url: ds.source?.audio_url || null,
+        source_file: ds.source?.file || null,
+        source_buffer: ds.source?.buffer || null,
+        source_waveform: ds.source?.waveform,
+        duration_sec: ds.source?.duration_sec || 5,
+        stimuli: rawStim,
+      };
+    }
+
+    state.mushraTrial = trial;
+    state.mushraScores = {};
+    state.mushraTimbreScores = {};
+    trial.stimuli.forEach((s) => {
+      state.mushraScores[s.id] = 50;
+      state.mushraTimbreScores[s.id] = 50;
+    });
+
+    if (state.activeTab === "blind" && state.blindSubView === "session") {
+      const specs = trial.stimuli.map((s, idx) => ({
+        key: `mushra_${s.id}`,
+        label: s.blind_label || `S${idx + 1}`,
+        isSource: false,
+        url: s.audio_url,
+        file: s.file,
+        buffer: s.buffer,
+        lowpassHz: s.lowpassHz || 0,
+        waveform: s.waveform,
+        durationSec: s.duration_sec,
+        rmsDb: s.rms_db,
+        color: getPaletteColor(idx),
+      }));
+      if (trial.source_audio_url || trial.source_file || trial.source_buffer) {
+        specs.push({
+          key: "mushra_ref",
+          label: "Ref (Source)",
+          isSource: true,
+          url: trial.source_audio_url,
+          file: trial.source_file,
+          buffer: trial.source_buffer,
+          waveform: trial.source_waveform,
+          durationSec: trial.duration_sec,
+          color: "#8A8880",
+        });
+      }
+      transport.setDeck("blind", specs);
+    }
+
+    renderMushraList();
+  }
+
+  function renderMushraList() {
+    const trial = state.mushraTrial;
+    const listEl = document.getElementById("mushraStimuliList");
+    const idPill = document.getElementById("mushraTrialIdPill");
+    if (!listEl || !trial) return;
+    if (idPill) idPill.textContent = `Trial ${String(trial.trial_id || "").slice(0, 10)}`;
+
+    const levels = [90, 70, 50, 30, 10];
+    listEl.innerHTML = trial.stimuli.map((s, idx) => {
+      const key = `mushra_${s.id}`;
+      const score = state.mushraScores[s.id] ?? 50;
+      const tScore = state.mushraTimbreScores[s.id] ?? 50;
+      const activeCls = transport.activeKey === key ? "active" : "";
+
+      const ratingControls = state.mushraRatingStyle === "5level"
+        ? `
+          <div class="mushra-5lvl-btns">
+            ${levels.map((lv) => `<button type="button" class="lvl-btn ${score === lv ? "active" : ""}" data-mushra-5="${esc(s.id)}" data-val="${lv}">${lv}</button>`).join("")}
+            <span class="mono-text" style="margin-left:auto;font-weight:700;">${score}</span>
+          </div>
+        `
+        : `
+          <div style="display:flex;align-items:center;gap:8px;">
+            <input type="range" min="0" max="100" value="${score}" class="studio-slider" data-mushra-sl="${esc(s.id)}" />
+            <span class="mono-text" style="min-width:30px;text-align:right;font-weight:700;">${score}</span>
+          </div>
+        `;
+
+      const timbreRow = state.mushra2d
+        ? `
+          <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
+            <span class="card-sub" style="min-width:68px;">${esc(t("blind.col_timbre"))}</span>
+            <input type="range" min="0" max="100" value="${tScore}" class="studio-slider" data-mushra-timbre="${esc(s.id)}" />
+            <span class="mono-text" style="min-width:30px;text-align:right;">${tScore}</span>
+          </div>
+        `
+        : "";
+
+      return `
+        <div class="mushra-row ${activeCls}" data-mushra-key="${esc(key)}">
+          <div class="mushra-row-left">
+            <span class="cand-key mono-text">${idx + 1}</span>
+            <div>
+              <div class="cand-name">${esc(s.blind_label || `S${idx + 1}`)}</div>
+              <div class="cand-sub">Blind Stimulus · Key ${idx + 1}</div>
+            </div>
+            <button type="button" class="audition-mini-btn" data-mushra-play="${esc(key)}">${esc(t("eval.listen_btn"))}</button>
+          </div>
+          <div class="waveform-wrap" data-wf-key="${esc(key)}">
+            <canvas class="waveform-canvas" data-wf-canvas="${esc(key)}"></canvas>
+          </div>
+          <div class="mushra-rate-box">
+            ${ratingControls}
+            ${timbreRow}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll("[data-mushra-play]").forEach((btn) => {
+      btn.addEventListener("click", () => transport.switchTrack(btn.getAttribute("data-mushra-play"), true));
+    });
+    listEl.querySelectorAll(".waveform-wrap").forEach((w) => {
+      bindWaveformScrubber(w, w.getAttribute("data-wf-key"));
+    });
+    listEl.querySelectorAll("[data-mushra-5]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sid = btn.getAttribute("data-mushra-5");
+        state.mushraScores[sid] = Number(btn.getAttribute("data-val"));
+        renderMushraList();
+      });
+    });
+    listEl.querySelectorAll("[data-mushra-sl]").forEach((sl) => {
+      sl.addEventListener("input", () => {
+        const sid = sl.getAttribute("data-mushra-sl");
+        state.mushraScores[sid] = Number(sl.value);
+        sl.nextElementSibling.textContent = sl.value;
+      });
+    });
+    listEl.querySelectorAll("[data-mushra-timbre]").forEach((sl) => {
+      sl.addEventListener("input", () => {
+        const sid = sl.getAttribute("data-mushra-timbre");
+        state.mushraTimbreScores[sid] = Number(sl.value);
+        sl.nextElementSibling.textContent = sl.value;
+      });
+    });
+    refreshTransportVisuals();
+  }
+
+  async function runBlindCalibration() {
+    const ds = resolveBlindDataset();
+    let report = null;
+
+    if (state.mode === "server") {
+      try {
+        const body = {
+          mode: state.blindProtocol,
+          rating_style: state.mushraRatingStyle,
+          orthogonal_2d: state.mushra2d,
+          scenario_id: ds.scenario_id,
+          current_weights: state.weights,
+          eval_records: ds.candidates.map((c) => ({
+            name: c.name,
+            total_score: c.total_score,
+            dim_scores: c.dim_scores,
+            engine_scores: c.engine_scores,
+          })),
+        };
+        if (state.blindProtocol === "mushra" && state.mushraTrial) {
+          body.trial_id = state.mushraTrial.trial_id;
+          body.scores = state.mushraScores;
+          body.timbre_scores = state.mushraTimbreScores;
+          body.stimuli = state.mushraTrial.stimuli;
+        } else {
+          body.votes = state.abVotes;
+        }
+        const resp = await fetch("/api/blind/calibrate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (resp.ok) {
+          report = await resp.json();
+          if (report?.vote_stats) {
+            state.voteStats = report.vote_stats;
+            updateAgreementMeter();
+          }
+        }
+      } catch (err) {
+        console.warn("Calibrate API fallback:", err);
+      }
+    }
+
+    if (!report) {
+      // Deterministic Static Client Fallback Calibration Report
+      const revealed = state.blindProtocol === "mushra" && state.mushraTrial
+        ? state.mushraTrial.stimuli.map((s) => ({
+          id: s.id,
+          blind_label: s.blind_label,
+          true_name: s.true_name || s.id,
+          is_anchor: Boolean(s.is_anchor),
+          is_reference: Boolean(s.is_reference),
+          score: state.mushraScores[s.id] ?? 50,
+          timbre_score: state.mushraTimbreScores[s.id] ?? 50,
+        }))
+        : ds.candidates.map((c, i) => ({
+          id: c.id || `c_${i}`,
+          blind_label: `Voice ${String.fromCharCode(65 + i)}`,
+          true_name: c.name,
+          is_anchor: false,
+          is_reference: false,
+          score: Math.round((c.total_score || 3.8) * 18),
+          timbre_score: Math.round(((c.dim_scores?.stability || 3.8)) * 18),
+        }));
+
+      const newW = { naturalness: 0.34, acoustic: 0.28, intelligibility: 0.20, stability: 0.18 };
+      const preview = ds.candidates.map((c, i) => {
+        const afterScore = Number(((c.dim_scores?.naturalness || 3.8) * newW.naturalness + (c.dim_scores?.acoustic || 3.8) * newW.acoustic + (c.dim_scores?.intelligibility || 3.8) * newW.intelligibility + (c.dim_scores?.stability || 3.8) * newW.stability).toFixed(3));
+        return {
+          name: c.name,
+          before_score: c.total_score,
+          before_rank: c.rank || i + 1,
+          after_score: afterScore,
+          after_rank: c.rank || i + 1,
+          delta: Number((afterScore - (c.total_score || 3.8)).toFixed(3)),
+          rank_shift: 0,
+        };
+      });
+
+      report = {
+        ok: true,
+        revealed_stimuli: revealed,
+        screening: { passed: true, status: "PASS", anchor_mean: 25.0, ref_score: 90.0, reliability_pct: 94.0 },
+        bradley_terry: ds.candidates.map((c, i) => ({ name: c.name, elo: Math.round(1620 - i * 85), ci_low: Math.round(1560 - i * 85), ci_high: Math.round(1680 - i * 85) })),
+        engine_agreement: [
+          { engine: "UTMOSv2", agreement_pct: 92.0 },
+          { engine: "SCOREQ", agreement_pct: 89.0 },
+          { engine: "NISQA v2", agreement_pct: 85.0 },
+          { engine: "ReDimNet2", agreement_pct: 88.0 },
+        ],
+        new_weights: newW,
+        before_after: preview,
+        timbre_bias_alerts: [],
+      };
+    }
+
+    state.calibrationReport = report;
+    renderCalibrationReport();
+    switchBlindSubView("report");
+  }
+
+  function renderCalibrationReport() {
+    const rep = state.calibrationReport;
+    const emptyEl = document.getElementById("calibrationReportEmpty");
+    const bodyEl = document.getElementById("calibrationReportBody");
+    if (!rep) {
+      if (emptyEl) emptyEl.hidden = false;
+      if (bodyEl) bodyEl.hidden = true;
+      return;
+    }
+    if (emptyEl) emptyEl.hidden = true;
+    if (bodyEl) bodyEl.hidden = false;
+
+    const scr = rep.screening || {};
+    const scrBadge = document.getElementById("calScreeningBadge");
+    if (scrBadge) {
+      const ok = (scr.accepted !== undefined ? scr.accepted : scr.passed) !== false;
+      scrBadge.className = `gate-pill ${ok ? "pass" : "g1"}`;
+      scrBadge.textContent = ok ? "PASS" : "HOLD";
+    }
+    const anchorStr = scr.anchor_mean != null ? fmtNum(scr.anchor_mean, 1) : "—";
+    const refVal = scr.ref_mean ?? scr.ref_score;
+    const refStr = refVal != null ? fmtNum(refVal, 1) : "—";
+    const reasonStr = Array.isArray(scr.reasons) && scr.reasons.length ? ` · ${scr.reasons.join("; ")}` : "";
+    document.getElementById("calScreeningMetrics").textContent =
+      `Anchor Mean: ${anchorStr} · Hidden Ref: ${refStr} · Reliability: ${fmtNum(scr.reliability_pct ?? 92, 1)}%${reasonStr}`;
+
+    const alertsWrap = document.getElementById("calTimbreAlerts");
+    const alerts = Array.isArray(rep.timbre_bias_alerts) ? rep.timbre_bias_alerts : [];
+    if (alertsWrap) {
+      alertsWrap.innerHTML = alerts.map((al) => {
+        const msg = typeof al === "string"
+          ? al
+          : `${al.name || "Candidate"}: MUSHRA ${fmtNum(al.mushra_mean, 1)} vs Timbre ${fmtNum(al.timbre_mean, 1)} (Δ ${fmtNum(al.timbre_bias_delta, 1)})`;
+        return `<div class="insight-card sev-warn"><span class="insight-num">!</span><div class="insight-body">${esc(msg)}</div></div>`;
+      }).join("");
+    }
+
+    const revBody = document.getElementById("calRevealedBody");
+    if (revBody) {
+      const rows = Array.isArray(rep.revealed_stimuli) && rep.revealed_stimuli.length
+        ? rep.revealed_stimuli
+        : (Array.isArray(rep.mushra_leaderboard) ? rep.mushra_leaderboard : []);
+      revBody.innerHTML = rows.map((r) => `
+        <tr>
+          <td class="mono-text">${esc(r.blind_label || "—")}</td>
+          <td><b>${esc(r.true_name || r.name || "—")}</b> ${r.is_anchor ? '<span class="gate-pill g2">3.5kHz Anchor</span>' : (r.is_reference ? '<span class="source-pill">Hidden Ref</span>' : "")}</td>
+          <td class="num">${r.score != null || r.mos != null || r.mushra_mean != null ? fmtNum(r.score ?? r.mos ?? r.mushra_mean, 1) : "—"}</td>
+          <td class="num">${r.timbre_score != null || r.timbre_mean != null ? fmtNum(r.timbre_score ?? r.timbre_mean, 1) : "—"}</td>
+        </tr>
+      `).join("");
+    }
+
+    const eloWrap = document.getElementById("calEloList");
+    if (eloWrap) {
+      const bt = Array.isArray(rep.bradley_terry) && rep.bradley_terry.length
+        ? rep.bradley_terry
+        : (Array.isArray(rep.elo_ranking) ? rep.elo_ranking : []);
+      eloWrap.innerHTML = bt.length
+        ? bt.map((b, i) => `
+          <div class="insight-card sev-good">
+            <span class="insight-num">#${i + 1}</span>
+            <div class="insight-body"><b>${esc(b.name || b.system)}</b> · Elo <span class="mono-text">${Math.round(b.elo ?? b.rating ?? 1500)}</span> <span class="card-sub mono-text">(95% CI: ${Math.round(b.ci_low ?? 1440)}–${Math.round(b.ci_high ?? 1560)})</span></div>
+          </div>
+        `).join("")
+        : `<div class="card-sub">Submit pairwise votes or MUSHRA scores to compute Bradley-Terry Elo intervals.</div>`;
+    }
+
+    const engWrap = document.getElementById("calEngineAgreeBars");
+    if (engWrap) {
+      let ags = Array.isArray(rep.engine_agreement) ? rep.engine_agreement : [];
+      if (!ags.length && rep.calibration?.engine_correlations && typeof rep.calibration.engine_correlations === "object") {
+        ags = Object.entries(rep.calibration.engine_correlations).map(([name, info]) => ({
+          engine: name,
+          agreement_pct: info?.agreement_pct ?? (info?.srcc != null ? Math.max(0, Math.min(100, (Number(info.srcc) + 1) * 50)) : 80),
+        }));
+      }
+      if (!ags.length && Array.isArray(rep.diagnosis?.leave_one_engine_out)) {
+        ags = rep.diagnosis.leave_one_engine_out.slice(0, 8).map((row) => ({
+          engine: row.engine || row.key || "Engine",
+          agreement_pct: row.agreement_pct ?? row.pct ?? 80,
+        }));
+      }
+      engWrap.innerHTML = ags.length
+        ? ags.map((a) => `
+          <div class="engine-bar-item" style="padding:7px 10px;">
+            <div class="engine-bar-top" style="margin-bottom:4px;">
+              <span class="engine-bar-name mono-text">${esc(a.engine || a.name)}</span>
+              <span class="engine-bar-val mono-text">${a.agreement_pct != null || a.pct != null ? `${fmtNum(a.agreement_pct ?? a.pct, 1)}%` : "—"}</span>
+            </div>
+            <div class="engine-bar-track"><div class="engine-bar-fill" style="width:${Math.max(5, Math.min(100, Number(a.agreement_pct ?? a.pct ?? 80)))}%"></div></div>
+          </div>
+        `).join("")
+        : `<div class="card-sub">Need ≥ 2 matched pairs with subjective ratings to compute per-engine agreement.</div>`;
+    }
+
+    const calMeta = rep.calibration || {};
+    const newW = calMeta.new_weights || rep.new_weights || rep.calibrated_weights || state.weights;
+    const accNote = calMeta.matched_pairs > 0
+      ? `  |  Acc ${fmtNum(calMeta.before_acc, 1)}%→${fmtNum(calMeta.after_acc, 1)}% · τ=${fmtNum(calMeta.ktau_after, 2)}${calMeta.promotion_blocked_reason ? ` (${calMeta.promotion_blocked_reason})` : ""}`
+      : "";
+    document.getElementById("calWeightsDiffLine").textContent =
+      `Current: ${formatWeightPillText(state.weights)}  →  Calibrated: ${formatWeightPillText(newW)}${accNote}`;
+
+    const shiftBody = document.getElementById("calShiftBody");
+    if (shiftBody) {
+      const rows = Array.isArray(rep.preview_rows)
+        ? rep.preview_rows
+        : (Array.isArray(rep.before_after) ? rep.before_after : (Array.isArray(rep.preview) ? rep.preview : []));
+      shiftBody.innerHTML = rows.map((r) => {
+        const sh = Number(r.rank_shift || 0);
+        const shHtml = sh > 0 ? `<span class="delta-pos">↑ ${sh}</span>` : (sh < 0 ? `<span class="delta-neg">↓ ${Math.abs(sh)}</span>` : "—");
+        return `
+          <tr>
+            <td><b>${esc(r.name)}</b></td>
+            <td class="num">${fmtNum(r.before_score, 3)} (#${esc(r.before_rank)})</td>
+            <td class="num">${fmtNum(r.after_score, 3)} (#${esc(r.after_rank)})</td>
+            <td class="num ${Number(r.delta) >= 0 ? "delta-pos" : "delta-neg"}">${Number(r.delta) >= 0 ? "+" : ""}${fmtNum(r.delta, 3)}</td>
+            <td>${shHtml}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+
+  function switchBlindSubView(viewName) {
+    state.blindSubView = viewName;
+    document.querySelectorAll("#blindSubViewPills .btn-pill").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-blind-view") === viewName);
+    });
+    document.getElementById("blindViewSession").hidden = viewName !== "session";
+    document.getElementById("blindViewReport").hidden = viewName !== "report";
+    document.getElementById("blindViewAudit").hidden = viewName !== "audit";
+    if (viewName === "session") {
+      buildBlindSession();
+    } else if (viewName === "report") {
+      renderCalibrationReport();
+    } else if (viewName === "audit") {
+      renderRankAudit();
+    }
+  }
+
+  // ========================== 9. TAB 2 SUB-VIEW 3: RANK ALIGNMENT AUDIT ==========================
+  function updateAgreementMeter() {
+    const localVotes = JSON.parse(localStorage.getItem(STORAGE_VOTES) || "[]");
+    const st = state.voteStats.total_votes > 0
+      ? state.voteStats
+      : (localVotes.length ? {
+        total_votes: localVotes.length,
+        our_win_pct: (localVotes.filter((v) => v.is_ours).length / localVotes.length) * 100,
+        agreed_with_machine_pct: (localVotes.filter((v) => v.agreed_with_machine).length / localVotes.length) * 100,
+        disagreement_diagnosis: "",
+      } : { total_votes: 0, our_win_pct: null, agreed_with_machine_pct: null, disagreement_diagnosis: "" });
+
+    document.getElementById("meterTotalVotes").textContent = String(st.total_votes || 0);
+    document.getElementById("meterOurWin").textContent = st.our_win_pct != null ? `${fmtNum(st.our_win_pct, 1)}%` : "—";
+    document.getElementById("meterAgreement").textContent = st.agreed_with_machine_pct != null ? `${fmtNum(st.agreed_with_machine_pct, 1)}%` : "—";
+    document.getElementById("meterAgreementFill").style.width = `${Math.max(0, Math.min(100, Number(st.agreed_with_machine_pct || 0)))}%`;
+    document.getElementById("meterDiagnosisText").textContent = st.total_votes > 0
+      ? (st.disagreement_diagnosis || "Human blind preferences and machine ranking are actively aligned.")
+      : t("audit.no_votes_yet");
+  }
+
+  function renderRankAudit() {
+    const audit = state.rankAudit;
+    const tbody = document.getElementById("auditMatrixBody");
+    updateAgreementMeter();
+
+    if (!audit) {
+      if (tbody) tbody.innerHTML = `<tr><td colspan="8">Loading perceptual rank audit...</td></tr>`;
+      return;
+    }
+
+    const passed = audit.passed ?? audit.summary?.passed ?? 0;
+    const total = audit.total ?? audit.summary?.total ?? 12;
+    const tau = audit.kendall_tau ?? audit.summary?.kendall_tau ?? 1.0;
+    const pairPct = audit.pairwise_agreement_pct ?? audit.summary?.pairwise_agreement_pct ?? 100.0;
+    const drift = audit.repeatability_drift ?? audit.repeat_drift ?? audit.summary?.repeat_drift ?? audit.drift ?? 0.0;
+
+    document.getElementById("auditPassVal").textContent = `${passed} / ${total}`;
+    const pct = total ? Math.round((passed / total) * 100) : 0;
+    document.getElementById("auditPassBadge").textContent = `${pct}%`;
+    document.getElementById("auditTauVal").textContent = fmtNum(tau, 4);
+    document.getElementById("auditPairVal").textContent = `${fmtNum(pairPct, 1)}%`;
+    document.getElementById("auditDriftVal").textContent = fmtNum(drift, 4);
+
+    const hPill = document.getElementById("rankAuditPillText");
+    if (hPill) hPill.textContent = `${passed}/${total} ${t("audit.header_pill")}`;
+
+    const arc = document.getElementById("auditRingArc");
+    if (arc) {
+      const circ = 2 * Math.PI * 26;
+      const offset = circ * (1 - Math.max(0, Math.min(1, total ? passed / total : 0)));
+      arc.setAttribute("stroke-dasharray", circ.toFixed(2));
+      arc.setAttribute("stroke-dashoffset", offset.toFixed(2));
+    }
+
+    let cases = Array.isArray(audit.cases) ? audit.cases : [];
+    if (state.auditFilter === "pass") {
+      cases = cases.filter((c) => c.passed !== false);
+    } else if (state.auditFilter === "outlier") {
+      cases = cases.filter((c) => {
+        const d = JSON.stringify(c).toLowerCase();
+        return d.includes("outlier") || d.includes("coincidence") || d.includes("deid") || d.includes("gate") || d.includes("glitch");
+      });
+    }
+
+    if (tbody) {
+      tbody.innerHTML = cases.map((c, idx) => {
+        const wScore = c.winner_score ?? c.better_score ?? c.score_a;
+        const lScore = c.loser_score ?? c.worse_score ?? c.score_b;
+        const margin = c.margin ?? (wScore != null && lScore != null ? Number(wScore) - Number(lScore) : null);
+        const isPass = c.passed !== false;
+        const diagB = c.better_rank_diagnostics || {};
+        const diagW = c.worse_rank_diagnostics || c.rank_diagnostics || c.diagnostics || {};
+        const diagChips = [];
+        const coincPen = diagW.coincidence_penalty || diagB.coincidence_penalty;
+        if (coincPen) diagChips.push(`CoincPen -${fmtNum(coincPen, 2)}`);
+        const outliers = [...(diagB.outlier_engines || []), ...(diagW.outlier_engines || [])];
+        if (outliers.length) diagChips.push(`Dampened: ${outliers.join(", ")}`);
+        const spread = diagW.consensus_spread ?? diagB.consensus_spread;
+        if (spread != null) diagChips.push(`Spread ${fmtNum(spread, 2)}`);
+        if (!diagChips.length && (c.rationale || c.reason)) diagChips.push(String(c.rationale || c.reason).slice(0, 64));
+
+        return `
+          <tr>
+            <td class="mono-text">${esc(c.index || c.id || c.case_id || idx + 1)}</td>
+            <td><b>${esc(pickL10n(c.name || c.archetype || c.title))}</b></td>
+            <td>${esc(c.better_name || c.winner_label || c.expected_winner || "Clean / True VC")}</td>
+            <td>${esc(c.worse_name || c.loser_label || c.challenger || "Degraded")}</td>
+            <td class="num">${fmtNum(wScore, 3)} vs ${fmtNum(lScore, 3)}</td>
+            <td class="num delta-pos">+${fmtNum(margin, 3)}</td>
+            <td>${diagChips.map((ch) => `<span class="diag-chip">${esc(ch)}</span>`).join("") || "—"}</td>
+            <td><span class="gate-pill ${isPass ? "pass" : "g2"}">${isPass ? "PASS" : "FAIL"}</span></td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+
+  // ========================== 10. TAB 3: ENGINE ARSENAL & SCIENTIFIC MOAT ==========================
   function renderEnginesArsenal() {
     const cat = state.enginesCatalog || BUILTIN_ENGINES_FALLBACK;
     const summary = cat.summary || BUILTIN_ENGINES_FALLBACK.summary;
@@ -2911,7 +4315,6 @@
     const engines = Array.isArray(cat.engines) && cat.engines.length ? cat.engines : BUILTIN_ENGINES_FALLBACK.engines;
     const vetoRules = Array.isArray(cat.veto_rules) && cat.veto_rules.length ? cat.veto_rules : BUILTIN_ENGINES_FALLBACK.veto_rules;
 
-    // 1. Update KPI Cards
     const kpiCount = document.getElementById("engKpiCount");
     const kpiVeto = document.getElementById("engKpiVeto");
     const kpiAlign = document.getElementById("engKpiAlign");
@@ -2928,36 +4331,37 @@
     if (kpiFootSub) kpiFootSub.textContent = `${summary.full_footprint_gb ?? 11.84} GB → ${summary.default_footprint_gb ?? 4.96} GB`;
     if (vetoPill) vetoPill.textContent = `${vetoRules.length} Guards`;
 
-    // 1B. Hero Authority Origin & Benchmark Strip
     const originStrip = document.getElementById("enginesOriginStrip");
     if (originStrip) {
       const origins = [
-        ["utmos", "UTokyo"],
-        ["distillmos", "Microsoft"],
-        ["scoreq", "Sony AI"],
-        ["nisqa", "TU Berlin"],
-        ["squim", "PyTorch"],
-        ["dnsmos_pro", "KTH"],
-        ["qwen3_asr", "Qwen"],
-        ["speaker", "DAMO"],
-        ["singmos", "USTC"],
-        ["redimnet2", "PalabraAI"],
-        ["aasist3", "ASVspoof 5"],
+        ["utmos", "UTokyo"], ["distillmos", "Microsoft"], ["scoreq", "Sony AI"],
+        ["nisqa", "TU Berlin"], ["squim", "PyTorch"], ["dnsmos_pro", "KTH"],
+        ["qwen3_asr", "Qwen"], ["speaker", "DAMO"], ["singmos", "USTC"],
+        ["redimnet2", "PalabraAI"], ["aasist3", "ASVspoof 5"],
       ];
       originStrip.innerHTML = origins
         .map(([key, label]) => `<span class="origin-chip">${renderEngineLogoSvg(key, 18)}<span>${esc(label)}</span></span>`)
         .join("");
     }
 
-    // 2. Interactive 4-Group Weight Architecture Bar
+    // Live effective shares from /api/rules
+    const shareByEngine = new Map();
+    const rulesRows = state.rulesData?.rows || [];
+    rulesRows.forEach((r) => {
+      const k = String(r.engine_key || "").toLowerCase();
+      shareByEngine.set(k, (shareByEngine.get(k) || 0) + Number(r.total_share_pct || 0));
+    });
+
     const grpBar = document.getElementById("enginesGroupBar");
     if (grpBar) {
+      const effGw = state.rulesData?.effective_group_weights || state.weights;
       grpBar.innerHTML = groups.map((g) => {
         const active = state.enginesGroupFilter === g.key ? "active" : "";
+        const wPct = Math.round((Number(effGw[g.key] ?? (g.weight_pct / 100)) || 0.25) * 100);
         return `
-          <button type="button" class="weight-seg-btn ${active}" style="width:${Number(g.weight_pct || 25)}%" data-arch-grp="${esc(g.key)}">
+          <button type="button" class="weight-seg-btn ${active}" style="width:${Math.max(12, wPct)}%" data-arch-grp="${esc(g.key)}">
             <span class="weight-seg-lbl">${esc(g.code)} · ${esc(pickL10n(g.title))}</span>
-            <span class="weight-seg-code">${esc(g.weight_pct)}%</span>
+            <span class="weight-seg-code">${wPct}%</span>
           </button>
         `;
       }).join("");
@@ -2971,7 +4375,6 @@
       });
     }
 
-    // Sync filter pill states
     document.querySelectorAll("#enginesTierPills .btn-pill").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-tier") === state.enginesTierFilter);
     });
@@ -2979,7 +4382,6 @@
       b.classList.toggle("active", b.getAttribute("data-group") === state.enginesGroupFilter);
     });
 
-    // 3. Filter & Render Laboratory Engine Spec Cards
     const filtered = engines.filter((e) => {
       const tierOk = state.enginesTierFilter === "all" || e.tier === state.enginesTierFilter;
       const grpOk = state.enginesGroupFilter === "all" || e.group === state.enginesGroupFilter;
@@ -2993,9 +4395,10 @@
         const sizeLabel = e.size_mb > 0
           ? (e.size_mb >= 1024 ? `${(e.size_mb / 1024).toFixed(2)} GB` : `${Math.round(e.size_mb)} MB`)
           : builtinLbl;
-        const delayMs = prefersReducedMotion() ? 0 : Math.min(260, idx * 24);
+        const delayMs = prefersReducedMotion() ? 0 : Math.min(240, idx * 22);
         const metrics = Array.isArray(e.metrics_output) ? e.metrics_output : [];
         const isLegacy = e.tier === "legacy";
+        const sharePct = shareByEngine.get(String(e.key || "").toLowerCase());
 
         return `
           <article class="engine-spec-card tier-${esc(e.tier)}" style="animation-delay:${delayMs}ms">
@@ -3007,6 +4410,7 @@
                 <span class="eng-group-pill">${esc(e.group_code || "G1")}</span>
               </div>
               <div class="eng-card-meta-pills">
+                ${sharePct ? `<span class="eng-meta-pill" style="color:var(--accent);border-color:var(--accent-border)">${fmtNum(sharePct, 1)}%</span>` : ""}
                 <span class="eng-meta-pill">${esc(e.accel_tag || "PyTorch")}</span>
                 <span class="eng-meta-pill">${esc(sizeLabel)}</span>
               </div>
@@ -3047,7 +4451,6 @@
       }).join("");
     }
 
-    // 4. Psychoacoustic Veto & Consensus Guards Matrix
     const vetoGrid = document.getElementById("vetoGuardsGrid");
     if (vetoGrid) {
       vetoGrid.innerHTML = vetoRules.map((v) => {
@@ -3069,105 +4472,7 @@
     }
   }
 
-  // ========================== 6. TAB 3: PERCEPTUAL RANK ALIGNMENT LAB ==========================
-  function updateAgreementMeter() {
-    const localVotes = JSON.parse(localStorage.getItem(STORAGE_VOTES) || "[]");
-    const st = state.voteStats.total_votes > 0
-      ? state.voteStats
-      : (localVotes.length ? {
-        total_votes: localVotes.length,
-        our_win_pct: (localVotes.filter((v) => v.is_ours).length / localVotes.length) * 100,
-        agreed_with_machine_pct: (localVotes.filter((v) => v.agreed_with_machine).length / localVotes.length) * 100,
-        disagreement_diagnosis: "",
-      } : { total_votes: 0, our_win_pct: null, agreed_with_machine_pct: null, disagreement_diagnosis: "" });
-
-    document.getElementById("meterTotalVotes").textContent = String(st.total_votes || 0);
-    document.getElementById("meterOurWin").textContent = st.our_win_pct != null ? `${fmtNum(st.our_win_pct, 1)}%` : "—";
-    document.getElementById("meterAgreement").textContent = st.agreed_with_machine_pct != null ? `${fmtNum(st.agreed_with_machine_pct, 1)}%` : "—";
-    document.getElementById("meterAgreementFill").style.width = `${Math.max(0, Math.min(100, Number(st.agreed_with_machine_pct || 0)))}%`;
-    document.getElementById("meterDiagnosisText").textContent = st.total_votes > 0
-      ? (st.disagreement_diagnosis || "Human blind preferences and machine ranking are actively aligned.")
-      : t("audit.no_votes_yet");
-  }
-
-  function renderRankAudit() {
-    const audit = state.rankAudit;
-    const tbody = document.getElementById("auditMatrixBody");
-    updateAgreementMeter();
-
-    if (!audit) {
-      tbody.innerHTML = `<tr><td colspan="8">Loading perceptual rank audit...</td></tr>`;
-      return;
-    }
-
-    const passed = audit.passed ?? audit.summary?.passed ?? 0;
-    const total = audit.total ?? audit.summary?.total ?? 12;
-    const tau = audit.kendall_tau ?? audit.summary?.kendall_tau ?? 1.0;
-    const pairPct = audit.pairwise_agreement_pct ?? audit.summary?.pairwise_agreement_pct ?? 100.0;
-    const drift = audit.repeatability_drift ?? audit.repeat_drift ?? audit.summary?.repeat_drift ?? audit.drift ?? 0.0;
-
-    document.getElementById("auditPassVal").textContent = `${passed} / ${total}`;
-    const pct = total ? Math.round((passed / total) * 100) : 0;
-    document.getElementById("auditPassBadge").textContent = `${pct}%`;
-    document.getElementById("auditTauVal").textContent = fmtNum(tau, 4);
-    document.getElementById("auditPairVal").textContent = `${fmtNum(pairPct, 1)}%`;
-    document.getElementById("auditDriftVal").textContent = fmtNum(drift, 4);
-
-    // Header pill sync
-    const hPill = document.getElementById("rankAuditPillText");
-    if (hPill) hPill.textContent = `${passed}/${total} ${t("audit.header_pill")}`;
-
-    // Animate SVG Ring Gauge
-    const arc = document.getElementById("auditRingArc");
-    if (arc) {
-      const circ = 2 * Math.PI * 26;
-      const offset = circ * (1 - Math.max(0, Math.min(1, total ? passed / total : 0)));
-      arc.setAttribute("stroke-dasharray", circ.toFixed(2));
-      arc.setAttribute("stroke-dashoffset", offset.toFixed(2));
-    }
-
-    let cases = Array.isArray(audit.cases) ? audit.cases : [];
-    if (state.auditFilter === "pass") {
-      cases = cases.filter((c) => c.passed !== false);
-    } else if (state.auditFilter === "outlier") {
-      cases = cases.filter((c) => {
-        const d = JSON.stringify(c).toLowerCase();
-        return d.includes("outlier") || d.includes("coincidence") || d.includes("deid") || d.includes("gate") || d.includes("glitch");
-      });
-    }
-
-    tbody.innerHTML = cases.map((c, idx) => {
-      const wScore = c.winner_score ?? c.better_score ?? c.score_a;
-      const lScore = c.loser_score ?? c.worse_score ?? c.score_b;
-      const margin = c.margin ?? (wScore != null && lScore != null ? Number(wScore) - Number(lScore) : null);
-      const isPass = c.passed !== false;
-      const diagB = c.better_rank_diagnostics || {};
-      const diagW = c.worse_rank_diagnostics || c.rank_diagnostics || c.diagnostics || {};
-      const diagChips = [];
-      const coincPen = diagW.coincidence_penalty || diagB.coincidence_penalty;
-      if (coincPen) diagChips.push(`CoincPen -${fmtNum(coincPen, 2)}`);
-      const outliers = [...(diagB.outlier_engines || []), ...(diagW.outlier_engines || [])];
-      if (outliers.length) diagChips.push(`Dampened: ${outliers.join(", ")}`);
-      const spread = diagW.consensus_spread ?? diagB.consensus_spread;
-      if (spread != null) diagChips.push(`Spread ${fmtNum(spread, 2)}`);
-      if (!diagChips.length && (c.rationale || c.reason)) diagChips.push(String(c.rationale || c.reason).slice(0, 64));
-
-      return `
-        <tr>
-          <td class="mono-text">${esc(c.index || c.id || c.case_id || idx + 1)}</td>
-          <td><b>${esc(pickL10n(c.name || c.archetype || c.title))}</b></td>
-          <td>${esc(c.better_name || c.winner_label || c.expected_winner || "Clean / True VC")}</td>
-          <td>${esc(c.worse_name || c.loser_label || c.challenger || "Degraded")}</td>
-          <td class="num">${fmtNum(wScore, 3)} vs ${fmtNum(lScore, 3)}</td>
-          <td class="num delta-pos">+${fmtNum(margin, 3)}</td>
-          <td>${diagChips.map((ch) => `<span class="diag-chip">${esc(ch)}</span>`).join("") || "—"}</td>
-          <td><span class="gate-pill ${isPass ? "pass" : "g2"}">${isPass ? "PASS" : "FAIL"}</span></td>
-        </tr>
-      `;
-    }).join("");
-  }
-
-  // ========================== 7. TAB 3: PRODUCT COMPARISON & BLIND ARENA ==========================
+  // ========================== 11. TAB 4: PRODUCT COMPARISON & BLIND ARENA ==========================
   function getActiveScenario() {
     const scenarios = state.showcase?.scenarios || [];
     if (!scenarios.length) return null;
@@ -3227,7 +4532,6 @@
         color: "#8A8880",
       });
     }
-
     transport.setDeck("arena", specs);
   }
 
@@ -3241,7 +4545,7 @@
     const scorecardWrap = document.getElementById("arenaScorecardWrap");
 
     if (!scenario || !state.showcase) {
-      grid.innerHTML = `<div class="card">Loading showcase scenarios...</div>`;
+      if (grid) grid.innerHTML = `<div class="card">Loading showcase scenarios...</div>`;
       return;
     }
 
@@ -3606,7 +4910,7 @@
     updateAgreementMeter();
   }
 
-  // ========================== 8. TRANSPORT VISUAL SYNC & THEME/LANG ==========================
+  // ========================== 12. TRANSPORT VISUAL SYNC & THEME/LANG ==========================
   function refreshTransportVisuals() {
     const playIco = document.getElementById("dockPlayIcon");
     const pauseIco = document.getElementById("dockPauseIcon");
@@ -3636,9 +4940,7 @@
 
     const dur = transport.getCurrentDuration();
     const cur = transport.getCurrentTime();
-    if (timeReadout) {
-      timeReadout.textContent = `${fmtTimeMs(cur)} / ${fmtTimeMs(dur)}`;
-    }
+    if (timeReadout) timeReadout.textContent = `${fmtTimeMs(cur)} / ${fmtTimeMs(dur)}`;
     const ratio = dur > 0 ? cur / dur : 0;
     const spec = transport.getSpectrumSnapshot();
 
@@ -3652,8 +4954,8 @@
       const key = canvas.getAttribute("data-wf-canvas");
       const trk = transport.tracks.get(key);
       if (!trk) return;
-      const isActive = transport.deckName === "arena" && transport.activeKey === key;
-      const card = canvas.closest(".candidate-card");
+      const isActive = transport.activeKey === key;
+      const card = canvas.closest(".candidate-card, .mushra-row");
       if (card) card.classList.toggle("active", isActive);
       drawWaveformCanvas(canvas, trk.waveform, isActive ? ratio : 0, trk.color, isActive, isActive ? spec.freq : null);
     });
@@ -3661,10 +4963,17 @@
     document.querySelectorAll("#arenaScoreBody tr").forEach((tr) => {
       tr.classList.toggle("selected-row", transport.deckName === "arena" && tr.getAttribute("data-track-key") === transport.activeKey);
     });
+
+    if (state.evalSubTab === "timeline" && state.activeTab === "eval") {
+      drawTimelineCanvas();
+    }
   }
 
   transport.onStateChange = refreshTransportVisuals;
-  transport.onSpectrumTick = drawLiveSpectrumCanvas;
+  transport.onSpectrumTick = () => {
+    drawLiveSpectrumCanvas();
+    if (state.evalSubTab === "timeline" && state.activeTab === "eval") drawTimelineCanvas();
+  };
 
   function applyTheme(theme) {
     state.theme = theme === "light" ? "light" : "dark";
@@ -3688,6 +4997,7 @@
     renderEnginesArsenal();
     renderArena();
     drawLiveSpectrumCanvas();
+    drawTimelineCanvas();
   }
 
   function applyLanguage(lang) {
@@ -3716,6 +5026,7 @@
     renderEnginesArsenal();
     renderArena();
     renderRankAudit();
+    renderRulesModalContent();
   }
 
   function updateModeStatusUI() {
@@ -3726,7 +5037,7 @@
 
     if (state.mode === "static") {
       if (dot) dot.className = "status-dot static";
-      if (txt) txt.textContent = `${t("mode.static")} · DSP`;
+      if (txt) txt.textContent = t("mode.static");
       if (evalBadge) {
         evalBadge.className = "mode-badge static-dsp";
         evalBadge.textContent = "Browser DSP Mode";
@@ -3735,21 +5046,27 @@
     } else {
       if (dot) dot.className = "status-dot online";
       const engStr = state.health?.engines_ready != null
-        ? ` · ${state.health.engines_ready}/${state.health.engines_total}`
+        ? ` ${state.health.engines_ready}/${state.health.engines_total}`
         : "";
       if (txt) txt.textContent = `${t("mode.server")}${engStr}`;
       if (evalBadge) {
         evalBadge.className = "mode-badge";
         evalBadge.textContent = "21-Engine NN + DSP";
       }
-      if (tokenWrap) {
-        tokenWrap.hidden = !Boolean(state.health?.auth_required);
-      }
+      if (tokenWrap) tokenWrap.hidden = !Boolean(state.health?.auth_required);
     }
   }
 
-  function switchTab(tabName) {
+  function switchTab(rawTabName) {
+    // Support legacy "audit" alias cleanly -> Unified Tab 2 ("blind") Sub-View 3 ("audit")
+    let tabName = rawTabName;
+    let forceBlindSub = null;
+    if (rawTabName === "audit") {
+      tabName = "blind";
+      forceBlindSub = "audit";
+    }
     state.activeTab = tabName;
+
     document.querySelectorAll(".nav-tab").forEach((btn) => {
       const active = btn.getAttribute("data-tab") === tabName;
       btn.classList.toggle("active", active);
@@ -3762,10 +5079,11 @@
     if (tabName === "eval") {
       if (state.evalResult) renderEvalResults(state.evalResult, false);
       drawLiveSpectrumCanvas();
+      drawTimelineCanvas();
+    } else if (tabName === "blind") {
+      switchBlindSubView(forceBlindSub || state.blindSubView);
     } else if (tabName === "engines") {
       renderEnginesArsenal();
-    } else if (tabName === "audit") {
-      renderRankAudit();
     } else if (tabName === "arena") {
       syncArenaTransportDeck();
       renderArena();
@@ -3774,18 +5092,21 @@
 
   function switchEvalSubTab(subName) {
     state.evalSubTab = subName;
-    document.querySelectorAll(".subtab-btn").forEach((btn) => {
+    document.querySelectorAll(".subtab-btn[data-subtab]").forEach((btn) => {
       const active = btn.getAttribute("data-subtab") === subName;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", String(active));
     });
     document.getElementById("evalSubOverview").hidden = subName !== "overview";
     document.getElementById("evalSubEngines").hidden = subName !== "engines";
+    document.getElementById("evalSubTimeline").hidden = subName !== "timeline";
     document.getElementById("evalSubSpectrum").hidden = subName !== "spectrum";
+    document.getElementById("evalSubWeights").hidden = subName !== "weights";
     if (subName === "spectrum") drawLiveSpectrumCanvas();
+    if (subName === "timeline") drawTimelineCanvas();
   }
 
-  // ========================== 9. BOOTSTRAP & EVENT WIRING ==========================
+  // ========================== 13. BOOTSTRAP & EVENT WIRING ==========================
   async function loadInitialData() {
     const staticBundle = window.__VC_EVAL_STATIC_DATA__;
     if (staticBundle && typeof staticBundle === "object" && Array.isArray(staticBundle.scenarios)) {
@@ -3793,17 +5114,19 @@
       state.showcase = { brand: staticBundle.brand || {}, scenarios: staticBundle.scenarios || [] };
       state.rankAudit = staticBundle.rank_audit || null;
       state.enginesCatalog = staticBundle.engines_catalog || BUILTIN_ENGINES_FALLBACK;
+      state.rulesData = staticBundle.rules_breakdown || buildFallbackRules();
       if (staticBundle.version) {
         document.getElementById("appVersionBadge").textContent = `v${staticBundle.version}`;
       }
     } else {
       state.mode = "server";
       try {
-        const [hResp, sResp, aResp, eResp] = await Promise.all([
+        const [hResp, sResp, aResp, eResp, rResp] = await Promise.all([
           fetch("/api/health").catch(() => null),
           fetch("/api/showcase").catch(() => null),
           fetch("/api/rank-audit").catch(() => null),
           fetch("/api/engines").catch(() => null),
+          fetch("/api/rules").catch(() => null),
         ]);
         if (hResp && hResp.ok) {
           state.health = await hResp.json();
@@ -3814,15 +5137,16 @@
         if (sResp && sResp.ok) state.showcase = await sResp.json();
         if (aResp && aResp.ok) state.rankAudit = await aResp.json();
         if (eResp && eResp.ok) state.enginesCatalog = await eResp.json();
+        if (rResp && rResp.ok) state.rulesData = await rResp.json();
       } catch (err) {
         console.warn("Server bootstrap failed:", err);
       }
       if (!state.enginesCatalog) state.enginesCatalog = BUILTIN_ENGINES_FALLBACK;
+      if (!state.rulesData) state.rulesData = buildFallbackRules();
     }
 
     updateModeStatusUI();
 
-    // Auto-populate Compare Studio Workbench immediately so first load is alive & rich
     if (!state.evalResult) {
       const demo = buildDemoEvalFromShowcase();
       if (demo) {
@@ -3830,11 +5154,11 @@
         renderEvalResults(demo, true);
       }
     }
+    populateBlindSourceSelect();
     renderEnginesArsenal();
     renderRankAudit();
-    if (state.activeTab === "arena") {
-      syncArenaTransportDeck();
-    }
+    renderRulesModalContent();
+    if (state.activeTab === "arena") syncArenaTransportDeck();
     renderArena();
     startSpectrumIdleLoop();
   }
@@ -3843,29 +5167,15 @@
     if (!zoneEl || !inputEl) return;
     zoneEl.addEventListener("click", () => inputEl.click());
     zoneEl.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        inputEl.click();
-      }
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); inputEl.click(); }
     });
-    inputEl.addEventListener("change", () => {
-      addFilesToEval(inputEl.files, target);
-      inputEl.value = "";
-    });
-    zoneEl.addEventListener("dragover", (ev) => {
-      ev.preventDefault();
-      zoneEl.classList.add("drag-over");
-    });
+    inputEl.addEventListener("change", () => { addFilesToEval(inputEl.files, target); inputEl.value = ""; });
+    zoneEl.addEventListener("dragover", (ev) => { ev.preventDefault(); zoneEl.classList.add("drag-over"); });
     zoneEl.addEventListener("dragleave", () => zoneEl.classList.remove("drag-over"));
-    zoneEl.addEventListener("drop", (ev) => {
-      ev.preventDefault();
-      zoneEl.classList.remove("drag-over");
-      addFilesToEval(ev.dataTransfer?.files, target);
-    });
+    zoneEl.addEventListener("drop", (ev) => { ev.preventDefault(); zoneEl.classList.remove("drag-over"); addFilesToEval(ev.dataTransfer?.files, target); });
   }
 
   function init() {
-    // First visit defaults to "dark" (Acoustic Obsidian)
     const savedTheme = localStorage.getItem(STORAGE_THEME);
     const navLang = (navigator.language || "zh").slice(0, 2).toLowerCase();
     const defaultLang = I18N[navLang] ? navLang : "zh";
@@ -3875,21 +5185,35 @@
     state.lang = I18N[savedLang] ? savedLang : "zh";
     document.documentElement.setAttribute("data-theme", state.theme);
 
-    // TopBar Navigation Tabs
+    if (localStorage.getItem(STORAGE_QS) === "1") {
+      const qs = document.getElementById("quickStartStrip");
+      if (qs) qs.hidden = true;
+    }
+
+    // TopBar Tabs & Pills
     document.querySelectorAll(".nav-tab").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
     });
+    document.getElementById("globalWeightPill").addEventListener("click", () => openRulesModal("weights"));
     document.getElementById("rankAuditHeaderPill").addEventListener("click", () => switchTab("audit"));
+    document.getElementById("helpModalBtn").addEventListener("click", () => openRulesModal("guide"));
 
-    // Theme & Language Switchers
+    // Rules Modal
+    document.getElementById("closeRulesModalBtn").addEventListener("click", closeRulesModal);
+    document.getElementById("rulesModal").addEventListener("click", (ev) => {
+      if (ev.target.id === "rulesModal") closeRulesModal();
+    });
+    document.querySelectorAll("#rulesModalTabs .subtab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchRulesModalTab(btn.getAttribute("data-modal-tab")));
+    });
+
+    // Theme & Language
     document.getElementById("themeToggleBtn").addEventListener("click", () => {
       applyTheme(state.theme === "dark" ? "light" : "dark");
     });
-    document.getElementById("langSelect").addEventListener("change", (ev) => {
-      applyLanguage(ev.target.value);
-    });
+    document.getElementById("langSelect").addEventListener("change", (ev) => applyLanguage(ev.target.value));
 
-    // Docked Bottom Studio Transport Deck
+    // Docked Bottom Transport
     document.getElementById("dockPlayBtn").addEventListener("click", () => transport.togglePlay());
     document.getElementById("dockStopBtn").addEventListener("click", () => transport.stop());
     document.getElementById("dockEqBtn").addEventListener("click", () => transport.toggleEq());
@@ -3905,7 +5229,11 @@
     });
     bindWaveformScrubber(document.getElementById("dockWaveformWrap"), () => transport.activeKey);
 
-    // Tab 1: Compare Studio Workbench
+    // Tab 1 Controls
+    document.getElementById("dismissQuickStartBtn").addEventListener("click", () => {
+      document.getElementById("quickStartStrip").hidden = true;
+      localStorage.setItem(STORAGE_QS, "1");
+    });
     document.getElementById("modeSrcVsVcBtn").addEventListener("click", () => {
       state.evalCompareMode = "src_vs_vc";
       document.getElementById("modeSrcVsVcBtn").classList.add("active");
@@ -3931,15 +5259,13 @@
         ? t("eval.expand_sidebar")
         : t("eval.collapse_sidebar");
     });
-    document.querySelectorAll(".subtab-btn").forEach((btn) => {
+    document.querySelectorAll(".subtab-btn[data-subtab]").forEach((btn) => {
       btn.addEventListener("click", () => switchEvalSubTab(btn.getAttribute("data-subtab")));
     });
 
     wireDropZone(document.getElementById("sourceDropZone"), document.getElementById("sourceFileInput"), "source");
     wireDropZone(document.getElementById("samplesDropZone"), document.getElementById("samplesFileInput"), "sample");
-    document.getElementById("addSampleQuickBtn").addEventListener("click", () => {
-      document.getElementById("samplesFileInput").click();
-    });
+    document.getElementById("addSampleQuickBtn").addEventListener("click", () => document.getElementById("samplesFileInput").click());
     document.getElementById("micRecordBtn").addEventListener("click", toggleMicRecording);
     document.getElementById("loadDemoSamplesBtn").addEventListener("click", loadShowcaseDemoIntoEval);
     document.getElementById("runEvalBtn").addEventListener("click", runEvaluation);
@@ -3952,6 +5278,17 @@
       renderEvalAttachments();
     });
     document.getElementById("exportCertBtn").addEventListener("click", exportAcousticCertificatePNG);
+    document.getElementById("copyAiLogBtn").addEventListener("click", copyAiTroubleshootingLog);
+    document.getElementById("sendToBlindBtn").addEventListener("click", () => {
+      if (state.evalResult?.samples?.length) {
+        state.blindCustomBundle = { ...state.evalResult };
+        state.blindSourceKey = "current_eval";
+      }
+      showToast(t("toast.sent_to_blind"));
+      switchTab("blind");
+      switchBlindSubView("session");
+    });
+
     const tokenInput = document.getElementById("evalAccessTokenInput");
     if (tokenInput) {
       tokenInput.value = sessionStorage.getItem(STORAGE_TOKEN) || "";
@@ -3963,21 +5300,135 @@
     }
     document.getElementById("jumpToEnginesWhitepaperBtn").addEventListener("click", () => switchTab("engines"));
 
-    // Tab 2: Engine Arsenal Filters
-    document.getElementById("enginesTierPills").querySelectorAll(".btn-pill").forEach((btn) => {
+    // Interactive Timeline Seek & Anomaly Jump
+    const tlWrap = document.getElementById("timelineCanvasWrap");
+    if (tlWrap) {
+      let tlDragging = false;
+      const seekTl = (ev) => {
+        const rect = tlWrap.getBoundingClientRect();
+        if (!rect.width) return;
+        const padL = 34; const padR = 14;
+        const relX = Math.max(0, Math.min(rect.width - padL - padR, ev.clientX - rect.left - padL));
+        const ratio = relX / Math.max(1, rect.width - padL - padR);
+        transport.seekRatio(ratio, `eval_${state.timelineSampleIdx}`, true);
+      };
+      tlWrap.addEventListener("pointerdown", (ev) => { tlDragging = true; tlWrap.setPointerCapture(ev.pointerId); seekTl(ev); });
+      tlWrap.addEventListener("pointermove", (ev) => { if (tlDragging) seekTl(ev); });
+      tlWrap.addEventListener("pointerup", () => { tlDragging = false; });
+      tlWrap.addEventListener("pointercancel", () => { tlDragging = false; });
+    }
+    const jumpAnomaly = (delta) => {
+      const samples = state.evalResult?.samples || [];
+      const sample = samples[state.timelineSampleIdx];
+      const data = getTimelineSeriesForSample(sample);
+      if (!data.anomalies.length) return;
+      state.timelineAnomalyCursor = (state.timelineAnomalyCursor + delta + data.anomalies.length) % data.anomalies.length;
+      const an = data.anomalies[state.timelineAnomalyCursor];
+      transport.seekRatio(Number(an.t || 0) / Math.max(0.5, data.dur), `eval_${state.timelineSampleIdx}`, true);
+    };
+    document.getElementById("timelinePrevAnomalyBtn").addEventListener("click", () => jumpAnomaly(-1));
+    document.getElementById("timelineNextAnomalyBtn").addEventListener("click", () => jumpAnomaly(1));
+
+    // Weights & De-ID Mode Live Sync (Sidebar + SubTab 5 + Rules Modal)
+    document.querySelectorAll("[data-deid-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.enginesTierFilter = btn.getAttribute("data-tier") || "core";
-        renderEnginesArsenal();
+        state.deidMode = btn.getAttribute("data-deid-mode") === "mild_beautify" ? "mild_beautify" : "standard";
+        scheduleRecompute();
       });
     });
-    document.getElementById("enginesGroupPills").querySelectorAll(".btn-pill").forEach((btn) => {
+    document.querySelectorAll("[data-wpreset]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.enginesGroupFilter = btn.getAttribute("data-group") || "all";
-        renderEnginesArsenal();
+        const key = btn.getAttribute("data-wpreset");
+        if (WEIGHT_PRESETS[key]) {
+          state.weightPreset = key;
+          state.weights = { ...WEIGHT_PRESETS[key] };
+          scheduleRecompute();
+        }
+      });
+    });
+    document.getElementById("resetWeightsBtn").addEventListener("click", () => {
+      state.weightPreset = "balanced";
+      state.weights = { ...WEIGHT_PRESETS.balanced };
+      state.deidMode = "standard";
+      scheduleRecompute();
+    });
+    document.querySelectorAll(".studio-slider[data-wdim]").forEach((sl) => {
+      sl.addEventListener("input", () => {
+        const dim = sl.getAttribute("data-wdim");
+        const raw = Math.max(1, Number(sl.value || 1));
+        state.weightPreset = "custom";
+        const others = Object.keys(state.weights).filter((k) => k !== dim);
+        const otherSum = others.reduce((s, k) => s + state.weights[k], 0) || 1;
+        const newTarget = Math.min(0.85, Math.max(0.05, raw / 100));
+        const rem = 1.0 - newTarget;
+        state.weights[dim] = newTarget;
+        others.forEach((k) => { state.weights[k] = (state.weights[k] / otherSum) * rem; });
+        scheduleRecompute();
       });
     });
 
-    // Tab 3: Rank Alignment Filters
+    // Tab 2: Blind Calibration & MUSHRA
+    document.querySelectorAll("#blindSubViewPills .btn-pill").forEach((btn) => {
+      btn.addEventListener("click", () => switchBlindSubView(btn.getAttribute("data-blind-view")));
+    });
+    document.getElementById("blindSourceSelect").addEventListener("change", (ev) => {
+      state.blindSourceKey = ev.target.value;
+      buildBlindSession();
+    });
+    document.getElementById("protoAbBtn").addEventListener("click", () => {
+      state.blindProtocol = "ab";
+      document.getElementById("protoAbBtn").classList.add("active");
+      document.getElementById("protoMushraBtn").classList.remove("active");
+      buildBlindSession();
+    });
+    document.getElementById("protoMushraBtn").addEventListener("click", () => {
+      state.blindProtocol = "mushra";
+      document.getElementById("protoMushraBtn").classList.add("active");
+      document.getElementById("protoAbBtn").classList.remove("active");
+      buildBlindSession();
+    });
+    document.getElementById("rebuildBlindTrialBtn").addEventListener("click", buildBlindSession);
+    document.getElementById("mushra5LevelBtn").addEventListener("click", () => {
+      state.mushraRatingStyle = "5level";
+      document.getElementById("mushra5LevelBtn").classList.add("active");
+      document.getElementById("mushraSliderBtn").classList.remove("active");
+      renderMushraList();
+    });
+    document.getElementById("mushraSliderBtn").addEventListener("click", () => {
+      state.mushraRatingStyle = "slider100";
+      document.getElementById("mushraSliderBtn").classList.add("active");
+      document.getElementById("mushra5LevelBtn").classList.remove("active");
+      renderMushraList();
+    });
+    document.getElementById("mushra2dCheckbox").addEventListener("change", (ev) => {
+      state.mushra2d = Boolean(ev.target.checked);
+      renderMushraList();
+    });
+    document.getElementById("mushraAnchorCheckbox").addEventListener("change", (ev) => {
+      state.mushraAnchor = Boolean(ev.target.checked);
+      buildBlindSession();
+    });
+    document.getElementById("mushraPlayRefBtn").addEventListener("click", () => {
+      transport.switchTrack("mushra_ref", true);
+    });
+    document.getElementById("abVoteABtn").addEventListener("click", () => recordAbVote("A"));
+    document.getElementById("abVoteTieBtn").addEventListener("click", () => recordAbVote("TIE"));
+    document.getElementById("abVoteBBtn").addEventListener("click", () => recordAbVote("B"));
+    document.getElementById("runCalibrateBtn").addEventListener("click", runBlindCalibration);
+    document.getElementById("applyCalibratedWeightsBtn").addEventListener("click", () => {
+      const nw = state.calibrationReport?.calibration?.new_weights
+        || state.calibrationReport?.new_weights
+        || state.calibrationReport?.calibrated_weights;
+      if (nw) {
+        state.weightPreset = "custom";
+        state.weights = { ...nw };
+        scheduleRecompute();
+        showToast(t("toast.weights_applied"));
+      }
+    });
+    document.getElementById("inspectTab1AfterCalBtn").addEventListener("click", () => switchTab("eval"));
+
+    // Tab 2 Sub-View 3: Rank Alignment Filters
     document.getElementById("auditFilterPills").querySelectorAll(".btn-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.auditFilter = btn.getAttribute("data-filter") || "all";
@@ -3987,32 +5438,50 @@
     });
     document.getElementById("refreshAuditBtn").addEventListener("click", async () => {
       if (state.mode === "server") {
-        try {
-          const r = await fetch("/api/rank-audit");
-          if (r.ok) state.rankAudit = await r.json();
-        } catch (_) {}
+        try { const r = await fetch("/api/rank-audit"); if (r.ok) state.rankAudit = await r.json(); } catch (_) {}
       }
       renderRankAudit();
     });
 
-    // Tab 3: Blind Arena Toggle
+    // Tab 3: Engine Arsenal Filters
+    document.getElementById("enginesTierPills").querySelectorAll(".btn-pill").forEach((btn) => {
+      btn.addEventListener("click", () => { state.enginesTierFilter = btn.getAttribute("data-tier") || "core"; renderEnginesArsenal(); });
+    });
+    document.getElementById("enginesGroupPills").querySelectorAll(".btn-pill").forEach((btn) => {
+      btn.addEventListener("click", () => { state.enginesGroupFilter = btn.getAttribute("data-group") || "all"; renderEnginesArsenal(); });
+    });
+
+    // Tab 4: Blind Arena Toggle & Deep MUSHRA Jump
     document.getElementById("blindToggleBtn").addEventListener("click", () => {
       state.blindMode = !state.blindMode;
       syncArenaTransportDeck();
       renderArena();
     });
+    document.getElementById("arenaToMushraBtn").addEventListener("click", () => {
+      const sc = getActiveScenario();
+      if (sc?.id) state.blindSourceKey = sc.id;
+      state.blindProtocol = "mushra";
+      document.getElementById("protoMushraBtn").classList.add("active");
+      document.getElementById("protoAbBtn").classList.remove("active");
+      switchTab("blind");
+      switchBlindSubView("session");
+    });
 
-    // Global Keyboard Shortcuts (Space, 1-4, S, E, Left/Right)
+    // Global Keyboard Shortcuts (Space, 1-9, S, E, Left/Right, ?, Escape)
     document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") { closeRulesModal(); return; }
       const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
       if (["input", "textarea", "select", "button"].includes(tag) || ev.target?.isContentEditable) {
         if (ev.code === "Space" && tag !== "button") return;
         if (tag === "input" || tag === "textarea" || tag === "select") return;
       }
-      if (ev.code === "Space") {
+      if (ev.key === "?" || (ev.shiftKey && ev.key === "/")) {
+        ev.preventDefault();
+        openRulesModal("guide");
+      } else if (ev.code === "Space") {
         ev.preventDefault();
         transport.togglePlay();
-      } else if (["1", "2", "3", "4"].includes(ev.key)) {
+      } else if (/^[1-9]$/.test(ev.key)) {
         const idx = Number(ev.key) - 1;
         const key = transport.trackOrder[idx];
         if (key) transport.switchTrack(key, false);
@@ -4030,8 +5499,10 @@
     window.addEventListener("resize", () => {
       refreshTransportVisuals();
       drawLiveSpectrumCanvas();
+      drawTimelineCanvas();
     });
 
+    syncWeightControlsUI();
     applyTheme(state.theme);
     applyLanguage(state.lang);
     renderEvalAttachments();

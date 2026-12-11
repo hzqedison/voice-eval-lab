@@ -8,6 +8,21 @@
 
 ---
 
+## [v0.58.0] - 2026-12-11
+
+### Web-Desktop Parity, Unified Blind MUSHRA Calibration Loop, DAW Anomaly Timeline & Authoritative Methodology
+- **Unified Double-Blind & ITU-R BS.1534 MUSHRA Calibration Loop (`vc_eval/web/server.py`, `vc_eval/web/static/{index.html,app.js,styles.css}`)**:
+  - Consolidated fragmented Rank Alignment and blind listening flows into a unified **Blind Calibration (`双盲校准`)** tab matching Desktop `BlindCalibrationTab` with 3 sub-views: **Double-Blind A/B & ITU-R BS.1534 MUSHRA**, **Calibration Report & Self-Evolution**, and **12-Archetype Perceptual Benchmark Audit**.
+  - Added `POST /api/blind/mushra-trial` generating real server-side 3.5 kHz (and optional 7.0 kHz) low-pass hidden anchors via `vc_eval.mushra.build_mushra_trial()` served securely under `/api/job-media/mushra_<id>/`, with randomized blind labels (`S1–Sn`), **5-level quick rating / 0–100 sliders**, **2D orthogonal decoupling (Naturalness × Target Timbre Fit)**, Reference audition, and `1–9` keyboard switching.
+  - Added `POST /api/blind/calibrate` running `screen_mushra_assessor`, `mushra_to_votes_and_mos`, `fit_bradley_terry_elo`, `fit_weights_from_votes(..., persist=False)`, `diagnose_rank_disagreements`, and Before-vs-After rank shift previews with 1-click **Apply Calibrated Weights** back to the Compare Studio (`Tab 1`).
+- **Global Weights/Rules Pill, Live Weight Recompute & CompareTab Parity (`vc_eval/web/showcase.py`, `vc_eval/web/server.py`, `vc_eval/web/static/*`)**:
+  - Added TopBar **Global Weight Pill** + **`?` Help/Shortcuts** + **3-Tab Scoring Rules Modal** backed by `GET /api/rules` (`compute_effective_weight_breakdown()`, real per-engine group/total share %, 21-engine SVG icons, live `deid_mode` switch, and methodology formulas).
+  - Upgraded Web **Compare Studio** with Desktop-aligned **7-profile VoIP chain simulation** (`voip_profile`), **De-ID Gate Mode toggle** (`standard` vs `mild_beautify`), **`POST /api/recompute`** zero-re-inference live ranking/radar sliders (`权重调优`), **DAW Multi-Track Anomaly Timeline** (`秒级排障曲线` with red `×` collapse markers, prev/next jump, and click-to-seek on the transport deck), 3-step quick-start guide, **1-click Import to Blind Calibration**, and **Copy AI Debug Log**.
+- **Authority & Multi-Language Parity (`vc_eval/web/*`, `tests/test_web_and_rank.py`)**:
+  - Added a 5-stage deterministic scoring pipeline diagram in `Engine Matrix` synced live with active `/api/rules` weights, unified Product Arena blind controls with a direct ITU MUSHRA bridge CTA, embedded `rules_breakdown` & `timelines.anomalies` in `--export-static` bundles, completed `zh/en/ja/ko` i18n parity, and added full HTTP/static regression coverage in `tests/test_web_and_rank.py`.
+
+---
+
 ## [v0.57.0] - 2026-12-11
 
 ### 12/12 Perceptual Rank Alignment, Zero-Install Web Studio (LAN + GitHub Pages) & Unified 21-Engine SVG Logos

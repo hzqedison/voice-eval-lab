@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hmac
 import json
+import math
 import mimetypes
 import os
 import re
@@ -12,6 +13,7 @@ import shutil
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from email.parser import BytesParser
 from email.policy import default as email_default_policy
@@ -28,13 +30,18 @@ from vc_eval.accelerator import detect_accelerators
 from vc_eval.engines import get_default_engines_for_language
 from vc_eval.i18n import resolve_speech_language
 from vc_eval.net_env import inspect_models_status
-from vc_eval.scoring import SampleEvalResult, generate_plain_summary
+from vc_eval.scoring import SampleEvalResult, generate_plain_summary, recompute_all
 
 from .showcase import (
     DEFAULT_MEDIA_DIR,
     ROOT_DIR,
     STATIC_DIR,
+    _attach_timeline_anomalies,
+    _serialize_compact_dsp,
+    _serialize_recommendations,
+    _serialize_scalar_raw_metrics,
     build_engines_catalog_payload,
+    build_rules_breakdown_payload,
     build_showcase_payload,
     extract_waveform_96,
     load_rank_audit_payload,
@@ -51,6 +58,16 @@ _UI_PRESET_MAP = {
     "singing_pro": "singing",
 }
 _CANONICAL_PRESETS = frozenset({"fast", "standard", "all", "flagship", "singing"})
+_VOIP_ALLOWLIST = frozenset({
+    "none",
+    "discord_32k",
+    "discord_32k_loss5",
+    "discord_64k",
+    "game_voip_24k",
+    "game_voip_24k_loss10",
+    "tiktok_live_48k",
+})
+_MUSHRA_CACHE_MAX = 64
 
 DEFAULT_BLIND_VOTES_PATH = ROOT_DIR / "results" / "web_blind_votes.jsonl"
 DEFAULT_JOBS_DIR = ROOT_DIR / "results" / "web_jobs"
@@ -359,6 +376,24 @@ class JobStore:
             return evs, terminal, True
 
 
+def _normalize_weights_dict(raw_w: Optional[Dict[str, Any]], fallback: Optional[Dict[str, float]] = None) -> Dict[str, float]:
+    base = fallback or {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}
+    if not isinstance(raw_w, dict):
+        return dict(base)
+    keys = ("naturalness", "acoustic", "intelligibility", "stability")
+    cleaned: Dict[str, float] = {}
+    for k in keys:
+        try:
+            fv = float(raw_w.get(k, base.get(k, 0.25)))
+            cleaned[k] = max(0.0, fv) if math.isfinite(fv) else float(base.get(k, 0.25))
+        except (TypeError, ValueError):
+            cleaned[k] = float(base.get(k, 0.25))
+    total = sum(cleaned.values())
+    if total <= 0.0:
+        return dict(base)
+    return {k: round(cleaned[k] / total, 4) for k in keys}
+
+
 def _serialize_eval_results(
     results: List[SampleEvalResult],
     cfg: dict,
@@ -368,6 +403,8 @@ def _serialize_eval_results(
     preset: str,
     accel_info: Dict[str, Any],
     engines_used: List[str],
+    voip_profile: str = "none",
+    deid_mode: str = "standard",
 ) -> Dict[str, Any]:
     srcs = [r for r in results if r.is_source]
     vcs = [r for r in results if not r.is_source]
@@ -385,6 +422,9 @@ def _serialize_eval_results(
         if src_ref is not None and not r.is_source:
             vs_delta = round(float(r.total_score - src_ref.total_score), 3)
         fname = Path(str(r.path)).name
+        eng_map = {k: round(float(v), 3) for k, v in (r.engine_scores or {}).items() if v is not None}
+        if "speaker" not in eng_map and eng_map.get("campp") is not None:
+            eng_map["speaker"] = eng_map["campp"]
         samples_out.append({
             "id": f"sample_{idx}",
             "name": str(r.name),
@@ -396,16 +436,21 @@ def _serialize_eval_results(
             "vs_source_delta": vs_delta,
             "deid_gate": str(r.dsp.get("deid_gate_status") or r.raw_metrics.get("deid_gate_status") or "G_NA"),
             "dim_scores": {k: (round(float(v), 3) if v is not None else None) for k, v in (r.dim_scores or {}).items()},
-            "engine_scores": {k: (round(float(v), 3) if v is not None else None) for k, v in (r.engine_scores or {}).items() if v is not None},
+            "engine_scores": eng_map,
+            "raw_metrics": _serialize_scalar_raw_metrics(r.raw_metrics),
+            "dsp": _serialize_compact_dsp(r.dsp),
+            "rank_diagnostics": dict((r.raw_metrics or {}).get("rank_diagnostics") or {}),
             "waveform": wf,
             "duration_sec": round(dur_val, 2),
             "rms_db": round(rms_val, 2),
             "diagnostics": list(r.diagnostics or []),
-            "timelines": dict(r.timelines or {}),
+            "actionable_recommendations": _serialize_recommendations(r, source_ref=src_ref),
+            "timelines": _attach_timeline_anomalies(r.timelines),
         })
 
     summary = generate_plain_summary(results, cfg)
     winner = ranked_vcs[0] if ranked_vcs else None
+    eff_weights = _normalize_weights_dict(cfg.get("weights"))
     cert = {
         "certificate_id": f"VEL-{job_id[:8].upper()}",
         "evaluated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -413,6 +458,9 @@ def _serialize_eval_results(
         "language": eff_lang,
         "content_type": content_type,
         "preset": preset,
+        "voip_profile": voip_profile,
+        "deid_mode": deid_mode,
+        "weights": eff_weights,
         "accel": str(accel_info.get("summary_badge") or "CPU"),
         "engines_used": list(engines_used),
         "winner_name": str(winner.name) if winner else "",
@@ -548,6 +596,8 @@ class WebEvalServer(ThreadingHTTPServer):
         self._eval_sem = threading.Semaphore(1)
         self._queue_lock = threading.Lock()
         self._queued_ids: List[str] = []
+        self._mushra_lock = threading.Lock()
+        self.mushra_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         super().__init__(server_address, WebEvalRequestHandler)
 
     def _prune_old_jobs(self, max_age_sec: float = 3600.0, max_jobs: int = 30) -> int:
@@ -744,6 +794,31 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
     def _handle_engines(self) -> None:
         self._send_json(HTTPStatus.OK, build_engines_catalog_payload())
 
+    def _handle_rules(self, query_str: str = "") -> None:
+        qs = parse_qs(query_str)
+
+        def _opt_float(key: str) -> Optional[float]:
+            vals = qs.get(key)
+            if not vals:
+                return None
+            try:
+                fv = float(vals[0])
+                return fv if math.isfinite(fv) else None
+            except (TypeError, ValueError):
+                return None
+
+        ctype = (qs.get("content_type") or [None])[0]
+        dmode = (qs.get("deid_mode") or [None])[0]
+        payload = build_rules_breakdown_payload(
+            w_nat=_opt_float("w_nat"),
+            w_aco=_opt_float("w_aco"),
+            w_int=_opt_float("w_int"),
+            w_sta=_opt_float("w_sta"),
+            content_type=ctype,
+            deid_mode=dmode,
+        )
+        self._send_json(HTTPStatus.OK, payload)
+
     def _handle_job_poll(self, job_id: str) -> None:
         if not _is_safe_segment(job_id):
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid job_id"})
@@ -886,6 +961,20 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             preset = "fast"
         if preset == "singing":
             content_type = "singing"
+        voip_profile = str(fields.get("voip_profile") or "none").strip().lower()
+        if voip_profile not in _VOIP_ALLOWLIST:
+            voip_profile = "none"
+        deid_mode = str(fields.get("deid_mode") or "standard").strip().lower()
+        if deid_mode not in ("standard", "mild_beautify"):
+            deid_mode = "standard"
+        weights_override: Optional[Dict[str, float]] = None
+        if fields.get("weights_json"):
+            try:
+                parsed_w = json.loads(str(fields["weights_json"]))
+                if isinstance(parsed_w, dict):
+                    weights_override = _normalize_weights_dict(parsed_w)
+            except Exception:
+                weights_override = None
         ref_text = fields.get("ref_text") or None
 
         job_id = uuid.uuid4().hex[:16]
@@ -949,6 +1038,10 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                 cfg = _load_eval_cfg()
                 cfg.setdefault("runtime", {})["language"] = language
                 cfg.setdefault("runtime", {})["content_type"] = content_type
+                cfg.setdefault("runtime", {})["voip_profile"] = voip_profile
+                cfg.setdefault("deid_gate", {})["mode"] = deid_mode
+                if weights_override is not None:
+                    cfg["weights"] = dict(weights_override)
                 eff_lang = resolve_speech_language(language)
                 sel_engines = get_default_engines_for_language(eff_lang, preset=preset, content_type=content_type)
                 engines_used = [k for k, v in sel_engines.items() if v]
@@ -992,6 +1085,8 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                     preset=preset,
                     accel_info=accel_info,
                     engines_used=engines_used,
+                    voip_profile=voip_profile,
+                    deid_mode=deid_mode,
                 )
                 server_ref.jobs.finish(job_id, done_payload)
             except Exception as exc:
@@ -1071,6 +1166,638 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _handle_recompute_post(self) -> None:
+        obj, err = self._read_json_body(max_bytes=8 * 1024 * 1024)
+        if err is not None:
+            self._send_json(err[0], {"ok": False, "error": err[1]})
+            return
+        assert obj is not None
+
+        in_samples = obj.get("samples")
+        if not isinstance(in_samples, list) or not in_samples:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "samples list is required"})
+            return
+
+        cfg = _load_eval_cfg()
+        ctype = str(obj.get("content_type") or cfg.get("runtime", {}).get("content_type") or "speech").strip().lower()
+        if ctype not in ("speech", "singing"):
+            ctype = "speech"
+        cfg.setdefault("runtime", {})["content_type"] = ctype
+
+        deid_mode = str(obj.get("deid_mode") or cfg.get("deid_gate", {}).get("mode") or "standard").strip().lower()
+        if deid_mode not in ("standard", "mild_beautify"):
+            deid_mode = "standard"
+        cfg.setdefault("deid_gate", {})["mode"] = deid_mode
+
+        weights_override: Optional[Dict[str, float]] = None
+        if isinstance(obj.get("weights"), dict):
+            weights_override = _normalize_weights_dict(obj["weights"], fallback=cfg.get("weights"))
+            cfg["weights"] = dict(weights_override)
+
+        objs: List[SampleEvalResult] = []
+        for idx, s in enumerate(in_samples):
+            if not isinstance(s, dict):
+                continue
+            r = SampleEvalResult(
+                name=str(s.get("name") or s.get("brand_name") or f"Sample {idx+1}"),
+                path=str(s.get("audio_url") or s.get("path") or f"sample_{idx}"),
+                group=str(s.get("id") or f"sample_{idx}"),
+                is_source=bool(s.get("is_source", False)),
+                dsp=dict(s.get("dsp") or {}),
+                raw_metrics=dict(s.get("raw_metrics") or {}),
+                engine_scores=dict(s.get("engine_scores") or {}),
+                dim_scores=dict(s.get("dim_scores") or {}),
+                timelines={
+                    k: list(v)
+                    for k, v in (s.get("timelines") or {}).items()
+                    if k != "anomalies" and isinstance(v, list)
+                },
+            )
+            objs.append(r)
+
+        if not objs:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "No valid sample objects provided"})
+            return
+
+        recompute_all(objs, cfg, weights_override=weights_override)
+        src_ref = next((o for o in objs if o.is_source), None)
+        vcs = [o for o in objs if not o.is_source]
+        ranked_vcs = sorted(vcs if vcs else objs, key=lambda x: (-float(x.total_score), str(x.name)))
+        rank_by_id = {id(r): rk for rk, r in enumerate(ranked_vcs, start=1)}
+
+        updated_samples: List[Dict[str, Any]] = []
+        for orig_s, r in zip(in_samples, objs):
+            merged = dict(orig_s)
+            eng_map = {k: round(float(v), 3) for k, v in (r.engine_scores or {}).items() if v is not None}
+            if "speaker" not in eng_map and eng_map.get("campp") is not None:
+                eng_map["speaker"] = eng_map["campp"]
+            vs_delta: Optional[float] = None
+            if src_ref is not None and not r.is_source:
+                vs_delta = round(float(r.total_score - src_ref.total_score), 3)
+            merged.update({
+                "total_score": round(float(r.total_score), 3),
+                "grade": str(r.grade),
+                "rank": None if r.is_source else rank_by_id.get(id(r), 1),
+                "vs_source_delta": vs_delta,
+                "deid_gate": str(r.dsp.get("deid_gate_status") or r.raw_metrics.get("deid_gate_status") or "G_NA"),
+                "dim_scores": {k: (round(float(v), 3) if v is not None else None) for k, v in (r.dim_scores or {}).items()},
+                "engine_scores": eng_map,
+                "raw_metrics": _serialize_scalar_raw_metrics(r.raw_metrics),
+                "dsp": _serialize_compact_dsp(r.dsp),
+                "rank_diagnostics": dict((r.raw_metrics or {}).get("rank_diagnostics") or {}),
+                "diagnostics": list(r.diagnostics or []),
+                "actionable_recommendations": _serialize_recommendations(r, source_ref=src_ref),
+                "timelines": _attach_timeline_anomalies(r.timelines),
+            })
+            updated_samples.append(merged)
+
+        summary = generate_plain_summary(objs, cfg)
+        eff_w = _normalize_weights_dict(cfg.get("weights"))
+        rules_bd = build_rules_breakdown_payload(
+            cfg_override=cfg,
+            w_nat=eff_w["naturalness"],
+            w_aco=eff_w["acoustic"],
+            w_int=eff_w["intelligibility"],
+            w_sta=eff_w["stability"],
+            content_type=ctype,
+            deid_mode=deid_mode,
+        )
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "samples": updated_samples,
+                "summary": summary,
+                "rules_breakdown": rules_bd,
+            },
+        )
+
+    def _path_to_media_url(self, file_path: Path) -> str:
+        res = file_path.resolve()
+        media_root = self.server.media_dir.resolve()
+        jobs_root = self.server.jobs_dir.resolve()
+        if res.is_relative_to(media_root):
+            rel = res.relative_to(media_root).as_posix()
+            return f"/api/media/{rel}"
+        if res.is_relative_to(jobs_root):
+            rel = res.relative_to(jobs_root).as_posix()
+            return f"/api/job-media/{rel}"
+        return ""
+
+    def _handle_mushra_trial_post(self) -> None:
+        # Allow empty body defaulting to {}
+        try:
+            cl = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            cl = 0
+        if cl == 0:
+            obj: Dict[str, Any] = {}
+        else:
+            parsed_obj, err = self._read_json_body()
+            if err is not None:
+                self._send_json(err[0], {"ok": False, "error": err[1]})
+                return
+            assert parsed_obj is not None
+            obj = parsed_obj
+
+        from vc_eval.mushra import build_mushra_trial
+
+        job_id = str(obj.get("job_id") or "").strip()
+        scenario_id = str(obj.get("scenario_id") or "").strip()
+        include_hidden_anchor = bool(obj.get("include_hidden_anchor", True))
+        include_hidden_ref = bool(obj.get("include_hidden_ref", True))
+        include_mid_anchor = bool(obj.get("include_mid_anchor", False))
+        seed = obj.get("seed", 42)
+        try:
+            seed_int = int(seed) if seed is not None else None
+        except (TypeError, ValueError):
+            seed_int = 42
+
+        items: List[Tuple[str, str]] = []
+        source_path: Optional[str] = None
+        source_name = "Reference Source"
+        source_audio_url = ""
+        eval_records_snap: List[Dict[str, Any]] = []
+
+        if job_id:
+            if not _is_safe_segment(job_id):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid job_id"})
+                return
+            job = self.server.jobs.get(job_id)
+            if not job or not job.get("result"):
+                self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Evaluated job not found"})
+                return
+            samples = job["result"].get("samples") or []
+            for s in samples:
+                a_url = str(s.get("audio_url") or "")
+                fname = Path(a_url).name
+                resolved = _resolve_safe_child(self.server.jobs_dir, [job_id, fname]) if fname else None
+                if resolved is None or not resolved.is_file():
+                    continue
+                if s.get("is_source"):
+                    source_path = str(resolved)
+                    source_name = str(s.get("name") or "Source Reference")
+                    source_audio_url = a_url
+                else:
+                    items.append((str(resolved), str(s.get("name") or resolved.stem)))
+                    eval_records_snap.append(dict(s))
+        else:
+            showcase = build_showcase_payload(
+                showcase_cfg=self.server.showcase_cfg,
+                media_dir=self.server.media_dir,
+                media_url_prefix="/api/media",
+            )
+            scenarios = showcase.get("scenarios") or []
+            sc = next((s for s in scenarios if s["id"] == scenario_id), None) if scenario_id else (scenarios[0] if scenarios else None)
+            if sc is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"Unknown scenario_id: {scenario_id}"})
+                return
+            scenario_id = str(sc["id"])
+            src_info = sc.get("source") or {}
+            src_fname = Path(str(src_info.get("audio_url") or "source.wav")).name
+            src_resolved = _resolve_safe_child(self.server.media_dir, [scenario_id, src_fname])
+            if src_resolved is not None and src_resolved.is_file():
+                source_path = str(src_resolved)
+                source_name = str(src_info.get("name") or "Source Reference")
+                source_audio_url = str(src_info.get("audio_url") or "")
+            for c in sc.get("candidates") or []:
+                c_fname = Path(str(c.get("audio_url") or f"{c['id']}.wav")).name
+                c_resolved = _resolve_safe_child(self.server.media_dir, [scenario_id, c_fname])
+                if c_resolved is not None and c_resolved.is_file():
+                    disp_name = str(c.get("brand_name") or c.get("name") or c["id"])
+                    items.append((str(c_resolved), disp_name))
+                    cand_rec = dict(c)
+                    cand_rec["name"] = disp_name
+                    eval_records_snap.append(cand_rec)
+
+        if not items:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "No audio stimuli available for MUSHRA trial"})
+            return
+
+        trial_id = "M" + uuid.uuid4().hex[:10].upper()
+        work_dir = (self.server.jobs_dir / f"mushra_{trial_id}").resolve()
+        trial = build_mushra_trial(
+            items=items,
+            source_path=source_path,
+            work_dir=str(work_dir),
+            seed=seed_int,
+            trial_id=trial_id,
+            include_hidden_anchor=include_hidden_anchor,
+            include_hidden_ref=include_hidden_ref,
+            include_mid_anchor=include_mid_anchor,
+        )
+
+        # Store full ground truth server-side (LRU capped at 64 entries)
+        with self.server._mushra_lock:
+            self.server.mushra_cache[trial_id] = {
+                "trial": copy.deepcopy(trial),
+                "scenario_id": scenario_id,
+                "job_id": job_id,
+                "eval_records": eval_records_snap,
+            }
+            self.server.mushra_cache.move_to_end(trial_id)
+            while len(self.server.mushra_cache) > _MUSHRA_CACHE_MAX:
+                self.server.mushra_cache.popitem(last=False)
+
+        src_wf: List[float] = [0.0] * 96
+        src_dur = 0.0
+        if source_path and Path(source_path).is_file():
+            src_wf, src_dur = extract_waveform_96(source_path, num_bins=96)
+
+        rms_by_name = {
+            str(r.get("name") or r.get("brand_name") or ""): float(r.get("rms_db") or -22.0)
+            for r in eval_records_snap
+        }
+        blind_stimuli: List[Dict[str, Any]] = []
+        for st in trial.get("stimuli") or []:
+            st_path = Path(str(st["path"]))
+            wf, dur_s = extract_waveform_96(st_path, num_bins=96)
+            blind_stimuli.append({
+                "id": str(st["id"]),
+                "blind_label": str(st["blind_label"]),
+                "audio_url": self._path_to_media_url(st_path),
+                "waveform": wf,
+                "duration_sec": dur_s,
+                "rms_db": round(rms_by_name.get(str(st.get("true_name") or ""), -22.0), 2),
+            })
+
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "trial_id": trial_id,
+                "scenario_id": scenario_id,
+                "source_name": source_name,
+                "source_audio_url": source_audio_url,
+                "source_waveform": src_wf,
+                "duration_sec": src_dur,
+                "stimuli": blind_stimuli,
+            },
+        )
+
+    @staticmethod
+    def _to_aligner_record(raw: Dict[str, Any]) -> Dict[str, Any]:
+        dims = raw.get("dim_scores") or {}
+        dsp = raw.get("dsp") or {}
+        engs = raw.get("engine_scores") or {}
+        name = str(raw.get("name") or raw.get("brand_name") or raw.get("id") or "sample")
+        rec: Dict[str, Any] = {
+            "name": name,
+            "path": str(raw.get("path") or raw.get("audio_url") or name),
+            "is_source": bool(raw.get("is_source", False)),
+            "total_score": raw.get("total_score"),
+            "dim_naturalness": raw.get("dim_naturalness", dims.get("naturalness")),
+            "dim_acoustic": raw.get("dim_acoustic", dims.get("acoustic")),
+            "dim_intelligibility": raw.get("dim_intelligibility", dims.get("intelligibility")),
+            "dim_stability": raw.get("dim_stability", dims.get("stability")),
+            "dsp_metallic_harshness_index": dsp.get("metallic_harshness_index"),
+            "dsp_penalty_breakdown": dsp.get("penalty_breakdown") or {},
+            "dsp_deid_gate_cap": dsp.get("deid_gate_cap"),
+        }
+        for ek, ev in engs.items():
+            rec[f"eng_{ek}"] = ev
+        for k, v in raw.items():
+            if k.startswith("eng_") and k not in rec:
+                rec[k] = v
+        return rec
+
+    @staticmethod
+    def _score_record_with_weights(rec: Dict[str, Any], weights: Dict[str, float]) -> float:
+        dim_map = {
+            "naturalness": rec.get("dim_naturalness"),
+            "acoustic": rec.get("dim_acoustic"),
+            "intelligibility": rec.get("dim_intelligibility"),
+            "stability": rec.get("dim_stability"),
+        }
+        active = [(float(weights.get(g, 0.25)), float(v)) for g, v in dim_map.items() if v is not None]
+        if not active or sum(w for w, _ in active) <= 0.0:
+            return round(float(rec.get("total_score") or 3.0), 3)
+        tot = sum(w * v for w, v in active) / sum(w for w, _ in active)
+        cap = rec.get("dsp_deid_gate_cap")
+        if cap is not None:
+            tot = min(tot, float(cap))
+        return round(float(tot), 3)
+
+    def _handle_blind_calibrate_post(self) -> None:
+        obj, err = self._read_json_body(max_bytes=8 * 1024 * 1024)
+        if err is not None:
+            self._send_json(err[0], {"ok": False, "error": err[1]})
+            return
+        assert obj is not None
+
+        from vc_eval.human_aligner import diagnose_rank_disagreements, fit_bradley_terry_elo, fit_weights_from_votes
+        from vc_eval.mushra import mushra_to_votes_and_mos, screen_mushra_assessor
+
+        mode = str(obj.get("mode") or "ab").strip().lower()
+        rating_style = str(obj.get("rating_style") or "slider100").strip().lower()
+        orthogonal_2d = bool(obj.get("orthogonal_2d", False))
+        trial_id = str(obj.get("trial_id") or "").strip()
+        scenario_id = str(obj.get("scenario_id") or "").strip()
+
+        eff_cfg = _load_eval_cfg()
+        if isinstance(obj.get("current_weights"), dict):
+            eff_cfg["weights"] = _normalize_weights_dict(obj["current_weights"], fallback=eff_cfg.get("weights"))
+
+        cached_entry: Optional[Dict[str, Any]] = None
+        if trial_id:
+            with self.server._mushra_lock:
+                cached_entry = copy.deepcopy(self.server.mushra_cache.get(trial_id))
+
+        if not scenario_id and cached_entry:
+            scenario_id = str(cached_entry.get("scenario_id") or "")
+
+        revealed_stimuli: List[Dict[str, Any]] = []
+        screening: Optional[Dict[str, Any]] = None
+        mushra_leaderboard: List[Dict[str, Any]] = []
+        timbre_leaderboard: List[Dict[str, Any]] = []
+        has_orthogonal_2d = False
+        timbre_bias_alerts: List[Dict[str, Any]] = []
+        votes_by_system: List[Tuple[str, str, str]] = []
+
+        if mode == "mushra":
+            scores_map = obj.get("scores") if isinstance(obj.get("scores"), dict) else {}
+            timbre_map = obj.get("timbre_scores") if isinstance(obj.get("timbre_scores"), dict) else {}
+            if cached_entry and isinstance(cached_entry.get("trial"), dict):
+                trial_obj = copy.deepcopy(cached_entry["trial"])
+            else:
+                stim_in = obj.get("stimuli") if isinstance(obj.get("stimuli"), list) else []
+                trial_obj = {
+                    "trial_id": trial_id or "MUSHRA",
+                    "stimuli": [
+                        {
+                            "id": str(st.get("id") or st.get("blind_label") or f"S{i+1}"),
+                            "blind_label": str(st.get("blind_label") or f"S{i+1}"),
+                            "true_name": str(st.get("true_name") or st.get("name") or st.get("blind_label") or f"S{i+1}"),
+                            "system": str(st.get("system") or st.get("true_name") or st.get("name") or f"S{i+1}"),
+                            "path": str(st.get("path") or st.get("true_name") or f"S{i+1}"),
+                            "is_anchor": bool(st.get("is_anchor", False)),
+                            "is_reference": bool(st.get("is_reference", False)),
+                        }
+                        for i, st in enumerate(stim_in)
+                        if isinstance(st, dict)
+                    ],
+                }
+
+            trial_rec = {
+                "trial_id": trial_obj.get("trial_id", "MUSHRA"),
+                "stimuli": trial_obj.get("stimuli") or [],
+                "scores": scores_map,
+                "timbre_scores": timbre_map if (orthogonal_2d or timbre_map) else {},
+            }
+            screening = screen_mushra_assessor([trial_rec], five_level_mode=(rating_style == "5level"))
+            if isinstance(screening, dict):
+                screening = {
+                    **screening,
+                    "passed": bool(screening.get("accepted", False)),
+                    "status": "PASS" if screening.get("accepted") else "HOLD",
+                }
+            conv = mushra_to_votes_and_mos([trial_rec], tie_margin=5.0)
+            mushra_leaderboard = list(conv.get("leaderboard") or [])
+            timbre_leaderboard = list(conv.get("timbre_leaderboard") or [])
+            has_orthogonal_2d = bool(conv.get("has_orthogonal_2d", False))
+            votes_by_system = list(conv.get("votes_by_system") or [])
+
+            for row in mushra_leaderboard:
+                delta = row.get("timbre_bias_delta")
+                if delta is not None and abs(float(delta)) >= 12.0:
+                    timbre_bias_alerts.append({
+                        "name": row["name"],
+                        "mushra_mean": row["mushra_mean"],
+                        "timbre_mean": row.get("timbre_mean"),
+                        "timbre_bias_delta": delta,
+                    })
+
+            for st in trial_rec["stimuli"]:
+                sid = str(st.get("id") or "")
+                bl = str(st.get("blind_label") or "")
+                sc_v = scores_map.get(sid, scores_map.get(bl))
+                tb_v = timbre_map.get(sid, timbre_map.get(bl)) if timbre_map else None
+                revealed_stimuli.append({
+                    "id": sid,
+                    "blind_label": bl,
+                    "true_name": str(st.get("true_name") or st.get("system") or sid),
+                    "is_anchor": bool(st.get("is_anchor", False)),
+                    "is_reference": bool(st.get("is_reference", False)),
+                    "score": float(sc_v) if sc_v is not None else None,
+                    "timbre_score": float(tb_v) if tb_v is not None else None,
+                })
+        else:
+            raw_votes = obj.get("votes") if isinstance(obj.get("votes"), list) else []
+            for v in raw_votes:
+                if isinstance(v, (list, tuple)) and len(v) >= 3:
+                    la, rb, ch = str(v[0]).strip(), str(v[1]).strip(), str(v[2]).strip().upper()
+                elif isinstance(v, dict):
+                    la = str(v.get("left_name") or v.get("left") or "").strip()
+                    rb = str(v.get("right_name") or v.get("right") or "").strip()
+                    ch_raw = str(v.get("choice") or v.get("winner") or "TIE").strip()
+                    ch_up = ch_raw.upper()
+                    if ch_up in ("A", "LEFT"):
+                        ch = "A"
+                    elif ch_up in ("B", "RIGHT"):
+                        ch = "B"
+                    elif ch_raw == la:
+                        ch = "A"
+                    elif ch_raw == rb:
+                        ch = "B"
+                    else:
+                        ch = "TIE"
+                else:
+                    continue
+                if la and rb and la != rb:
+                    votes_by_system.append((la, rb, ch))
+
+        # Build normalized eval_records
+        raw_eval = obj.get("eval_records") if isinstance(obj.get("eval_records"), list) else None
+        if raw_eval is None and isinstance(obj.get("samples"), list):
+            raw_eval = obj.get("samples")
+        if raw_eval is None and cached_entry and cached_entry.get("eval_records"):
+            raw_eval = cached_entry["eval_records"]
+
+        showcase_payload = build_showcase_payload(
+            showcase_cfg=self.server.showcase_cfg,
+            media_dir=self.server.media_dir,
+            media_url_prefix="/api/media",
+        )
+        matched_sc = next(
+            (s for s in showcase_payload.get("scenarios", []) if s["id"] == scenario_id),
+            None,
+        )
+        if raw_eval is None:
+            sc_fallback = matched_sc or (showcase_payload.get("scenarios") or [None])[0]
+            if sc_fallback:
+                raw_eval = []
+                for c in sc_fallback.get("candidates") or []:
+                    cd = dict(c)
+                    cd["name"] = str(c.get("brand_name") or c.get("name") or c["id"])
+                    raw_eval.append(cd)
+                if not scenario_id:
+                    scenario_id = str(sc_fallback["id"])
+                    matched_sc = sc_fallback
+
+        norm_records = [self._to_aligner_record(r) for r in (raw_eval or []) if isinstance(r, dict) and not r.get("is_source")]
+
+        # Align vote names with eval_records when showcase id vs brand_name alias used
+        if matched_sc:
+            id_to_brand = {
+                str(c["id"]): str(c.get("brand_name") or c["id"])
+                for c in matched_sc.get("candidates") or []
+            }
+            votes_by_system = [
+                (id_to_brand.get(a, a), id_to_brand.get(b, b), w)
+                for a, b, w in votes_by_system
+            ]
+
+        bt_res: Dict[str, Any] = {"elo_ranking": [], "connected_components": 0, "is_connected": False}
+        fit_res: Dict[str, Any] = {
+            "matched_pairs": 0,
+            "old_weights": _normalize_weights_dict(eff_cfg.get("weights")),
+            "new_weights": _normalize_weights_dict(eff_cfg.get("weights")),
+            "promoted": False,
+            "before_acc": 0.0,
+            "after_acc": 0.0,
+            "cv_before_acc": 0.0,
+            "cv_after_acc": 0.0,
+            "srcc_before": 0.0,
+            "srcc_after": 0.0,
+            "ktau_before": 0.0,
+            "ktau_after": 0.0,
+            "engine_correlations": [],
+            "flagged_engines": [],
+            "elo_ranking": [],
+        }
+        diag_res: Dict[str, Any] = {
+            "ok": True,
+            "matched_pairs": 0,
+            "inversion_count": 0,
+            "inversions": [],
+            "dimension_attribution_summary": {},
+            "penalty_attribution_summary": {},
+            "leave_one_engine_out": [],
+            "harmful_engines": [],
+        }
+
+        if votes_by_system:
+            try:
+                bt_res = fit_bradley_terry_elo(votes_by_system, n_bootstrap=60, seed=42)
+            except Exception:
+                pass
+            if len(norm_records) >= 2:
+                try:
+                    fit_res = fit_weights_from_votes(norm_records, votes_by_system, eff_cfg, region="global", persist=False)
+                except Exception:
+                    pass
+                try:
+                    diag_res = diagnose_rank_disagreements(votes_by_system, norm_records, eff_cfg)
+                except Exception:
+                    pass
+
+        old_w = _normalize_weights_dict(fit_res.get("old_weights") or eff_cfg.get("weights"))
+        new_w = _normalize_weights_dict(fit_res.get("new_weights") or old_w)
+
+        # Before vs After score & rank preview
+        before_scored = [(rec["name"], self._score_record_with_weights(rec, old_w)) for rec in norm_records]
+        after_scored = [(rec["name"], self._score_record_with_weights(rec, new_w)) for rec in norm_records]
+        before_order = {nm: rk for rk, (nm, _) in enumerate(sorted(before_scored, key=lambda x: (-x[1], x[0])), start=1)}
+        after_order = {nm: rk for rk, (nm, _) in enumerate(sorted(after_scored, key=lambda x: (-x[1], x[0])), start=1)}
+        after_map = dict(after_scored)
+
+        preview_rows: List[Dict[str, Any]] = []
+        for nm, b_sc in before_scored:
+            a_sc = after_map[nm]
+            b_rk = before_order[nm]
+            a_rk = after_order[nm]
+            preview_rows.append({
+                "name": nm,
+                "before_score": b_sc,
+                "before_rank": b_rk,
+                "after_score": a_sc,
+                "after_rank": a_rk,
+                "delta": round(a_sc - b_sc, 3),
+                "rank_shift": b_rk - a_rk,
+            })
+        preview_rows.sort(key=lambda x: (x["after_rank"], x["name"]))
+
+        # Record top-pair summary into web_blind_votes.jsonl when scenario matches showcase
+        vote_stats: Optional[Dict[str, Any]] = None
+        if matched_sc and votes_by_system:
+            cands = matched_sc.get("candidates") or []
+            cand_by_name = {str(c.get("brand_name") or c["id"]): c for c in cands}
+            top_name: Optional[str] = None
+            if mushra_leaderboard:
+                for row in mushra_leaderboard:
+                    if row["name"] in cand_by_name:
+                        top_name = row["name"]
+                        break
+            elif bt_res.get("elo_ranking"):
+                for row in bt_res["elo_ranking"]:
+                    nm = str(row.get("name") or row.get("system") or "")
+                    if nm in cand_by_name:
+                        top_name = nm
+                        break
+            elif votes_by_system:
+                a0, b0, w0 = votes_by_system[0]
+                if w0 == "A" and a0 in cand_by_name:
+                    top_name = a0
+                elif w0 == "B" and b0 in cand_by_name:
+                    top_name = b0
+            if top_name and top_name in cand_by_name:
+                chosen = cand_by_name[top_name]
+                machine_best = min(cands, key=lambda c: int(c.get("rank") or 99))
+                agreed = bool(chosen["id"] == machine_best["id"])
+                record = {
+                    "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "scenario_id": scenario_id,
+                    "chosen_candidate_id": chosen["id"],
+                    "chosen_blind_label": chosen.get("blind_label"),
+                    "chosen_brand": chosen.get("brand_name"),
+                    "is_ours": bool(chosen.get("is_ours")),
+                    "machine_winner_id": machine_best["id"],
+                    "agreed_with_machine": agreed,
+                    "source_mode": mode,
+                }
+                with self.server.vote_lock:
+                    self.server.votes_path.parent.mkdir(parents=True, exist_ok=True)
+                    with open(self.server.votes_path, "a", encoding="utf-8") as fh:
+                        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    vote_stats = _compute_vote_aggregate(self.server.votes_path, showcase_payload=showcase_payload)
+
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "mode": mode,
+                "scenario_id": scenario_id,
+                "trial_id": trial_id,
+                "revealed_stimuli": revealed_stimuli,
+                "screening": screening,
+                "mushra_leaderboard": mushra_leaderboard,
+                "timbre_leaderboard": timbre_leaderboard,
+                "has_orthogonal_2d": has_orthogonal_2d,
+                "timbre_bias_alerts": timbre_bias_alerts,
+                "elo_ranking": fit_res.get("elo_ranking") or bt_res.get("elo_ranking") or [],
+                "calibration": {
+                    "matched_pairs": int(fit_res.get("matched_pairs") or 0),
+                    "promoted": bool(fit_res.get("promoted", False)),
+                    "promotion_blocked_reason": fit_res.get("promotion_blocked_reason"),
+                    "before_acc": fit_res.get("before_acc", 0.0),
+                    "after_acc": fit_res.get("after_acc", 0.0),
+                    "cv_before_acc": fit_res.get("cv_before_acc", 0.0),
+                    "cv_after_acc": fit_res.get("cv_after_acc", 0.0),
+                    "srcc_before": fit_res.get("srcc_before", 0.0),
+                    "srcc_after": fit_res.get("srcc_after", 0.0),
+                    "ktau_before": fit_res.get("ktau_before", 0.0),
+                    "ktau_after": fit_res.get("ktau_after", 0.0),
+                    "old_weights": old_w,
+                    "new_weights": new_w,
+                    "engine_correlations": fit_res.get("engine_correlations") or [],
+                    "flagged_engines": fit_res.get("flagged_engines") or [],
+                },
+                "diagnosis": diag_res,
+                "preview_rows": preview_rows,
+                "vote_stats": vote_stats,
+            },
+        )
+
     def do_OPTIONS(self) -> None:
         self._send_bytes(HTTPStatus.NO_CONTENT, "text/plain; charset=utf-8", b"")
 
@@ -1089,6 +1816,8 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             self._handle_rank_audit()
         elif raw_path == "/api/engines":
             self._handle_engines()
+        elif raw_path == "/api/rules":
+            self._handle_rules(parsed.query)
         elif raw_path == "/api/blind/vote":
             with self.server.vote_lock:
                 agg = _compute_vote_aggregate(self.server.votes_path)
@@ -1113,8 +1842,14 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
         raw_path = parsed.path
         if raw_path == "/api/evaluate":
             self._handle_evaluate_post()
+        elif raw_path == "/api/recompute":
+            self._handle_recompute_post()
         elif raw_path == "/api/blind/vote":
             self._handle_blind_vote_post()
+        elif raw_path == "/api/blind/mushra-trial":
+            self._handle_mushra_trial_post()
+        elif raw_path == "/api/blind/calibrate":
+            self._handle_blind_calibrate_post()
         else:
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "API endpoint not found"})
 

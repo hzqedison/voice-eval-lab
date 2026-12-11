@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -876,6 +877,302 @@ class TestWebAndRank(unittest.TestCase):
                 self.assertLessEqual(len(remaining_dirs), 1)
             finally:
                 release_job1.set()
+                conn.close()
+                srv.shutdown()
+                srv.server_close()
+
+    def test_v0580_rules_recompute_mushra_calibrate_and_anomalies(self) -> None:
+        config_cal = ROOT / "config_calibrated.yaml"
+        had_cal_before = config_cal.exists()
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            td = Path(tmp_dir)
+            srv = create_web_server(
+                host="127.0.0.1",
+                port=0,
+                media_dir=td / "media",
+                votes_path=td / "votes.jsonl",
+                jobs_dir=td / "jobs",
+                evaluator_factory=_FastFakeEvaluator,
+            )
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+
+            def _req(method: str, path: str, body: Optional[bytes] = None, headers: Optional[Dict[str, str]] = None) -> Tuple[int, Any, bytes]:
+                conn.request(method, path, body=body, headers=headers or {})
+                resp = conn.getresponse()
+                return resp.status, resp.headers, resp.read()
+
+            try:
+                # 1. GET /api/rules (default + custom weights + singing + mild_beautify)
+                st, _h, raw = _req("GET", "/api/rules")
+                self.assertEqual(st, 200)
+                r_def = json.loads(raw.decode("utf-8"))
+                self.assertTrue(r_def["ok"])
+                self.assertIn("group_weights", r_def)
+                self.assertIn("effective_group_weights", r_def)
+                self.assertEqual(len(r_def["veto_rules"]), 12)
+                self.assertEqual(len(r_def["grades"]), 4)
+                self.assertIn("balanced", r_def["presets"])
+                eff_sum = sum(float(v) for v in r_def["effective_group_weights"].values())
+                self.assertAlmostEqual(eff_sum, 1.0, places=3)
+                sum_share = sum(float(row.get("total_share_pct") or 0.0) for row in r_def["rows"] if row.get("enabled"))
+                # G3 intelligibility splits 60% ASR + 40% (8.0%) acoustic clarity SIG/STOI/MidHNR -> neural rows sum to 92.0%
+                self.assertAlmostEqual(sum_share, 92.0, delta=2.0)
+
+                st, _h, raw = _req(
+                    "GET",
+                    "/api/rules?w_nat=0.50&w_aco=0.20&w_int=0.15&w_sta=0.15&content_type=singing&deid_mode=mild_beautify",
+                )
+                self.assertEqual(st, 200)
+                r_sing = json.loads(raw.decode("utf-8"))
+                self.assertEqual(r_sing["content_type"], "singing")
+                self.assertEqual(r_sing["deid_mode"], "mild_beautify")
+                self.assertGreater(r_sing["group_weights"]["naturalness"], 0.45)
+
+                # 2. Showcase richer serialization + anomalies + actionable_recommendations
+                st, _h, raw = _req("GET", "/api/showcase")
+                self.assertEqual(st, 200)
+                sc_data = json.loads(raw.decode("utf-8"))
+                sc0 = sc_data["scenarios"][0]
+                for c in sc0["candidates"]:
+                    self.assertIn("raw_metrics", c)
+                    self.assertIn("dsp", c)
+                    self.assertIn("anomalies", c["timelines"])
+                    self.assertIn("actionable_recommendations", c)
+
+                # 3. POST /api/recompute (weight shift + mild_beautify vs standard + 0.0000 drift)
+                s_low_nat = {
+                    "id": "s_low_nat",
+                    "name": "LowNat_HighAco",
+                    "is_source": False,
+                    "dsp": {"deid_gate_status": "G1_MILD", "effective_bw98_hz": 7400.0, "mid_hnr_db": 2.0, "band_low_60_300_pct": 32.0},
+                    "raw_metrics": {
+                        "utmosv2_mos": 2.80, "utmosv2_p20": 2.55, "scoreq_mos": 2.85, "distillmos_mos": 2.85,
+                        "nisqa_mos": 4.70, "dns_bak": 4.60, "dns_ovr": 4.55, "dns_sig": 4.40,
+                        "dnsmos_pro_mos": 4.65, "squim_pesq": 4.20, "squim_stoi": 0.98, "squim_sisdr": 23.0,
+                        "qwen3_asr_err": 0.01, "src_speaker_sim": 0.64, "redimnet2_src_sim": 0.62,
+                        "timbre_consistency_mean": 0.90, "prosody_f0_corr": 0.85, "prosody_energy_corr": 0.86,
+                    },
+                    "timelines": {"utmos": [{"t": 0.4, "v": 2.9}, {"t": 1.2, "v": 2.1}, {"t": 2.0, "v": 3.1}]},
+                }
+                s_high_nat = {
+                    "id": "s_high_nat",
+                    "name": "HighNat_LowAco",
+                    "is_source": False,
+                    "dsp": {"effective_bw98_hz": 7600.0, "mid_hnr_db": 2.3, "band_low_60_300_pct": 30.0},
+                    "raw_metrics": {
+                        "utmosv2_mos": 4.55, "utmosv2_p20": 4.35, "scoreq_mos": 4.50, "distillmos_mos": 4.48,
+                        "nisqa_mos": 3.05, "dns_bak": 2.95, "dns_ovr": 3.00, "dns_sig": 3.85,
+                        "dnsmos_pro_mos": 3.10, "squim_pesq": 3.00, "squim_stoi": 0.92, "squim_sisdr": 15.0,
+                        "qwen3_asr_err": 0.01, "src_speaker_sim": 0.16, "redimnet2_src_sim": 0.18,
+                        "timbre_consistency_mean": 0.91, "prosody_f0_corr": 0.86, "prosody_energy_corr": 0.88,
+                    },
+                    "timelines": {"utmos": [{"t": 0.4, "v": 4.5}, {"t": 1.2, "v": 4.4}]},
+                }
+                rec_a_std = json.loads(_req(
+                    "POST", "/api/recompute",
+                    body=json.dumps({
+                        "samples": [s_low_nat, s_high_nat],
+                        "weights": {"naturalness": 0.10, "acoustic": 0.70, "intelligibility": 0.10, "stability": 0.10},
+                        "deid_mode": "standard",
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )[2].decode("utf-8"))
+                rec_a_mild = json.loads(_req(
+                    "POST", "/api/recompute",
+                    body=json.dumps({
+                        "samples": [s_low_nat, s_high_nat],
+                        "weights": {"naturalness": 0.10, "acoustic": 0.70, "intelligibility": 0.10, "stability": 0.10},
+                        "deid_mode": "mild_beautify",
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )[2].decode("utf-8"))
+                rec_b1 = json.loads(_req(
+                    "POST", "/api/recompute",
+                    body=json.dumps({
+                        "samples": [s_low_nat, s_high_nat],
+                        "weights": {"naturalness": 0.70, "acoustic": 0.10, "intelligibility": 0.10, "stability": 0.10},
+                        "deid_mode": "standard",
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )[2].decode("utf-8"))
+                rec_b2 = json.loads(_req(
+                    "POST", "/api/recompute",
+                    body=json.dumps({
+                        "samples": [s_low_nat, s_high_nat],
+                        "weights": {"naturalness": 0.70, "acoustic": 0.10, "intelligibility": 0.10, "stability": 0.10},
+                        "deid_mode": "standard",
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )[2].decode("utf-8"))
+
+                self.assertTrue(rec_a_std["ok"] and rec_a_mild["ok"] and rec_b1["ok"])
+                low_std = next(x for x in rec_a_std["samples"] if x["id"] == "s_low_nat")
+                low_mild = next(x for x in rec_a_mild["samples"] if x["id"] == "s_low_nat")
+                self.assertGreater(low_mild["total_score"], low_std["total_score"])
+                self.assertEqual(low_std["rank"], 2)  # standard De-ID gate caps it
+                self.assertEqual(low_mild["rank"], 1)  # mild_beautify lifts cap so high acoustic wins
+                self.assertEqual(next(x for x in rec_b1["samples"] if x["id"] == "s_high_nat")["rank"], 1)
+                self.assertEqual(rec_b1["samples"][0]["total_score"], rec_b2["samples"][0]["total_score"])
+                self.assertGreaterEqual(len(low_std["timelines"]["anomalies"]), 1)
+
+                # 4. POST /api/evaluate with voip_profile + deid_mode + weights_json
+                src_b = _write_test_wav(td / "src.wav", freq=150.0)
+                c1_b = _write_test_wav(td / "c1.wav", freq=220.0)
+                mp_body, mp_ct = _encode_multipart(
+                    {
+                        "language": "zh",
+                        "content_type": "speech",
+                        "preset": "balanced",
+                        "voip_profile": "discord_32k",
+                        "deid_mode": "mild_beautify",
+                        "weights_json": json.dumps({"naturalness": 0.4, "acoustic": 0.3, "intelligibility": 0.15, "stability": 0.15}),
+                    },
+                    [("source", "src.wav", src_b), ("samples", "c1.wav", c1_b)],
+                )
+                st, _h, raw = _req("POST", "/api/evaluate", body=mp_body, headers={"Content-Type": mp_ct})
+                self.assertEqual(st, 200)
+                jid = json.loads(raw.decode("utf-8"))["job_id"]
+                deadline = time.monotonic() + 10.0
+                job_res = {}
+                while time.monotonic() < deadline:
+                    _, _, jraw = _req("GET", f"/api/jobs/{jid}")
+                    job_res = json.loads(jraw.decode("utf-8"))
+                    if job_res.get("status") == "done":
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(job_res.get("status"), "done")
+                cert = job_res["result"]["certificate"]
+                self.assertEqual(cert["voip_profile"], "discord_32k")
+                self.assertEqual(cert["deid_mode"], "mild_beautify")
+                self.assertAlmostEqual(cert["weights"]["naturalness"], 0.4, places=3)
+                for s in job_res["result"]["samples"]:
+                    self.assertIn("anomalies", s["timelines"])
+                    self.assertIn("dsp", s)
+                    self.assertIn("actionable_recommendations", s)
+
+                # 5. POST /api/blind/mushra-trial (blinded stimuli, 3.5kHz hidden anchor servable + Range 206 + traversal guard)
+                st, _h, raw = _req(
+                    "POST", "/api/blind/mushra-trial",
+                    body=json.dumps({"scenario_id": sc0["id"], "include_hidden_anchor": True, "include_hidden_ref": True, "seed": 42}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                tr_data = json.loads(raw.decode("utf-8"))
+                self.assertTrue(tr_data["ok"])
+                trial_id = tr_data["trial_id"]
+                stimuli = tr_data["stimuli"]
+                self.assertGreaterEqual(len(stimuli), 5)  # 3 candidates + hidden ref + hidden 3.5kHz anchor
+                for stim in stimuli:
+                    self.assertNotIn("true_name", stim)
+                    self.assertNotIn("is_anchor", stim)
+                    self.assertNotIn("is_reference", stim)
+                    self.assertTrue(stim["audio_url"].startswith("/api/"))
+
+                job_media_st = next((s for s in stimuli if s["audio_url"].startswith("/api/job-media/")), stimuli[0])
+                st_m, h_m, full_m = _req("GET", job_media_st["audio_url"])
+                self.assertEqual(st_m, 200)
+                self.assertTrue(full_m.startswith(b"RIFF"))
+                st_r, h_r, chunk_m = _req("GET", job_media_st["audio_url"], headers={"Range": "bytes=0-63"})
+                self.assertEqual(st_r, 206)
+                self.assertEqual(h_r.get("Content-Range"), f"bytes 0-63/{len(full_m)}")
+                self.assertEqual(chunk_m, full_m[:64])
+                st_trav, _, _ = _req("GET", f"/api/job-media/mushra_{trial_id}/%2e%2e/secret.wav")
+                self.assertIn(st_trav, (400, 403))
+
+                # 6. POST /api/blind/calibrate (MUSHRA 2D + AB + empty edge guard + persist=False)
+                # Peek server-side cache ONLY in test to assign realistic scores (ref=95, anchor=15, others=70..55)
+                cached_trial = srv.mushra_cache[trial_id]["trial"]["stimuli"]
+                scores_m = {}
+                timbre_m = {}
+                for idx_s, cst in enumerate(cached_trial):
+                    sid = cst["id"]
+                    if cst.get("is_reference"):
+                        scores_m[sid] = 95
+                        timbre_m[sid] = 92
+                    elif cst.get("is_anchor"):
+                        scores_m[sid] = 15
+                        timbre_m[sid] = 20
+                    else:
+                        scores_m[sid] = max(35, 85 - idx_s * 10)
+                        timbre_m[sid] = max(30, 80 - idx_s * 8)
+
+                st, _h, raw = _req(
+                    "POST", "/api/blind/calibrate",
+                    body=json.dumps({
+                        "mode": "mushra",
+                        "rating_style": "5level",
+                        "orthogonal_2d": True,
+                        "trial_id": trial_id,
+                        "scores": scores_m,
+                        "timbre_scores": timbre_m,
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                cal_m = json.loads(raw.decode("utf-8"))
+                self.assertTrue(cal_m["ok"])
+                self.assertIn("screening", cal_m)
+                self.assertTrue(cal_m["screening"]["passed"])
+                self.assertTrue(cal_m["has_orthogonal_2d"])
+                self.assertEqual(len(cal_m["revealed_stimuli"]), len(stimuli))
+                self.assertGreaterEqual(len(cal_m["mushra_leaderboard"]), 3)
+                self.assertGreaterEqual(len(cal_m["timbre_leaderboard"]), 3)
+                self.assertIn("elo_ranking", cal_m)
+                self.assertIn("calibration", cal_m)
+                self.assertIn("preview_rows", cal_m)
+                self.assertIn("vote_stats", cal_m)
+
+                # AB calibrate
+                cands = sc0["candidates"]
+                st, _h, raw = _req(
+                    "POST", "/api/blind/calibrate",
+                    body=json.dumps({
+                        "mode": "ab",
+                        "scenario_id": sc0["id"],
+                        "votes": [
+                            {"left_name": cands[0]["brand_name"], "right_name": cands[1]["brand_name"], "choice": "A"},
+                            {"left_name": cands[1]["brand_name"], "right_name": cands[2]["brand_name"], "choice": "A"},
+                            {"left_name": cands[0]["brand_name"], "right_name": cands[2]["brand_name"], "choice": "A"},
+                        ],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                cal_ab = json.loads(raw.decode("utf-8"))
+                self.assertTrue(cal_ab["ok"])
+                self.assertGreaterEqual(len(cal_ab["elo_ranking"]), 3)
+                self.assertGreaterEqual(len(cal_ab["preview_rows"]), 3)
+
+                # Empty/minimal edge guard never returns 500
+                st_emp, _h, raw_emp = _req(
+                    "POST", "/api/blind/calibrate",
+                    body=json.dumps({"mode": "ab", "votes": []}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st_emp, 200)
+                self.assertTrue(json.loads(raw_emp.decode("utf-8"))["ok"])
+
+                # Ensure persist=False did not create config_calibrated.yaml
+                if not had_cal_before:
+                    self.assertFalse(config_cal.exists(), "Calibration endpoint must not mutate repo config_calibrated.yaml")
+
+                # 7. Export static web arena contains rules_breakdown, timelines.anomalies & zero external CDNs
+                exp_dir = td / "static_v0580"
+                export_static_web_arena(exp_dir)
+                sdata_txt = (exp_dir / "static_data.js").read_text(encoding="utf-8")
+                sdata = json.loads(sdata_txt[len("window.__VC_EVAL_STATIC_DATA__ = ") :].rstrip(" ;\r\n"))
+                self.assertIn("rules_breakdown", sdata)
+                self.assertIn("anomalies", sdata["scenarios"][0]["candidates"][0]["timelines"])
+                for asset_name in ("index.html", "styles.css", "app.js"):
+                    asset_txt = (exp_dir / asset_name).read_text(encoding="utf-8")
+                    self.assertNotIn("fonts.googleapis", asset_txt)
+                    self.assertNotIn("cdn.jsdelivr", asset_txt)
+                    self.assertNotIn("unpkg.com", asset_txt)
+            finally:
                 conn.close()
                 srv.shutdown()
                 srv.server_close()
