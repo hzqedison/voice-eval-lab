@@ -9,7 +9,8 @@
 
 **简体中文** | [English](docs/i18n/README_EN.md) | [日本語](docs/i18n/README_JA.md) | [한국어](docs/i18n/README_KO.md) | [Русский](docs/i18n/README_RU.md) | [Português](docs/i18n/README_PT.md) | [Español](docs/i18n/README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.58.0-1A73E8?style=flat-square)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.59.0-1A73E8?style=flat-square)](docs/CHANGELOG.md)
+[![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#三21-引擎演进路线与三层瘦身架构1184-gb--496-gb)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#一核心亮点为什么选-voice-eval-lab)
@@ -33,7 +34,8 @@
 
 | 核心能力 | 解决什么痛点 |
 | :--- | :--- |
-| **🌐 免下载 Web 工作台 & 21 引擎品牌墙** | 零外部依赖网页端（[Web Studio](scripts/web_app.py)）已与桌面端全量统一：**双盲 A/B + ITU MUSHRA 二维校准闭环（真 3.5kHz 锚点 + Bradley-Terry Elo）**、DAW 秒级排障曲线、顶栏全局权重/规则弹窗与实时调参重算；支持**局域网 GPU 排队共享（`--host 0.0.0.0` + 口令）**与 **GitHub Pages 纯静态部署（[.github/workflows/pages.yml](.github/workflows/pages.yml)）**。 |
+| **🌐 免下载 Web 工作台 & 21 引擎品牌墙** | 零外部依赖 5 页签网页端（[Web Studio](scripts/web_app.py) · [在线演示](https://hzqedison.github.io/voice-eval-lab/)）与桌面端全量统一：**双盲 A/B + ITU MUSHRA 二维校准闭环（3.5kHz 锚点 + Bradley-Terry Elo）**、DAW 秒级排障曲线、顶栏全局权重/规则弹窗与实时调参重算、**URL 锚点直达（`#latency` / `#blind/mushra` 等）**；**统一单目录 `results/web_cache/`**（支持 `--cache-dir`），支持**局域网 GPU 排队共享（`--host 0.0.0.0` + 口令）**与 **GitHub Pages 自动部署（[.github/workflows/pages.yml](.github/workflows/pages.yml)）**。 |
+| **⏱️ 端到端变声延迟测速台（WASAPI QPC + 双轨 WAV）** | 内置网页第 5 页签 **延迟测速台（[vc_eval/latency/](vc_eval/latency/__init__.py)）**：Windows `ctypes` WASAPI 物理麦 ↔ 虚拟变声麦双路逐包 QPC 硬件采集、5 ms RMS 包络与 `qpc_wraps` 溢出校正、三档阈值起音匹配与反假阳性拒判、**60 秒 10 句标准提词器（`VEL-MIC-60-v1` / 兼容 `BM-MIC-60-v1` 历史 ZIP 导入）**，并支持跨平台**双轨 WAV 互相关测速**、原麦/变声试听与一键分享锚点链接（`#latency`）。 |
 | **📏 12/12 听感排序对齐 (`τ = 1.0`)** | 新增鲁棒共识离群抑制 + Peak-End 最坏窗与 DSP 共现护盾，彻底消解单模型误判与听感倒挂，12 类真实失效原型测试确定性通过 **12/12（`Kendall τ = 1.0000`、`0.0000` 漂移）**。 |
 | **🎨 Swiss Light ↔ Obsidian Dark 双主题与硬件走带** | 右上角一键瞬切 **Swiss Acoustic Gallery（瑞士陶瓷亮色）↔ Acoustic Obsidian（黑曜石暗黑母带室）**；底部升级为 `52px` **96-bin 实时波形拖拽走带栏 + `A/B` 瞬切试听**，并支持一键导出双主题 **声学实验室鉴定证书（Laboratory Acoustic Certificate）**。 |
 | **🔀 专业 ↔ 引导双模式无损切换** | **⚡ 专业模式（默认 6 页自由工作台）** 与 **🧭 引导模式（可折叠 4 单元侧栏 + ①导入→②盲测→③机器评测→④结论 4 步流水线）** 右上角随时无损互切，`340ms` 毛玻璃缓冲过渡，导入样本与结果自动同步，小白与资深工程师各取所需。 |
@@ -168,5 +170,5 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[架构、CLI、插件扩展与 CI 门禁](docs/ARCHITECTURE_AND_CLI.md)** | 完整目录说明、双模式工作台、14 语种档案、VoIP 链路仿真参数、批量对标/盲测/CI 命令行与第 22 引擎插件接入指南 |
 | **[录音采集与同源压测 SOP](docs/AUDIO_ACQUISITION_SOP_ZH.md)** | 真人一麦多录、虚拟声卡播录与 S1–S8 极限工况采录标准流程 |
-| **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.58.0` 的全部演进记录 |
+| **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.59.0` 的全部演进记录 |
 | **[贡献指南](.github/CONTRIBUTING.md)** · **[第三方开源许可](docs/THIRD_PARTY_LICENSES.md)** | 开发协作规范、21 项开源引擎出处与 MIT 协议说明 |

@@ -55,6 +55,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("VC_EVAL_WEB_TOKEN", ""),
         help="Optional access token protecting POST /api/evaluate (defaults to VC_EVAL_WEB_TOKEN env var)",
     )
+    parser.add_argument(
+        "--cache-dir",
+        default=os.environ.get("VC_EVAL_WEB_CACHE_DIR", ""),
+        help="Single root folder for all Web uploads, latency recordings, demo media & votes (default: results/web_cache)",
+    )
     return parser
 
 
@@ -83,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         showcase_config=args.showcase_config,
         open_browser=bool(args.open),
         access_token=args.access_token,
+        cache_dir=args.cache_dir or None,
     )
     return 0
 

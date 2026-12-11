@@ -1177,6 +1177,406 @@ class TestWebAndRank(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_v0590_latency_analyzer_api_zip_import_and_static_export(self):
+        import csv
+        import http.client
+        import io
+        import math
+        import struct
+        import subprocess
+        import wave
+        import zipfile
+        import numpy as np
+
+        from vc_eval.latency import analyzer as latency_analyzer
+        from vc_eval.latency import protocol as latency_protocol
+        from vc_eval.web.server import create_web_server
+        from vc_eval.web.showcase import export_static_web_arena
+
+        def _write_pcm16_wav(wav_path: Path, samples: np.ndarray, sr: int = 48000) -> None:
+            pcm = np.clip(np.round(samples * 32767.0), -32767, 32767).astype("<i2")
+            with wave.open(str(wav_path), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sr)
+                wf.writeframes(pcm.tobytes())
+
+        def _synth_modulated_speech(delay_ms: float = 120.0, total_sec: float = 21.0, sr: int = 48000, quiet_only: bool = False):
+            n = int(round(total_sec * sr))
+            t = np.arange(n, dtype=np.float64) / sr
+            # Steady ~-72 dBFS ambient floor
+            sig_in = 0.00025 * np.sin(2.0 * math.pi * 130.0 * t)
+            if not quiet_only:
+                # 8 non-uniform multi-syllable bursts evenly spread over 3.2s..19.2s
+                bursts = [
+                    (3.2, [0.10, 0.14, 0.09], [0.34, 0.19, 0.28]),
+                    (5.4, [0.14, 0.08, 0.16], [0.27, 0.36, 0.22]),
+                    (7.6, [0.09, 0.15, 0.12], [0.32, 0.21, 0.38]),
+                    (9.8, [0.13, 0.11, 0.15], [0.25, 0.35, 0.20]),
+                    (12.0, [0.11, 0.16, 0.10], [0.37, 0.22, 0.31]),
+                    (14.2, [0.15, 0.09, 0.14], [0.29, 0.34, 0.18]),
+                    (16.4, [0.10, 0.13, 0.17], [0.35, 0.24, 0.29]),
+                    (18.6, [0.16, 0.10, 0.12], [0.26, 0.37, 0.23]),
+                ]
+                carrier = (
+                    0.65 * np.sin(2.0 * math.pi * 220.0 * t)
+                    + 0.25 * np.sin(2.0 * math.pi * 440.0 * t)
+                    + 0.10 * np.sin(2.0 * math.pi * 880.0 * t)
+                )
+                for b_start, durs, amps in bursts:
+                    cursor = b_start
+                    for dur, amp in zip(durs, amps):
+                        i0 = int(round(cursor * sr))
+                        i1 = min(n, int(round((cursor + dur) * sr)))
+                        if i1 > i0:
+                            env = np.sin(math.pi * np.linspace(0.05, 0.95, i1 - i0))
+                            sig_in[i0:i1] += amp * env * carrier[i0:i1]
+                        cursor += dur + 0.06
+            shift = int(round(delay_ms * sr / 1000.0))
+            if shift > 0:
+                sig_out = np.concatenate([0.00025 * np.sin(2.0 * math.pi * 130.0 * (np.arange(shift) / sr)), sig_in[:-shift]])
+            else:
+                sig_out = sig_in.copy()
+            return sig_in, sig_out
+
+        def _write_qpc_session(
+            folder: Path,
+            delay_ms: float = 120.0,
+            total_sec: float = 21.0,
+            qpc_wrap: bool = False,
+            same_device: bool = False,
+            quiet_only: bool = False,
+            protocol_id: str = "BM-MIC-60-v1",
+        ) -> Path:
+            folder.mkdir(parents=True, exist_ok=True)
+            sr = 48000
+            sig_in, sig_out = _synth_modulated_speech(delay_ms=delay_ms, total_sec=total_sec, sr=sr, quiet_only=quiet_only)
+            _write_pcm16_wav(folder / "input.wav", sig_in, sr=sr)
+            _write_pcm16_wav(folder / "output.wav", sig_out, sr=sr)
+
+            qpc_freq = 10_000_000
+            correction = ((1 << 64) + qpc_freq // 2) // qpc_freq if qpc_wrap else 0
+            pkt_frames = 480  # 10 ms at 48 kHz
+            pkt_ticks = 100_000
+            n_frames = len(sig_in)
+            base_qpc = 10_000_000
+            for label in ("input", "output"):
+                with (folder / f"{label}_packets.csv").open("w", encoding="utf-8", newline="") as fh:
+                    writer = csv.writer(fh)
+                    writer.writerow([
+                        "wav_start_frame",
+                        "frames",
+                        "endpoint_qpc_100ns",
+                        "api_return_qpc_100ns",
+                        "timestamp_usable",
+                        "flags",
+                        "device_gap_frames",
+                    ])
+                    frame_pos = 0
+                    idx = 0
+                    while frame_pos + pkt_frames <= n_frames:
+                        ep_qpc = base_qpc + idx * pkt_ticks
+                        api_qpc = ep_qpc + correction + 100_000
+                        writer.writerow([frame_pos, pkt_frames, ep_qpc, api_qpc, 1, 0, 0])
+                        frame_pos += pkt_frames
+                        idx += 1
+
+            out_dev_id = "mic-hw-1" if same_device else "mic-vc-1"
+            manifest = {
+                "schema_version": 1,
+                "status": "complete",
+                "mode": "dual_wasapi_capture",
+                "created_local": "2026-12-11T12:00:00+08:00",
+                "elapsed_wall_seconds": total_sec,
+                "qpc_frequency_hz": qpc_freq,
+                "test_context": {
+                    "protocol_id": protocol_id,
+                    "app_version": "0.59.0",
+                    "condition": {
+                        "computer": "Synthetic-Bench-Node",
+                        "software_version": "VoiceEvalLab/0.59.0",
+                        "voice_settings": "Clean Studio / Default",
+                        "batch": "ci-unit-v0590",
+                    },
+                },
+                "streams": {
+                    "input": {
+                        "device": {"id": "mic-hw-1", "name": "Physical Reference Mic"},
+                        "format": {"sample_rate": sr, "channels": 1, "block_align": 2, "bits_per_sample": 16, "format_tag": 1},
+                    },
+                    "output": {
+                        "device": {"id": out_dev_id, "name": "Virtual Changer Mic"},
+                        "format": {"sample_rate": sr, "channels": 1, "block_align": 2, "bits_per_sample": 16, "format_tag": 1},
+                    },
+                },
+            }
+            (folder / "session.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            return folder
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+
+            # 1. Deterministic 48 kHz QPC + onset analysis -> estimated ~120 ms
+            qpc_dir = _write_qpc_session(td / "qpc_120ms", delay_ms=120.0, protocol_id="BM-MIC-60-v1")
+            est_res = latency_analyzer.analyze(qpc_dir)
+            self.assertEqual(est_res["status"], "estimated", est_res)
+            self.assertEqual(est_res["method"], "qpc_speech_onset_rms")
+            self.assertLessEqual(abs(float(est_res["latency_ms"]) - 120.0), 10.0, est_res)
+            self.assertGreaterEqual(int(est_res["matched_events"]), 5)
+
+            # 2. QPC counter wrap correction -> approximate (corrected_qpc_envelope_and_onset)
+            wrap_dir = _write_qpc_session(td / "qpc_wrap_120ms", delay_ms=120.0, qpc_wrap=True)
+            wrap_res = latency_analyzer.analyze(wrap_dir)
+            self.assertEqual(wrap_res["status"], "approximate", wrap_res)
+            self.assertEqual(wrap_res["method"], "corrected_qpc_envelope_and_onset")
+            self.assertEqual(int(wrap_res["clock_diagnostics"]["input"].get("qpc_wraps", 0)), 1)
+            self.assertLessEqual(abs(float(wrap_res["latency_ms"]) - 120.0), 10.0, wrap_res)
+
+            # 3. Same-device & empty-speech recordings -> insufficient with no latency_ms
+            same_dir = _write_qpc_session(td / "same_dev", same_device=True)
+            same_res = latency_analyzer.analyze(same_dir)
+            self.assertEqual(same_res["status"], "insufficient", same_res)
+            self.assertIsNone(same_res.get("latency_ms"))
+
+            empty_dir = _write_qpc_session(td / "empty_speech", quiet_only=True)
+            empty_res = latency_analyzer.analyze(empty_dir)
+            self.assertEqual(empty_res["status"], "insufficient", empty_res)
+            self.assertIsNone(empty_res.get("latency_ms"))
+
+            # 4. Live HTTP /api/latency/* endpoints (QPC ZIP import, Dual-WAV upload, Range 206, ZipSlip, traversal)
+            latency_store = td / "latency_store"
+            srv = create_web_server(
+                host="127.0.0.1",
+                port=0,
+                media_dir=td / "media",
+                votes_path=td / "votes.jsonl",
+                jobs_dir=td / "jobs",
+                latency_dir=latency_store,
+            )
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+
+            def _req(method: str, path: str, body=None, headers=None):
+                conn.request(method, path, body=body, headers=headers or {})
+                resp = conn.getresponse()
+                raw = resp.read()
+                return resp.status, dict(resp.getheaders()), raw
+
+            try:
+                st, _, raw = _req("GET", "/api/latency/state")
+                self.assertEqual(st, 200)
+                self.assertTrue(json.loads(raw)["ok"])
+
+                st, _, raw = _req("GET", "/api/latency/devices")
+                self.assertEqual(st, 200)
+                dev_obj = json.loads(raw)
+                self.assertIn("ok", dev_obj)
+
+                st, _, raw = _req("GET", "/api/latency/protocol.txt")
+                self.assertEqual(st, 200)
+                self.assertIn(latency_protocol.PROTOCOL_ID, raw.decode("utf-8"))
+
+                st, _, raw = _req("GET", "/api/latency/history")
+                self.assertEqual(st, 200)
+                self.assertEqual(json.loads(raw)["sessions"], [])
+
+                st, hdrs, raw = _req("GET", "/api/latency/summary.csv")
+                self.assertEqual(st, 200)
+                self.assertIn("text/csv", hdrs.get("Content-Type", ""))
+
+                # Upload synthetic BM-MIC-60-v1 QPC ZIP
+                qpc_zip_buf = io.BytesIO()
+                with zipfile.ZipFile(qpc_zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for fn in ("session.json", "input.wav", "output.wav", "input_packets.csv", "output_packets.csv"):
+                        zf.write(qpc_dir / fn, f"bm_capture/{fn}")
+                mbody, ctype = _encode_multipart({}, [("zip_file", "bm_capture.zip", qpc_zip_buf.getvalue())])
+                st, _, raw = _req("POST", "/api/latency/import", mbody, {"Content-Type": ctype, "Content-Length": str(len(mbody))})
+                self.assertEqual(st, 200, raw.decode("utf-8", errors="ignore"))
+                imp_qpc = json.loads(raw)
+                self.assertEqual(imp_qpc["latency"]["status"], "estimated")
+                self.assertLessEqual(abs(float(imp_qpc["latency"]["latency_ms"]) - 120.0), 10.0)
+                qpc_sess_id = imp_qpc["id"]
+
+                # Upload paired Dual-WAV (85 ms delay)
+                dw_in_wav = td / "dw_in.wav"
+                dw_out_wav = td / "dw_out.wav"
+                dw_in, dw_out = _synth_modulated_speech(delay_ms=85.0, total_sec=21.0, sr=48000)
+                _write_pcm16_wav(dw_in_wav, dw_in, sr=48000)
+                _write_pcm16_wav(dw_out_wav, dw_out, sr=48000)
+                mbody, ctype = _encode_multipart(
+                    {"condition": json.dumps({"computer": "Lab-Node-B", "software_version": "0.59.0", "voice_settings": "PresetA", "batch": "dual-wav-r1"})},
+                    [
+                        ("input_wav", "input.wav", dw_in_wav.read_bytes()),
+                        ("output_wav", "output.wav", dw_out_wav.read_bytes()),
+                    ],
+                )
+                st, _, raw = _req("POST", "/api/latency/import", mbody, {"Content-Type": ctype, "Content-Length": str(len(mbody))})
+                self.assertEqual(st, 200, raw.decode("utf-8", errors="ignore"))
+                imp_dw = json.loads(raw)
+                self.assertEqual(imp_dw["latency"]["status"], "approximate")
+                self.assertLessEqual(abs(float(imp_dw["latency"]["latency_ms"]) - 85.0), 15.0)
+                dw_sess_id = imp_dw["id"]
+
+                # History reflects both sessions & batch_summary
+                st, _, raw = _req("GET", "/api/latency/history")
+                self.assertEqual(st, 200)
+                hist = json.loads(raw)
+                self.assertEqual(len(hist["sessions"]), 2)
+                self.assertGreaterEqual(len(hist["batch_summary"]), 2)
+
+                # Session detail, neutral report.html, export.zip, media + HTTP Range 206
+                st, _, raw = _req("GET", f"/api/latency/session/{dw_sess_id}")
+                self.assertEqual(st, 200)
+                self.assertEqual(json.loads(raw)["id"], dw_sess_id)
+
+                st, hdrs, raw = _req("GET", f"/api/latency/session/{qpc_sess_id}/report.html")
+                self.assertEqual(st, 200)
+                rep_html = raw.decode("utf-8")
+                self.assertIn("<html", rep_html.lower())
+                self.assertNotIn("BaoMiaoLatency", rep_html)
+
+                st, hdrs, raw = _req("GET", f"/api/latency/session/{qpc_sess_id}/export.zip")
+                self.assertEqual(st, 200)
+                with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+                    znames = {Path(n).name for n in zf.namelist()}
+                    self.assertTrue({"input.wav", "output.wav", "session.json", "latency.json"}.issubset(znames))
+                    self.assertTrue(all(n.startswith(f"{qpc_sess_id}/") for n in zf.namelist()))
+
+                st, hdrs, raw = _req("GET", f"/api/latency/session/{qpc_sess_id}/media/input.wav", headers={"Range": "bytes=0-127"})
+                self.assertEqual(st, 206)
+                self.assertEqual(len(raw), 128)
+                self.assertIn("bytes 0-127/", hdrs.get("Content-Range", ""))
+
+                # Traversal & ZipSlip rejections
+                st, _, _ = _req("GET", "/api/latency/session/../secret/media/input.wav")
+                self.assertIn(st, (400, 403))
+                st, _, _ = _req("GET", f"/api/latency/session/{qpc_sess_id}/media/session.json")
+                self.assertEqual(st, 403)
+
+                zipslip_buf = io.BytesIO()
+                with zipfile.ZipFile(zipslip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                    zf.writestr("../evil/session.json", b"{}")
+                    zf.writestr("evil/input.wav", b"RIFF")
+                mbody, ctype = _encode_multipart({}, [("zip_file", "slip.zip", zipslip_buf.getvalue())])
+                st, _, _ = _req("POST", "/api/latency/import", mbody, {"Content-Type": ctype, "Content-Length": str(len(mbody))})
+                self.assertIn(st, (400, 403))
+            finally:
+                conn.close()
+                srv.shutdown()
+                srv.server_close()
+
+            # 5. Access-token enforcement on POST /api/latency/*
+            tok_srv = create_web_server(
+                host="127.0.0.1",
+                port=0,
+                media_dir=td / "tok_media",
+                votes_path=td / "tok_votes.jsonl",
+                jobs_dir=td / "tok_jobs",
+                latency_dir=td / "tok_latency",
+                access_token="lat-secret-token",
+            )
+            tport = tok_srv.server_address[1]
+            threading.Thread(target=tok_srv.serve_forever, daemon=True).start()
+            tconn = http.client.HTTPConnection("127.0.0.1", tport, timeout=15)
+            try:
+                for path, payload in (
+                    ("/api/latency/reset", b"{}"),
+                    ("/api/latency/analyze", json.dumps({"session": "missing"}).encode("utf-8")),
+                    ("/api/latency/import", b"PK\x03\x04"),
+                ):
+                    tconn.request("POST", path, body=payload, headers={"Content-Type": "application/json"})
+                    r = tconn.getresponse()
+                    r.read()
+                    self.assertEqual(r.status, 401, f"Expected 401 for unauthenticated POST {path}")
+
+                tconn.request("POST", "/api/latency/reset", body=b"{}", headers={"X-Access-Token": "lat-secret-token"})
+                r = tconn.getresponse()
+                r.read()
+                self.assertEqual(r.status, 200)
+            finally:
+                tconn.close()
+                tok_srv.shutdown()
+                tok_srv.server_close()
+
+            # 6. Static export includes latency_demo cleanly with zero heavy deps & zero CDNs
+            exp_dir = td / "static_v0590"
+            export_static_web_arena(exp_dir)
+            sdata_txt = (exp_dir / "static_data.js").read_text(encoding="utf-8")
+            sdata = json.loads(sdata_txt[len("window.__VC_EVAL_STATIC_DATA__ = ") :].rstrip(" ;\r\n"))
+            self.assertIn("latency_demo", sdata)
+            ldemo = sdata["latency_demo"]
+            self.assertTrue(ldemo["ok"])
+            self.assertEqual(ldemo["sample_session"]["latency"]["status"], "estimated")
+            self.assertGreaterEqual(len(ldemo["sample_session"]["latency"]["events"]), 10)
+            self.assertGreaterEqual(len(ldemo["sessions"]), 3)
+            self.assertGreaterEqual(len(ldemo["batch_summary"]), 2)
+            for asset_name in ("index.html", "styles.css", "app.js", "static_data.js"):
+                asset_txt = (exp_dir / asset_name).read_text(encoding="utf-8")
+                self.assertNotIn("BaoMiaoLatency", asset_txt)
+                self.assertNotIn("fonts.googleapis", asset_txt)
+                self.assertNotIn("cdn.jsdelivr", asset_txt)
+                self.assertNotIn("unpkg.com", asset_txt)
+
+            # Verify --export-static runs cleanly even when torch/PySide6/av/librosa are absent (Pages CI env)
+            probe_dir = td / "cli_static"
+            probe_code = (
+                "import sys, runpy\n"
+                "class _BlockHeavy:\n"
+                "    def find_spec(self, name, path=None, target=None):\n"
+                "        if name.split('.')[0] in {'torch', 'PySide6', 'av', 'librosa'}:\n"
+                "            raise ImportError(f'Blocked {name}')\n"
+                "sys.meta_path.insert(0, _BlockHeavy())\n"
+                "sys.argv = ['scripts/web_app.py', '--export-static', sys.argv[1]]\n"
+                "runpy.run_path('scripts/web_app.py', run_name='__main__')\n"
+            )
+            proc = subprocess.run(
+                [sys.executable, "-c", probe_code, str(probe_dir)],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue((probe_dir / "index.html").is_file())
+            self.assertTrue((probe_dir / "static_data.js").is_file())
+
+            # 7. Repo hygiene: zero tracked .exe, zero BaoMiaoLatency.exe anywhere, and zero committed desktop recordings
+            for exe_file in ROOT.rglob("*BaoMiaoLatency*.exe"):
+                self.fail(f"Unexpected reference executable inside repository: {exe_file}")
+            tracked_exes = subprocess.run(
+                ["git", "ls-files", "*.exe"],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(tracked_exes.returncode, 0, tracked_exes.stderr)
+            self.assertEqual(tracked_exes.stdout.strip(), "", f"Tracked .exe files found: {tracked_exes.stdout}")
+            self.assertFalse((ROOT / "recordings").exists())
+            tracked_recs = subprocess.run(
+                ["git", "ls-files", "recordings", "results/web_cache", "results/latency_recordings"],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(tracked_recs.returncode, 0, tracked_recs.stderr)
+            self.assertEqual(tracked_recs.stdout.strip(), "", f"Tracked latency recordings found: {tracked_recs.stdout}")
+            default_lat = ROOT / "results" / "web_cache" / "latency"
+            if default_lat.exists():
+                self.assertEqual(list(default_lat.rglob("session.json")), [])
+
+            # Unified cache_dir overrides all 4 Web storage locations into one folder
+            with tempfile.TemporaryDirectory() as _cdir:
+                custom_cache = Path(_cdir) / "custom_web_cache"
+                srv_c = create_web_server("127.0.0.1", 0, cache_dir=custom_cache)
+                try:
+                    self.assertEqual(srv_c.cache_dir, custom_cache)
+                    self.assertEqual(srv_c.jobs_dir, custom_cache / "uploads")
+                    self.assertEqual(srv_c.latency_dir, custom_cache / "latency")
+                    self.assertEqual(srv_c.media_dir, custom_cache / "demo_media")
+                    self.assertEqual(srv_c.votes_path, custom_cache / "blind_votes.jsonl")
+                finally:
+                    srv_c.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

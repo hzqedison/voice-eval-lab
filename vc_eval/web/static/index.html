@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice Eval Lab v0.58.0 — Acoustic Studio &amp; Perceptual Calibration</title>
+  <title>Voice Eval Lab v0.59.0 — Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%2325578A'/%3E%3Cpath d='M10 12v8M16 8v16M22 11v10' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -30,7 +30,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <span class="brand-name">Voice Eval Lab</span>
-              <span class="version-pill" id="appVersionBadge">v0.58.0</span>
+              <span class="version-pill" id="appVersionBadge">v0.59.0</span>
               <span class="topbar-divider" aria-hidden="true"></span>
               <span class="brand-sub" id="modeStatusLine">Acoustic Obsidian · 21-Engine VC Studio</span>
             </div>
@@ -67,6 +67,13 @@
             </svg>
             <span data-i18n="nav.arena">产品擂台</span>
           </button>
+          <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="latency" id="tabBtnLatency">
+            <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
+              <circle cx="10" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M8 2.5h4M10 11l2.8-2.4M14.5 5l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <span data-i18n="nav.latency">延迟测速</span>
+          </button>
         </nav>
 
         <div class="header-controls">
@@ -81,6 +88,11 @@
           <button type="button" class="audit-header-pill mono-text" id="rankAuditHeaderPill" title="Open 12-Archetype Audit">
             <span class="audit-pill-dot"></span>
             <span id="rankAuditPillText">12/12 对齐</span>
+          </button>
+          <button type="button" class="icon-btn icon-btn-sq" id="shareRouteBtn" data-i18n-title="nav.share_title" title="复制当前页面直达链接" aria-label="Copy Share Link">
+            <svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
+              <path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2.2-2.2a3.5 3.5 0 0 0-5-5L9.4 5.6M11.5 8.5a3.5 3.5 0 0 0-5 0L4.3 10.7a3.5 3.5 0 0 0 5 5l1.3-1.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
           </button>
           <button type="button" class="icon-btn icon-btn-sq" id="helpModalBtn" title="Methodology & Shortcuts (?)" aria-label="Help and Shortcuts">?</button>
           <label class="sr-only" for="langSelect">Language</label>
@@ -982,6 +994,245 @@
               </thead>
               <tbody id="arenaScoreBody"></tbody>
             </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: END-TO-END VOICE LATENCY LAB ==================== -->
+      <section id="tab-latency" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnLatency" hidden>
+        <!-- Top Strip & Quick Toolbar -->
+        <div class="card latency-top-bar">
+          <div class="latency-strip-left">
+            <span class="mode-badge" id="latencyModeBadge" data-i18n="latency.mode_zip_dual">ZIP / 双轨测速模式</span>
+            <span class="version-pill mono-text" id="latencyHistoryCountPill">0 records</span>
+            <span class="audit-header-pill mono-text" id="latencyBatchMedianBadge">Median — ms</span>
+          </div>
+          <div class="latency-strip-actions">
+            <input type="file" id="latencyImportZipInput" accept=".zip" hidden />
+            <button type="button" class="btn-secondary btn-sm" id="latencyImportZipBtn" data-i18n="latency.import_zip">导入记录 ZIP</button>
+            <button type="button" class="btn-secondary btn-sm" id="latencyDualWavBtn" data-i18n="latency.dual_wav_btn">双轨 WAV 测速</button>
+            <button type="button" class="btn-secondary btn-sm" id="latencyExportCsvBtn" data-i18n="latency.export_csv">导出汇总 CSV</button>
+            <button type="button" class="btn-secondary btn-sm" id="latencyCopyProtoBtn" data-i18n="latency.copy_proto">标准文案</button>
+            <button type="button" class="btn-secondary btn-sm" id="latencyCopyLinkBtn" data-i18n="latency.copy_link">复制分享链接</button>
+          </div>
+        </div>
+
+        <!-- Compact Dual-Track WAV Upload Drawer -->
+        <div class="card latency-dual-drawer" id="latencyDualWavDrawer" hidden>
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" data-i18n="latency.dual_drawer_title">双轨 WAV 离线 / 跨平台延迟测速</h2>
+              <p class="card-sub" data-i18n="latency.dual_drawer_sub">上传成对的干声原麦 input.wav 与变声输出 output.wav（无需 Windows QPC 采集包），通过 5ms 包络互相关与起音交叉校验估计端到端延迟。</p>
+            </div>
+            <button type="button" class="remove-chip-btn" id="latencyDualCancelBtn" aria-label="Close">&times;</button>
+          </div>
+          <div class="latency-dual-grid">
+            <div class="field-group">
+              <label for="latencyDualInFile" data-i18n="latency.dual_in_lbl">原麦干声 (input.wav)</label>
+              <input type="file" id="latencyDualInFile" accept=".wav,audio/*" class="compact-input" />
+            </div>
+            <div class="field-group">
+              <label for="latencyDualOutFile" data-i18n="latency.dual_out_lbl">变声输出 (output.wav)</label>
+              <input type="file" id="latencyDualOutFile" accept=".wav,audio/*" class="compact-input" />
+            </div>
+            <div class="latency-dual-submit-wrap">
+              <button type="button" class="btn-primary btn-sm" id="latencyDualSubmitBtn" data-i18n="latency.dual_submit">开始双轨分析</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="latency-workbench">
+          <!-- LEFT COLUMN: CAPTURE & 60s STANDARD PROMPTER -->
+          <div class="latency-left-col">
+            <!-- Endpoints & Condition Form -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title" data-i18n="latency.capture_title">双路采集与实验条件</h2>
+                  <p class="card-sub" data-i18n="latency.device_guard">两路须为不同设备；测试前请关闭变声器耳返</p>
+                </div>
+                <button type="button" class="btn-secondary btn-xs" id="latencyRefreshDevBtn" data-i18n="latency.refresh_dev">刷新</button>
+              </div>
+
+              <div class="latency-form-stack">
+                <div class="field-group">
+                  <label for="latencyInputDev" data-i18n="latency.input_dev">物理麦克风 (Input)</label>
+                  <select id="latencyInputDev" class="compact-select"></select>
+                </div>
+                <div class="field-group">
+                  <label for="latencyOutputDev" data-i18n="latency.output_dev">虚拟变声麦 (Output)</label>
+                  <select id="latencyOutputDev" class="compact-select"></select>
+                </div>
+
+                <div class="latency-cond-grid">
+                  <div class="field-group">
+                    <label for="latencyComputer" data-i18n="latency.cond_computer">主机标签</label>
+                    <input type="text" id="latencyComputer" class="compact-input" placeholder="e.g. WIN-STUDIO-01" />
+                  </div>
+                  <div class="field-group">
+                    <label for="latencySoftwareVer" data-i18n="latency.cond_software">软件版本</label>
+                    <input type="text" id="latencySoftwareVer" class="compact-input" placeholder="e.g. v2.4.0" />
+                  </div>
+                  <div class="field-group">
+                    <label for="latencyVoiceSettings" data-i18n="latency.cond_voice">音色与参数</label>
+                    <input type="text" id="latencyVoiceSettings" class="compact-input" placeholder="e.g. Low-Latency RT" />
+                  </div>
+                  <div class="field-group">
+                    <label for="latencyBatch" data-i18n="latency.cond_batch">批次名称</label>
+                    <input type="text" id="latencyBatch" class="compact-input" placeholder="e.g. Batch-A" />
+                  </div>
+                </div>
+
+                <div class="latency-action-row">
+                  <div class="field-group" style="min-width:130px;">
+                    <label for="latencyDurationSelect" data-i18n="latency.duration_lbl">协议时长</label>
+                    <select id="latencyDurationSelect" class="compact-select">
+                      <option value="60" data-i18n="latency.dur_60">60s 标准协议</option>
+                      <option value="30" data-i18n="latency.dur_30">30s 快速协议</option>
+                      <option value="20" data-i18n="latency.dur_20">20s 短测</option>
+                    </select>
+                  </div>
+                  <button type="button" class="btn-primary latency-record-btn" id="latencyRecordBtn">
+                    <span id="latencyRecordBtnLabel" data-i18n="latency.start_rec">开始双路测速</span>
+                    <span class="mono-text" id="latencyTimerReadout">00:00 / 01:00</span>
+                  </button>
+                </div>
+
+                <div class="insight-card sev-warn" id="latencyCaptureHint" hidden>
+                  <span class="insight-num">!</span>
+                  <div class="insight-body" id="latencyCaptureHintText" data-i18n="latency.capture_unavail_hint">当前环境不支持 Windows WASAPI 双路采集，请使用上方「双轨 WAV 测速」或「导入记录 ZIP」，或在本地 Windows 主机运行服务。</div>
+                </div>
+                <div class="card-sub mono-text" id="latencyStatusNote"></div>
+
+                <!-- Dual Real-Time VU Meters -->
+                <div class="latency-meters-box">
+                  <div class="latency-meter-row">
+                    <span class="latency-meter-lbl mono-text">IN</span>
+                    <div class="latency-meter-track"><div class="latency-meter-fill" id="latencyInputMeterFill"></div></div>
+                    <span class="latency-meter-db mono-text" id="latencyInputDb">-inf dBFS</span>
+                  </div>
+                  <div class="latency-meter-row">
+                    <span class="latency-meter-lbl mono-text">OUT</span>
+                    <div class="latency-meter-track"><div class="latency-meter-fill out" id="latencyOutputMeterFill"></div></div>
+                    <span class="latency-meter-db mono-text" id="latencyOutputDb">-inf dBFS</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 60s Standard Prompter -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title" data-i18n="latency.prompter_title">60s 标准朗读提词器</h2>
+                  <p class="card-sub mono-text" id="latencyProtocolIdLine">VEL-MIC-60-v1 · 0–3s Silent Baseline</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="gate-pill pass" id="latencyPrompterBadge" data-i18n="latency.silence_baseline">0–3s 保持安静基线</span>
+                  <button type="button" class="btn-secondary btn-xs" id="latencyCopyPromptBtn" data-i18n="latency.copy_prompt">复制文案</button>
+                </div>
+              </div>
+              <div class="latency-prompter-list" id="latencyPrompterList"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT COLUMN: HERO RESULT, BREAKDOWN & BATCH HISTORY -->
+          <div class="latency-right-col">
+            <!-- Hero Latency Card -->
+            <div class="card latency-hero-card" id="latencyResultHero">
+              <div class="latency-hero-top">
+                <div>
+                  <div class="toolbar-kicker" id="latencySessionTitle">Latest Latency Session</div>
+                  <div class="latency-hero-number-row">
+                    <span class="latency-hero-val mono-text" id="latencyHeroVal">—</span>
+                    <span class="gate-pill pass" id="latencyStatusBadge">—</span>
+                    <span class="version-pill" id="latencyProtoBadge">—</span>
+                  </div>
+                  <p class="card-sub" id="latencyLimitNote">—</p>
+                </div>
+              </div>
+
+              <div class="latency-kpi-grid">
+                <div class="meter-stat">
+                  <span class="meter-lbl" data-i18n="latency.kpi_median">Median</span>
+                  <span class="meter-num mono-text" id="latencyKpiMedian">—</span>
+                </div>
+                <div class="meter-stat">
+                  <span class="meter-lbl" data-i18n="latency.kpi_range">P95 / 范围</span>
+                  <span class="meter-num mono-text" id="latencyKpiRange">—</span>
+                </div>
+                <div class="meter-stat">
+                  <span class="meter-lbl" data-i18n="latency.kpi_match">匹配起音 / 覆盖率</span>
+                  <span class="meter-num mono-text" id="latencyKpiMatch">—</span>
+                </div>
+                <div class="meter-stat">
+                  <span class="meter-lbl" data-i18n="latency.kpi_corr">包络互相关 r</span>
+                  <span class="meter-num mono-text" id="latencyKpiCorr">—</span>
+                </div>
+              </div>
+
+              <div class="latency-audition-row">
+                <button type="button" class="btn-secondary btn-sm" id="latencyPlayInBtn" data-i18n="latency.play_in">试听原麦</button>
+                <button type="button" class="btn-secondary btn-sm" id="latencyPlayOutBtn" data-i18n="latency.play_out">试听变声输出</button>
+                <button type="button" class="btn-secondary btn-sm" id="latencyReanalyzeBtn" data-i18n="latency.reanalyze">重新分析</button>
+                <button type="button" class="btn-secondary btn-sm" id="latencyReportHtmlBtn" data-i18n="latency.open_report">查看离线报告 HTML</button>
+                <button type="button" class="btn-secondary btn-sm" id="latencyExportZipBtn" data-i18n="latency.export_zip">导出完整 ZIP</button>
+              </div>
+            </div>
+
+            <!-- Detail Breakdown Card -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title" id="latencyTrialsTitle" data-i18n="latency.trials_title">逐句起音偏移 / 提示窗检验明细</h2>
+                  <p class="card-sub" data-i18n="latency.trials_sub">按朗读触发时刻展示单句延迟波动与时基一致性</p>
+                </div>
+              </div>
+              <div id="latencyTrialsWrap" class="latency-trials-wrap"></div>
+
+              <div class="latency-clock-block">
+                <div class="toolbar-kicker" style="margin-bottom:6px;" data-i18n="latency.clock_title">时钟诊断与抖动 (Clock Diagnostics)</div>
+                <div id="latencyClockWrap" class="latency-clock-grid"></div>
+              </div>
+
+              <details class="latency-sha-details">
+                <summary data-i18n="latency.sha_title">SHA-256 完整性校验与审计指纹</summary>
+                <div id="latencyShaWrap" class="latency-sha-wrap mono-text"></div>
+              </details>
+            </div>
+
+            <!-- History & Batch Comparison Table -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title" data-i18n="latency.history_title">历史记录与批次对比</h2>
+                  <p class="card-sub" data-i18n="latency.history_sub">点击任意记录加载完整起音明细与双路试听</p>
+                </div>
+              </div>
+
+              <div class="latency-filter-row">
+                <select id="latencyFilterBatch" class="compact-select compact-select-sm" aria-label="Filter Batch"></select>
+                <select id="latencyFilterComputer" class="compact-select compact-select-sm" aria-label="Filter Computer"></select>
+                <select id="latencyFilterStatus" class="compact-select compact-select-sm" aria-label="Filter Status"></select>
+              </div>
+
+              <div class="latency-batch-card" id="latencyBatchCard"></div>
+
+              <div class="table-scroll">
+                <table class="data-table" id="latencyHistoryTable">
+                  <thead>
+                    <tr>
+                      <th data-i18n="latency.col_time">时间</th>
+                      <th data-i18n="latency.col_batch_voice">批次 / 音色</th>
+                      <th data-i18n="latency.col_host">主机</th>
+                      <th data-i18n="latency.col_status">结论</th>
+                      <th class="num" data-i18n="latency.col_latency">延迟 ms</th>
+                    </tr>
+                  </thead>
+                  <tbody id="latencyHistoryBody"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </section>

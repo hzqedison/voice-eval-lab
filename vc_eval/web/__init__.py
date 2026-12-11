@@ -7,6 +7,7 @@ from typing import Any
 from .showcase import (
     DEFAULT_BRAND_CONFIG,
     build_engines_catalog_payload,
+    build_latency_demo_payload,
     build_rules_breakdown_payload,
     build_showcase_payload,
     export_static_web_arena,
@@ -18,6 +19,7 @@ __all__ = [
     "DEFAULT_BRAND_CONFIG",
     "WebEvalServer",
     "build_engines_catalog_payload",
+    "build_latency_demo_payload",
     "build_rules_breakdown_payload",
     "build_showcase_payload",
     "create_web_server",

@@ -29,11 +29,13 @@ from vc_eval import __version__
 from vc_eval.accelerator import detect_accelerators
 from vc_eval.engines import get_default_engines_for_language
 from vc_eval.i18n import resolve_speech_language
+from vc_eval.latency import LatencySessionManager, protocol as latency_protocol
 from vc_eval.net_env import inspect_models_status
 from vc_eval.scoring import SampleEvalResult, generate_plain_summary, recompute_all
 
 from .showcase import (
     DEFAULT_MEDIA_DIR,
+    DEFAULT_WEB_CACHE_DIR,
     ROOT_DIR,
     STATIC_DIR,
     _attach_timeline_anomalies,
@@ -69,8 +71,10 @@ _VOIP_ALLOWLIST = frozenset({
 })
 _MUSHRA_CACHE_MAX = 64
 
-DEFAULT_BLIND_VOTES_PATH = ROOT_DIR / "results" / "web_blind_votes.jsonl"
-DEFAULT_JOBS_DIR = ROOT_DIR / "results" / "web_jobs"
+DEFAULT_BLIND_VOTES_PATH = DEFAULT_WEB_CACHE_DIR / "blind_votes.jsonl"
+DEFAULT_JOBS_DIR = DEFAULT_WEB_CACHE_DIR / "uploads"
+DEFAULT_LATENCY_DIR = DEFAULT_WEB_CACHE_DIR / "latency"
+MAX_LATENCY_IMPORT_BYTES = 160 * 1024 * 1024
 
 
 def _load_eval_cfg() -> dict:
@@ -580,18 +584,25 @@ class WebEvalServer(ThreadingHTTPServer):
         static_dir: Optional[Path] = None,
         votes_path: Optional[Path] = None,
         jobs_dir: Optional[Path] = None,
+        latency_dir: Optional[Path] = None,
+        cache_dir: Optional[Path | str] = None,
         evaluator_factory: Optional[Callable[..., Any]] = None,
         access_token: Optional[str] = None,
     ) -> None:
         self.showcase_cfg = showcase_cfg if showcase_cfg is not None else load_showcase_config()
-        self.media_dir = Path(media_dir) if media_dir is not None else DEFAULT_MEDIA_DIR
+        raw_cache = cache_dir if cache_dir is not None else os.environ.get("VC_EVAL_WEB_CACHE_DIR", "")
+        base_cache = Path(str(raw_cache).strip()) if str(raw_cache or "").strip() else DEFAULT_WEB_CACHE_DIR
+        self.cache_dir = base_cache
+        self.media_dir = Path(media_dir) if media_dir is not None else (base_cache / "demo_media")
         self.static_dir = Path(static_dir) if static_dir is not None else STATIC_DIR
-        self.votes_path = Path(votes_path) if votes_path is not None else DEFAULT_BLIND_VOTES_PATH
-        self.jobs_dir = Path(jobs_dir) if jobs_dir is not None else DEFAULT_JOBS_DIR
+        self.votes_path = Path(votes_path) if votes_path is not None else (base_cache / "blind_votes.jsonl")
+        self.jobs_dir = Path(jobs_dir) if jobs_dir is not None else (base_cache / "uploads")
+        self.latency_dir = Path(latency_dir) if latency_dir is not None else (base_cache / "latency")
         self.evaluator_factory = evaluator_factory
         raw_tok = os.environ.get("VC_EVAL_WEB_TOKEN", "") if access_token is None else access_token
         self.access_token = str(raw_tok or "").strip()
         self.jobs = JobStore()
+        self.latency = LatencySessionManager(self.latency_dir)
         self.vote_lock = threading.Lock()
         self._eval_sem = threading.Semaphore(1)
         self._queue_lock = threading.Lock()
@@ -724,9 +735,13 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
         if not resolved.is_file():
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Media file not found"})
             return
+        self._send_file_with_range(resolved)
 
+    def _send_file_with_range(self, resolved: Path, content_type: Optional[str] = None) -> None:
         total = resolved.stat().st_size
-        ctype, _ = mimetypes.guess_type(str(resolved))
+        ctype = content_type
+        if not ctype:
+            ctype, _ = mimetypes.guess_type(str(resolved))
         if not ctype:
             ctype = "audio/wav"
 
@@ -773,6 +788,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                 "version": __version__,
                 "mode": "server",
                 "auth_required": bool(getattr(self.server, "access_token", "")),
+                "web_cache_dir": str(self.server.cache_dir),
                 "accel": accel,
                 "engines_ready": engines_ready,
                 "engines_total": engines_total,
@@ -1804,6 +1820,203 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         self.do_GET()
 
+    def _handle_latency_error(self, exc: Exception) -> None:
+        if isinstance(exc, PermissionError):
+            self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(exc)})
+        elif isinstance(exc, FileNotFoundError):
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": str(exc)})
+        elif isinstance(exc, ValueError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+        else:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)})
+
+    def _handle_latency_get(self, raw_path: str, query_str: str = "") -> None:
+        sub = raw_path[len("/api/latency/") :]
+        if any(bad in sub for bad in ("..", "\\", "\x00")) or any(
+            bad in sub.lower() for bad in ("%2e", "%5c", "%00")
+        ):
+            self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Path traversal forbidden"})
+            return
+
+        if sub == "state":
+            self._send_json(HTTPStatus.OK, self.server.latency.get_state())
+            return
+        if sub == "devices":
+            self._send_json(HTTPStatus.OK, self.server.latency.list_devices())
+            return
+        if sub == "history":
+            qs = parse_qs(query_str)
+            limit = 200
+            if qs.get("limit"):
+                try:
+                    limit = max(1, min(500, int(qs["limit"][0])))
+                except (TypeError, ValueError):
+                    limit = 200
+            self._send_json(HTTPStatus.OK, self.server.latency.list_history(limit=limit))
+            return
+        if sub == "summary.csv":
+            data = self.server.latency.export_summary_csv()
+            self._send_bytes(
+                HTTPStatus.OK,
+                "text/csv; charset=utf-8",
+                data,
+                extra_headers={"Content-Disposition": 'attachment; filename="latency_summary.csv"'},
+            )
+            return
+        if sub == "protocol.txt":
+            self._send_bytes(
+                HTTPStatus.OK,
+                "text/plain; charset=utf-8",
+                latency_protocol.protocol_text().encode("utf-8"),
+            )
+            return
+
+        if sub.startswith("session/"):
+            rest = unquote(sub[len("session/") :])
+            parts = [p for p in rest.split("/") if p]
+            if not parts:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Missing latency session name"})
+                return
+            sess_name = parts[0]
+            try:
+                if len(parts) == 1:
+                    self._send_json(HTTPStatus.OK, self.server.latency.get_session(sess_name))
+                    return
+                if len(parts) == 2 and parts[1] == "report.html":
+                    resolved = self.server.latency.get_session_file(sess_name, "report.html")
+                    self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", resolved.read_bytes())
+                    return
+                if len(parts) == 2 and parts[1] == "export.zip":
+                    zip_bytes = self.server.latency.export_recording_zip(sess_name)
+                    self._send_bytes(
+                        HTTPStatus.OK,
+                        "application/zip",
+                        zip_bytes,
+                        extra_headers={"Content-Disposition": f'attachment; filename="{sess_name}.zip"'},
+                    )
+                    return
+                if len(parts) == 3 and parts[1] == "media":
+                    fname = parts[2]
+                    if fname not in ("input.wav", "output.wav"):
+                        self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Only input.wav or output.wav allowed"})
+                        return
+                    resolved = self.server.latency.get_session_file(sess_name, fname)
+                    self._send_file_with_range(resolved, content_type="audio/wav")
+                    return
+            except Exception as exc:
+                self._handle_latency_error(exc)
+                return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Latency API endpoint not found"})
+
+    def _handle_latency_post(self, raw_path: str) -> None:
+        if not self._check_access_token():
+            self._drain_small_body()
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "Access token required"})
+            return
+
+        sub = raw_path[len("/api/latency/") :]
+        try:
+            if sub == "start":
+                obj, err = self._read_json_body(max_bytes=128 * 1024)
+                if err:
+                    self._send_json(err[0], {"ok": False, "error": err[1]})
+                    return
+                self._send_json(HTTPStatus.OK, self.server.latency.start_recording(obj or {}))
+                return
+
+            if sub == "stop":
+                self._drain_small_body()
+                self._send_json(HTTPStatus.OK, self.server.latency.stop_recording())
+                return
+
+            if sub == "reset":
+                self._drain_small_body()
+                self._send_json(HTTPStatus.OK, self.server.latency.reset_state())
+                return
+
+            if sub == "analyze":
+                obj, err = self._read_json_body(max_bytes=128 * 1024)
+                if err:
+                    self._send_json(err[0], {"ok": False, "error": err[1]})
+                    return
+                sess_name = str((obj or {}).get("session") or (obj or {}).get("name") or (obj or {}).get("id") or "").strip()
+                if not sess_name:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Missing session name"})
+                    return
+                self._send_json(HTTPStatus.OK, self.server.latency.reanalyze(sess_name))
+                return
+
+            if sub == "import":
+                try:
+                    cl = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid Content-Length"})
+                    return
+                if cl <= 0:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Empty latency import body"})
+                    return
+                if cl > MAX_LATENCY_IMPORT_BYTES:
+                    self._send_json(
+                        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                        {"ok": False, "error": "Latency import exceeds 160 MB limit"},
+                    )
+                    return
+
+                raw_body = self.rfile.read(cl)
+                ct = str(self.headers.get("Content-Type") or "").lower()
+                if "multipart/form-data" in ct:
+                    fields, files = _parse_multipart_form(str(self.headers.get("Content-Type") or ""), raw_body)
+                    zip_entries = files.get("zip_file") or []
+                    if not zip_entries and files.get("file"):
+                        cand_name, cand_bytes = files["file"][0]
+                        if str(cand_name).lower().endswith(".zip") or cand_bytes[:2] == b"PK":
+                            zip_entries = [(cand_name, cand_bytes)]
+                    if zip_entries:
+                        _, zip_bytes = zip_entries[0]
+                        self._send_json(HTTPStatus.OK, self.server.latency.import_recording_zip(zip_bytes))
+                        return
+
+                    in_entries = files.get("input_wav") or files.get("input") or []
+                    out_entries = files.get("output_wav") or files.get("output") or []
+                    if in_entries and out_entries:
+                        in_name, in_bytes = in_entries[0]
+                        out_name, out_bytes = out_entries[0]
+                        cond: Dict[str, Any] = {}
+                        if fields.get("condition"):
+                            try:
+                                parsed_cond = json.loads(fields["condition"])
+                                if isinstance(parsed_cond, dict):
+                                    cond.update(parsed_cond)
+                            except Exception:
+                                raise ValueError("Invalid condition JSON field")
+                        for k in ("computer", "software_version", "voice_settings", "batch"):
+                            if k in fields and fields[k]:
+                                cond[k] = fields[k]
+                        res = self.server.latency.import_dual_wav(
+                            in_bytes,
+                            in_name,
+                            out_bytes,
+                            out_name,
+                            condition=cond or None,
+                        )
+                        self._send_json(HTTPStatus.OK, res)
+                        return
+
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"ok": False, "error": "请上传记录 ZIP (zip_file) 或双轨 WAV (input_wav + output_wav)。"},
+                    )
+                    return
+
+                # Raw binary ZIP upload (application/zip or application/octet-stream)
+                self._send_json(HTTPStatus.OK, self.server.latency.import_recording_zip(raw_body))
+                return
+
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Latency API endpoint not found"})
+        except Exception as exc:
+            self._handle_latency_error(exc)
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         raw_path = parsed.path
@@ -1818,6 +2031,8 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             self._handle_engines()
         elif raw_path == "/api/rules":
             self._handle_rules(parsed.query)
+        elif raw_path.startswith("/api/latency/"):
+            self._handle_latency_get(raw_path, parsed.query)
         elif raw_path == "/api/blind/vote":
             with self.server.vote_lock:
                 agg = _compute_vote_aggregate(self.server.votes_path)
@@ -1850,6 +2065,8 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             self._handle_mushra_trial_post()
         elif raw_path == "/api/blind/calibrate":
             self._handle_blind_calibrate_post()
+        elif raw_path.startswith("/api/latency/"):
+            self._handle_latency_post(raw_path)
         else:
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "API endpoint not found"})
 
@@ -1862,6 +2079,8 @@ def create_web_server(
     static_dir: Optional[Path] = None,
     votes_path: Optional[Path] = None,
     jobs_dir: Optional[Path] = None,
+    latency_dir: Optional[Path] = None,
+    cache_dir: Optional[Path | str] = None,
     evaluator_factory: Optional[Callable[..., Any]] = None,
     access_token: Optional[str] = None,
 ) -> WebEvalServer:
@@ -1874,6 +2093,8 @@ def create_web_server(
         static_dir=static_dir,
         votes_path=votes_path,
         jobs_dir=jobs_dir,
+        latency_dir=latency_dir,
+        cache_dir=cache_dir,
         evaluator_factory=evaluator_factory,
         access_token=access_token,
     )
@@ -1885,12 +2106,14 @@ def run_web_server(
     showcase_config: Optional[Path | str] = None,
     open_browser: bool = False,
     access_token: Optional[str] = None,
+    cache_dir: Optional[Path | str] = None,
 ) -> None:
     """Start blocking WebEvalServer and pre-warm showcase assets."""
     srv = create_web_server(
         host=host,
         port=port,
         showcase_config=showcase_config,
+        cache_dir=cache_dir,
         access_token=access_token,
     )
     build_showcase_payload(showcase_cfg=srv.showcase_cfg, media_dir=srv.media_dir, media_url_prefix="/api/media")
@@ -1899,6 +2122,7 @@ def run_web_server(
     url = f"http://{disp_host}:{actual_port}/"
     auth_note = " [access-token protected]" if srv.access_token else ""
     print(f"Voice Eval Lab Web Arena v{__version__} listening on {host}:{actual_port} ({url}){auth_note}")
+    print(f"Web cache directory: {srv.cache_dir.resolve()}")
     if host in ("0.0.0.0", "::"):
         try:
             import socket

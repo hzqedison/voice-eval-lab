@@ -9,7 +9,8 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | **日本語** | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.58.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.59.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-エンジンの世代交代と-3-階層スリム構成1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
@@ -30,7 +31,7 @@
 
 ## 1. 主な特長
 
-- **🌐 インストール不要 Web スタジオ（デスクトップ完全同期）**：[scripts/web_app.py](../../scripts/web_app.py)（LAN GPU キュー＋トークン）＆ [GitHub Pages](../../.github/workflows/pages.yml) にて **ITU MUSHRA 2D 盲聴自己進化較正（3.5kHz アンカー＋Bradley-Terry Elo）・DAW 異常タイムライン・グローバル重み/ルールモーダル・60fps FFT オシロ・21 機関 SVG ロゴ** を統合提供。
+- **🌐 インストール不要 5 タブ Web スタジオ（デスクトップ完全同期）**：[scripts/web_app.py](../../scripts/web_app.py)（LAN GPU キュー＋単一キャッシュ `results/web_cache/`）＆ [公開デモ](https://hzqedison.github.io/voice-eval-lab/) にて **WASAPI QPC ＋ デュアル WAV 遅延測定ラボ（60 秒プロンプター・`BM-MIC-60-v1` ZIP 互換）**・**URL ハッシュ直リンク（`#latency` 等）**・**ITU MUSHRA 2D 盲聴較正（3.5kHz アンカー＋Bradley-Terry Elo）**・**DAW 異常タイムライン**・**21 機関 SVG ロゴ**を統合提供。
 - **🎨 Swiss Light ↔ Obsidian Dark & 96-bin 波形トランスポート**：右上ピルで **Swiss Acoustic Gallery（明）↔ Acoustic Obsidian（暗）** を瞬時切替。下部 **96-bin ライブ波形シーク + ワンクリック `A/B` 切替** と **音響ラボ鑑定書（Certificate）** 出力を搭載。
 - **🔀 プロ ↔ ガイド（4 ステップ）無損失デュアルモード**：6 タブ自由操作の **⚡ Pro** と、4 ユニット折りたたみサイドバー＋①素材投入→②盲聴→③評価・較正→④結論の **🧭 Guided** を `340ms` フロスト遷移で瞬時に切替可能。
 - **🎯 11 コア精鋭エンジン（約 4.96 GB）**：`UTMOSv2`・`DistillMOS`・`SCOREQ`・`DNSMOS Pro`・30+ 言語対応 `Qwen3-ASR 0.6B`・`ReDimNet2-B6`・`emotion2vec+` 等を重複ゼロで厳選（既定容量 **-58%**）。特化 3 種と旧版 7 種は任意選択。

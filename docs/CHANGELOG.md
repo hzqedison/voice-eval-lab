@@ -8,6 +8,20 @@
 
 ---
 
+## [v0.59.0] - 2026-12-12
+
+### End-to-End Voice Latency Lab (WASAPI QPC + Dual-WAV), URL Hash Deep-Linking & Unified Web Cache
+- **Web Studio Tab 5 — Voice Latency Lab (`vc_eval/latency/{__init__,protocol,analyzer,recorder,service}.py`, `vc_eval/web/{server,showcase}.py`)**:
+  - Ported pure-Python `ctypes` Windows WASAPI dual-endpoint QPC packet capture (`vc_eval/latency/recorder.py`, safely stubbed on non-Windows hosts) with physical-vs-virtual mic endpoint guard and live dual dBFS VU meters.
+  - Integrated the `v2.0.2` three-tier latency analyzer (`vc_eval/latency/analyzer.py`): 5 ms RMS envelope extraction, QPC counter-wrap auto-correction (`qpc_wraps`), `+15 / +20 / +25 dB` multi-threshold onset matching with coverage/ambiguity/sensitivity rejection gates, full 60s 10-phrase prompt-window alignment (`VEL-MIC-60-v1` + backward compatibility for importing historical `BM-MIC-60-v1` ZIP bundles), plus a new cross-platform **Dual-Track WAV Envelope Cross-Correlation** mode (`analyze_dual_wav_pair`) for remote browsers, macOS, and Linux.
+  - Added REST endpoints `/api/latency/{state,devices,history,summary.csv,protocol.txt,session/<name>,session/<name>/report.html,session/<name>/export.zip,session/<name>/media/(input|output).wav}` and token-protected `POST /api/latency/{start,stop,reset,analyze,import}` (with ZipSlip & 160 MB / 256 MB bounds), dual-track audition on the docked 96-bin transport deck, and embedded `latency_demo` inside `--export-static` bundles.
+- **Bidirectional URL Hash Deep-Linking & 1-Click Share Links (`vc_eval/web/static/{index.html,styles.css,app.js}`)**:
+  - Added full-site URL hash routing supporting `#eval[/subtab]`, `#blind[/session|ab|mushra|report|audit]`, `#audit`, `#engines[/tier]`, `#arena[/scenario]`, and `#latency[/session_id]` (including `#/` aliases and browser Back/Forward history sync) plus 1-click **Copy Share Link** buttons in TopBar and Latency Lab (`zh/en/ja/ko` i18n complete, `52px` single-row TopBar preserved across 5 tabs at `1280×720`).
+- **Unified Single Web Storage Directory (`vc_eval/web/{showcase,server}.py`, `scripts/web_app.py`)**:
+  - Consolidated all Web uploads, latency recordings, demo showcase audio, and blind votes into a single root directory `results/web_cache/` (`uploads/`, `latency/`, `demo_media/`, `blind_votes.jsonl`), configurable via `--cache-dir` or `VC_EVAL_WEB_CACHE_DIR`.
+
+---
+
 ## [v0.58.0] - 2026-12-11
 
 ### Web-Desktop Parity, Unified Blind MUSHRA Calibration Loop, DAW Anomaly Timeline & Authoritative Methodology

@@ -8,7 +8,8 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | **Русский** | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.58.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.59.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-эволюция-21-движка-и-трёхуровневая-архитектура-1184-гб--496-гб)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
@@ -29,7 +30,7 @@
 
 ## 1. Ключевые возможности
 
-- **🌐 Веб-студия без установки (единая логика с Desktop)**: сервер с LAN GPU-очередью ([scripts/web_app.py](../../scripts/web_app.py)) и [GitHub Pages](../../.github/workflows/pages.yml), объединяющий **слепое A/B + ITU MUSHRA 2D калибровку (3.5 кГц якорь + Bradley-Terry Elo), DAW-таймлайн аномалий, глобальные веса/правила, FFT 60fps и логотипы 21 движка**.
+- **🌐 5-вкладочная Веб-студия без установки**: сервер [scripts/web_app.py](../../scripts/web_app.py) (единый кэш `results/web_cache/`, LAN GPU-очередь) и [Live Demo](https://hzqedison.github.io/voice-eval-lab/) с **лабораторией задержки WASAPI QPC + Dual-WAV (60с суфлёр, ZIP `BM-MIC-60-v1`)**, **URL-хэш ссылками (`#latency`)**, **ITU MUSHRA 2D калибровкой (3.5 кГц якорь + Elo)**, **DAW-таймлайном** и **логотипами 21 движка**.
 - **🎨 Две темы (Light / Obsidian Dark) и 96-биновая волна**: мгновенное переключение **Swiss Acoustic Gallery ↔ Acoustic Obsidian**, **96-биновая полоса прокрутки формы волны + `A/B` тумблер** и экспорт **Лабораторного сертификата**.
 - **🔀 Два режима без потери данных (Pro ↔ Guided)**: мгновенное переключение с `340ms` матовым переходом между классическим 6-вкладочным режимом **⚡ Pro** и 4-шаговым мастером **🧭 Guided** (сворачиваемый сайдбар + пошаговый конвейер).
 - **🎯 11 базовых элитных движков (~4.96 ГБ)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, единый мультиязычный `Qwen3-ASR 0.6B` (30+ языков), `ReDimNet2-B6`, `emotion2vec+` (**-58%** объёма по умолчанию), плюс 3 спецмодели и 7 архивных.

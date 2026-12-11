@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.58.0 — High-Tech Acoustic Studio & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.59.0 — High-Tech Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -11,6 +11,7 @@
       "nav.blind": "双盲校准",
       "nav.engines": "引擎矩阵",
       "nav.arena": "产品擂台",
+      "nav.latency": "延迟测速",
       "mode.server": "本地推理",
       "mode.static": "静态离线",
       "theme.light": "Gallery",
@@ -245,6 +246,69 @@
       "toast.copied": "已复制 AI 排障 Markdown 日志",
       "toast.weights_applied": "已将人耳校准权重应用到评测台！",
       "toast.sent_to_blind": "已将当前评测样本导入双盲校准工作台",
+      "latency.mode_zip_dual": "ZIP / 双轨测速模式",
+      "latency.mode_wasapi": "WASAPI QPC 双路就绪",
+      "latency.import_zip": "导入记录 ZIP",
+      "latency.dual_wav_btn": "双轨 WAV 测速",
+      "latency.export_csv": "导出汇总 CSV",
+      "latency.copy_proto": "标准文案",
+      "latency.dual_drawer_title": "双轨 WAV 离线 / 跨平台延迟测速",
+      "latency.dual_drawer_sub": "上传成对的干声原麦 input.wav 与变声输出 output.wav（无需 Windows QPC 采集包），通过 5ms 包络互相关与起音交叉校验估计端到端延迟。",
+      "latency.dual_in_lbl": "原麦干声 (input.wav)",
+      "latency.dual_out_lbl": "变声输出 (output.wav)",
+      "latency.dual_submit": "开始双轨分析",
+      "latency.capture_title": "双路采集与实验条件",
+      "latency.device_guard": "两路须为不同设备；测试前请关闭变声器耳返",
+      "latency.refresh_dev": "刷新",
+      "latency.input_dev": "物理麦克风 (Input)",
+      "latency.output_dev": "虚拟变声麦 (Output)",
+      "latency.cond_computer": "主机标签",
+      "latency.cond_software": "软件版本",
+      "latency.cond_voice": "音色与参数",
+      "latency.cond_batch": "批次名称",
+      "latency.duration_lbl": "协议时长",
+      "latency.dur_60": "60s 标准协议",
+      "latency.dur_30": "30s 快速协议",
+      "latency.dur_20": "20s 短测",
+      "latency.start_rec": "开始双路测速",
+      "latency.stop_rec": "停止并分析",
+      "latency.analyzing": "正在分析延迟...",
+      "latency.capture_unavail_hint": "当前环境不支持 Windows WASAPI 双路采集，请使用上方「双轨 WAV 测速」或「导入记录 ZIP」，或在本地 Windows 主机运行服务。",
+      "latency.prompter_title": "60s 标准朗读提词器",
+      "latency.silence_baseline": "0–3s 保持安静基线",
+      "latency.copy_prompt": "复制文案",
+      "latency.kpi_median": "Median",
+      "latency.kpi_range": "P95 / 范围",
+      "latency.kpi_match": "匹配起音 / 覆盖率",
+      "latency.kpi_corr": "包络互相关 r",
+      "latency.play_in": "试听原麦",
+      "latency.play_out": "试听变声输出",
+      "latency.reanalyze": "重新分析",
+      "latency.open_report": "查看离线报告 HTML",
+      "latency.export_zip": "导出完整 ZIP",
+      "latency.trials_title": "逐句起音偏移 / 提示窗检验明细",
+      "latency.trials_sub": "按朗读触发时刻展示单句延迟波动与时基一致性",
+      "latency.clock_title": "时钟诊断与抖动 (Clock Diagnostics)",
+      "latency.sha_title": "SHA-256 完整性校验与审计指纹",
+      "latency.history_title": "历史记录与批次对比",
+      "latency.history_sub": "点击任意记录加载完整起音明细与双路试听",
+      "latency.col_time": "时间",
+      "latency.col_batch_voice": "批次 / 音色",
+      "latency.col_host": "主机",
+      "latency.col_status": "结论",
+      "latency.col_latency": "延迟 ms",
+      "latency.all_batches": "全部批次",
+      "latency.all_hosts": "全部主机",
+      "latency.all_statuses": "全部结果",
+      "latency.proto_full": "60s 标准完整",
+      "latency.proto_nonstd": "非标准 / 历史兼容",
+      "latency.need_both_wav": "请同时选择原麦 input.wav 与变声输出 output.wav",
+      "latency.proto_copied": "已复制 60s 标准测速文案",
+      "latency.auth_needed": "需要访问令牌 (X-Access-Token) 才能提交延迟任务，请在对比评测栏输入令牌后重试。",
+      "latency.records_unit": "条记录",
+      "latency.copy_link": "复制分享链接",
+      "nav.share_title": "复制当前页面直达链接",
+      "toast.share_copied": "已复制直达链接：{hash}",
     },
     en: {
       "header.sub_dark": "Acoustic Obsidian · 21-Engine VC Studio",
@@ -253,6 +317,7 @@
       "nav.blind": "Blind Align",
       "nav.engines": "Engines",
       "nav.arena": "Arena",
+      "nav.latency": "Latency",
       "mode.server": "Live Server",
       "mode.static": "Static DSP",
       "theme.light": "Gallery",
@@ -487,6 +552,69 @@
       "toast.copied": "AI troubleshooting Markdown log copied!",
       "toast.weights_applied": "Calibrated weights applied to Studio!",
       "toast.sent_to_blind": "Loaded current evaluation clips into Blind Calibration!",
+      "latency.mode_zip_dual": "ZIP / Dual-Track Mode",
+      "latency.mode_wasapi": "WASAPI QPC Ready",
+      "latency.import_zip": "Import ZIP",
+      "latency.dual_wav_btn": "Dual-Track WAV",
+      "latency.export_csv": "Export CSV",
+      "latency.copy_proto": "Protocol Text",
+      "latency.dual_drawer_title": "Dual-Track WAV Offline / Cross-Platform Latency",
+      "latency.dual_drawer_sub": "Upload paired input.wav and output.wav (no Windows QPC packet capture needed); estimates latency via 5ms envelope cross-correlation and onset verification.",
+      "latency.dual_in_lbl": "Dry Mic (input.wav)",
+      "latency.dual_out_lbl": "Converted Out (output.wav)",
+      "latency.dual_submit": "Run Dual-Track Analysis",
+      "latency.capture_title": "Dual Capture & Conditions",
+      "latency.device_guard": "Select two distinct endpoints; disable voice-changer sidetone monitoring before testing.",
+      "latency.refresh_dev": "Refresh",
+      "latency.input_dev": "Physical Mic (Input)",
+      "latency.output_dev": "Virtual VC Mic (Output)",
+      "latency.cond_computer": "Host Label",
+      "latency.cond_software": "Software Ver",
+      "latency.cond_voice": "Voice & Params",
+      "latency.cond_batch": "Batch Name",
+      "latency.duration_lbl": "Duration",
+      "latency.dur_60": "60s Standard",
+      "latency.dur_30": "30s Fast",
+      "latency.dur_20": "20s Short",
+      "latency.start_rec": "Start Dual Capture",
+      "latency.stop_rec": "Stop & Analyze",
+      "latency.analyzing": "Analyzing latency...",
+      "latency.capture_unavail_hint": "WASAPI dual capture is unavailable on this host. Use Dual-Track WAV or Import ZIP above, or run locally on Windows.",
+      "latency.prompter_title": "60s Standard Prompter",
+      "latency.silence_baseline": "0–3s Silent Baseline",
+      "latency.copy_prompt": "Copy Text",
+      "latency.kpi_median": "Median",
+      "latency.kpi_range": "P95 / Range",
+      "latency.kpi_match": "Matched Onsets / Cov",
+      "latency.kpi_corr": "Envelope r",
+      "latency.play_in": "Play Input",
+      "latency.play_out": "Play Output",
+      "latency.reanalyze": "Reanalyze",
+      "latency.open_report": "Offline Report HTML",
+      "latency.export_zip": "Export ZIP",
+      "latency.trials_title": "Per-Phrase Onset Offsets & Window Trials",
+      "latency.trials_sub": "Displays per-utterance delay variance and timebase consistency",
+      "latency.clock_title": "Clock Diagnostics & Jitter",
+      "latency.sha_title": "SHA-256 Checksums & Audit Fingerprints",
+      "latency.history_title": "Session History & Batch Comparison",
+      "latency.history_sub": "Click any session row to load breakdown details and dual audition",
+      "latency.col_time": "Time",
+      "latency.col_batch_voice": "Batch / Voice",
+      "latency.col_host": "Host",
+      "latency.col_status": "Status",
+      "latency.col_latency": "Latency ms",
+      "latency.all_batches": "All Batches",
+      "latency.all_hosts": "All Hosts",
+      "latency.all_statuses": "All Statuses",
+      "latency.proto_full": "60s Standard Complete",
+      "latency.proto_nonstd": "Non-Standard / Legacy",
+      "latency.need_both_wav": "Please select both input.wav and output.wav files.",
+      "latency.proto_copied": "Copied 60s latency protocol text",
+      "latency.auth_needed": "Access token (X-Access-Token) required. Enter it in the Compare sidebar and retry.",
+      "latency.records_unit": "records",
+      "latency.copy_link": "Share Link",
+      "nav.share_title": "Copy Direct Share Link",
+      "toast.share_copied": "Share link copied: {hash}",
     },
     ja: {
       "header.sub_dark": "Acoustic Obsidian · 21エンジン音響スタジオ",
@@ -495,6 +623,7 @@
       "nav.blind": "二重盲検",
       "nav.engines": "エンジン",
       "nav.arena": "試聴台",
+      "nav.latency": "遅延測定",
       "mode.server": "ローカル",
       "mode.static": "静的DSP",
       "theme.light": "Gallery",
@@ -729,6 +858,69 @@
       "toast.copied": "AI 診断 Markdown ログをコピーしました",
       "toast.weights_applied": "校正済み重みを比較評価台に適用しました！",
       "toast.sent_to_blind": "現在のサンプルを二重盲検へ読み込みました",
+      "latency.mode_zip_dual": "ZIP / デュアルトラック",
+      "latency.mode_wasapi": "WASAPI QPC 準備完了",
+      "latency.import_zip": "ZIP 取込",
+      "latency.dual_wav_btn": "2ch WAV 測定",
+      "latency.export_csv": "CSV 書出",
+      "latency.copy_proto": "標準台本",
+      "latency.dual_drawer_title": "2ch WAV オフライン遅延解析",
+      "latency.dual_drawer_sub": "元のマイク音声 input.wav と変換後 output.wav をアップロードし、5ms 包絡相互相関と立上り一致で遅延を推定します。",
+      "latency.dual_in_lbl": "原音マイク (input.wav)",
+      "latency.dual_out_lbl": "変換出力 (output.wav)",
+      "latency.dual_submit": "2ch 解析を開始",
+      "latency.capture_title": "デュアル収録と実験条件",
+      "latency.device_guard": "2つの異なるデバイスを選択し、測定前にモニター返しをオフにしてください",
+      "latency.refresh_dev": "更新",
+      "latency.input_dev": "物理マイク (Input)",
+      "latency.output_dev": "仮想変換マイク (Output)",
+      "latency.cond_computer": "ホスト名",
+      "latency.cond_software": "ソフト版数",
+      "latency.cond_voice": "話者・パラメータ",
+      "latency.cond_batch": "バッチ名",
+      "latency.duration_lbl": "計測時間",
+      "latency.dur_60": "60s 標準プロトコル",
+      "latency.dur_30": "30s 高速",
+      "latency.dur_20": "20s 短縮",
+      "latency.start_rec": "測定開始",
+      "latency.stop_rec": "停止して解析",
+      "latency.analyzing": "遅延を解析中...",
+      "latency.capture_unavail_hint": "この環境では WASAPI デュアル収録を利用できません。上の「2ch WAV 測定」または「ZIP 取込」をご利用ください。",
+      "latency.prompter_title": "60秒 標準プロンプター",
+      "latency.silence_baseline": "0–3s 無音基準",
+      "latency.copy_prompt": "台本コピー",
+      "latency.kpi_median": "中央値",
+      "latency.kpi_range": "P95 / 範囲",
+      "latency.kpi_match": "一致立上り / 網羅率",
+      "latency.kpi_corr": "包絡相関 r",
+      "latency.play_in": "原音試聴",
+      "latency.play_out": "変換後試聴",
+      "latency.reanalyze": "再解析",
+      "latency.open_report": "HTML レポート",
+      "latency.export_zip": "ZIP 保存",
+      "latency.trials_title": "フレーズ別立上り・ウィンドウ詳細",
+      "latency.trials_sub": "各発話区間の遅延ばらつきとクロック整合性",
+      "latency.clock_title": "クロック診断・ジッタ (Clock Diagnostics)",
+      "latency.sha_title": "SHA-256 整合性チェックサム",
+      "latency.history_title": "履歴とバッチ比較",
+      "latency.history_sub": "行をクリックすると詳細とデュアル試聴を読み込みます",
+      "latency.col_time": "時刻",
+      "latency.col_batch_voice": "バッチ / 音色",
+      "latency.col_host": "ホスト",
+      "latency.col_status": "判定",
+      "latency.col_latency": "遅延 ms",
+      "latency.all_batches": "全バッチ",
+      "latency.all_hosts": "全ホスト",
+      "latency.all_statuses": "全ステータス",
+      "latency.proto_full": "60s 標準完全版",
+      "latency.proto_nonstd": "非標準 / 互換",
+      "latency.need_both_wav": "input.wav と output.wav の両方を選択してください。",
+      "latency.proto_copied": "60秒標準テキストをコピーしました",
+      "latency.auth_needed": "アクセストークンが必要です。比較評価サイドバーで入力してください。",
+      "latency.records_unit": "件",
+      "latency.copy_link": "共有リンク",
+      "nav.share_title": "この画面の直リンクをコピー",
+      "toast.share_copied": "リンクをコピーしました: {hash}",
     },
     ko: {
       "header.sub_dark": "Acoustic Obsidian · 21엔진 음향 스튜디오",
@@ -737,6 +929,7 @@
       "nav.blind": "블라인드",
       "nav.engines": "엔진행렬",
       "nav.arena": "제품아레나",
+      "nav.latency": "지연측정",
       "mode.server": "로컬",
       "mode.static": "정적DSP",
       "theme.light": "Gallery",
@@ -971,6 +1164,69 @@
       "toast.copied": "AI 진단 Markdown 로그가 복사되었습니다",
       "toast.weights_applied": "교정된 가중치가 스튜디오에 적용되었습니다!",
       "toast.sent_to_blind": "현재 평가 샘플을 블라인드 교정으로 불러왔습니다",
+      "latency.mode_zip_dual": "ZIP / 듀얼 트랙 모드",
+      "latency.mode_wasapi": "WASAPI QPC 준비 완료",
+      "latency.import_zip": "ZIP 가져오기",
+      "latency.dual_wav_btn": "듀얼 WAV 측정",
+      "latency.export_csv": "CSV 내보내기",
+      "latency.copy_proto": "표준 대본",
+      "latency.dual_drawer_title": "듀얼 WAV 오프라인 지연 분석",
+      "latency.dual_drawer_sub": "원본 마이크 input.wav와 변환 출력 output.wav를 업로드하면 5ms 포락선 상호상관으로 종단 간 지연을 추정합니다.",
+      "latency.dual_in_lbl": "원본 마이크 (input.wav)",
+      "latency.dual_out_lbl": "변환 출력 (output.wav)",
+      "latency.dual_submit": "듀얼 분석 시작",
+      "latency.capture_title": "듀얼 캡처 및 실험 조건",
+      "latency.device_guard": "서로 다른 두 장치를 선택하고 측정 전 모니터링을 끄세요.",
+      "latency.refresh_dev": "새로고침",
+      "latency.input_dev": "물리 마이크 (Input)",
+      "latency.output_dev": "가상 변환 마이크 (Output)",
+      "latency.cond_computer": "호스트 라벨",
+      "latency.cond_software": "소프트웨어 버전",
+      "latency.cond_voice": "음색 및 파라미터",
+      "latency.cond_batch": "배치 이름",
+      "latency.duration_lbl": "측정 시간",
+      "latency.dur_60": "60s 표준 프로토콜",
+      "latency.dur_30": "30s 빠른 측정",
+      "latency.dur_20": "20s 단축",
+      "latency.start_rec": "듀얼 캡처 시작",
+      "latency.stop_rec": "중지 및 분석",
+      "latency.analyzing": "지연 분석 중...",
+      "latency.capture_unavail_hint": "이 호스트에서는 Windows WASAPI 듀얼 캡처가 지원되지 않습니다. 상단 듀얼 WAV 또는 ZIP 가져오기를 사용하세요.",
+      "latency.prompter_title": "60초 표준 프롬프터",
+      "latency.silence_baseline": "0–3s 무음 기준선",
+      "latency.copy_prompt": "대본 복사",
+      "latency.kpi_median": "중앙값",
+      "latency.kpi_range": "P95 / 범위",
+      "latency.kpi_match": "일치 온셋 / 커버리지",
+      "latency.kpi_corr": "포락선 상관 r",
+      "latency.play_in": "원본 듣기",
+      "latency.play_out": "변환 출력 듣기",
+      "latency.reanalyze": "재분석",
+      "latency.open_report": "오프라인 리포트 HTML",
+      "latency.export_zip": "전체 ZIP 저장",
+      "latency.trials_title": "문장별 온셋 편차 및 윈도우 검증",
+      "latency.trials_sub": "발화 시점별 지연 변동성과 클록 일관성 표시",
+      "latency.clock_title": "클록 진단 및 지터 (Clock Diagnostics)",
+      "latency.sha_title": "SHA-256 무결성 체크섬",
+      "latency.history_title": "기록 및 배치 비교",
+      "latency.history_sub": "항목을 클릭하면 상세 온셋과 듀얼 청취를 불러옵니다",
+      "latency.col_time": "시간",
+      "latency.col_batch_voice": "배치 / 음색",
+      "latency.col_host": "호스트",
+      "latency.col_status": "판정",
+      "latency.col_latency": "지연 ms",
+      "latency.all_batches": "전체 배치",
+      "latency.all_hosts": "전체 호스트",
+      "latency.all_statuses": "전체 결과",
+      "latency.proto_full": "60s 표준 완료",
+      "latency.proto_nonstd": "비표준 / 호환",
+      "latency.need_both_wav": "input.wav와 output.wav를 모두 선택하세요.",
+      "latency.proto_copied": "60초 표준 대본을 복사했습니다",
+      "latency.auth_needed": "액세스 토큰이 필요합니다. 비교평가 사이드바에 입력 후 다시 시도하세요.",
+      "latency.records_unit": "건",
+      "latency.copy_link": "링크 복사",
+      "nav.share_title": "현재 화면 직접 링크 복사",
+      "toast.share_copied": "공유 링크 복사됨: {hash}",
     },
   };
 
@@ -980,6 +1236,25 @@
   const STORAGE_VOTES = "vc_eval_static_blind_votes_v1";
   const STORAGE_TOKEN = "vc_eval_access_token";
   const STORAGE_QS = "vc_eval_quickstart_dismissed";
+  const STORAGE_LATENCY_COND = "vc_eval_latency_cond_v1";
+
+  const DEFAULT_LATENCY_PROTOCOL = {
+    id: "VEL-MIC-60-v1",
+    seconds: 60,
+    initial_silence_seconds: 3,
+    phrases: [
+      { at: 3, text: "今天的天气很好" },
+      { at: 7, text: "请帮我打开窗户" },
+      { at: 12, text: "我正在测试声音" },
+      { at: 16, text: "桌上放着一本书" },
+      { at: 22, text: "明天一起去公园" },
+      { at: 27, text: "这杯水有一点凉" },
+      { at: 33, text: "小猫躲在椅子下面" },
+      { at: 38, text: "现在开始下一句话" },
+      { at: 44, text: "远处传来了脚步声" },
+      { at: 50, text: "最后一次确认声音" },
+    ],
+  };
 
   const PALETTE_LIGHT = ["#25578A", "#1E6F50", "#B47B1B", "#B53838", "#5B5F8D", "#2E7D7B"];
   const PALETTE_DARK = ["#38BDF8", "#34D399", "#FBBF24", "#F87171", "#818CF8", "#2DD4BF"];
@@ -1056,6 +1331,30 @@
     mushraTimbreScores: {}, // stimId -> number
     calibrationReport: null,
     rulesModalTab: "weights",
+    pendingArenaScenario: "",
+    pendingLatencySession: "",
+    latency: {
+      initialized: false,
+      captureSupported: false,
+      status: "idle",
+      inputDb: -100,
+      outputDb: -100,
+      elapsedSec: 0,
+      durationSec: 60,
+      activePhraseIdx: -1,
+      lastError: "",
+      devices: { inputs: [], outputs: [], suggested_input_id: "", suggested_output_id: "" },
+      protocol: DEFAULT_LATENCY_PROTOCOL,
+      protocolText: "",
+      history: [],
+      batchSummary: [],
+      activeSessionName: "",
+      activeSessionData: null,
+      pollTimer: null,
+      filterBatch: "__all__",
+      filterComputer: "__all__",
+      filterStatus: "__all__",
+    },
   };
 
   const prefersReducedMotion = () =>
@@ -3451,7 +3750,7 @@
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
     const samples = state.evalResult.samples;
     const lines = [
-      `# Voice Eval Lab v0.58.0 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.59.0 — AI Acoustic Diagnostic Log`,
       `- Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
       `## Ranked Results`,
@@ -3516,7 +3815,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.58.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.59.0  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -3581,7 +3880,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.58.0`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.59.0`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -4207,6 +4506,7 @@
     } else if (viewName === "audit") {
       renderRankAudit();
     }
+    syncHashRoute(false);
   }
 
   // ========================== 9. TAB 2 SUB-VIEW 3: RANK ALIGNMENT AUDIT ==========================
@@ -4560,8 +4860,10 @@
         const idx = Number(btn.getAttribute("data-sc-idx"));
         if (!Number.isNaN(idx) && idx !== state.selectedScenarioIdx) {
           state.selectedScenarioIdx = idx;
+          state.pendingArenaScenario = "";
           syncArenaTransportDeck();
           renderArena();
+          syncHashRoute(false);
         }
       });
     });
@@ -5011,6 +5313,10 @@
       const k = el.getAttribute("data-i18n");
       if (k) el.textContent = t(k);
     });
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-title");
+      if (k) el.title = t(k);
+    });
 
     const toggleTxt = document.getElementById("sidebarToggleText");
     if (toggleTxt) {
@@ -5027,6 +5333,7 @@
     renderArena();
     renderRankAudit();
     renderRulesModalContent();
+    if (state.latency.initialized) renderLatencyAll();
   }
 
   function updateModeStatusUI() {
@@ -5057,6 +5364,161 @@
     }
   }
 
+  // ========================== 12.1 BIDIRECTIONAL URL HASH ROUTER ==========================
+  let _applyingHash = false;
+  let _bootstrapping = false;
+
+  function parseHashRoute(rawHash) {
+    let h = String(rawHash ?? window.location.hash ?? "").trim();
+    if (!h) return null;
+    if (h.startsWith("#")) h = h.slice(1);
+    const qIdx = h.indexOf("?");
+    if (qIdx >= 0) h = h.slice(0, qIdx);
+    h = h.replace(/^\/+|\/+$/g, "");
+    if (!h) return null;
+    const parts = h.split("/").filter(Boolean);
+    if (!parts.length) return null;
+    const head = parts[0].toLowerCase();
+    const sub = parts.slice(1).join("/");
+    if (!["eval", "blind", "audit", "engines", "arena", "latency"].includes(head)) return null;
+    return { tab: head, sub };
+  }
+
+  function computeCanonicalHash() {
+    const tab = state.activeTab || "eval";
+    if (tab === "eval") {
+      return state.evalSubTab && state.evalSubTab !== "overview" ? `#eval/${state.evalSubTab}` : "#eval";
+    }
+    if (tab === "blind") {
+      if (state.blindSubView === "session") {
+        return `#blind/${state.blindProtocol === "mushra" ? "mushra" : "ab"}`;
+      }
+      return `#blind/${state.blindSubView || "session"}`;
+    }
+    if (tab === "engines") {
+      return state.enginesTierFilter && state.enginesTierFilter !== "core" ? `#engines/${state.enginesTierFilter}` : "#engines";
+    }
+    if (tab === "arena") {
+      const sc = state.showcase?.scenarios?.[state.selectedScenarioIdx];
+      const sid = sc?.id || state.pendingArenaScenario || "";
+      return sid ? `#arena/${encodeURIComponent(sid)}` : "#arena";
+    }
+    if (tab === "latency") {
+      const sName = state.latency.activeSessionName || state.pendingLatencySession || "";
+      return sName ? `#latency/${encodeURIComponent(sName)}` : "#latency";
+    }
+    return `#${tab}`;
+  }
+
+  function syncHashRoute(push = false) {
+    if (_applyingHash || _bootstrapping) return;
+    const nextHash = computeCanonicalHash();
+    if (window.location.hash === nextHash) return;
+    try {
+      if (push) history.pushState(null, "", nextHash);
+      else history.replaceState(null, "", nextHash);
+    } catch (_) {
+      try { window.location.hash = nextHash; } catch (_) {}
+    }
+  }
+
+  function applyHashRoute(fromBootstrap = false) {
+    const parsed = parseHashRoute(window.location.hash);
+    if (!parsed) return false;
+    _applyingHash = true;
+    try {
+      const subLow = String(parsed.sub || "").toLowerCase();
+      if (parsed.tab === "eval") {
+        if (["overview", "engines", "timeline", "spectrum", "weights"].includes(subLow)) {
+          switchEvalSubTab(subLow);
+        } else if (!fromBootstrap) {
+          switchEvalSubTab("overview");
+        }
+        switchTab("eval");
+      } else if (parsed.tab === "audit") {
+        state.blindSubView = "audit";
+        switchTab("blind");
+      } else if (parsed.tab === "blind") {
+        if (subLow === "ab" || subLow === "mushra") {
+          state.blindProtocol = subLow;
+          document.getElementById("protoAbBtn")?.classList.toggle("active", subLow === "ab");
+          document.getElementById("protoMushraBtn")?.classList.toggle("active", subLow === "mushra");
+          state.blindSubView = "session";
+        } else if (["session", "report", "audit"].includes(subLow)) {
+          state.blindSubView = subLow;
+        } else {
+          state.blindSubView = "session";
+        }
+        switchTab("blind");
+      } else if (parsed.tab === "engines") {
+        if (["core", "specialty", "legacy", "all"].includes(subLow)) {
+          state.enginesTierFilter = subLow;
+        }
+        switchTab("engines");
+      } else if (parsed.tab === "arena") {
+        if (parsed.sub) {
+          let decoded = parsed.sub;
+          try { decoded = decodeURIComponent(parsed.sub); } catch (_) {}
+          const scenarios = state.showcase?.scenarios || [];
+          const idx = scenarios.findIndex((s) => s.id === decoded);
+          if (idx >= 0) {
+            state.selectedScenarioIdx = idx;
+            state.pendingArenaScenario = "";
+          } else {
+            state.pendingArenaScenario = decoded;
+          }
+        }
+        switchTab("arena");
+      } else if (parsed.tab === "latency") {
+        if (parsed.sub) {
+          let decoded = parsed.sub;
+          try { decoded = decodeURIComponent(parsed.sub); } catch (_) {}
+          state.pendingLatencySession = decoded;
+        }
+        switchTab("latency");
+        if (state.latency.initialized && state.pendingLatencySession) {
+          const target = state.pendingLatencySession;
+          state.pendingLatencySession = "";
+          loadLatencySession(target);
+        }
+      }
+    } finally {
+      _applyingHash = false;
+    }
+    if (!fromBootstrap) syncHashRoute(false);
+    return true;
+  }
+
+  function copyShareRouteLink() {
+    const prevBoot = _bootstrapping;
+    const prevApp = _applyingHash;
+    _bootstrapping = false;
+    _applyingHash = false;
+    syncHashRoute(false);
+    _bootstrapping = prevBoot;
+    _applyingHash = prevApp;
+
+    const url = window.location.href;
+    let copied = false;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).catch(() => {});
+      copied = true;
+    }
+    if (!copied || !window.isSecureContext) {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+    const hTxt = window.location.hash || computeCanonicalHash();
+    showToast(t("toast.share_copied").replace("{hash}", hTxt));
+  }
+
   function switchTab(rawTabName) {
     // Support legacy "audit" alias cleanly -> Unified Tab 2 ("blind") Sub-View 3 ("audit")
     let tabName = rawTabName;
@@ -5076,6 +5538,10 @@
       panel.hidden = panel.id !== `tab-${tabName}`;
     });
 
+    if (tabName !== "latency") {
+      stopLatencyPolling();
+    }
+
     if (tabName === "eval") {
       if (state.evalResult) renderEvalResults(state.evalResult, false);
       drawLiveSpectrumCanvas();
@@ -5087,7 +5553,10 @@
     } else if (tabName === "arena") {
       syncArenaTransportDeck();
       renderArena();
+    } else if (tabName === "latency") {
+      initLatencyLab(false);
     }
+    syncHashRoute(true);
   }
 
   function switchEvalSubTab(subName) {
@@ -5104,6 +5573,7 @@
     document.getElementById("evalSubWeights").hidden = subName !== "weights";
     if (subName === "spectrum") drawLiveSpectrumCanvas();
     if (subName === "timeline") drawTimelineCanvas();
+    syncHashRoute(false);
   }
 
   // ========================== 13. BOOTSTRAP & EVENT WIRING ==========================
@@ -5154,6 +5624,11 @@
         renderEvalResults(demo, true);
       }
     }
+    if (state.pendingArenaScenario && state.showcase?.scenarios?.length) {
+      const idx = state.showcase.scenarios.findIndex((s) => s.id === state.pendingArenaScenario);
+      if (idx >= 0) state.selectedScenarioIdx = idx;
+      state.pendingArenaScenario = "";
+    }
     populateBlindSourceSelect();
     renderEnginesArsenal();
     renderRankAudit();
@@ -5161,6 +5636,914 @@
     if (state.activeTab === "arena") syncArenaTransportDeck();
     renderArena();
     startSpectrumIdleLoop();
+    if (state.mode === "static") {
+      hydrateLatencyFromStaticDemo();
+    }
+    _bootstrapping = false;
+    if (parseHashRoute(window.location.hash)) {
+      syncHashRoute(false);
+    }
+  }
+
+  // ========================== 12.5 END-TO-END VOICE LATENCY LAB ==========================
+  function latencyAuthHeaders(extra = {}) {
+    const tok = (document.getElementById("evalAccessTokenInput")?.value || sessionStorage.getItem(STORAGE_TOKEN) || "").trim();
+    return tok ? { ...extra, "X-Access-Token": tok } : { ...extra };
+  }
+
+  function handleLatency401() {
+    const tokenWrap = document.getElementById("evalTokenWrap");
+    const authErrEl = document.getElementById("evalAuthErrorBanner");
+    if (tokenWrap) tokenWrap.hidden = false;
+    if (authErrEl) {
+      authErrEl.textContent = t("eval.token_required_err");
+      authErrEl.hidden = false;
+    }
+    const note = document.getElementById("latencyStatusNote");
+    if (note) note.textContent = t("latency.auth_needed");
+    showToast(t("latency.auth_needed"));
+  }
+
+  function loadLocalLatencyConditions() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_LATENCY_COND) || "{}");
+      if (saved && typeof saved === "object") {
+        if (saved.computer && document.getElementById("latencyComputer")) document.getElementById("latencyComputer").value = saved.computer;
+        if (saved.software_version && document.getElementById("latencySoftwareVer")) document.getElementById("latencySoftwareVer").value = saved.software_version;
+        if (saved.voice_settings && document.getElementById("latencyVoiceSettings")) document.getElementById("latencyVoiceSettings").value = saved.voice_settings;
+        if (saved.batch && document.getElementById("latencyBatch")) document.getElementById("latencyBatch").value = saved.batch;
+      }
+    } catch (_) {}
+  }
+
+  function saveLocalLatencyConditions() {
+    const cond = collectLatencyConditions();
+    try { localStorage.setItem(STORAGE_LATENCY_COND, JSON.stringify(cond)); } catch (_) {}
+    return cond;
+  }
+
+  function collectLatencyConditions() {
+    return {
+      computer: (document.getElementById("latencyComputer")?.value || "").trim(),
+      software_version: (document.getElementById("latencySoftwareVer")?.value || "").trim(),
+      voice_settings: (document.getElementById("latencyVoiceSettings")?.value || "").trim(),
+      batch: (document.getElementById("latencyBatch")?.value || "").trim(),
+    };
+  }
+
+  function applyLatencyConditionsFromServer(settings) {
+    if (!settings || typeof settings !== "object") return;
+    const setIfEmptyOrServer = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && val && !el.value) el.value = String(val);
+    };
+    setIfEmptyOrServer("latencyComputer", settings.computer);
+    setIfEmptyOrServer("latencySoftwareVer", settings.software_version);
+    setIfEmptyOrServer("latencyVoiceSettings", settings.voice_settings);
+    setIfEmptyOrServer("latencyBatch", settings.batch);
+  }
+
+  function hydrateLatencyFromStaticDemo() {
+    const demo = window.__VC_EVAL_STATIC_DATA__?.latency_demo;
+    if (!demo || typeof demo !== "object") return;
+    state.latency.captureSupported = false;
+    if (demo.protocol) state.latency.protocol = demo.protocol;
+    if (demo.protocol_text) state.latency.protocolText = demo.protocol_text;
+    if (demo.state?.settings) applyLatencyConditionsFromServer(demo.state.settings);
+    const list = Array.isArray(demo.sessions) ? demo.sessions : (Array.isArray(demo.history) ? demo.history : []);
+    state.latency.history = list;
+    if (Array.isArray(demo.batch_summary)) state.latency.batchSummary = demo.batch_summary;
+
+    const targetId = state.pendingLatencySession || state.latency.activeSessionName;
+    const matchedItem = targetId ? list.find((it) => (it.id || it.name) === targetId) : null;
+    if (matchedItem) {
+      state.latency.activeSessionName = matchedItem.id || matchedItem.name;
+      state.latency.activeSessionData = {
+        id: state.latency.activeSessionName,
+        session: matchedItem,
+        latency: matchedItem.analysis || matchedItem.latency,
+        result_label: matchedItem.result_label,
+        input_audio_url: null,
+        output_audio_url: null,
+      };
+      state.pendingLatencySession = "";
+    } else {
+      const latest = demo.sample_session || demo.active_session || null;
+      if (latest) {
+        state.latency.activeSessionData = latest;
+        state.latency.activeSessionName = latest.id || latest.session?.id || latest.session?.name || (list[0]?.id || "demo-vel-mic-60s");
+      }
+      state.pendingLatencySession = "";
+    }
+    state.latency.initialized = true;
+    renderLatencyAll();
+  }
+
+  async function initLatencyLab(forceReload = false) {
+    loadLocalLatencyConditions();
+    if (state.mode === "static") {
+      hydrateLatencyFromStaticDemo();
+      renderLatencyAll();
+      return;
+    }
+    if (!state.latency.initialized || forceReload) {
+      await Promise.all([
+        refreshLatencyState(),
+        refreshLatencyDevices(),
+        refreshLatencyHistory(),
+      ]);
+      state.latency.initialized = true;
+      const requestedId = state.pendingLatencySession || "";
+      state.pendingLatencySession = "";
+      const firstId = state.latency.history[0]?.id || state.latency.history[0]?.name;
+      const targetId = requestedId || (!state.latency.activeSessionName ? firstId : "");
+      if (targetId) {
+        await loadLatencySession(targetId);
+      }
+      renderLatencyAll();
+    } else {
+      if (state.pendingLatencySession) {
+        const target = state.pendingLatencySession;
+        state.pendingLatencySession = "";
+        await loadLatencySession(target);
+      }
+      await refreshLatencyState();
+      renderLatencyAll();
+    }
+    if (state.latency.status === "recording" || state.latency.status === "analyzing") {
+      startLatencyPolling();
+    }
+  }
+
+  async function refreshLatencyState() {
+    if (state.mode !== "server") return;
+    try {
+      const resp = await fetch("/api/latency/state");
+      if (!resp.ok) return;
+      const d = await resp.json();
+      const prevStatus = state.latency.status;
+      state.latency.captureSupported = Boolean(d.capture_supported);
+      state.latency.status = String(d.status || "idle");
+      state.latency.inputDb = Number(d.input_db ?? -100);
+      state.latency.outputDb = Number(d.output_db ?? -100);
+      state.latency.elapsedSec = Number(d.elapsed_sec ?? 0);
+      state.latency.durationSec = Number(d.duration_sec ?? (Number(document.getElementById("latencyDurationSelect")?.value) || 60));
+      state.latency.activePhraseIdx = Number(d.active_phrase_index ?? -1);
+      state.latency.lastError = String(d.last_error || "");
+      if (d.protocol) state.latency.protocol = d.protocol;
+      if (d.protocol_text) state.latency.protocolText = d.protocol_text;
+      if (d.settings) applyLatencyConditionsFromServer(d.settings);
+
+      renderLatencyModeAndControls();
+      renderLatencyMeters();
+      renderLatencyPrompter();
+
+      if ((prevStatus === "recording" || prevStatus === "analyzing") && (state.latency.status === "idle" || state.latency.status === "error")) {
+        stopLatencyPolling();
+        await refreshLatencyHistory();
+        if (d.active_session) {
+          await loadLatencySession(d.active_session);
+        }
+      }
+    } catch (err) {
+      console.warn("refreshLatencyState error:", err);
+    }
+  }
+
+  function startLatencyPolling() {
+    stopLatencyPolling();
+    state.latency.pollTimer = setInterval(() => {
+      if (state.activeTab !== "latency") {
+        stopLatencyPolling();
+        return;
+      }
+      refreshLatencyState();
+    }, 250);
+  }
+
+  function stopLatencyPolling() {
+    if (state.latency.pollTimer) {
+      clearInterval(state.latency.pollTimer);
+      state.latency.pollTimer = null;
+    }
+  }
+
+  async function refreshLatencyDevices() {
+    const inSel = document.getElementById("latencyInputDev");
+    const outSel = document.getElementById("latencyOutputDev");
+    if (state.mode !== "server") {
+      if (inSel) inSel.innerHTML = `<option value="">(Static Showcase)</option>`;
+      if (outSel) outSel.innerHTML = `<option value="">(Static Showcase)</option>`;
+      return;
+    }
+    try {
+      const resp = await fetch("/api/latency/devices");
+      if (!resp.ok) return;
+      const d = await resp.json();
+      const devs = Array.isArray(d.devices) ? d.devices : [];
+      const inputs = Array.isArray(d.inputs) ? d.inputs : devs;
+      const outputs = Array.isArray(d.outputs) ? d.outputs : devs;
+      state.latency.devices = {
+        inputs,
+        outputs,
+        suggested_input_id: d.suggested_input_id || d.default_input_id || "",
+        suggested_output_id: d.suggested_output_id || d.default_output_id || "",
+      };
+
+      const renderOpts = (sel, list, prefId) => {
+        if (!sel) return;
+        if (!list.length) {
+          sel.innerHTML = `<option value="">No capture endpoints found</option>`;
+          return;
+        }
+        const prev = sel.value;
+        sel.innerHTML = list.map((item) => {
+          const id = String(item.id ?? item.device_id ?? item.name ?? "");
+          const label = String(item.name || item.label || id);
+          return `<option value="${esc(id)}">${esc(label)}</option>`;
+        }).join("");
+        if (prev && list.some((x) => String(x.id ?? x.device_id ?? "") === prev)) {
+          sel.value = prev;
+        } else if (prefId && list.some((x) => String(x.id ?? x.device_id ?? "") === String(prefId))) {
+          sel.value = String(prefId);
+        } else if (sel === outSel && list.length > 1 && inputs.length && sel.value === inSel?.value) {
+          sel.selectedIndex = 1;
+        }
+      };
+      renderOpts(inSel, inputs, state.latency.devices.suggested_input_id);
+      renderOpts(outSel, outputs, state.latency.devices.suggested_output_id);
+    } catch (err) {
+      console.warn("refreshLatencyDevices error:", err);
+    }
+  }
+
+  async function refreshLatencyHistory() {
+    if (state.mode !== "server") return;
+    try {
+      const resp = await fetch("/api/latency/history?limit=200");
+      if (!resp.ok) return;
+      const d = await resp.json();
+      state.latency.history = Array.isArray(d.sessions)
+        ? d.sessions
+        : (Array.isArray(d.items) ? d.items : (Array.isArray(d.history) ? d.history : []));
+      state.latency.batchSummary = Array.isArray(d.batch_summary) ? d.batch_summary : [];
+      renderLatencyHistory();
+    } catch (err) {
+      console.warn("refreshLatencyHistory error:", err);
+    }
+  }
+
+  async function loadLatencySession(name) {
+    if (!name) return;
+    if (state.mode !== "server") {
+      const list = Array.isArray(state.latency.history) ? state.latency.history : [];
+      const matched = list.find((it) => (it.id || it.name) === name);
+      if (matched) {
+        state.latency.activeSessionName = matched.id || matched.name;
+        state.latency.activeSessionData = {
+          id: state.latency.activeSessionName,
+          session: matched,
+          latency: matched.analysis || matched.latency,
+          result_label: matched.result_label,
+          input_audio_url: null,
+          output_audio_url: null,
+        };
+      } else {
+        state.latency.activeSessionName = name;
+      }
+      renderLatencyHero();
+      renderLatencyBreakdown();
+      renderLatencyHistory();
+      if (state.activeTab === "latency") syncHashRoute(false);
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/latency/session/${encodeURIComponent(name)}`);
+      if (!resp.ok) return;
+      const d = await resp.json();
+      state.latency.activeSessionName = d.id || name;
+      state.latency.activeSessionData = d;
+      renderLatencyHero();
+      renderLatencyBreakdown();
+      renderLatencyHistory();
+      if (state.activeTab === "latency") syncHashRoute(false);
+    } catch (err) {
+      console.warn("loadLatencySession error:", err);
+    }
+  }
+
+  function fmtMmSs(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+
+  function formatLatencyStatusLabel(lat, fallbackLabel) {
+    if (fallbackLabel) return fallbackLabel;
+    const st = String(lat?.status || "");
+    const m = String(lat?.method || "");
+    if (st === "estimated") return state.lang === "en" ? "QPC Onset Est." : "QPC 起音估计";
+    if (st === "approximate") {
+      if (m.startsWith("corrected_qpc_")) return state.lang === "en" ? "Approx (Clock Corrected)" : "端点时钟校正";
+      if (m.includes("dual_wav")) return state.lang === "en" ? "Dual-Track Env Est." : "双轨包络估计";
+      return state.lang === "en" ? "Approx (Observer Aligned)" : "采集时刻对齐";
+    }
+    if (st === "unstable") return state.lang === "en" ? "Unstable" : "结果不稳定";
+    if (st === "insufficient") return state.lang === "en" ? "Insufficient Speech" : "无有效结果";
+    if (st === "error") return state.lang === "en" ? "Analysis Error" : "分析失败";
+    return st || "—";
+  }
+
+  function renderLatencyModeAndControls() {
+    const capOk = state.mode === "server" && state.latency.captureSupported;
+    const modeBadge = document.getElementById("latencyModeBadge");
+    if (modeBadge) {
+      modeBadge.className = `mode-badge ${capOk ? "" : "static-dsp"}`;
+      modeBadge.textContent = capOk ? t("latency.mode_wasapi") : t("latency.mode_zip_dual");
+    }
+
+    const hint = document.getElementById("latencyCaptureHint");
+    if (hint) hint.hidden = capOk;
+
+    const btn = document.getElementById("latencyRecordBtn");
+    const lbl = document.getElementById("latencyRecordBtnLabel");
+    const timerEl = document.getElementById("latencyTimerReadout");
+    const st = state.latency.status;
+    const dur = Number(document.getElementById("latencyDurationSelect")?.value || state.latency.durationSec || 60);
+
+    if (btn && lbl) {
+      if (st === "recording") {
+        btn.disabled = false;
+        btn.classList.add("recording");
+        lbl.textContent = t("latency.stop_rec");
+      } else if (st === "analyzing") {
+        btn.disabled = true;
+        btn.classList.remove("recording");
+        lbl.textContent = t("latency.analyzing");
+      } else {
+        btn.disabled = !capOk;
+        btn.classList.remove("recording");
+        lbl.textContent = t("latency.start_rec");
+      }
+    }
+    if (timerEl) {
+      const elSec = st === "recording" ? state.latency.elapsedSec : 0;
+      const totSec = st === "recording" ? (state.latency.durationSec || dur) : dur;
+      timerEl.textContent = `${fmtMmSs(elSec)} / ${fmtMmSs(totSec)}`;
+    }
+    const noteEl = document.getElementById("latencyStatusNote");
+    if (noteEl) {
+      noteEl.textContent = state.latency.lastError ? `Error: ${state.latency.lastError}` : "";
+    }
+  }
+
+  function renderLatencyMeters() {
+    const dbToPct = (db) => {
+      if (!Number.isFinite(db) || db <= -75) return 0;
+      return Math.max(0, Math.min(100, ((db + 65) / 65) * 100));
+    };
+    const inFill = document.getElementById("latencyInputMeterFill");
+    const outFill = document.getElementById("latencyOutputMeterFill");
+    const inDbEl = document.getElementById("latencyInputDb");
+    const outDbEl = document.getElementById("latencyOutputDb");
+    const inDb = state.latency.inputDb;
+    const outDb = state.latency.outputDb;
+    if (inFill) inFill.style.width = `${dbToPct(inDb).toFixed(1)}%`;
+    if (outFill) outFill.style.width = `${dbToPct(outDb).toFixed(1)}%`;
+    if (inDbEl) inDbEl.textContent = inDb > -95 ? `${inDb.toFixed(1)} dBFS` : "-inf dBFS";
+    if (outDbEl) outDbEl.textContent = outDb > -95 ? `${outDb.toFixed(1)} dBFS` : "-inf dBFS";
+  }
+
+  function renderLatencyPrompter() {
+    const proto = state.latency.protocol || DEFAULT_LATENCY_PROTOCOL;
+    const idLine = document.getElementById("latencyProtocolIdLine");
+    if (idLine) {
+      idLine.textContent = `${proto.id || "VEL-MIC-60-v1"} · 0–${proto.initial_silence_seconds ?? 3}s Silent Baseline`;
+    }
+    const badge = document.getElementById("latencyPrompterBadge");
+    if (badge) {
+      const inSilence = state.latency.status === "recording" && state.latency.elapsedSec < Number(proto.initial_silence_seconds ?? 3);
+      badge.className = `gate-pill ${inSilence ? "g2" : "pass"}`;
+      badge.textContent = t("latency.silence_baseline");
+    }
+    const listEl = document.getElementById("latencyPrompterList");
+    if (!listEl) return;
+    const phrases = Array.isArray(proto.phrases) ? proto.phrases : DEFAULT_LATENCY_PROTOCOL.phrases;
+    const activeIdx = state.latency.status === "recording" ? state.latency.activePhraseIdx : -1;
+    listEl.innerHTML = phrases.map((ph, idx) => `
+      <div class="latency-phrase-card ${idx === activeIdx ? "active" : ""}">
+        <span class="latency-phrase-time mono-text">${String(ph.at).padStart(2, "0")}s</span>
+        <span class="latency-phrase-text">${esc(ph.text)}</span>
+      </div>
+    `).join("");
+  }
+
+  function renderLatencyHero() {
+    const data = state.latency.activeSessionData;
+    const sess = data?.session || data?.manifest || {};
+    const lat = data?.latency || data || {};
+    const st = String(lat?.status || "");
+    const titleEl = document.getElementById("latencySessionTitle");
+    const valEl = document.getElementById("latencyHeroVal");
+    const badgeEl = document.getElementById("latencyStatusBadge");
+    const protoEl = document.getElementById("latencyProtoBadge");
+    const limitEl = document.getElementById("latencyLimitNote");
+    const kMed = document.getElementById("latencyKpiMedian");
+    const kRng = document.getElementById("latencyKpiRange");
+    const kMatch = document.getElementById("latencyKpiMatch");
+    const kCorr = document.getElementById("latencyKpiCorr");
+
+    if (!data || !st) {
+      if (titleEl) titleEl.textContent = "No Latency Session Selected";
+      if (valEl) valEl.textContent = "—";
+      if (badgeEl) { badgeEl.className = "gate-pill"; badgeEl.textContent = "—"; }
+      if (protoEl) protoEl.textContent = "—";
+      if (limitEl) limitEl.textContent = "Select a history record, upload Dual-Track WAV, or run live dual capture.";
+      [kMed, kRng, kMatch, kCorr].forEach((el) => { if (el) el.textContent = "—"; });
+      return;
+    }
+
+    const cond = sess.test_context?.condition || lat.test_context?.condition || sess.condition || {};
+    const titleParts = [cond.batch, cond.voice_settings, data.id || sess.name || state.latency.activeSessionName].filter(Boolean);
+    if (titleEl) titleEl.textContent = titleParts.join(" · ") || "Latency Session";
+
+    const latencyMs = lat.latency_ms ?? lat.median_ms ?? null;
+    if (valEl) {
+      if (latencyMs != null && Number.isFinite(Number(latencyMs))) {
+        valEl.textContent = st === "approximate" ? `~${fmtNum(latencyMs, 1)} ms` : `${fmtNum(latencyMs, 1)} ms`;
+      } else {
+        valEl.textContent = "—";
+      }
+    }
+
+    const pillCls = st === "estimated" ? "pass" : (st === "approximate" ? "g2" : (st ? "g1" : ""));
+    if (badgeEl) {
+      badgeEl.className = `gate-pill ${pillCls}`;
+      badgeEl.textContent = formatLatencyStatusLabel(lat, data.result_label);
+    }
+
+    const isStd = Boolean(lat.protocol_check?.standard ?? lat.protocol_check?.eligible ?? lat.standard_capture?.complete ?? lat.standard_complete);
+    if (protoEl) {
+      protoEl.textContent = isStd ? t("latency.proto_full") : t("latency.proto_nonstd");
+      if (lat.protocol_check?.message) protoEl.title = lat.protocol_check.message;
+    }
+
+    const lims = Array.isArray(lat.limitations)
+      ? lat.limitations.join(" · ")
+      : (lat.limitations || lat.message || "");
+    if (limitEl) limitEl.textContent = [lat.message, lat.limitations && lat.limitations !== lat.message ? lat.limitations : ""].filter(Boolean).join(" — ") || lims || "—";
+
+    const primaryMatch = Array.isArray(lat.trials) && lat.trials[1]?.match ? lat.trials[1].match : null;
+    const medVal = lat.median_ms ?? primaryMatch?.median_ms ?? lat.onset_median_ms ?? lat.latency_ms;
+    const p95Val = lat.p95_ms ?? primaryMatch?.p95_ms;
+    const minVal = lat.min_ms ?? primaryMatch?.min_ms ?? lat.onset_min_ms;
+    const maxVal = lat.max_ms ?? primaryMatch?.max_ms ?? lat.onset_max_ms;
+
+    if (kMed) kMed.textContent = medVal != null ? `${fmtNum(medVal, 1)} ms` : "—";
+    if (kRng) {
+      if (p95Val != null && minVal != null && maxVal != null) kRng.textContent = `P95 ${fmtNum(p95Val, 1)} (${fmtNum(minVal, 0)}–${fmtNum(maxVal, 0)})`;
+      else if (p95Val != null) kRng.textContent = `P95 ${fmtNum(p95Val, 1)} ms`;
+      else if (minVal != null && maxVal != null) kRng.textContent = `${fmtNum(minVal, 0)}–${fmtNum(maxVal, 0)} ms`;
+      else kRng.textContent = "—";
+    }
+
+    const pw = lat.prompt_window_check;
+    if (kMatch) {
+      if (lat.matched_events != null) {
+        const covStr = lat.coverage != null ? ` (${Math.round(Number(lat.coverage) * 100)}%)` : "";
+        kMatch.textContent = `${lat.matched_events}${covStr}`;
+      } else if (primaryMatch?.matched_count != null) {
+        const tot = primaryMatch.input_count ?? primaryMatch.matched_count;
+        kMatch.textContent = `${primaryMatch.matched_count} / ${tot}`;
+      } else if (pw && pw.total) {
+        kMatch.textContent = `${pw.matched ?? 0} / ${pw.total} windows`;
+      } else if (lat.matched_count != null) {
+        kMatch.textContent = `${lat.matched_count}`;
+      } else {
+        kMatch.textContent = "—";
+      }
+    }
+
+    const envCorr = lat.envelope?.correlation ?? lat.correlation;
+    if (kCorr) kCorr.textContent = envCorr != null ? `r = ${fmtNum(envCorr, 3)}` : "—";
+
+    const playIn = document.getElementById("latencyPlayInBtn");
+    const playOut = document.getElementById("latencyPlayOutBtn");
+    const rean = document.getElementById("latencyReanalyzeBtn");
+    const repBtn = document.getElementById("latencyReportHtmlBtn");
+    const zipBtn = document.getElementById("latencyExportZipBtn");
+    const hasServerSess = state.mode === "server" && Boolean(state.latency.activeSessionName);
+    if (playIn) playIn.disabled = !(data.input_audio_url || data.input_waveform);
+    if (playOut) playOut.disabled = !(data.output_audio_url || data.output_waveform);
+    if (rean) rean.disabled = !hasServerSess;
+    if (repBtn) repBtn.disabled = !hasServerSess;
+    if (zipBtn) zipBtn.disabled = !hasServerSess;
+  }
+
+  function renderLatencyBreakdown() {
+    const data = state.latency.activeSessionData;
+    const lat = data?.latency || data || {};
+    const trialsWrap = document.getElementById("latencyTrialsWrap");
+    const clockWrap = document.getElementById("latencyClockWrap");
+    const shaWrap = document.getElementById("latencyShaWrap");
+
+    if (trialsWrap) {
+      let rows = [];
+      const primaryMatch = Array.isArray(lat.trials) && lat.trials[1]?.match ? lat.trials[1].match : null;
+      const offsets = primaryMatch?.offsets_ms || primaryMatch?.delays_ms || lat.offsets_ms;
+      if (Array.isArray(lat.events) && lat.events.length) {
+        rows = lat.events.map((ev, i) => {
+          const ms = Number(ev.delay_ms ?? ev.lag_ms ?? 0);
+          const lbl = ev.phrase_at_s != null ? `${String(ev.phrase_at_s).padStart(2, "0")}s` : `#${ev.index ?? i + 1}`;
+          return { label: lbl, ms, ok: true, sub: `${fmtNum(ms, 1)} ms` };
+        });
+      } else if (Array.isArray(offsets) && offsets.length) {
+        rows = offsets.map((ms, i) => ({ label: `Onset #${i + 1}`, ms: Number(ms), ok: true, sub: `${fmtNum(ms, 1)} ms` }));
+      } else if (Array.isArray(lat.prompt_window_check?.trials) && lat.prompt_window_check.trials.length) {
+        rows = lat.prompt_window_check.trials.map((tr) => ({
+          label: `${String(tr.prompt_seconds ?? 0).padStart(2, "0")}s win`,
+          ms: Number(tr.lag_ms ?? 0),
+          ok: tr.accepted !== false,
+          sub: `${fmtNum(tr.lag_ms, 0)} ms (r=${fmtNum(tr.correlation, 2)})`,
+        }));
+      } else if (Array.isArray(lat.segments) && lat.segments.length) {
+        rows = lat.segments.map((sg, i) => ({
+          label: `Seg ${i + 1}`,
+          ms: Number(sg.lag_ms ?? 0),
+          ok: !sg.ambiguous && Number(sg.correlation || 0) >= 0.6,
+          sub: `${fmtNum(sg.lag_ms, 0)} ms (r=${fmtNum(sg.correlation, 2)})`,
+        }));
+      }
+
+      if (rows.length) {
+        const maxMs = Math.max(120, ...rows.map((r) => Math.abs(r.ms)));
+        trialsWrap.innerHTML = rows.map((r) => {
+          const pct = Math.max(4, Math.min(100, (Math.abs(r.ms) / maxMs) * 100));
+          return `
+            <div class="latency-trial-row">
+              <span class="mono-text">${esc(r.label)}</span>
+              <div class="latency-trial-bar-track"><div class="latency-trial-bar-fill ${r.ok ? "" : "rejected"}" style="width:${pct.toFixed(1)}%"></div></div>
+              <span class="mono-text" style="text-align:right;">${esc(r.sub)}</span>
+            </div>
+          `;
+        }).join("");
+      } else {
+        trialsWrap.innerHTML = `<div class="card-sub">No per-phrase onset trials available for this session.</div>`;
+      }
+    }
+
+    if (clockWrap) {
+      const clocks = lat.clock_diagnostics && typeof lat.clock_diagnostics === "object" ? Object.entries(lat.clock_diagnostics) : [];
+      if (clocks.length) {
+        clockWrap.innerHTML = clocks.map(([lbl, c]) => `
+          <div class="latency-clock-card">
+            <div><b>${esc(lbl)}</b> ${c.qpc_wraps ? '<span class="gate-pill g2">QPC Wrap Corrected</span>' : '<span class="gate-pill pass">QPC Monotonic</span>'}</div>
+            <div class="card-sub mono-text" style="margin-top:4px;">
+              Jitter P01–P99: ${fmtNum(c.jitter_p01_p99_ms, 2)} ms · Drift: ${fmtNum(c.offset_drift_ms, 2)} ms
+            </div>
+          </div>
+        `).join("");
+      } else {
+        clockWrap.innerHTML = `<div class="latency-clock-card"><span class="card-sub">Dual-WAV / Envelope mode (no WASAPI packet clock telemetry).</span></div>`;
+      }
+    }
+
+    if (shaWrap) {
+      const checks = lat.source_sha256 || lat.sha256 || lat.checksums || data?.session?.sha256 || {};
+      const entries = Object.entries(checks);
+      shaWrap.innerHTML = entries.length
+        ? entries.map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join("")
+        : `<div>No SHA-256 checksums recorded.</div>`;
+    }
+  }
+
+  function renderLatencyHistory() {
+    const items = Array.isArray(state.latency.history) ? state.latency.history : [];
+    const countPill = document.getElementById("latencyHistoryCountPill");
+    if (countPill) countPill.textContent = `${items.length} ${t("latency.records_unit")}`;
+
+    const normHistItem = (it) => {
+      const cond = it.test_context?.condition || it.condition || {};
+      const an = it.analysis || it.latency || {};
+      const st = an.status || it.analysis_status || it.status || "";
+      const latMs = an.latency_ms ?? an.median_ms ?? it.latency_ms;
+      return {
+        id: String(it.id || it.name || it.session_name || ""),
+        created: String(it.created || it.created_at || it.timestamp || ""),
+        batch: String(cond.batch || it.batch || ""),
+        computer: String(cond.computer || it.computer || ""),
+        voice_settings: String(cond.voice_settings || it.voice_settings || ""),
+        status: String(st),
+        result_label: it.result_label || formatLatencyStatusLabel(an),
+        latency_ms: latMs != null && Number.isFinite(Number(latMs)) ? Number(latMs) : null,
+      };
+    };
+
+    const rows = items.map(normHistItem);
+    const batches = Array.from(new Set(rows.map((x) => x.batch).filter(Boolean)));
+    const hosts = Array.from(new Set(rows.map((x) => x.computer).filter(Boolean)));
+    const statuses = Array.from(new Set(rows.map((x) => x.status).filter(Boolean)));
+
+    const syncFilter = (id, vals, cur, allLbl) => {
+      const sel = document.getElementById(id);
+      if (!sel) return cur;
+      const opts = [`<option value="__all__">${esc(allLbl)}</option>`]
+        .concat(vals.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`));
+      sel.innerHTML = opts.join("");
+      const next = vals.includes(cur) ? cur : "__all__";
+      sel.value = next;
+      return next;
+    };
+    state.latency.filterBatch = syncFilter("latencyFilterBatch", batches, state.latency.filterBatch, t("latency.all_batches"));
+    state.latency.filterComputer = syncFilter("latencyFilterComputer", hosts, state.latency.filterComputer, t("latency.all_hosts"));
+    state.latency.filterStatus = syncFilter("latencyFilterStatus", statuses, state.latency.filterStatus, t("latency.all_statuses"));
+
+    const filtered = rows.filter((it) => {
+      if (state.latency.filterBatch !== "__all__" && it.batch !== state.latency.filterBatch) return false;
+      if (state.latency.filterComputer !== "__all__" && it.computer !== state.latency.filterComputer) return false;
+      if (state.latency.filterStatus !== "__all__" && it.status !== state.latency.filterStatus) return false;
+      return true;
+    });
+
+    const validVals = filtered
+      .filter((it) => (it.status === "estimated" || it.status === "approximate") && it.latency_ms != null)
+      .map((it) => it.latency_ms)
+      .sort((a, b) => a - b);
+
+    const medBadge = document.getElementById("latencyBatchMedianBadge");
+    const batchCard = document.getElementById("latencyBatchCard");
+    if (validVals.length) {
+      const mid = Math.floor(validVals.length / 2);
+      const med = validVals.length % 2 ? validVals[mid] : (validVals[mid - 1] + validVals[mid]) / 2;
+      const minV = validVals[0];
+      const maxV = validVals[validVals.length - 1];
+      if (medBadge) medBadge.textContent = `Median ${fmtNum(med, 1)} ms`;
+      if (batchCard) {
+        batchCard.innerHTML = `
+          <span><b>Filtered Batch (${validVals.length} valid / ${filtered.length} total):</b> Median <span class="mono-text">${fmtNum(med, 1)} ms</span></span>
+          <span class="mono-text card-sub">Range ${fmtNum(minV, 1)} – ${fmtNum(maxV, 1)} ms</span>
+        `;
+      }
+    } else {
+      if (medBadge) medBadge.textContent = "Median — ms";
+      if (batchCard) batchCard.innerHTML = `<span class="card-sub">No valid latency measurements in current filter.</span>`;
+    }
+
+    const tbody = document.getElementById("latencyHistoryBody");
+    if (!tbody) return;
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="card-sub">No recorded sessions yet.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = filtered.map((it) => {
+      const nm = it.id;
+      const active = nm && nm === state.latency.activeSessionName;
+      const bv = [it.batch, it.voice_settings].filter(Boolean).join(" / ") || nm;
+      const host = it.computer || "—";
+      const latTxt = it.latency_ms != null ? fmtNum(it.latency_ms, 1) : "—";
+      const cls = it.status === "estimated" ? "pass" : (it.status === "approximate" ? "g2" : "g1");
+      const tsShort = it.created ? it.created.replace("T", " ").slice(0, 19) : nm.slice(0, 16);
+      return `
+        <tr class="latency-history-row ${active ? "active" : ""}" data-lat-session="${esc(nm)}">
+          <td class="mono-text">${esc(tsShort)}</td>
+          <td><b>${esc(bv)}</b></td>
+          <td>${esc(host)}</td>
+          <td><span class="gate-pill ${cls}">${esc(it.result_label)}</span></td>
+          <td class="num mono-text"><b>${esc(latTxt)}</b></td>
+        </tr>
+      `;
+    }).join("");
+
+    tbody.querySelectorAll("[data-lat-session]").forEach((tr) => {
+      tr.addEventListener("click", () => loadLatencySession(tr.getAttribute("data-lat-session")));
+    });
+  }
+
+  function renderLatencyAll() {
+    renderLatencyModeAndControls();
+    renderLatencyMeters();
+    renderLatencyPrompter();
+    renderLatencyHero();
+    renderLatencyBreakdown();
+    renderLatencyHistory();
+  }
+
+  async function toggleLatencyCapture() {
+    if (state.mode !== "server" || !state.latency.captureSupported) return;
+    if (state.latency.status === "recording") {
+      try {
+        const resp = await fetch("/api/latency/stop", { method: "POST", headers: latencyAuthHeaders() });
+        if (resp.status === 401) { handleLatency401(); return; }
+        await refreshLatencyState();
+      } catch (err) {
+        console.warn("stop latency error:", err);
+      }
+      return;
+    }
+
+    const inputId = document.getElementById("latencyInputDev")?.value || "";
+    const outputId = document.getElementById("latencyOutputDev")?.value || "";
+    if (!inputId || !outputId || inputId === outputId) {
+      const note = document.getElementById("latencyStatusNote");
+      if (note) note.textContent = t("latency.device_guard");
+      return;
+    }
+    const cond = saveLocalLatencyConditions();
+    const dur = Number(document.getElementById("latencyDurationSelect")?.value || 60);
+    try {
+      const resp = await fetch("/api/latency/start", {
+        method: "POST",
+        headers: latencyAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          input_device_id: inputId,
+          output_device_id: outputId,
+          duration_seconds: dur,
+          condition: cond,
+        }),
+      });
+      if (resp.status === 401) { handleLatency401(); return; }
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        const note = document.getElementById("latencyStatusNote");
+        if (note) note.textContent = data.error || `HTTP ${resp.status}`;
+        return;
+      }
+      state.latency.status = "recording";
+      state.latency.durationSec = dur;
+      state.latency.elapsedSec = 0;
+      renderLatencyAll();
+      startLatencyPolling();
+    } catch (err) {
+      console.warn("start latency error:", err);
+    }
+  }
+
+  async function importLatencyZip(file) {
+    if (!file || state.mode !== "server") return;
+    const fd = new FormData();
+    fd.append("zip_file", file);
+    try {
+      const resp = await fetch("/api/latency/import", {
+        method: "POST",
+        headers: latencyAuthHeaders(),
+        body: fd,
+      });
+      if (resp.status === 401) { handleLatency401(); return; }
+      const d = await resp.json().catch(() => ({}));
+      if (!resp.ok || d.ok === false) {
+        const note = document.getElementById("latencyStatusNote");
+        if (note) note.textContent = d.error || `HTTP ${resp.status}`;
+        return;
+      }
+      await refreshLatencyHistory();
+      const sId = d.id || d.session?.id || d.session?.name;
+      if (sId) {
+        state.latency.activeSessionName = sId;
+        state.latency.activeSessionData = d;
+        renderLatencyHero();
+        renderLatencyBreakdown();
+        renderLatencyHistory();
+      }
+      showToast("ZIP imported & analyzed");
+    } catch (err) {
+      console.warn("importLatencyZip error:", err);
+    }
+  }
+
+  async function submitDualWavLatency() {
+    const inFile = document.getElementById("latencyDualInFile")?.files?.[0];
+    const outFile = document.getElementById("latencyDualOutFile")?.files?.[0];
+    if (!inFile || !outFile) {
+      showToast(t("latency.need_both_wav"));
+      return;
+    }
+    if (state.mode !== "server") {
+      showToast("Dual-Track WAV server analysis requires Live Server mode.");
+      return;
+    }
+    const cond = saveLocalLatencyConditions();
+    const fd = new FormData();
+    fd.append("input_wav", inFile);
+    fd.append("output_wav", outFile);
+    fd.append("computer", cond.computer);
+    fd.append("software_version", cond.software_version);
+    fd.append("voice_settings", cond.voice_settings);
+    fd.append("batch", cond.batch);
+    fd.append("condition_json", JSON.stringify(cond));
+    try {
+      const resp = await fetch("/api/latency/import", {
+        method: "POST",
+        headers: latencyAuthHeaders(),
+        body: fd,
+      });
+      if (resp.status === 401) { handleLatency401(); return; }
+      const d = await resp.json().catch(() => ({}));
+      if (!resp.ok || d.ok === false) {
+        const note = document.getElementById("latencyStatusNote");
+        if (note) note.textContent = d.error || `HTTP ${resp.status}`;
+        return;
+      }
+      document.getElementById("latencyDualWavDrawer").hidden = true;
+      await refreshLatencyHistory();
+      const sId = d.id || d.session?.id || d.session?.name;
+      if (sId) {
+        state.latency.activeSessionName = sId;
+        state.latency.activeSessionData = d;
+        renderLatencyHero();
+        renderLatencyBreakdown();
+        renderLatencyHistory();
+      }
+    } catch (err) {
+      console.warn("submitDualWavLatency error:", err);
+    }
+  }
+
+  async function reanalyzeLatencySession() {
+    const name = state.latency.activeSessionName;
+    if (!name || state.mode !== "server") return;
+    try {
+      const resp = await fetch("/api/latency/analyze", {
+        method: "POST",
+        headers: latencyAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ name }),
+      });
+      if (resp.status === 401) { handleLatency401(); return; }
+      await refreshLatencyHistory();
+      await loadLatencySession(name);
+    } catch (err) {
+      console.warn("reanalyzeLatencySession error:", err);
+    }
+  }
+
+  function playLatencyTrack(which) {
+    const data = state.latency.activeSessionData;
+    if (!data) return;
+    const specs = [];
+    if (data.input_audio_url || data.input_waveform) {
+      specs.push({
+        key: "latency_in",
+        label: "Input Mic",
+        isSource: true,
+        url: data.input_audio_url || null,
+        waveform: data.input_waveform,
+        durationSec: data.duration_sec || 6,
+        color: "#8A8880",
+      });
+    }
+    if (data.output_audio_url || data.output_waveform) {
+      specs.push({
+        key: "latency_out",
+        label: "Converted Out",
+        isSource: false,
+        url: data.output_audio_url || null,
+        waveform: data.output_waveform,
+        durationSec: data.duration_sec || 6,
+        color: getPaletteColor(0),
+      });
+    }
+    if (!specs.length) return;
+    transport.setDeck("latency", specs);
+    const target = which === "in" ? "latency_in" : "latency_out";
+    transport.switchTrack(transport.tracks.has(target) ? target : specs[0].key, true);
+  }
+
+  function buildProtocolTextFallback() {
+    const p = state.latency.protocol || DEFAULT_LATENCY_PROTOCOL;
+    const lines = [
+      `Voice Eval Lab · Latency Standard Protocol (${p.id || "VEL-MIC-60-v1"})`,
+      `0–${p.initial_silence_seconds ?? 3}s: Silent baseline`,
+      ...(p.phrases || DEFAULT_LATENCY_PROTOCOL.phrases).map((ph) => `${String(ph.at).padStart(2, "0")}s  ${ph.text}`),
+    ];
+    return lines.join("\n");
+  }
+
+  function copyLatencyProtocolText() {
+    const txt = state.latency.protocolText || buildProtocolTextFallback();
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+    showToast(t("latency.proto_copied"));
+  }
+
+  function exportLatencySummaryCsv() {
+    if (state.mode === "server") {
+      window.open("/api/latency/summary.csv", "_blank", "noopener");
+      return;
+    }
+    const rows = state.latency.history || [];
+    const csv = ["session,batch,computer,voice_settings,status,latency_ms"]
+      .concat(rows.map((r) => {
+        const c = r.test_context?.condition || r.condition || {};
+        const a = r.analysis || r.latency || {};
+        return [r.id || r.name, c.batch || r.batch, c.computer || r.computer, c.voice_settings || r.voice_settings, a.status || r.status, a.latency_ms ?? r.latency_ms]
+          .map((x) => `"${String(x ?? "").replace(/"/g, '""')}"`)
+          .join(",");
+      }))
+      .join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "latency_summary.csv";
+    a.click();
   }
 
   function wireDropZone(zoneEl, inputEl, target) {
@@ -5196,6 +6579,7 @@
     });
     document.getElementById("globalWeightPill").addEventListener("click", () => openRulesModal("weights"));
     document.getElementById("rankAuditHeaderPill").addEventListener("click", () => switchTab("audit"));
+    document.getElementById("shareRouteBtn").addEventListener("click", copyShareRouteLink);
     document.getElementById("helpModalBtn").addEventListener("click", () => openRulesModal("guide"));
 
     // Rules Modal
@@ -5380,12 +6764,14 @@
       document.getElementById("protoAbBtn").classList.add("active");
       document.getElementById("protoMushraBtn").classList.remove("active");
       buildBlindSession();
+      syncHashRoute(false);
     });
     document.getElementById("protoMushraBtn").addEventListener("click", () => {
       state.blindProtocol = "mushra";
       document.getElementById("protoMushraBtn").classList.add("active");
       document.getElementById("protoAbBtn").classList.remove("active");
       buildBlindSession();
+      syncHashRoute(false);
     });
     document.getElementById("rebuildBlindTrialBtn").addEventListener("click", buildBlindSession);
     document.getElementById("mushra5LevelBtn").addEventListener("click", () => {
@@ -5445,7 +6831,11 @@
 
     // Tab 3: Engine Arsenal Filters
     document.getElementById("enginesTierPills").querySelectorAll(".btn-pill").forEach((btn) => {
-      btn.addEventListener("click", () => { state.enginesTierFilter = btn.getAttribute("data-tier") || "core"; renderEnginesArsenal(); });
+      btn.addEventListener("click", () => {
+        state.enginesTierFilter = btn.getAttribute("data-tier") || "core";
+        renderEnginesArsenal();
+        syncHashRoute(false);
+      });
     });
     document.getElementById("enginesGroupPills").querySelectorAll(".btn-pill").forEach((btn) => {
       btn.addEventListener("click", () => { state.enginesGroupFilter = btn.getAttribute("data-group") || "all"; renderEnginesArsenal(); });
@@ -5465,6 +6855,59 @@
       document.getElementById("protoAbBtn").classList.remove("active");
       switchTab("blind");
       switchBlindSubView("session");
+    });
+
+    // Tab 5: End-to-End Voice Latency Lab
+    document.getElementById("latencyImportZipBtn").addEventListener("click", () => {
+      document.getElementById("latencyImportZipInput").click();
+    });
+    document.getElementById("latencyImportZipInput").addEventListener("change", (ev) => {
+      const f = ev.target.files?.[0];
+      if (f) importLatencyZip(f);
+      ev.target.value = "";
+    });
+    document.getElementById("latencyDualWavBtn").addEventListener("click", () => {
+      const dr = document.getElementById("latencyDualWavDrawer");
+      dr.hidden = !dr.hidden;
+    });
+    document.getElementById("latencyDualCancelBtn").addEventListener("click", () => {
+      document.getElementById("latencyDualWavDrawer").hidden = true;
+    });
+    document.getElementById("latencyDualSubmitBtn").addEventListener("click", submitDualWavLatency);
+    document.getElementById("latencyExportCsvBtn").addEventListener("click", exportLatencySummaryCsv);
+    document.getElementById("latencyCopyProtoBtn").addEventListener("click", copyLatencyProtocolText);
+    document.getElementById("latencyCopyLinkBtn").addEventListener("click", copyShareRouteLink);
+    document.getElementById("latencyCopyPromptBtn").addEventListener("click", copyLatencyProtocolText);
+    document.getElementById("latencyRefreshDevBtn").addEventListener("click", refreshLatencyDevices);
+    document.getElementById("latencyRecordBtn").addEventListener("click", toggleLatencyCapture);
+    document.getElementById("latencyDurationSelect").addEventListener("change", renderLatencyModeAndControls);
+    ["latencyComputer", "latencySoftwareVer", "latencyVoiceSettings", "latencyBatch"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("change", saveLocalLatencyConditions);
+    });
+    document.getElementById("latencyPlayInBtn").addEventListener("click", () => playLatencyTrack("in"));
+    document.getElementById("latencyPlayOutBtn").addEventListener("click", () => playLatencyTrack("out"));
+    document.getElementById("latencyReanalyzeBtn").addEventListener("click", reanalyzeLatencySession);
+    document.getElementById("latencyReportHtmlBtn").addEventListener("click", () => {
+      if (state.mode === "server" && state.latency.activeSessionName) {
+        window.open(`/api/latency/session/${encodeURIComponent(state.latency.activeSessionName)}/report.html`, "_blank", "noopener");
+      }
+    });
+    document.getElementById("latencyExportZipBtn").addEventListener("click", () => {
+      if (state.mode === "server" && state.latency.activeSessionName) {
+        window.open(`/api/latency/session/${encodeURIComponent(state.latency.activeSessionName)}/export.zip`, "_blank", "noopener");
+      }
+    });
+    document.getElementById("latencyFilterBatch").addEventListener("change", (ev) => {
+      state.latency.filterBatch = ev.target.value;
+      renderLatencyHistory();
+    });
+    document.getElementById("latencyFilterComputer").addEventListener("change", (ev) => {
+      state.latency.filterComputer = ev.target.value;
+      renderLatencyHistory();
+    });
+    document.getElementById("latencyFilterStatus").addEventListener("change", (ev) => {
+      state.latency.filterStatus = ev.target.value;
+      renderLatencyHistory();
     });
 
     // Global Keyboard Shortcuts (Space, 1-9, S, E, Left/Right, ?, Escape)
@@ -5502,10 +6945,15 @@
       drawTimelineCanvas();
     });
 
+    window.addEventListener("hashchange", () => applyHashRoute(false));
+    window.addEventListener("popstate", () => applyHashRoute(false));
+
     syncWeightControlsUI();
     applyTheme(state.theme);
     applyLanguage(state.lang);
     renderEvalAttachments();
+    _bootstrapping = true;
+    applyHashRoute(true);
     loadInitialData();
   }
 

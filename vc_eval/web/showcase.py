@@ -30,7 +30,8 @@ from vc_eval.scoring import (
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-DEFAULT_MEDIA_DIR = ROOT_DIR / "results" / "web_showcase_media"
+DEFAULT_WEB_CACHE_DIR = ROOT_DIR / "results" / "web_cache"
+DEFAULT_MEDIA_DIR = DEFAULT_WEB_CACHE_DIR / "demo_media"
 
 DEFAULT_BRAND_CONFIG: Dict[str, Any] = {
     "our_product_name": "VoicePro AI (Flagship)",
@@ -1959,6 +1960,199 @@ def load_rank_audit_payload() -> Dict[str, Any]:
     }
 
 
+def build_latency_demo_payload() -> Dict[str, Any]:
+    """Build deterministic, neutral offline demo data for the static Web Latency Lab."""
+    from vc_eval.latency import protocol as latency_protocol
+
+    demo_phrases = latency_protocol.PHRASES
+    demo_offsets = [81.0, 84.5, 83.0, 86.2, 85.0, 79.4, 88.1, 84.5, 91.2, 86.0]
+    events = []
+    for idx, ((at_sec, text), lag_ms) in enumerate(zip(demo_phrases, demo_offsets), start=1):
+        in_s = round(float(at_sec) + 0.18, 3)
+        out_s = round(in_s + lag_ms / 1000.0, 4)
+        events.append({
+            "index": idx,
+            "phrase_at_s": at_sec,
+            "phrase": text,
+            "input_qpc_seconds": in_s,
+            "output_qpc_seconds": out_s,
+            "delay_ms": lag_ms,
+            "lag_ms": lag_ms,
+            "peak_db": round(-14.2 + (idx % 3) * 1.1, 1),
+        })
+
+    sample_condition = {
+        "computer": "Lab-Workstation-A",
+        "software_version": f"VoiceEvalLab/{__version__}",
+        "voice_settings": "Studio Clean / Low-Latency",
+        "batch": "demo-bench-r1",
+    }
+    sample_ctx = {
+        "protocol_id": latency_protocol.PROTOCOL_ID,
+        "app_version": __version__,
+        "protocol": latency_protocol.PROTOCOL,
+        "protocol_seconds": 60,
+        "analyzer_version": latency_protocol.ANALYZER_VERSION,
+        "condition": sample_condition,
+        "machine": {"os": "Windows-11 (Demo)", "cpu": "Demo 8C/16T", "memory_gib": 32.0},
+        "protocol_execution": "manual_guided_unverified",
+    }
+    sample_latency: Dict[str, Any] = {
+        "ok": True,
+        "status": "estimated",
+        "method": "qpc_onset_alignment",
+        "metric_kind": "matched_onset_median",
+        "protocol_id": latency_protocol.PROTOCOL_ID,
+        "protocol_check": {
+            "standard": True,
+            "message": f"{latency_protocol.PROTOCOL_ID} · 60 秒标准录制完整（人工朗读未自动验证）",
+        },
+        "analyzer_version": latency_protocol.ANALYZER_VERSION,
+        "latency_ms": 84.5,
+        "median_ms": 84.5,
+        "mean_ms": 84.9,
+        "p95_ms": 90.0,
+        "min_ms": 79.4,
+        "max_ms": 91.2,
+        "range_ms": 11.8,
+        "matched_events": 10,
+        "coverage": 1.0,
+        "envelope": {
+            "correlation": 0.946,
+            "delay_ms": 85.0,
+        },
+        "message": "QPC 起音估计完成（静态演示样本，10/10 段语音已匹配，含未校准系统声学/采集链路）。",
+        "limitations": (
+            "演示数据用于离线展示与报告结构预览；真实测量请连接本地 Windows WASAPI 双路或上传双轨 WAV。"
+            " 协议合规仅表示录制满足 60 秒时长，无法验证测试者是否严格按提示时间朗读。"
+        ),
+        "events": events,
+        "clock_diagnostics": {
+            "input": {"qpc_wraps": 0, "jitter_p01_p99_ms": 0.38, "offset_drift_ms": 0.14, "system_epoch_plausible": True},
+            "output": {"qpc_wraps": 0, "jitter_p01_p99_ms": 0.44, "offset_drift_ms": 0.19, "system_epoch_plausible": True},
+        },
+        "source_sha256": {
+            "input.wav": "000000000000000000000000000000000000000000000000000000000000d101",
+            "output.wav": "000000000000000000000000000000000000000000000000000000000000d102",
+            "session.json": "000000000000000000000000000000000000000000000000000000000000d103",
+        },
+        "test_context": sample_ctx,
+    }
+    sample_manifest: Dict[str, Any] = {
+        "id": "demo-vel-mic-60s",
+        "created_local": "2026-12-11 20:00:00",
+        "elapsed_wall_seconds": 60.0,
+        "status": "completed",
+        "mode": "dual_endpoint",
+        "streams": {
+            "input": {"device": {"name": "Physical Studio Microphone (Demo)"}},
+            "output": {"device": {"name": "Virtual Voice Pipeline Mic (Demo)"}},
+        },
+        "test_context": sample_ctx,
+    }
+
+    sessions = [
+        {
+            "id": "demo-vel-mic-60s",
+            "created": "2026-12-11 20:00:00",
+            "seconds": 60.0,
+            "status": "completed",
+            "mode": "dual_endpoint",
+            "input": "Physical Studio Microphone (Demo)",
+            "output": "Virtual Voice Pipeline Mic (Demo)",
+            "test_context": sample_ctx,
+            "result_label": latency_protocol.result_label(sample_latency),
+            "analysis": sample_latency,
+            "files": ["input.wav", "output.wav", "session.json", "latency.json", "report.html"],
+        },
+        {
+            "id": "demo-vel-mic-60s-r2",
+            "created": "2026-12-11 19:54:12",
+            "seconds": 60.0,
+            "status": "completed",
+            "mode": "dual_endpoint",
+            "input": "Physical Studio Microphone (Demo)",
+            "output": "Virtual Voice Pipeline Mic (Demo)",
+            "test_context": sample_ctx,
+            "result_label": latency_protocol.result_label({"status": "estimated"}),
+            "analysis": {
+                **sample_latency,
+                "latency_ms": 87.0,
+                "median_ms": 87.0,
+                "p95_ms": 94.0,
+                "envelope_corr": 0.938,
+            },
+            "files": ["input.wav", "output.wav", "session.json", "latency.json", "report.html"],
+        },
+        {
+            "id": "demo-dual-wav-hq",
+            "created": "2026-12-11 19:40:05",
+            "seconds": 60.0,
+            "status": "completed",
+            "mode": "dual_wav",
+            "input": "ref_input.wav",
+            "output": "vc_high_quality.wav",
+            "test_context": {
+                **sample_ctx,
+                "condition": {**sample_condition, "voice_settings": "High Quality / Deep Pitch", "batch": "demo-bench-hq"},
+            },
+            "result_label": latency_protocol.result_label({"status": "approximate", "method": "dual_wav_envelope_xcorr"}),
+            "analysis": {
+                **sample_latency,
+                "status": "approximate",
+                "method": "dual_wav_envelope_xcorr",
+                "latency_ms": 118.2,
+                "median_ms": 118.2,
+                "p95_ms": 124.6,
+                "envelope_corr": 0.912,
+                "envelope_delay_ms": 118.2,
+            },
+            "files": ["input.wav", "output.wav", "session.json", "latency.json", "report.html"],
+        },
+    ]
+
+    batch_summary = [
+        {"batch": "demo-bench-hq", "count": 1, "valid_count": 1, "median_ms": 118.2, "min_ms": 118.2, "max_ms": 118.2},
+        {"batch": "demo-bench-r1", "count": 2, "valid_count": 2, "median_ms": 85.8, "min_ms": 84.5, "max_ms": 87.0},
+    ]
+
+    return {
+        "ok": True,
+        "mode": "static",
+        "state": {
+            "ok": True,
+            "capture_supported": False,
+            "status": "idle",
+            "input_db": -90.0,
+            "output_db": -90.0,
+            "elapsed_sec": 0.0,
+            "duration_sec": 60,
+            "active_phrase_index": None,
+            "active_session": "demo-vel-mic-60s",
+            "input_packets": 0,
+            "output_packets": 0,
+            "message": "静态演示模式：当前显示预置 60 秒测速样本；请在本地 Web Studio 上传双轨 WAV/ZIP 或运行 Windows WASAPI 实时采集。",
+            "last_error": None,
+            "settings": sample_condition,
+            "protocol": latency_protocol.PROTOCOL,
+        },
+        "protocol": latency_protocol.PROTOCOL,
+        "protocol_text": latency_protocol.protocol_text(),
+        "sessions": sessions,
+        "batch_summary": batch_summary,
+        "sample_session": {
+            "ok": True,
+            "id": "demo-vel-mic-60s",
+            "session": sample_manifest,
+            "latency": sample_latency,
+            "result_label": latency_protocol.result_label(sample_latency),
+            "input_audio_url": None,
+            "output_audio_url": None,
+            "files": ["input.wav", "output.wav", "session.json", "latency.json", "report.html"],
+        },
+    }
+
+
 def export_static_web_arena(out_dir: str | Path, showcase_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Export a 100% standalone static web arena folder deployable to GitHub Pages or any CDN."""
     dest = Path(out_dir).resolve()
@@ -1975,6 +2169,7 @@ def export_static_web_arena(out_dir: str | Path, showcase_cfg: Optional[Dict[str
     rank_audit = load_rank_audit_payload()
     engines_catalog = build_engines_catalog_payload()
     rules_breakdown = build_rules_breakdown_payload()
+    latency_demo = build_latency_demo_payload()
 
     static_data = {
         "version": __version__,
@@ -1984,6 +2179,7 @@ def export_static_web_arena(out_dir: str | Path, showcase_cfg: Optional[Dict[str
         "rank_audit": rank_audit,
         "engines_catalog": engines_catalog,
         "rules_breakdown": rules_breakdown,
+        "latency_demo": latency_demo,
     }
     static_js = "window.__VC_EVAL_STATIC_DATA__ = " + json.dumps(static_data, ensure_ascii=False, indent=2) + ";\n"
     (dest / "static_data.js").write_text(static_js, encoding="utf-8")
