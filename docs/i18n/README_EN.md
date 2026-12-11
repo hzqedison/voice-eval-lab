@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.55.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.56.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#1-why-voice-eval-lab)
@@ -33,6 +33,7 @@
 
 | Capability | What It Solves |
 | :--- | :--- |
+| **🎨 Light Gallery ↔ Obsidian Dark + Waveform Deck** | Instant Light (**Swiss Acoustic Gallery**) ↔ Dark (**Acoustic Obsidian**) theme switch in the TopBar, paired with a **96-bin amplitude waveform transport deck + 1-click `A/B` toggle** and dual-theme **Laboratory Acoustic Certificate** exports. |
 | **🔀 Seamless Pro ↔ Guided Dual Mode** | Switch losslessly anytime between **⚡ Pro Mode (classic 6-tab workstation, default)** and **🧭 Guided Mode (collapsible 4-unit sidebar + 4-step quality pipeline)** via the prominent TopBar pill with a `340ms` frosted transition veil — loaded clips and scores carry straight across. |
 | **🎯 11 Core Elite Engines (~4.96 GB)** | Zero-overlap SOTA lineup (`UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, unified `Qwen3-ASR 0.6B` across 30+ languages & 22 Chinese dialects, `ReDimNet2-B6`, `emotion2vec+`) — **58% smaller** default footprint, plus 3 on-demand Specialty & 7 archived Legacy models. |
 | **🛡️ 10 Perceptual Veto Guards & De-ID Cap** | Blocks real-world VC score gaming: **De-ID source-leakage hard cap (`G1 3.30 / G2 2.60`, with live Mild Beautify toggle)**, input bitrate/sample-rate fairness pre-check, metallic comb-filter harshness, vocoder buzz, F0 octave-jump glitches, cross-gender formant mismatch, 2ms chunk clicks, muddiness & `p20` tail drops; dedicated **🗣️ Speech / 🎤 Singing** routing. |
@@ -42,7 +43,15 @@
 
 ---
 
-## 2. Desktop Visual Tour (9 Screens)
+## 2. Desktop Visual Tour (11 Screens)
+
+<img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Voice Eval Lab Acoustic Obsidian Dark Mode" />
+
+<sub>▲ **Acoustic Obsidian Dark Mode + 96-Bin Transport Deck**: Purpose-built mastering-room dark palette across all tabs, radar, timelines & HTML diagnostics, paired with **96-bin live waveform scrub + `A/B` audition toggle** and dual-theme **Laboratory Acoustic Certificates**:</sub>
+
+<img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
+
+<br />
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Voice Eval Lab Guided 4-Step Pipeline" />
 
@@ -157,5 +166,5 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Dual-mode workstation, repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
-| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.55.0` |
+| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.56.0` |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |

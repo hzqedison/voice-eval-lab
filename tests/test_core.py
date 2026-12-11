@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.55.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.55.0")
+        # 1. Version 0.56.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.56.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.55.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.55.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.56.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.56.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -7273,6 +7273,163 @@ class TestVCEvalCore(unittest.TestCase):
                 cap_w = LoopbackCaptureWorker(d_src, 0, [("SysA", 1, tmp_p / "cap")], None, wire_baseline_ms=14.5)
                 self.assertEqual(cap_w.wire_baseline_ms, 14.5)
                 bl.cleanup()
+        finally:
+            set_ui_language(prev_ui)
+
+    def test_v0560_studio_design_system_shell_and_hero(self) -> None:
+        """v0.56.0: Swiss Acoustic Gallery tokens, Unified StudioPageHeader, Compare Hero Seal & zero vc_list void."""
+        import copy
+        from unittest import mock
+
+        import soundfile as sf
+        from PySide6.QtWidgets import QApplication, QFrame
+
+        import gui_app as gui_mod
+        from vc_eval.gui.shell import AcousticScoreSeal, StudioPageHeader, make_studio_icon
+        from vc_eval.gui.styles import THEME_TOKENS, apply_app_theme, build_app_qss, get_theme_tokens
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+
+        # 1. Dual-theme semantic token engine
+        self.assertIn("light", THEME_TOKENS)
+        self.assertIn("dark", THEME_TOKENS)
+        for theme in ("light", "dark"):
+            tok = get_theme_tokens(theme)
+            self.assertIn("canvas", tok)
+            self.assertIn("accent", tok)
+            qss = build_app_qss(theme)
+            self.assertNotIn("{{", qss)
+            self.assertNotIn("__CHEVRON_", qss)
+            for sel in ("StudioPageHeader", "HeroKpiCard", "EmptyStageCard", 'QTableWidget[frameless="true"]'):
+                self.assertIn(sel, qss)
+
+        app = QApplication.instance() or QApplication([])
+        apply_app_theme(app, "light")
+
+        # 2. Shell widgets & crisp studio vector icons
+        hdr = StudioPageHeader("Studio Title", "Subtitle")
+        self.assertEqual(hdr.objectName(), "StudioPageHeader")
+        seal = AcousticScoreSeal(size=46)
+        seal.set_grade("S")
+        self.assertEqual(seal.grade, "S")
+        for kind in ("pro", "guided", "weights", "waveform", "history", "models", "mic", "sun", "moon", "play", "pause", "stop", "ab", "certificate", "brand"):
+            self.assertFalse(make_studio_icon(kind).isNull(), f"Icon {kind} should be non-null")
+        hdr.close()
+        seal.close()
+
+        # 2b. Surface purity QSS rule (transparent QWidget + pageRoot canvas)
+        from vc_eval.gui.battle_card import render_comparison_card_pixmap
+        from vc_eval.gui.session import load_user_theme_pref, save_user_theme_pref
+        from vc_eval.gui.styles import get_current_theme
+
+        self.assertIn("QWidget {\n    background-color: transparent;", build_app_qss("light"))
+        self.assertIn('QWidget[pageRoot="true"]', build_app_qss("dark"))
+
+        prev_ui = get_ui_language()
+        try:
+            with tempfile.TemporaryDirectory() as tmp_d:
+                td = Path(tmp_d)
+                sr = 16000
+                sig = (0.2 * np.sin(2.0 * np.pi * 220.0 * np.linspace(0, 0.3, int(sr * 0.3)))).astype(np.float32)
+                src_p = td / "src.wav"
+                c1_p = td / "cand1.wav"
+                c2_p = td / "cand2.wav"
+                sf.write(str(src_p), sig, sr)
+                sf.write(str(c1_p), sig * 0.9, sr)
+                sf.write(str(c2_p), sig * 0.7, sr)
+
+                set_ui_language("zh")
+                tab = CompareTab(copy.deepcopy(self.cfg))
+                tab.resize(1280, 720)
+                tab.show()
+                app.processEvents()
+
+                # Idle empty stage & hidden empty vc_list table
+                self.assertEqual(tab.ov_state_stack.currentIndex(), 0)
+                self.assertFalse(tab.hero_seal.isVisible())
+                self.assertFalse(tab.vc_list.table.isVisible())
+
+                # Adding 2 samples tightly fits vc_list table (no 140px white void)
+                tab.vc_list.add_paths([str(c1_p), str(c2_p)])
+                app.processEvents()
+                self.assertTrue(tab.vc_list.table.isVisible())
+                self.assertLessEqual(tab.vc_list.table.height(), 125)
+
+                # Rendering results switches to Hero Seal + Monospace Hero Score + Splitter
+                from vc_eval.scoring import compute_scores
+
+                r0 = _make_sample("Source", 4.4, 0.0, is_source=True)
+                r1 = _make_sample("Cand1", 4.35, 0.0)
+                r2 = _make_sample("Cand2", 3.10, 0.12)
+                for _rx in (r0, r1, r2):
+                    compute_scores(_rx, self.cfg)
+                tab.results = [r0, r1, r2]
+                tab._render_results()
+                app.processEvents()
+                self.assertEqual(tab.ov_state_stack.currentIndex(), 1)
+                self.assertTrue(tab.hero_seal.isVisible())
+                self.assertTrue(tab.lbl_hero_score.isVisible())
+                self.assertGreater(float(tab.lbl_hero_score.text()), 0.0)
+
+                # _kpi_bar hides cleanly when LiveEvalStage takes focus & restores at index 0
+                tab.right_stack.setCurrentIndex(1)
+                app.processEvents()
+                self.assertFalse(tab._kpi_bar.isVisible())
+                tab.right_stack.setCurrentIndex(0)
+                app.processEvents()
+                self.assertTrue(tab._kpi_bar.isVisible())
+
+                # Dual-theme Laboratory Acoustic Certificates
+                for th_c in ("light", "dark"):
+                    pm_cert = render_comparison_card_pixmap([r0, r1, r2], self.cfg, weight_pill_text="Default 30/30/20/20", theme=th_c)
+                    self.assertFalse(pm_cert.isNull())
+                    self.assertGreater(pm_cert.height(), 360)
+                tab.close()
+
+                # Theme preference persistence
+                pref_file = td / ".user_prefs.json"
+                save_user_theme_pref(pref_file, "dark")
+                self.assertEqual(load_user_theme_pref(pref_file), "dark")
+                save_user_theme_pref(pref_file, "light")
+                self.assertEqual(load_user_theme_pref(pref_file), "light")
+
+                # MainWindow TopBar, Theme Toggle, Studio Transport Deck & Unified Page Headers across 4 languages
+                cfg_win = copy.deepcopy(self.cfg)
+                cfg_win.setdefault("runtime", {})["ui_language"] = "zh"
+                with mock.patch.object(gui_mod, "save_user_ui_mode_pref"), mock.patch.object(gui_mod, "save_user_ui_language_pref"), mock.patch.object(gui_mod, "save_user_theme_pref"):
+                    win = gui_mod.VCEvalMainWindow(cfg_win, ui_theme="light")
+                    win.resize(1280, 720)
+                    win.show()
+                    app.processEvents()
+                    for p_idx in (1, 2, 3, 4, 5):
+                        win._switch_page(p_idx)
+                        app.processEvents()
+                        page_w = win._loaded_tabs[p_idx]
+                        self.assertIsNotNone(getattr(page_w, "page_header", None), f"Missing StudioPageHeader on page {p_idx}")
+                    self.assertTrue(hasattr(win, "btn_theme_toggle"))
+                    self.assertTrue(all(bool(b.property("navTab")) for b in win._pro_nav_btns))
+                    # Instant Dark <-> Light theme switching
+                    win.set_ui_theme("dark", save_pref=False)
+                    app.processEvents()
+                    self.assertEqual(get_current_theme(), "dark")
+                    win.set_ui_theme("light", save_pref=False)
+                    app.processEvents()
+                    self.assertEqual(get_current_theme(), "light")
+                    # Studio Transport Deck waveform scrub compatibility & A/B pair
+                    win.player_bar.slider.setRange(0, 5000)
+                    win.player_bar.slider.setValue(1250)
+                    self.assertEqual(win.player_bar.slider.value(), 1250)
+                    self.assertFalse(win.player_bar.slider.isSliderDown())
+                    win.player_bar.set_ab_pair(str(src_p), "Source", str(c1_p), "Cand1")
+                    self.assertTrue(win.player_bar.btn_ab_toggle.isEnabled())
+
+                    tb = win.findChild(QFrame, "TopBar")
+                    for code in ("en", "ja", "ko", "zh"):
+                        li = win.cmb_ui_lang.findData(code)
+                        win.cmb_ui_lang.setCurrentIndex(li)
+                        app.processEvents()
+                        self.assertLessEqual(tb.minimumSizeHint().width(), 1240, f"TopBar minW overflow on {code}: {tb.minimumSizeHint().width()}")
+                    win.close()
         finally:
             set_ui_language(prev_ui)
 

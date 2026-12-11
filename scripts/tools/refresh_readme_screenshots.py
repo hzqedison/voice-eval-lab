@@ -34,6 +34,7 @@ import gui_app as gui_mod  # noqa: E402
 from vc_eval.audio_io import AudioData  # noqa: E402
 from vc_eval.engines import get_all_plugins, get_default_engines_for_language  # noqa: E402
 from vc_eval.gui import tab_env as tab_env_mod  # noqa: E402
+from vc_eval.gui.battle_card import render_comparison_card_pixmap  # noqa: E402
 from vc_eval.gui.styles import apply_app_theme  # noqa: E402
 from vc_eval.i18n import set_ui_language, tr  # noqa: E402
 from vc_eval.net_env import inspect_models_status as _real_inspect  # noqa: E402
@@ -371,6 +372,7 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
     cfg["runtime"]["language"] = "zh" if ui_lang == "zh" else "en"
 
     win = gui_mod.VCEvalMainWindow(cfg, initial_page=0)
+    win.set_ui_theme("light", save_pref=False)
     win.resize(1460, 900)
     tab = win.tab_compare
     tab.source_card.set_file(str(audio_paths["source"]))
@@ -380,6 +382,10 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
     tab._render_results()
     tab.btn_copy_ai.setEnabled(True)
     tab.btn_export.setEnabled(True)
+    win.player_bar.slider.set_envelope([0.2 + 0.7 * abs(((i * 37) % 19) / 19.0) for i in range(96)])
+    win.player_bar.slider.setRange(0, 8400)
+    win.player_bar.slider.setValue(3100)
+    win.player_bar.lbl_time.setText("00:03.100 / 00:08.400")
 
     # Select Baseline v2.1 in Priority Tuning Insights so rich actionable R&D cards show in 01_compare_overview
     cand_name = tab.results[1].name
@@ -619,11 +625,31 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
     app.processEvents()
     _grab("09_batch_significance.png", 280)
 
+    # 10. Acoustic Obsidian Dark Theme Overview
+    win.set_ui_theme("dark", save_pref=False)
+    win.resize(1460, 900)
+    win._switch_page(0)
+    tab.right_stack.setCurrentIndex(0)
+    tab.res_tabs.setCurrentIndex(0)
+    app.processEvents()
+    _grab("10_dark_obsidian.png", 300)
+
+    # 11. Laboratory Acoustic Certificate (Dark Acoustic Obsidian)
+    pm_cert = render_comparison_card_pixmap(
+        tab.results,
+        cfg,
+        weight_pill_text=tab._get_weight_pill_summary(),
+        highlight_name=tab.cmb_insight_target.currentText(),
+        theme="dark",
+    )
+    pm_cert.save(str(out_dir / "11_lab_certificate.png"), "PNG")
+
+    win.set_ui_theme("light", save_pref=False)
     win.player_bar.stop()
     win.player_bar.player.setSource(QUrl())
     win.close()
     app.processEvents()
-    print(f"[{ui_lang}] refreshed 9 screenshots -> {out_dir}")
+    print(f"[{ui_lang}] refreshed 11 screenshots -> {out_dir}")
 
 
 def main() -> None:
@@ -633,6 +659,7 @@ def main() -> None:
 
     with (
         mock.patch.object(gui_mod, "save_user_ui_mode_pref", lambda *a, **kw: None),
+        mock.patch.object(gui_mod, "save_user_theme_pref", lambda *a, **kw: None),
         mock.patch.object(gui_mod, "inspect_models_status", side_effect=_sanitized_model_statuses),
         mock.patch.object(tab_env_mod, "inspect_models_status", side_effect=_sanitized_model_statuses),
         mock.patch.object(tab_env_mod, "get_local_model_manifest", side_effect=_sanitized_manifest),

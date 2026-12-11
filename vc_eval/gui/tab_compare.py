@@ -76,6 +76,8 @@ from .battle_card import render_comparison_card_pixmap
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
 from .eval_stage import FluidWaveProgressBar, LiveEvalStageWidget
 from .session import DEFAULT_WEIGHTS, WEIGHT_PRESET_MAP
+from .shell import AcousticScoreSeal, make_studio_icon
+from .styles import get_current_theme, get_theme_tokens
 from .widgets import (
     GOOGLE_PALETTE,
     CollapsibleSection,
@@ -117,6 +119,7 @@ class CompareTab(QWidget):
 
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
+        self.setProperty("pageRoot", True)
         self.cfg = cfg
         self.results: List[SampleEvalResult] = []
         self.worker: Optional[EvalWorker] = None
@@ -151,8 +154,8 @@ class CompareTab(QWidget):
         # ================= LEFT SIDEBAR (Scrollable Controls + Permanent Sticky Footer) =================
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setMinimumWidth(380)
-        sidebar.setMaximumWidth(445)
+        sidebar.setMinimumWidth(336)
+        sidebar.setMaximumWidth(392)
         self._sidebar = sidebar
         side_root = QVBoxLayout(sidebar)
         side_root.setContentsMargins(0, 0, 0, 0)
@@ -198,7 +201,8 @@ class CompareTab(QWidget):
         lang_row = QHBoxLayout()
         lang_row.setSpacing(6)
         lbl_lang = QLabel(tr("cmp.lang_label"))
-        lbl_lang.setStyleSheet("font-weight: 600; color: #3C4043;")
+        lbl_lang.setObjectName("SectionTitle")
+        self._lbl_lang = lbl_lang
         self.cmb_lang = QComboBox()
         self.cmb_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_lang.setMinimumContentsLength(6)
@@ -236,12 +240,12 @@ class CompareTab(QWidget):
         self.source_card.play_requested.connect(self.play_requested.emit)
         ctrl_lay.addWidget(self.source_card)
 
-        # 3. Multi Audio Drop List (stretches to fill viewport cleanly)
+        # 3. Multi Audio Drop List (content-fitted table height + stretch below)
         self.vc_list = MultiAudioDropList()
         self.vc_list.play_requested.connect(self.play_requested.emit)
         self.vc_list.sample_selected.connect(self._on_sidebar_sample_selected)
         self.vc_list.changed.connect(self._sync_blind_bridge_card)
-        ctrl_lay.addWidget(self.vc_list, 1)
+        ctrl_lay.addWidget(self.vc_list, 0)
 
         # 4. Collapsible Drawer: Optional Target Reference Voice (Mode 1 & Mode 2)
         self.sec_target_ref = CollapsibleSection(tr("cmp.sec_target_ref"), expanded=False)
@@ -251,7 +255,7 @@ class CompareTab(QWidget):
             card_object_name="TargetRefCard",
             browse_title=tr("drop.target_ref_browse"),
             play_prefix=tr("drop.target_ref_play_prefix"),
-            loaded_color="#137333",
+            loaded_color="#1E6F50",
         )
         self.target_card.play_requested.connect(self.play_requested.emit)
         self.target_card.changed.connect(self._sync_target_ref_header)
@@ -427,7 +431,8 @@ class CompareTab(QWidget):
         tier_row.setContentsMargins(0, 0, 0, 0)
         tier_row.setSpacing(6)
         lbl_wt = QLabel(tr("cmp.whisper_tier_lbl"))
-        lbl_wt.setStyleSheet("color:#5F6368;font-size:11.5px;")
+        lbl_wt.setObjectName("SubHint")
+        lbl_wt.setStyleSheet("font-size:11.5px;")
         self.cmb_whisper_tier = QComboBox()
         self.cmb_whisper_tier.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_whisper_tier.setMinimumContentsLength(6)
@@ -447,7 +452,8 @@ class CompareTab(QWidget):
         voip_row = QHBoxLayout()
         voip_row.setSpacing(6)
         lbl_vp = QLabel(tr("cmp.voip_lbl"))
-        lbl_vp.setStyleSheet("color:#5F6368;font-size:11.5px;")
+        lbl_vp.setObjectName("SubHint")
+        lbl_vp.setStyleSheet("font-size:11.5px;")
         self.cmb_voip_profile = QComboBox()
         self.cmb_voip_profile.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_voip_profile.setMinimumContentsLength(6)
@@ -471,6 +477,7 @@ class CompareTab(QWidget):
         self.sec_engines.body_layout.addLayout(voip_row)
 
         ctrl_lay.addWidget(self.sec_engines)
+        ctrl_lay.addStretch(1)
 
         left_scroll.setWidget(ctrl_box)
         side_root.addWidget(left_scroll, 1)
@@ -516,15 +523,26 @@ class CompareTab(QWidget):
         right_lay.setContentsMargins(0, 0, 0, 0)
         right_lay.setSpacing(0)
 
-        # Clean Google KPI Summary Header + Top Action Bar
+        # Precision Studio Hero Summary Header + Compact Single-Row Action Bar
         kpi_bar = QFrame()
-        kpi_bar.setObjectName("KpiBar")
+        kpi_bar.setObjectName("HeroKpiCard")
+        self._kpi_bar = kpi_bar
         kl = QHBoxLayout(kpi_bar)
-        kl.setContentsMargins(20, 8, 20, 8)
-        kl.setSpacing(12)
+        kl.setContentsMargins(16, 6, 16, 6)
+        kl.setSpacing(10)
+
+        self.hero_seal = AcousticScoreSeal(size=44)
+        self.hero_seal.setVisible(False)
+        kl.addWidget(self.hero_seal)
+
+        self.lbl_hero_score = QLabel("")
+        self.lbl_hero_score.setObjectName("HeroMonoScore")
+        self.lbl_hero_score.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.lbl_hero_score.setVisible(False)
+        kl.addWidget(self.lbl_hero_score)
 
         kpi_left = QVBoxLayout()
-        kpi_left.setSpacing(3)
+        kpi_left.setSpacing(2)
         self.lbl_headline = QLabel(tr("cmp.kpi_idle_title"))
         self.lbl_headline.setObjectName("KpiTitle")
         self.lbl_headline.setWordWrap(True)
@@ -536,38 +554,43 @@ class CompareTab(QWidget):
         self.lbl_fairness_banner = QLabel("")
         self.lbl_fairness_banner.setWordWrap(True)
         self.lbl_fairness_banner.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.lbl_fairness_banner.setStyleSheet(
-            "background:#FEF7E0; color:#8A4B00; border:1px solid #FDD663; "
-            "border-radius:6px; padding:4px 9px; font-size:11.5px; font-weight:600;"
-        )
         self.lbl_fairness_banner.setVisible(False)
         kpi_left.addWidget(self.lbl_headline)
         kpi_left.addWidget(self.lbl_bullets)
         kpi_left.addWidget(self.lbl_fairness_banner)
 
-        kpi_actions = QGridLayout()
-        kpi_actions.setSpacing(6)
+        kpi_actions = QHBoxLayout()
+        kpi_actions.setSpacing(5)
         self.btn_global_sidebar = QPushButton(tr("cmp.sidebar_collapse"))
         self.btn_global_sidebar.setObjectName("MiniBtn")
+        self.btn_global_sidebar.setFixedHeight(28)
+        self.btn_global_sidebar.setStyleSheet("padding: 2px 8px; font-size: 11.5px;")
         self.btn_global_sidebar.clicked.connect(self.toggle_sidebar)
 
         self.btn_copy_ai = QPushButton(tr("cmp.btn_copy_ai"))
         self.btn_copy_ai.setObjectName("TonalBtn")
+        self.btn_copy_ai.setFixedHeight(28)
+        self.btn_copy_ai.setStyleSheet("padding: 2px 8px; font-size: 11.5px;")
         self.btn_copy_ai.setEnabled(False)
         self.btn_copy_ai.clicked.connect(self.copy_ai_debug_log)
 
         self.btn_export = QPushButton(tr("cmp.btn_export"))
+        self.btn_export.setObjectName("MiniBtn")
+        self.btn_export.setFixedHeight(28)
+        self.btn_export.setStyleSheet("padding: 2px 8px; font-size: 11.5px;")
         self.btn_export.setEnabled(False)
         self.btn_export.clicked.connect(self.export_current)
 
         self.btn_open_dir = QPushButton(tr("cmp.btn_open_dir"))
         self.btn_open_dir.setObjectName("TextBtn")
+        self.btn_open_dir.setFixedHeight(28)
+        self.btn_open_dir.setStyleSheet("padding: 2px 6px; font-size: 11.5px;")
         self.btn_open_dir.clicked.connect(self._open_results_dir)
 
-        kpi_actions.addWidget(self.btn_global_sidebar, 0, 0)
-        kpi_actions.addWidget(self.btn_copy_ai, 0, 1)
-        kpi_actions.addWidget(self.btn_export, 1, 0)
-        kpi_actions.addWidget(self.btn_open_dir, 1, 1)
+        kpi_actions.addWidget(self.btn_global_sidebar)
+        kpi_actions.addWidget(self.btn_copy_ai)
+        kpi_actions.addWidget(self.btn_export)
+        kpi_actions.addWidget(self.btn_open_dir)
 
         self.btn_back_to_stage = QPushButton(tr("stage.btn_back_live"))
         self.btn_back_to_stage.setObjectName("WeightPillDefault")
@@ -596,10 +619,11 @@ class CompareTab(QWidget):
         self.eval_stage = LiveEvalStageWidget()
         self.eval_stage.peek_results_requested.connect(self._on_peek_results_from_stage)
         self.right_stack.addWidget(self.eval_stage)
+        self.right_stack.currentChanged.connect(lambda idx: self._kpi_bar.setVisible(idx == 0))
         self.right_stack.setCurrentIndex(0)
         right_lay.addWidget(self.right_stack, 1)
 
-        # --- Sub-tab 1: Resizable Vertical Splitter (Full-Width Ranking top + Radar & Tuning bottom) ---
+        # --- Sub-tab 1: Empty Stage Card (Idle) <-> Resizable Vertical Splitter (Results) ---
         tab_ov = QWidget()
         ov_root = QVBoxLayout(tab_ov)
         ov_root.setContentsMargins(14, 6, 14, 6)
@@ -609,17 +633,54 @@ class CompareTab(QWidget):
         self._saved_ov_splitter_sizes: Optional[List[int]] = None
         self._last_radar_highlight: Optional[str] = None
 
+        self.ov_state_stack = QStackedWidget()
+        self.empty_stage = QFrame()
+        self.empty_stage.setObjectName("EmptyStageCard")
+        es_lay = QVBoxLayout(self.empty_stage)
+        es_lay.setContentsMargins(32, 36, 32, 36)
+        es_lay.setSpacing(12)
+        es_lay.addStretch(1)
+        es_icon = QLabel()
+        es_icon.setAlignment(Qt.AlignCenter)
+        self._es_icon = es_icon
+        es_title = QLabel(tr("cmp.empty_stage_title"))
+        es_title.setAlignment(Qt.AlignCenter)
+        es_title.setStyleSheet("font-size: 17px; font-weight: 700;")
+        self._es_title = es_title
+        es_sub = QLabel(tr("cmp.empty_stage_sub"))
+        es_sub.setAlignment(Qt.AlignCenter)
+        es_sub.setObjectName("SubHint")
+        es_sub.setWordWrap(True)
+        es_sub.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        btn_es_add = QPushButton(tr("cmp.empty_stage_btn"))
+        btn_es_add.setObjectName("PrimaryBtn")
+        btn_es_add.setFixedHeight(36)
+        btn_es_add.clicked.connect(self.vc_list._browse)
+        es_btn_row = QHBoxLayout()
+        es_btn_row.addStretch(1)
+        es_btn_row.addWidget(btn_es_add)
+        es_btn_row.addStretch(1)
+        es_lay.addWidget(es_icon)
+        es_lay.addWidget(es_title)
+        es_lay.addWidget(es_sub)
+        es_lay.addSpacing(4)
+        es_lay.addLayout(es_btn_row)
+        es_lay.addStretch(1)
+        self.ov_state_stack.addWidget(self.empty_stage)
+
         self.ov_splitter = QSplitter(Qt.Vertical)
         self.ov_splitter.setObjectName("OvSplitter")
         self.ov_splitter.setChildrenCollapsible(False)
-        self.ov_splitter.setHandleWidth(7)
+        self.ov_splitter.setHandleWidth(5)
 
-        self.ov_top_wrap = QWidget()
+        self.ov_top_wrap = QFrame()
+        self.ov_top_wrap.setObjectName("Card")
         ov_top_lay = QVBoxLayout(self.ov_top_wrap)
-        ov_top_lay.setContentsMargins(0, 0, 0, 2)
-        ov_top_lay.setSpacing(5)
+        ov_top_lay.setContentsMargins(0, 0, 0, 4)
+        ov_top_lay.setSpacing(2)
 
         self.tbl_rank = QTableWidget(0, 9)
+        self.tbl_rank.setProperty("frameless", True)
         self.tbl_rank.setHorizontalHeaderLabels(tr("cmp.rank_headers").split("|"))
         _apply_header_tooltips(self.tbl_rank)
         self.tbl_rank.verticalHeader().setVisible(False)
@@ -629,7 +690,7 @@ class CompareTab(QWidget):
         self.tbl_rank.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_rank.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tbl_rank.setIconSize(QSize(14, 14))
-        self.tbl_rank.setMinimumHeight(112)
+        self.tbl_rank.setMinimumHeight(102)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         for col, w in [(0, 64), (2, 58), (3, 78), (4, 74), (5, 72), (6, 74), (7, 72), (8, 120)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
@@ -638,7 +699,7 @@ class CompareTab(QWidget):
         self.tbl_rank.cellDoubleClicked.connect(self._on_rank_row_double_clicked)
 
         rank_bar = QHBoxLayout()
-        rank_bar.setContentsMargins(0, 0, 0, 0)
+        rank_bar.setContentsMargins(12, 2, 10, 0)
         rank_bar.setSpacing(8)
 
         lbl_rank_hint = QLabel(tr("cmp.rank_table_hint"))
@@ -647,7 +708,7 @@ class CompareTab(QWidget):
         lbl_rank_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         lbl_rank_hint.setMinimumHeight(22)
         lbl_rank_hint.setToolTip(tr("cmp.rank_table_hint"))
-        lbl_rank_hint.setStyleSheet("font-size: 11px; color: #80868B;")
+        lbl_rank_hint.setStyleSheet("font-size: 11px;")
 
         self.btn_expand_rank = QPushButton(tr("cmp.btn_expand_rank"))
         self.btn_expand_rank.setObjectName("MiniBtn")
@@ -672,49 +733,52 @@ class CompareTab(QWidget):
         self.ov_bottom_wrap = QWidget()
         self.ov_bottom_wrap.setMinimumHeight(200)
         ov_bottom = QHBoxLayout(self.ov_bottom_wrap)
-        ov_bottom.setContentsMargins(0, 4, 0, 0)
+        ov_bottom.setContentsMargins(0, 2, 0, 0)
         ov_bottom.setSpacing(12)
 
         radar_card = QFrame()
-        radar_card.setObjectName("SubtleCard")
+        radar_card.setObjectName("Card")
         radar_card.setMinimumWidth(330)
         radar_card.setMaximumWidth(425)
         radar_card.setMinimumHeight(184)
         rc_lay = QVBoxLayout(radar_card)
-        rc_lay.setContentsMargins(6, 6, 6, 6)
+        rc_lay.setContentsMargins(8, 8, 8, 8)
         self.radar = RadarChartWidget()
         rc_lay.addWidget(self.radar)
 
         self.insights_card = QFrame()
-        self.insights_card.setObjectName("SubtleCard")
+        self.insights_card.setObjectName("Card")
         self.insights_card.setMinimumHeight(184)
         ic_lay = QVBoxLayout(self.insights_card)
-        ic_lay.setContentsMargins(12, 10, 12, 10)
-        ic_lay.setSpacing(6)
+        ic_lay.setContentsMargins(14, 10, 14, 10)
+        ic_lay.setSpacing(8)
 
-        ic_hdr = QVBoxLayout()
+        ic_hdr = QHBoxLayout()
         ic_hdr.setSpacing(6)
-        lbl_ic = QLabel(tr("cmp.insights_title"))
+        full_ic_title = tr("cmp.insights_title")
+        short_ic_title = full_ic_title.split("（")[0].split("(")[0].strip() or full_ic_title
+        lbl_ic = QLabel(short_ic_title)
         lbl_ic.setObjectName("SectionTitle")
-        lbl_ic.setWordWrap(True)
-        ic_ctrl = QHBoxLayout()
-        ic_ctrl.setSpacing(8)
+        lbl_ic.setToolTip(full_ic_title)
+        lbl_ic.setWordWrap(False)
+        lbl_ic.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.cmb_insight_target = QComboBox()
-        self.cmb_insight_target.setMinimumWidth(165)
-        self.cmb_insight_target.setMaximumWidth(260)
+        self.cmb_insight_target.setMinimumWidth(115)
+        self.cmb_insight_target.setMaximumWidth(165)
         self.cmb_insight_target.currentIndexChanged.connect(lambda _i: self._render_insights_for_selected())
         self.btn_jump_tl = QPushButton(tr("cmp.insights_jump_tl"))
         self.btn_jump_tl.setObjectName("TonalBtn")
+        self.btn_jump_tl.setFixedHeight(28)
+        self.btn_jump_tl.setStyleSheet("padding: 2px 9px; font-size: 11.5px;")
         self.btn_jump_tl.setEnabled(False)
         self.btn_jump_tl.clicked.connect(self._jump_to_timeline_for_insight)
-        ic_ctrl.addWidget(self.cmb_insight_target, 1)
-        ic_ctrl.addWidget(self.btn_jump_tl)
-        ic_hdr.addWidget(lbl_ic)
-        ic_hdr.addLayout(ic_ctrl)
+        ic_hdr.addWidget(lbl_ic, 1)
+        ic_hdr.addWidget(self.cmb_insight_target)
+        ic_hdr.addWidget(self.btn_jump_tl)
 
         self.txt_insights = QTextBrowser()
         self.txt_insights.setStyleSheet("border: none; background: transparent;")
-        self.txt_insights.setHtml(f"<div style='color:#80868B;padding:8px 2px;'>{html_lib.escape(tr('cmp.insights_idle'))}</div>")
+        self.txt_insights.setHtml("")
 
         ic_lay.addLayout(ic_hdr)
         ic_lay.addWidget(self.txt_insights, 1)
@@ -725,9 +789,11 @@ class CompareTab(QWidget):
         self.ov_splitter.addWidget(self.ov_bottom_wrap)
         self.ov_splitter.setStretchFactor(0, 2)
         self.ov_splitter.setStretchFactor(1, 3)
-        self.ov_splitter.setSizes([205, 295])
+        self.ov_splitter.setSizes([182, 310])
 
-        ov_root.addWidget(self.ov_splitter, 1)
+        self.ov_state_stack.addWidget(self.ov_splitter)
+        self.ov_state_stack.setCurrentIndex(0)
+        ov_root.addWidget(self.ov_state_stack, 1)
         self.res_tabs.addTab(tab_ov, tr("cmp.sub_overview"))
 
         # --- Sub-tab 2: A/B Matrix & N-Engine Raw Scores (Scrollable on 720p so 18-engine matrix never squishes) ---
@@ -829,8 +895,8 @@ class CompareTab(QWidget):
         dg_bar.addWidget(self.btn_export_badcases)
         dg_lay.addLayout(dg_bar)
         self.txt_diag = QTextBrowser()
-        self.txt_diag.setStyleSheet("border: none;")
-        self.txt_diag.setHtml(f"<p style='color:#5F6368;'>{tr('cmp.diag_empty')}</p>")
+        self.txt_diag.setStyleSheet("border: none; background: transparent;")
+        self.txt_diag.setHtml("")
         dg_lay.addWidget(self.txt_diag, 1)
         self.res_tabs.addTab(tab_diag, tr("cmp.sub_diag"))
 
@@ -850,10 +916,6 @@ class CompareTab(QWidget):
         wh.setObjectName("SectionTitle")
         wh.setWordWrap(True)
         self.lbl_weight_source = QLabel("")
-        self.lbl_weight_source.setStyleSheet(
-            "background:#F1F3F4;color:#3C4043;border-radius:10px;padding:3px 10px;"
-            "font-size:11.5px;font-weight:600;"
-        )
         self.btn_weights_guide = HoverGuideButton("weights")
         wh_row.addWidget(wh, 1)
         wh_row.addWidget(self.lbl_weight_source)
@@ -861,7 +923,7 @@ class CompareTab(QWidget):
         wl.addLayout(wh_row)
 
         lbl_presets = QLabel(tr("cmp.w_presets_lbl"))
-        lbl_presets.setStyleSheet("font-weight: 600; color: #3C4043;")
+        lbl_presets.setObjectName("SectionTitle")
         wl.addWidget(lbl_presets)
 
         preset_grid = QGridLayout()
@@ -887,7 +949,8 @@ class CompareTab(QWidget):
         wl.addLayout(preset_grid)
 
         lbl_reg_p = QLabel(tr("cmp.w_regional_lbl"))
-        lbl_reg_p.setStyleSheet("font-weight: 600; color: #3C4043; margin-top: 2px;")
+        lbl_reg_p.setObjectName("SectionTitle")
+        lbl_reg_p.setStyleSheet("margin-top: 2px;")
         wl.addWidget(lbl_reg_p)
         reg_grid = QGridLayout()
         reg_grid.setSpacing(8)
@@ -912,14 +975,16 @@ class CompareTab(QWidget):
 
         self.weight_sliders: Dict[str, QSlider] = {}
         self.weight_labels: Dict[str, QLabel] = {}
+        self._weight_desc_labels: Dict[str, tuple[QLabel, str, str]] = {}
         cur_w = self.cfg.get("weights", {})
         for key, label, desc in GROUP_META:
             row = QHBoxLayout()
             g_lbl = tr(f"grp.{key}")
             g_desc = tr(f"grp_desc.{key}")
-            lbl = QLabel(f"<b>{g_lbl}</b><br><span style='color:#5F6368;font-size:11.5px;'>{g_desc}</span>")
+            lbl = QLabel("")
             lbl.setFixedWidth(308)
             lbl.setWordWrap(True)
+            self._weight_desc_labels[key] = (lbl, g_lbl, g_desc)
             sl_w = QSlider(Qt.Horizontal)
             sl_w.setRange(0, 100)
             sl_w.setValue(int(round(float(cur_w.get(key, 0.25)) * 100)))
@@ -927,7 +992,6 @@ class CompareTab(QWidget):
             val_lbl = QLabel(f"{sl_w.value()}%")
             val_lbl.setFixedWidth(48)
             val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            val_lbl.setStyleSheet("font-weight: 600; color: #1A73E8;")
             row.addWidget(lbl)
             row.addWidget(sl_w, 1)
             row.addWidget(val_lbl)
@@ -952,7 +1016,7 @@ class CompareTab(QWidget):
         bgl.setContentsMargins(14, 10, 14, 10)
         bgl.setSpacing(6)
         lbl_bg_title = QLabel(tr("cmp.w_blind_title"))
-        lbl_bg_title.setStyleSheet("font-weight: 700; font-size: 13px; color: #202124;")
+        lbl_bg_title.setObjectName("SectionTitle")
         lbl_bg_desc = QLabel(tr("cmp.w_blind_desc"))
         lbl_bg_desc.setObjectName("SubHint")
         lbl_bg_desc.setWordWrap(True)
@@ -961,7 +1025,6 @@ class CompareTab(QWidget):
         bg_row.setSpacing(10)
         self.lbl_blind_ready = QLabel("")
         self.lbl_blind_ready.setWordWrap(True)
-        self.lbl_blind_ready.setStyleSheet("font-size: 12px; color: #1967D2; font-weight: 600;")
         self.btn_go_blind = QPushButton(tr("cmp.w_blind_btn_open"))
         self.btn_go_blind.setObjectName("PrimaryBtn")
         self.btn_go_blind.setFixedHeight(32)
@@ -981,6 +1044,43 @@ class CompareTab(QWidget):
         splitter.addWidget(right_box)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
+        self.apply_theme(get_current_theme())
+
+    def apply_theme(self, theme: Optional[str] = None) -> None:
+        t_name = theme or get_current_theme()
+        tok = get_theme_tokens(t_name)
+        if hasattr(self, "_es_icon"):
+            self._es_icon.setPixmap(make_studio_icon("waveform", color=tok["accent"], size=44).pixmap(44, 44))
+        if hasattr(self, "_es_title"):
+            self._es_title.setStyleSheet(f"font-size: 17px; font-weight: 700; color: {tok['ink']};")
+        if hasattr(self, "hero_seal"):
+            self.hero_seal.set_theme(t_name)
+        if hasattr(self, "lbl_fairness_banner"):
+            self.lbl_fairness_banner.setStyleSheet(
+                f"background:{tok['gold_soft']}; color:{tok['gold']}; border:1px solid {tok['gold_border']}; "
+                "border-radius:6px; padding:4px 9px; font-size:11.5px; font-weight:600;"
+            )
+        for _k, (lbl, g_lbl, g_desc) in getattr(self, "_weight_desc_labels", {}).items():
+            lbl.setText(f"<b style='color:{tok['ink']};'>{g_lbl}</b><br><span style='color:{tok['ink_sub']};font-size:11.5px;'>{g_desc}</span>")
+        for _k, vl in getattr(self, "weight_labels", {}).items():
+            vl.setStyleSheet(f"font-weight: 700; color: {tok['accent']};")
+        self._refresh_weight_source_badge()
+        self._sync_blind_bridge_card()
+        if hasattr(self, "radar"):
+            self.radar.apply_theme(t_name)
+        if hasattr(self, "eval_stage"):
+            self.eval_stage.apply_theme(t_name)
+        if hasattr(self, "timeline_widget") and hasattr(self.timeline_widget, "apply_theme"):
+            self.timeline_widget.apply_theme(t_name)
+        if hasattr(self, "spec_widget") and hasattr(self.spec_widget, "apply_theme"):
+            self.spec_widget.apply_theme(t_name)
+        if self.results:
+            self._render_results()
+        else:
+            self.txt_insights.setHtml(
+                f"<div style='color:{tok['ink_muted']};padding:8px 2px;'>{html_lib.escape(tr('cmp.insights_idle'))}</div>"
+            )
+            self.txt_diag.setHtml(f"<p style='color:{tok['ink_sub']};'>{tr('cmp.diag_empty')}</p>")
 
     def _sync_asr_routing_ui(self) -> None:
         """Disable incompatible Chinese ASR on overseas languages and clarify recommended ASR per language."""
@@ -1143,21 +1243,22 @@ class CompareTab(QWidget):
 
     def _refresh_weight_source_badge(self) -> None:
         src = self._weight_source
+        tok = get_theme_tokens(get_current_theme())
         key_map = {
-            "default": ("cmp.w_src_default", "#F1F3F4", "#3C4043"),
-            "preset:balanced": ("cmp.w_src_preset_balanced", "#E8F0FE", "#1967D2"),
-            "preset:entertainment": ("cmp.w_src_preset_entertainment", "#E8F0FE", "#1967D2"),
-            "preset:gaming": ("cmp.w_src_preset_gaming", "#E8F0FE", "#1967D2"),
-            "preset:singing": ("cmp.w_src_preset_singing", "#FCE8E6", "#C5221F"),
-            "preset:us_eu_gaming": ("cmp.w_src_preset_us_eu_gaming", "#E8F0FE", "#1967D2"),
-            "preset:jp_kr_vtuber": ("cmp.w_src_preset_jp_kr_vtuber", "#FCE8E6", "#C5221F"),
-            "preset:cn_voiceroom": ("cmp.w_src_preset_cn_voiceroom", "#E8F0FE", "#1967D2"),
-            "preset:sea_mobile_voip": ("cmp.w_src_preset_sea_mobile_voip", "#FEF7E0", "#B06000"),
-            "manual": ("cmp.w_src_manual", "#FEF7E0", "#B06000"),
-            "blind": ("cmp.w_src_blind", "#E6F4EA", "#137333"),
-            "saved": ("cmp.w_src_saved", "#E6F4EA", "#137333"),
+            "default": ("cmp.w_src_default", tok["inset"], tok["ink_sub"]),
+            "preset:balanced": ("cmp.w_src_preset_balanced", tok["accent_soft"], tok["accent"]),
+            "preset:entertainment": ("cmp.w_src_preset_entertainment", tok["accent_soft"], tok["accent"]),
+            "preset:gaming": ("cmp.w_src_preset_gaming", tok["accent_soft"], tok["accent"]),
+            "preset:singing": ("cmp.w_src_preset_singing", tok["crimson_soft"], tok["crimson"]),
+            "preset:us_eu_gaming": ("cmp.w_src_preset_us_eu_gaming", tok["accent_soft"], tok["accent"]),
+            "preset:jp_kr_vtuber": ("cmp.w_src_preset_jp_kr_vtuber", tok["crimson_soft"], tok["crimson"]),
+            "preset:cn_voiceroom": ("cmp.w_src_preset_cn_voiceroom", tok["accent_soft"], tok["accent"]),
+            "preset:sea_mobile_voip": ("cmp.w_src_preset_sea_mobile_voip", tok["gold_soft"], tok["gold"]),
+            "manual": ("cmp.w_src_manual", tok["gold_soft"], tok["gold"]),
+            "blind": ("cmp.w_src_blind", tok["emerald_soft"], tok["emerald"]),
+            "saved": ("cmp.w_src_saved", tok["emerald_soft"], tok["emerald"]),
         }
-        t_key, bg, fg = key_map.get(src, ("cmp.w_src_manual", "#F1F3F4", "#3C4043"))
+        t_key, bg, fg = key_map.get(src, ("cmp.w_src_manual", tok["inset"], tok["ink_sub"]))
         self.lbl_weight_source.setText(tr(t_key))
         self.lbl_weight_source.setStyleSheet(
             f"background:{bg};color:{fg};border-radius:10px;padding:3px 10px;font-size:11.5px;font-weight:600;"
@@ -1165,14 +1266,15 @@ class CompareTab(QWidget):
 
     def _sync_blind_bridge_card(self) -> None:
         n = len(self.vc_list.get_items())
+        tok = get_theme_tokens(get_current_theme())
         if n >= 2:
             pairs = n * (n - 1) // 2
             self.lbl_blind_ready.setText(tr("cmp.w_blind_ready_n", n=n, pairs=pairs))
-            self.lbl_blind_ready.setStyleSheet("font-size: 12px; color: #137333; font-weight: 600;")
+            self.lbl_blind_ready.setStyleSheet(f"font-size: 12px; color: {tok['emerald']}; font-weight: 600;")
             self.btn_go_blind.setText(tr("cmp.w_blind_btn_import"))
         else:
             self.lbl_blind_ready.setText(tr("cmp.w_blind_need_more"))
-            self.lbl_blind_ready.setStyleSheet("font-size: 12px; color: #5F6368;")
+            self.lbl_blind_ready.setStyleSheet(f"font-size: 12px; color: {tok['ink_sub']};")
             self.btn_go_blind.setText(tr("cmp.w_blind_btn_open"))
 
     def _on_go_blind_clicked(self) -> None:
@@ -1389,20 +1491,33 @@ class CompareTab(QWidget):
 
     def _render_results(self) -> None:
         if not self.results:
+            if hasattr(self, "ov_state_stack"):
+                self.ov_state_stack.setCurrentIndex(0)
+            if hasattr(self, "hero_seal"):
+                self.hero_seal.set_grade("")
+                self.hero_seal.setVisible(False)
+            if hasattr(self, "lbl_hero_score"):
+                self.lbl_hero_score.setText("")
+                self.lbl_hero_score.setVisible(False)
             return
+        if hasattr(self, "ov_state_stack"):
+            self.ov_state_stack.setCurrentIndex(1)
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_current_weights()
 
         summary = generate_plain_summary(self.results, run_cfg)
         self.lbl_headline.setText(summary["headline"])
+        self.lbl_headline.setToolTip(summary["headline"])
         bullets_clean = [b.rstrip("。.") for b in summary.get("bullets", [])[:2] if b]
         end_punc = "。" if get_ui_language() == "zh" else "."
-        self.lbl_bullets.setText(("  ·  ".join(bullets_clean) + end_punc) if bullets_clean else "")
+        bullets_str = ("  ·  ".join(bullets_clean) + end_punc) if bullets_clean else ""
+        self.lbl_bullets.setText(bullets_str)
+        self.lbl_bullets.setToolTip(bullets_str)
 
         fair_warns = [fw for fw in summary.get("fairness_warnings", []) if fw.get("severity") == "warning"]
         if fair_warns:
             extra_n = f" (+{len(fair_warns) - 1})" if len(fair_warns) > 1 else ""
-            self.lbl_fairness_banner.setText(f"⚠ {fair_warns[0]['message']}{extra_n} · {fair_warns[0]['advice']}")
+            self.lbl_fairness_banner.setText(f"! {fair_warns[0]['message']}{extra_n} · {fair_warns[0]['advice']}")
             self.lbl_fairness_banner.setToolTip("\n".join(fw["message"] for fw in fair_warns) + "\n→ " + fair_warns[0]["advice"])
             self.lbl_fairness_banner.setVisible(True)
         else:
@@ -1413,20 +1528,39 @@ class CompareTab(QWidget):
         display_rows = src_rows + vc_ranked
         self._rank_display_rows = display_rows
         src_ref = src_rows[0] if src_rows else None
-        top_ref = vc_ranked[0] if vc_ranked else None
+        top_ref = vc_ranked[0] if vc_ranked else (src_ref if src_ref else None)
+        if top_ref is not None:
+            top_g, _top_gd, _top_fg, _top_bg = assign_grade(top_ref.total_score)
+            self.hero_seal.set_grade(top_g)
+            self.hero_seal.setVisible(True)
+            self.lbl_hero_score.setText(f"{top_ref.total_score:.3f}")
+            self.lbl_hero_score.setVisible(True)
+
+        t_theme = get_current_theme()
+        tok = get_theme_tokens(t_theme)
+        is_dark = t_theme == "dark"
+        grade_colors = {
+            "S": (tok["emerald"], tok["emerald_soft"]),
+            "A": (tok["accent"], tok["accent_soft"]),
+            "B": (tok["gold"], tok["gold_soft"]),
+            "C": (tok["crimson"], tok["crimson_soft"]),
+        }
 
         self.tbl_rank.blockSignals(True)
         self.tbl_rank.setRowCount(len(display_rows))
         vc_color_idx = 0
         sidebar_rank_map = {}
+        dark_pal = ["#4EA1F3", "#34D399", "#FBBF24", "#F87171", "#A5B4FC", "#2DD4BF", "#FB923C", "#94A3B8"]
+        pal = dark_pal if is_dark else GOOGLE_PALETTE
         for row_idx, r in enumerate(display_rows):
             rank_num = row_idx - len(src_rows) + 1
             rank_str = tr("cmp.rank_source") if r.is_source else f"#{rank_num}"
-            color_hex = "#80868B" if r.is_source else GOOGLE_PALETTE[vc_color_idx % len(GOOGLE_PALETTE)]
+            color_hex = tok["ink_muted"] if r.is_source else pal[vc_color_idx % len(pal)]
             if not r.is_source:
                 vc_color_idx += 1
                 sidebar_rank_map[str(Path(r.path).resolve())] = (rank_num, rank_str, color_hex)
             grade_letter, grade_desc, g_fg, g_bg = assign_grade(r.total_score)
+            g_fg, g_bg = grade_colors.get(grade_letter, (g_fg, g_bg))
 
             if src_ref is not None:
                 if r.is_source:
@@ -1479,7 +1613,7 @@ class CompareTab(QWidget):
                         f_g = QFont()
                         f_g.setBold(True)
                         item.setFont(f_g)
-                        item.setForeground(QColor("#C5221F" if gate_st == "G2_SEVERE" else "#B06000"))
+                        item.setForeground(QColor(tok["crimson"] if gate_st == "G2_SEVERE" else tok["gold"]))
                 if c == 2:
                     f = QFont()
                     f.setBold(True)
@@ -1494,8 +1628,8 @@ class CompareTab(QWidget):
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
-                    item.setForeground(QColor("#C5221F" if gate_st == "G2_SEVERE" else "#B06000"))
-                    item.setBackground(QColor("#FCE8E6" if gate_st == "G2_SEVERE" else "#FEF7E0"))
+                    item.setForeground(QColor(tok["crimson"] if gate_st == "G2_SEVERE" else tok["gold"]))
+                    item.setBackground(QColor(tok["crimson_soft"] if gate_st == "G2_SEVERE" else tok["gold_soft"]))
                     if raw_tot is not None:
                         item.setToolTip(tr("cmp.deid_cap_tip", code=gate_st[:2], cap=r.total_score, raw=float(raw_tot)))
                 elif c == 8:
@@ -1503,14 +1637,14 @@ class CompareTab(QWidget):
                     f.setBold(True)
                     item.setFont(f)
                     if r.is_source:
-                        item.setForeground(QColor("#B06000"))
-                        item.setBackground(QColor("#FEF7E0"))
+                        item.setForeground(QColor(tok["gold"]))
+                        item.setBackground(QColor(tok["gold_soft"]))
                         item.setToolTip(tr("cmp.src_tip"))
                     elif src_ref is not None:
                         dv = r.total_score - src_ref.total_score
-                        item.setForeground(QColor("#137333" if dv >= -0.05 else ("#B06000" if dv >= -0.25 else "#C5221F")))
+                        item.setForeground(QColor(tok["emerald"] if dv >= -0.05 else (tok["gold"] if dv >= -0.25 else tok["crimson"])))
                 elif r.is_source:
-                    item.setBackground(QColor("#FEF7E0"))
+                    item.setBackground(QColor(tok["gold_soft"]))
                 elif dim_keys[c] is not None and src_ref is not None:
                     v_dim = r.dim_scores.get(dim_keys[c])
                     s_dim = src_ref.dim_scores.get(dim_keys[c])
@@ -1521,12 +1655,12 @@ class CompareTab(QWidget):
                             f = QFont()
                             f.setBold(True)
                             item.setFont(f)
-                            item.setForeground(QColor("#C5221F"))
+                            item.setForeground(QColor(tok["crimson"]))
                 elif row_idx == len(src_rows) and c in (0, 1, 7) and not (is_gated and c in (1, 7)):
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
-                    item.setForeground(QColor("#1A73E8"))
+                    item.setForeground(QColor(tok["accent"]))
                 self.tbl_rank.setItem(row_idx, c, item)
         self.tbl_rank.blockSignals(False)
         self.vc_list.set_rank_badges(sidebar_rank_map)
@@ -1566,7 +1700,7 @@ class CompareTab(QWidget):
                     if c > 0:
                         it.setTextAlignment(Qt.AlignCenter)
                     if c == 4 and row.get("is_win"):
-                        it.setForeground(QColor("#137333"))
+                        it.setForeground(QColor(tok["emerald"]))
                         f = QFont()
                         f.setBold(True)
                         it.setFont(f)
@@ -1577,19 +1711,20 @@ class CompareTab(QWidget):
 
         html_parts = []
         for r in display_rows:
-            g_l, g_desc, g_fg, g_bg = assign_grade(r.total_score)
-            badge = f"<span style='background:#FEF7E0;color:#B06000;padding:2px 7px;border-radius:10px;font-size:12px;'>{tr('diag.src_badge')}</span> " if r.is_source else ""
-            g_badge = f"<span style='background:{g_bg};color:{g_fg};padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;'>{tr('diag.grade_badge', g=g_l)}</span>"
+            g_l, g_desc, _g_fg, _g_bg = assign_grade(r.total_score)
+            g_fg_d, g_bg_d = grade_colors.get(g_l, (tok["accent"], tok["accent_soft"]))
+            badge = f"<span style='background:{tok['gold_soft']};color:{tok['gold']};border:1px solid {tok['gold_border']};padding:2px 7px;border-radius:10px;font-size:12px;'>{tr('diag.src_badge')}</span> " if r.is_source else ""
+            g_badge = f"<span style='background:{g_bg_d};color:{g_fg_d};padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;'>{tr('diag.grade_badge', g=g_l)}</span>"
             gate_st_d = str((r.dsp or {}).get("deid_gate_status") or "")
             raw_tot_d = (r.dsp or {}).get("raw_total_score")
             gate_pill_d = ""
             if gate_st_d in ("G1_MILD", "G2_SEVERE"):
-                gb_bg = "#FCE8E6" if gate_st_d == "G2_SEVERE" else "#FEF7E0"
-                gb_fg = "#C5221F" if gate_st_d == "G2_SEVERE" else "#B06000"
+                gb_bg = tok["crimson_soft"] if gate_st_d == "G2_SEVERE" else tok["gold_soft"]
+                gb_fg = tok["crimson"] if gate_st_d == "G2_SEVERE" else tok["gold"]
                 gb_lbl = tr("cmp.deid_badge_g2") if gate_st_d == "G2_SEVERE" else tr("cmp.deid_badge_g1")
                 raw_part = f" (raw {float(raw_tot_d):.3f})" if raw_tot_d is not None else ""
                 gate_pill_d = f" &nbsp;<span style='background:{gb_bg};color:{gb_fg};padding:2px 8px;border-radius:10px;font-size:11.5px;font-weight:700;'>{html_lib.escape(gb_lbl + raw_part)}</span>"
-            html_parts.append(f"<h3 style='color:#202124;margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge}{gate_pill_d} &nbsp;<span style='color:#1A73E8;'>{r.total_score:.4f}</span></h3>")
+            html_parts.append(f"<h3 style='color:{tok['ink']};margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge}{gate_pill_d} &nbsp;<span style='color:{tok['accent']};font-family:Consolas,monospace;'>{r.total_score:.4f}</span></h3>")
             m = r.raw_metrics
             dsp = r.dsp
             meta_items = [
@@ -1660,33 +1795,33 @@ class CompareTab(QWidget):
                 meta_items.append(e_str)
             if dsp.get("band_low_60_300_pct") is not None:
                 meta_items.append(tr("diag.meta_bands", l=dsp.get("band_low_60_300_pct"), m=dsp.get("band_mid_300_3k_pct"), h=dsp.get("band_high_3k_7k5_pct")))
-            html_parts.append(f"<p style='color:#5F6368;margin-top:0;font-size:12px;'>{' · '.join(meta_items)}</p>")
+            html_parts.append(f"<p style='color:{tok['ink_sub']};margin-top:0;font-size:12px;'>{' · '.join(meta_items)}</p>")
             if dsp.get("multi_track_note"):
-                html_parts.append(f"<p style='color:#B06000;margin-top:0;font-size:12px;'>{html_lib.escape(tr('cmp.track_note', note=str(dsp['multi_track_note'])))}</p>")
+                html_parts.append(f"<p style='color:{tok['gold']};margin-top:0;font-size:12px;'>{html_lib.escape(tr('cmp.track_note', note=str(dsp['multi_track_note'])))}</p>")
 
             if r.asr_text:
-                html_parts.append(f"<p><b>{tr('diag.asr_label')}</b> <code style='background:#F1F3F4;padding:2px 5px;border-radius:4px;'>{html_lib.escape(str(r.asr_text))}</code></p>")
+                html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.asr_label')}</b> <code style='background:{tok['inset']};color:{tok['ink']};padding:2px 5px;border-radius:4px;'>{html_lib.escape(str(r.asr_text))}</code></p>")
             if r.asr_diff:
                 diff_html = " &nbsp; ".join(
-                    f"<span style='background:#FCE8E6;color:#C5221F;padding:2px 7px;border-radius:10px;font-weight:600;'>{html_lib.escape(str(d))}</span>"
+                    f"<span style='background:{tok['crimson_soft']};color:{tok['crimson']};padding:2px 7px;border-radius:10px;font-weight:600;'>{html_lib.escape(str(d))}</span>"
                     for d in r.asr_diff
                 )
-                html_parts.append(f"<p><b>{tr('diag.diff_label')}</b> {diff_html}</p>")
+                html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.diff_label')}</b> {diff_html}</p>")
 
             anoms = detect_timeline_anomalies(r, content_type=self.get_content_type())
             loc_diags = localize_diagnostics(r.diagnostics) if r.diagnostics else []
             if loc_diags:
-                d_li = "".join(f"<li style='color:#C5221F;'>{html_lib.escape(str(d))}</li>" for d in loc_diags)
-                html_parts.append(f"<p><b>{tr('diag.alerts_label')}</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
+                d_li = "".join(f"<li style='color:{tok['crimson']};'>{html_lib.escape(str(d))}</li>" for d in loc_diags)
+                html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.alerts_label')}</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
             if anoms:
                 li = "".join(
-                    f"<li style='color:#B06000;'><code>{html_lib.escape(str(a['time_range']))}</code> <b>{html_lib.escape(str(a['type']))}</b> ({html_lib.escape(str(a['value']))}) — {html_lib.escape(str(a['hint']))}</li>"
+                    f"<li style='color:{tok['gold']};'><code>{html_lib.escape(str(a['time_range']))}</code> <b>{html_lib.escape(str(a['type']))}</b> ({html_lib.escape(str(a['value']))}) — {html_lib.escape(str(a['hint']))}</li>"
                     for a in anoms
                 )
-                html_parts.append(f"<p><b>{tr('diag.anoms_label')}</b></p><ul style='margin-top:2px;'>{li}</ul>")
+                html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.anoms_label')}</b></p><ul style='margin-top:2px;'>{li}</ul>")
             if not r.diagnostics and not anoms:
-                html_parts.append(f"<p style='color:#137333;'>{tr('diag.clean')}</p>")
-            html_parts.append("<hr style='border:none;border-top:1px solid #E8EAED;'>")
+                html_parts.append(f"<p style='color:{tok['emerald']};'>{tr('diag.clean')}</p>")
+            html_parts.append(f"<hr style='border:none;border-top:1px solid {tok['hairline']};'>")
         self.txt_diag.setHtml("".join(html_parts))
 
     def copy_ai_debug_log(self) -> None:
@@ -1819,6 +1954,7 @@ class CompareTab(QWidget):
             rows_spec.append(("metric", col, vals, spread))
 
         self.tbl_eng.setRowCount(len(rows_spec))
+        tok = get_theme_tokens(get_current_theme())
         for row_idx, item in enumerate(rows_spec):
             if item[0] == "hdr":
                 grp_lbl = tr(f"grp.{item[1]}")
@@ -1827,13 +1963,13 @@ class CompareTab(QWidget):
                 f_h.setBold(True)
                 it_h.setFont(f_h)
                 it_h.setFlags(it_h.flags() & ~Qt.ItemIsEditable)
-                it_h.setBackground(QColor("#F1F3F4"))
-                it_h.setForeground(QColor("#1A73E8"))
+                it_h.setBackground(QColor(tok["inset"]))
+                it_h.setForeground(QColor(tok["accent"]))
                 self.tbl_eng.setItem(row_idx, 0, it_h)
                 for c_i in range(1, len(headers)):
                     blank = QTableWidgetItem("")
                     blank.setFlags(blank.flags() & ~Qt.ItemIsEditable)
-                    blank.setBackground(QColor("#F1F3F4"))
+                    blank.setBackground(QColor(tok["inset"]))
                     self.tbl_eng.setItem(row_idx, c_i, blank)
                 continue
 
@@ -1852,21 +1988,21 @@ class CompareTab(QWidget):
                 it_v.setFlags(it_v.flags() & ~Qt.ItemIsEditable)
                 it_v.setTextAlignment(Qt.AlignCenter)
                 if val is not None and hi_v is not None and abs(float(val) - hi_v) < 1e-4 and spread >= 0.05:
-                    it_v.setBackground(QColor("#E6F4EA"))
-                    it_v.setForeground(QColor("#137333"))
+                    it_v.setBackground(QColor(tok["emerald_soft"]))
+                    it_v.setForeground(QColor(tok["emerald"]))
                     f_b = QFont()
                     f_b.setBold(True)
                     it_v.setFont(f_b)
                 elif val is not None and lo_v is not None and abs(float(val) - lo_v) < 1e-4:
-                    it_v.setBackground(QColor("#FCE8E6"))
-                    it_v.setForeground(QColor("#C5221F"))
+                    it_v.setBackground(QColor(tok["crimson_soft"]))
+                    it_v.setForeground(QColor(tok["crimson"]))
                 self.tbl_eng.setItem(row_idx, s_i, it_v)
 
             it_d = QTableWidgetItem(f"{spread:.3f}" if len(valid_f) >= 2 else "-")
             it_d.setFlags(it_d.flags() & ~Qt.ItemIsEditable)
             it_d.setTextAlignment(Qt.AlignCenter)
             if spread >= 0.30:
-                it_d.setForeground(QColor("#1A73E8"))
+                it_d.setForeground(QColor(tok["accent"]))
                 f_d = QFont()
                 f_d.setBold(True)
                 it_d.setFont(f_d)
@@ -1882,23 +2018,25 @@ class CompareTab(QWidget):
         peer = next((r for r in vcs if r.name != target.name), None)
         recs = build_actionable_recommendations(target, source=srcs[0] if srcs else None, peer=peer)
 
+        tok = get_theme_tokens(get_current_theme())
         sev_style = {
-            "high": ("#FCE8E6", "#C5221F", "#F6AEA9"),
-            "medium": ("#FEF7E0", "#B06000", "#FDD663"),
-            "strength": ("#E6F4EA", "#137333", "#A8DAB5"),
+            "high": (tok["crimson_soft"], tok["crimson"], tok["crimson_border"]),
+            "medium": (tok["gold_soft"], tok["gold"], tok["gold_border"]),
+            "strength": (tok["emerald_soft"], tok["emerald"], tok["emerald_border"]),
         }
         cards_html: List[str] = []
-        for rec in recs:
-            bg, fg, bd = sev_style.get(rec.get("severity", "medium"), ("#F8F9FA", "#3C4043", "#DADCE0"))
+        for idx_r, rec in enumerate(recs, start=1):
+            bg, fg, bd = sev_style.get(rec.get("severity", "medium"), (tok["surface_alt"], tok["ink_sub"], tok["hairline"]))
             cards_html.append(
-                f"<div style='margin-bottom:6px;padding:6px 10px;border-left:3px solid {fg};"
-                f"background:#FFFFFF;border-top:1px solid #F1F3F4;border-right:1px solid #F1F3F4;"
-                f"border-bottom:1px solid #F1F3F4;border-radius:6px;'>"
+                f"<div style='margin-bottom:7px;padding:7px 11px;border-left:2.5px solid {fg};"
+                f"background:{tok['surface_alt']};border-top:1px solid {tok['hairline']};border-right:1px solid {tok['hairline']};"
+                f"border-bottom:1px solid {tok['hairline']};border-radius:6px;line-height:1.42;'>"
+                f"<span style='font-family:Consolas,monospace;color:{tok['ink_muted']};font-size:11px;font-weight:700;'>{idx_r:02d}</span>&nbsp; "
                 f"<span style='background:{bg};color:{fg};border:1px solid {bd};padding:1px 6px;"
-                f"border-radius:8px;font-size:11px;font-weight:700;'>{html_lib.escape(str(rec.get('tag', '')))}</span>"
-                f"&nbsp; <b style='color:#202124;'>{html_lib.escape(str(rec.get('title', '')))}</b>"
-                f" &nbsp;<span style='color:#5F6368;font-size:11.5px;'>（{html_lib.escape(str(rec.get('evidence', '')))}）</span>"
-                f"<div style='color:#3C4043;margin-top:2px;font-size:12px;'>→ {html_lib.escape(str(rec.get('action', '')))}</div>"
+                f"border-radius:5px;font-size:10.5px;font-weight:600;'>{html_lib.escape(str(rec.get('tag', '')))}</span>"
+                f"&nbsp; <b style='color:{tok['ink']};'>{html_lib.escape(str(rec.get('title', '')))}</b>"
+                f" &nbsp;<span style='color:{tok['ink_sub']};font-size:11px;'>({html_lib.escape(str(rec.get('evidence', '')))})</span>"
+                f"<div style='color:{tok['ink_sub']};margin-top:3px;font-size:11.5px;'>→ {html_lib.escape(str(rec.get('action', '')))}</div>"
                 f"</div>"
             )
         self.txt_insights.setHtml("".join(cards_html))
@@ -1940,12 +2078,16 @@ class CompareTab(QWidget):
         self.tbl_rank.verticalHeader().setDefaultSectionSize(row_h)
         if self._rank_expanded:
             return
-        avail_h = max(436, self.ov_splitter.height())
+        avail_h = max(448, self.ov_splitter.height())
         hdr_h = max(30, self.tbl_rank.horizontalHeader().height())
-        ideal_top = hdr_h + max(2, row_count) * row_h + 44
-        max_top = max(224, min(int(avail_h * 0.56), avail_h - 208))
-        top_h = max(160, min(ideal_top, max_top))
-        bot_h = max(200, avail_h - top_h - self.ov_splitter.handleWidth())
+        ideal_top = hdr_h + max(2, row_count) * row_h + 36
+        handle_w = self.ov_splitter.handleWidth()
+        if row_count >= 6:
+            max_top = max(236, min(int(avail_h * 0.56), avail_h - 202 - handle_w))
+        else:
+            max_top = max(210, min(int(avail_h * 0.50), avail_h - 216))
+        top_h = max(142, min(ideal_top, max_top))
+        bot_h = max(202, avail_h - top_h - handle_w)
         self.ov_splitter.setSizes([top_h, bot_h])
 
     def toggle_expand_rank(self, expanded: Optional[bool] = None) -> None:
@@ -2006,6 +2148,7 @@ class CompareTab(QWidget):
             run_cfg,
             weight_pill_text=self._get_weight_pill_summary(),
             highlight_name=hl_name or None,
+            theme=get_current_theme(),
         )
         cb = QApplication.clipboard()
         if cb is not None:

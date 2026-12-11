@@ -40,6 +40,8 @@ from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
 from ..engines import CORE_ENGINE_KEYS, LEGACY_ENGINE_KEYS, SPECIALTY_ENGINE_KEYS, get_engine_tier
 from ..i18n import get_ui_language, resolve_speech_language, tr, tr_engine_meta
+from .shell import StudioPageHeader
+from .styles import get_current_theme, get_theme_tokens
 from .widgets import HoverGuideButton
 from ..model_updater import (
     _build_registry,
@@ -333,6 +335,7 @@ class EnvModelsTab(QWidget):
 
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
+        self.setProperty("pageRoot", True)
         self.cfg = cfg
         self.sync_worker: Optional[ModelSyncWorker] = None
         self.check_worker: Optional[CheckUpdatesWorker] = None
@@ -347,6 +350,16 @@ class EnvModelsTab(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        self.page_header = StudioPageHeader(tr("env.page_title"), tr("env.page_sub"))
+        self.btn_app_update = QPushButton(tr("env.btn_app_update"))
+        self.btn_app_update.setObjectName("MiniBtn")
+        self.btn_app_update.setFixedHeight(32)
+        self.btn_app_update.clicked.connect(self.app_update_requested.emit)
+        self.btn_guide = HoverGuideButton("models")
+        self.page_header.add_action(self.btn_app_update)
+        self.page_header.add_action(self.btn_guide)
+        outer.addWidget(self.page_header)
+
         self._page_scroll = QScrollArea()
         self._page_scroll.setWidgetResizable(True)
         self._page_scroll.setFrameShape(QFrame.NoFrame)
@@ -355,16 +368,16 @@ class EnvModelsTab(QWidget):
 
         page_host = QWidget()
         lay = QVBoxLayout(page_host)
-        lay.setContentsMargins(16, 12, 16, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(20, 14, 20, 14)
+        lay.setSpacing(12)
 
         # Top Environment, Mirror & Repo Update Card (compacted for 720p viewports)
         hw_card = QFrame()
-        hw_card.setObjectName("SubtleCard")
+        hw_card.setObjectName("Card")
         hw_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         hl = QVBoxLayout(hw_card)
-        hl.setContentsMargins(14, 10, 14, 10)
-        hl.setSpacing(6)
+        hl.setContentsMargins(16, 12, 16, 12)
+        hl.setSpacing(8)
 
         top_hdr = QHBoxLayout()
         top_hdr.setSpacing(8)
@@ -379,18 +392,12 @@ class EnvModelsTab(QWidget):
         self.btn_pull_repo.setObjectName("TonalBtn")
         self.btn_pull_repo.setVisible(False)
         self.btn_pull_repo.clicked.connect(self._pull_repo)
-        self.btn_app_update = QPushButton(tr("env.btn_app_update"))
-        self.btn_app_update.setObjectName("MiniBtn")
-        self.btn_app_update.clicked.connect(self.app_update_requested.emit)
-        self.btn_guide = HoverGuideButton("models")
         top_hdr.addWidget(t)
         top_hdr.addWidget(self.lbl_repo, 1)
         top_hdr.addWidget(self.btn_pull_repo)
-        top_hdr.addWidget(self.btn_app_update)
-        top_hdr.addWidget(self.btn_guide)
 
         self.lbl_hw = QLabel("")
-        self.lbl_hw.setStyleSheet("color: #5F6368; line-height: 1.4; background: transparent;")
+        self.lbl_hw.setObjectName("SubHint")
         self.lbl_hw.setWordWrap(True)
         self.lbl_hw.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
@@ -437,7 +444,7 @@ class EnvModelsTab(QWidget):
         turbo_row.setContentsMargins(0, 0, 0, 0)
         turbo_row.setSpacing(8)
         lbl_t = QLabel(tr("env.turbo_lbl"))
-        lbl_t.setStyleSheet("font-weight: 600; color: #3C4043;")
+        lbl_t.setObjectName("SectionTitle")
         self.lbl_turbo_status = QLabel(tr("env.turbo_missing"))
         self.lbl_turbo_status.setObjectName("SubHint")
         self.lbl_turbo_status.setWordWrap(True)
@@ -550,7 +557,12 @@ class EnvModelsTab(QWidget):
         lay.addWidget(self.progress)
         lay.addWidget(self.lbl_prog)
 
+        tbl_card = QFrame()
+        tbl_card.setObjectName("Card")
+        tcl = QVBoxLayout(tbl_card)
+        tcl.setContentsMargins(0, 0, 0, 0)
         self.table = QTableWidget(0, 8)
+        self.table.setProperty("frameless", True)
         self.table.setHorizontalHeaderLabels(tr("env.headers").split("|"))
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(36)
@@ -561,7 +573,8 @@ class EnvModelsTab(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
         for c, w in [(0, 146), (1, 140), (2, 176), (3, 108), (4, 124), (5, 116), (6, 92)]:
             self.table.setColumnWidth(c, w)
-        lay.addWidget(self.table, 1)
+        tcl.addWidget(self.table)
+        lay.addWidget(tbl_card, 1)
         self._page_scroll.setWidget(page_host)
 
     def refresh(self) -> None:
@@ -664,6 +677,7 @@ class EnvModelsTab(QWidget):
                 except Exception:
                     pass
             vals = [e_name, lang_badge, e_source, st_txt, loc_ver, upd_txt, sz_txt, disp_path]
+            tok = get_theme_tokens(get_current_theme())
             for c, val in enumerate(vals):
                 cell = QTableWidgetItem(val)
                 cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
@@ -677,21 +691,21 @@ class EnvModelsTab(QWidget):
                     cell.setTextAlignment(Qt.AlignCenter)
                 if tier == "legacy":
                     if c == 3:
-                        cell.setForeground(QColor("#5F6368" if is_ready else "#80868B"))
+                        cell.setForeground(QColor(tok["ink_sub"] if is_ready else tok["ink_muted"]))
                     else:
-                        cell.setForeground(QColor("#5F6368" if c in (0, 2) else "#80868B"))
+                        cell.setForeground(QColor(tok["ink_sub"] if c in (0, 2) else tok["ink_muted"]))
                 elif c == 1:
                     is_zh_only = ("仅中文" in lang_badge) or ("Chinese Only" in lang_badge)
-                    cell.setForeground(QColor("#B06000" if is_zh_only else "#1A73E8"))
+                    cell.setForeground(QColor(tok["gold"] if is_zh_only else tok["accent"]))
                 elif c == 3:
-                    cell.setForeground(QColor("#137333" if is_ready else "#B06000"))
+                    cell.setForeground(QColor(tok["emerald"] if is_ready else tok["gold"]))
                 elif c == 5:
                     if upd_st == "up_to_date":
-                        cell.setForeground(QColor("#137333"))
+                        cell.setForeground(QColor(tok["emerald"]))
                     elif upd_st in ("update_available", "not_installed"):
-                        cell.setForeground(QColor("#B06000"))
+                        cell.setForeground(QColor(tok["gold"]))
                     else:
-                        cell.setForeground(QColor("#5F6368"))
+                        cell.setForeground(QColor(tok["ink_sub"]))
                 self.table.setItem(i, c, cell)
 
         extra = ""
@@ -842,14 +856,18 @@ class EnvModelsTab(QWidget):
 
         repo = data.get("repo", {})
         self.lbl_repo.setText(tr("env.repo_status", msg=repo.get("message", "-")))
+        tok = get_theme_tokens(get_current_theme())
         if repo.get("can_pull"):
-            self.lbl_repo.setStyleSheet("color: #B06000; font-weight: 600; background: transparent;")
+            self.lbl_repo.setStyleSheet(f"color: {tok['gold']}; font-weight: 600; background: transparent;")
             self.btn_pull_repo.setVisible(True)
         else:
-            color = "#137333" if repo.get("status") == "up_to_date" else "#5F6368"
+            color = tok["emerald"] if repo.get("status") == "up_to_date" else tok["ink_sub"]
             self.lbl_repo.setStyleSheet(f"color: {color}; font-weight: 500; background: transparent;")
             self.btn_pull_repo.setVisible(False)
 
+        self.refresh()
+
+    def apply_theme(self, _theme: Optional[str] = None) -> None:
         self.refresh()
 
     def _on_check_err(self, err: str) -> None:

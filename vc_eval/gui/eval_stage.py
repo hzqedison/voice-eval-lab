@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr, tr_engine_meta
+from .styles import get_current_theme, get_theme_tokens
 
 
 def _format_mmss(sec: float) -> str:
@@ -140,11 +141,13 @@ class FluidWaveProgressBar(QWidget):
         if w <= 2 or h <= 2:
             return
 
+        tok = get_theme_tokens(get_current_theme())
+        is_dark = get_current_theme() == "dark"
         left_pad = 0.0
         # Compact 3-bar live acoustic equalizer on the left when actively running
         if self._show_eq and self._state == "running" and w >= 120:
             left_pad = 18.0
-            eq_colors = ("#1A73E8", "#6366F1", "#00ACC1")
+            eq_colors = (tok["accent"], tok["accent_guided"], tok["emerald"])
             for idx, col in enumerate(eq_colors):
                 amp = 0.30 + 0.70 * abs(math.sin(self._phase * 1.4 + idx * 1.15))
                 bh = max(3.0, (h - 2.0) * amp)
@@ -157,9 +160,9 @@ class FluidWaveProgressBar(QWidget):
         track_rect = QRectF(left_pad, 1.0, max(4.0, w - left_pad), h - 2.0)
         rad = track_rect.height() * 0.5
 
-        # Soft cool track background
+        # Studio track slot
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#E8EEF8"))
+        p.setBrush(QColor(tok["inset"]))
         p.drawRoundedRect(track_rect, rad, rad)
 
         frac = max(0.0, min(1.0, self._display_pct / 100.0))
@@ -176,16 +179,15 @@ class FluidWaveProgressBar(QWidget):
 
         grad = QLinearGradient(fill_rect.left(), 0.0, fill_rect.right() + 1.0, 0.0)
         if self._state == "done":
-            grad.setColorAt(0.0, QColor("#137333"))
-            grad.setColorAt(0.6, QColor("#1E8E3E"))
-            grad.setColorAt(1.0, QColor("#34A853"))
+            grad.setColorAt(0.0, QColor(tok["emerald"]))
+            grad.setColorAt(1.0, QColor("#2BA878" if not is_dark else "#6EE7B7"))
         elif self._state == "error":
-            grad.setColorAt(0.0, QColor("#C5221F"))
-            grad.setColorAt(1.0, QColor("#EA4335"))
+            grad.setColorAt(0.0, QColor(tok["crimson"]))
+            grad.setColorAt(1.0, QColor("#DC5A5A" if not is_dark else "#FCA5A5"))
         else:
-            grad.setColorAt(0.0, QColor("#1A73E8"))
-            grad.setColorAt(0.55, QColor("#5C6BC0"))
-            grad.setColorAt(1.0, QColor("#00ACC1"))
+            grad.setColorAt(0.0, QColor(tok["accent"]))
+            grad.setColorAt(0.55, QColor(tok["accent_guided"]))
+            grad.setColorAt(1.0, QColor("#2E7D7B" if not is_dark else "#38BDF8"))
         p.fillRect(fill_rect, QBrush(grad))
 
         # Flowing aurora specular shimmer sweep while actively running
@@ -196,14 +198,14 @@ class FluidWaveProgressBar(QWidget):
             sx = fill_rect.left() + pos
             sh_grad = QLinearGradient(sx, 0.0, sx + sh_w, 0.0)
             sh_grad.setColorAt(0.0, QColor(255, 255, 255, 0))
-            sh_grad.setColorAt(0.5, QColor(255, 255, 255, 135))
+            sh_grad.setColorAt(0.5, QColor(255, 255, 255, 110 if not is_dark else 75))
             sh_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
             p.fillRect(QRectF(sx, fill_rect.top(), sh_w, fill_rect.height()), QBrush(sh_grad))
 
         # Instant mint-cyan flash pulse when cross-run eval cache hits
         if self._cache_flash > 0.01:
-            alpha = int(170 * self._cache_flash)
-            p.fillRect(fill_rect, QColor(128, 222, 234, alpha))
+            alpha = int(150 * self._cache_flash)
+            p.fillRect(fill_rect, QColor(52, 211, 153, alpha))
 
         p.restore()
 
@@ -282,43 +284,54 @@ class AuroraWaveCanvas(QWidget):
         if w < 10 or h < 10:
             return
 
+        tok = get_theme_tokens(get_current_theme())
+        is_dark = get_current_theme() == "dark"
+
         rect = QRectF(0.5, 0.5, w - 1.0, h - 1.0)
         card_path = QPainterPath()
-        card_path.addRoundedRect(rect, 14.0, 14.0)
+        card_path.addRoundedRect(rect, 12.0, 12.0)
 
         p.save()
         p.setClipPath(card_path)
 
-        # Light Aurora cool backdrop gradient
+        # Dual-theme acoustic surface backdrop (Swiss Mist vs Obsidian Mastering)
         bg = QLinearGradient(0.0, 0.0, w, h)
-        bg.setColorAt(0.0, QColor("#F5F9FF"))
-        bg.setColorAt(0.5, QColor("#F8FAFF"))
-        bg.setColorAt(1.0, QColor("#F0FAFC"))
+        if is_dark:
+            bg.setColorAt(0.0, QColor("#11141B"))
+            bg.setColorAt(0.5, QColor("#151923"))
+            bg.setColorAt(1.0, QColor("#101720"))
+        else:
+            bg.setColorAt(0.0, QColor("#F5F7FA"))
+            bg.setColorAt(0.5, QColor("#F8F9FB"))
+            bg.setColorAt(1.0, QColor("#F2F7F8"))
         p.fillRect(rect, QBrush(bg))
 
         # Subtle floating aurora radial glow orbs
+        ac_c = QColor(tok["accent"])
+        em_c = QColor(tok["emerald"])
         g1_x = w * (0.24 + 0.06 * math.sin(self._phase * 0.28))
         g1 = QRadialGradient(QPointF(g1_x, h * 0.25), max(w * 0.28, 120.0))
-        g1.setColorAt(0.0, QColor(26, 115, 232, 30))
-        g1.setColorAt(1.0, QColor(26, 115, 232, 0))
+        g1.setColorAt(0.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 42 if is_dark else 26))
+        g1.setColorAt(1.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 0))
         p.fillRect(rect, QBrush(g1))
 
         g2_x = w * (0.76 + 0.06 * math.cos(self._phase * 0.24))
         g2 = QRadialGradient(QPointF(g2_x, h * 0.72), max(w * 0.26, 110.0))
-        g2.setColorAt(0.0, QColor(0, 172, 193, 30 if self._cache_spark <= 0.05 else 68))
-        g2.setColorAt(1.0, QColor(0, 172, 193, 0))
+        g2.setColorAt(0.0, QColor(em_c.red(), em_c.green(), em_c.blue(), 40 if self._cache_spark <= 0.05 else 78))
+        g2.setColorAt(1.0, QColor(em_c.red(), em_c.green(), em_c.blue(), 0))
         p.fillRect(rect, QBrush(g2))
 
         mid_y = h * 0.52
 
         # Soft baseline hairline
-        p.setPen(QPen(QColor(26, 115, 232, 26), 1.0))
+        p.setPen(QPen(QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 44 if is_dark else 28), 1.0))
         p.drawLine(QPointF(16.0, mid_y), QPointF(w - 16.0, mid_y))
 
         # 36 delicate spectrum bars centered on baseline
         n_bars = 36
         bar_step = (w - 40.0) / n_bars
         energy_boost = 1.0 + 0.18 * min(3, self._parallel_count)
+        gd_c = QColor(tok["accent_guided"])
         p.setPen(Qt.NoPen)
         for bi in range(n_bars):
             u = bi / max(1, n_bars - 1)
@@ -326,15 +339,16 @@ class AuroraWaveCanvas(QWidget):
             amp = (0.26 + 0.74 * abs(math.sin(self._phase * 1.1 + bi * 0.38))) * env * (h * 0.28) * energy_boost
             bx = 20.0 + bi * bar_step + bar_step * 0.28
             bw = max(2.4, min(4.5, bar_step * 0.40))
-            col = QColor(99, 102, 241, 68) if bi % 2 == 0 else QColor(26, 115, 232, 72)
+            a_bar = 76 if is_dark else 64
+            col = QColor(gd_c.red(), gd_c.green(), gd_c.blue(), a_bar) if bi % 2 == 0 else QColor(ac_c.red(), ac_c.green(), ac_c.blue(), a_bar + 6)
             p.setBrush(col)
             p.drawRoundedRect(QRectF(bx, mid_y - amp, bw, amp * 2.0), bw * 0.5, bw * 0.5)
 
         # 3 layered smooth acoustic sine waves (with translucent fill under primary wave)
         waves = [
-            (QColor(0, 172, 193, 155), 1.8, 0.85, 2.5, h * 0.22, 0.4, False),
-            (QColor(99, 102, 241, 180), 2.2, 1.20, 3.3, h * 0.26, 1.8, False),
-            (QColor(26, 115, 232, 235), 2.8, 1.55, 2.8, h * 0.30, 3.1, True),
+            (QColor(em_c.red(), em_c.green(), em_c.blue(), 165 if is_dark else 145), 1.7, 0.85, 2.5, h * 0.22, 0.4, False),
+            (QColor(gd_c.red(), gd_c.green(), gd_c.blue(), 190 if is_dark else 170), 2.1, 1.20, 3.3, h * 0.26, 1.8, False),
+            (QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 240), 2.6, 1.55, 2.8, h * 0.30, 3.1, True),
         ]
         n_pts = 72
         for col, width_px, spd, freq, amp_px, offset, fill_under in waves:
@@ -354,56 +368,60 @@ class AuroraWaveCanvas(QWidget):
                 area.lineTo(12.0, h)
                 area.closeSubpath()
                 fgrad = QLinearGradient(0.0, mid_y - amp_px, 0.0, h)
-                fgrad.setColorAt(0.0, QColor(26, 115, 232, 34))
-                fgrad.setColorAt(1.0, QColor(26, 115, 232, 2))
+                fgrad.setColorAt(0.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 42 if is_dark else 30))
+                fgrad.setColorAt(1.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 2))
                 p.fillPath(area, QBrush(fgrad))
             p.setPen(QPen(col, width_px, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.setBrush(Qt.NoBrush)
             p.drawPath(path)
 
         # Center translucent frosted KPI pill showing live % & active badge
-        pill_w = min(w - 36.0, 290.0)
-        pill_h = 56.0
+        pill_w = min(w - 36.0, 296.0)
+        pill_h = 54.0
         pill_rect = QRectF((w - pill_w) * 0.5, (h - pill_h) * 0.5, pill_w, pill_h)
-        p.setPen(QPen(QColor(210, 227, 252, 230), 1.2))
-        p.setBrush(QColor(255, 255, 255, 232))
-        p.drawRoundedRect(pill_rect, 28.0, 28.0)
+        pill_bg = QColor(tok["surface"])
+        pill_bg.setAlpha(235 if is_dark else 238)
+        pill_bd = QColor(tok["accent_border"])
+        pill_bd.setAlpha(220)
+        p.setPen(QPen(pill_bd, 1.2))
+        p.setBrush(pill_bg)
+        p.drawRoundedRect(pill_rect, 27.0, 27.0)
 
         # Live pulsing dot on left of pill
-        dot_r = 4.5 + 1.5 * math.sin(self._phase * 2.0)
+        dot_r = 4.5 + 1.4 * math.sin(self._phase * 2.0)
         dot_cx = pill_rect.left() + 24.0
         dot_cy = pill_rect.center().y()
-        dot_col = QColor("#137333") if self._pct >= 99.5 else QColor("#1A73E8")
+        dot_col = em_c if self._pct >= 99.5 else ac_c
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(dot_col.red(), dot_col.green(), dot_col.blue(), 55))
+        p.setBrush(QColor(dot_col.red(), dot_col.green(), dot_col.blue(), 60))
         p.drawEllipse(QPointF(dot_cx, dot_cy), dot_r + 3.5, dot_r + 3.5)
         p.setBrush(dot_col)
         p.drawEllipse(QPointF(dot_cx, dot_cy), dot_r, dot_r)
 
         # Crisp Percentage + concise badge text
-        f_pct = QFont()
-        f_pct.setPointSize(16)
+        f_pct = QFont("JetBrains Mono", 15)
+        f_pct.setStyleHint(QFont.Monospace)
         f_pct.setBold(True)
         p.setFont(f_pct)
-        p.setPen(QColor("#1967D2") if self._pct < 99.5 else QColor("#137333"))
-        pct_rect = QRectF(pill_rect.left() + 38.0, pill_rect.top() + 5.0, 72.0, pill_h - 10.0)
+        p.setPen(dot_col)
+        pct_rect = QRectF(pill_rect.left() + 38.0, pill_rect.top() + 5.0, 68.0, pill_h - 10.0)
         p.drawText(pct_rect, Qt.AlignVCenter | Qt.AlignLeft, f"{int(round(self._pct))}%")
 
         f_sub = QFont()
         f_sub.setPointSize(9)
         f_sub.setBold(True)
         p.setFont(f_sub)
-        p.setPen(QColor("#3C4043"))
-        sub_rect = QRectF(pill_rect.left() + 108.0, pill_rect.top() + 6.0, pill_w - 122.0, pill_h - 12.0)
+        p.setPen(QColor(tok["ink"]))
+        sub_rect = QRectF(pill_rect.left() + 106.0, pill_rect.top() + 6.0, pill_w - 120.0, pill_h - 12.0)
         elided = p.fontMetrics().elidedText(self._status_badge, Qt.ElideRight, int(sub_rect.width()))
         p.drawText(sub_rect, Qt.AlignVCenter | Qt.AlignLeft, elided)
 
         p.restore()
 
         # Subtle outer rounded border
-        p.setPen(QPen(QColor("#DCE8FA"), 1.0))
+        p.setPen(QPen(QColor(tok["hairline_strong"] if is_dark else tok["accent_border"]), 1.0))
         p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(rect, 14.0, 14.0)
+        p.drawRoundedRect(rect, 12.0, 12.0)
 
 
 class LiveEvalStageWidget(QWidget):
@@ -421,6 +439,7 @@ class LiveEvalStageWidget(QWidget):
         self._non_cached_elapsed_sum = 0.0
         self._running_keys: List[str] = []
         self._chip_map: Dict[str, Tuple[QFrame, QLabel, QLabel, str]] = {}
+        self._chip_states: Dict[str, Tuple[str, float]] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -446,12 +465,8 @@ class LiveEvalStageWidget(QWidget):
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
         self.lbl_title = QLabel(tr("stage.title_running"))
-        self.lbl_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #202124;")
+        self.lbl_title.setStyleSheet("font-size: 15.5px; font-weight: 700;")
         self.lbl_hw_pill = QLabel("")
-        self.lbl_hw_pill.setStyleSheet(
-            "background:#E8F0FE;color:#1967D2;border:1px solid #D2E3FC;"
-            "border-radius:10px;padding:2px 8px;font-size:11px;font-weight:600;"
-        )
         title_row.addWidget(self.lbl_title)
         title_row.addWidget(self.lbl_hw_pill)
         title_row.addStretch(1)
@@ -466,10 +481,6 @@ class LiveEvalStageWidget(QWidget):
         hdr.addLayout(hdr_left, 1)
 
         self.lbl_timer = QLabel("00:00")
-        self.lbl_timer.setStyleSheet(
-            "background:#F1F3F4;color:#202124;border-radius:10px;padding:4px 10px;"
-            "font-size:12px;font-weight:700;"
-        )
         hdr.addWidget(self.lbl_timer)
 
         self.btn_peek_results = QPushButton(tr("stage.btn_peek"))
@@ -487,7 +498,6 @@ class LiveEvalStageWidget(QWidget):
         lay.addWidget(self.stage_bar)
 
         self.lbl_live_msg = QLabel(tr("stage.msg_preparing"))
-        self.lbl_live_msg.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #1967D2;")
         self.lbl_live_msg.setWordWrap(True)
         self.lbl_live_msg.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         lay.addWidget(self.lbl_live_msg)
@@ -500,16 +510,12 @@ class LiveEvalStageWidget(QWidget):
         tc_l.setSpacing(4)
 
         self.lbl_listen_hdr = QLabel(tr("stage.listen_hdr"))
-        self.lbl_listen_hdr.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #5F6368;")
+        self.lbl_listen_hdr.setObjectName("SubHint")
         self.lbl_listen_body = QLabel(tr("stage.tip_default"))
-        self.lbl_listen_body.setStyleSheet("font-size: 12.5px; color: #202124;")
         self.lbl_listen_body.setWordWrap(True)
         self.lbl_listen_body.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
         self.lbl_warmup_hint = QLabel(tr("stage.warmup_reassure"))
-        self.lbl_warmup_hint.setStyleSheet(
-            "font-size: 11.5px; color: #137333; background: #E6F4EA; border-radius: 6px; padding: 5px 8px; margin-top: 4px;"
-        )
         self.lbl_warmup_hint.setWordWrap(True)
         self.lbl_warmup_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.lbl_warmup_hint.setVisible(False)
@@ -522,7 +528,7 @@ class LiveEvalStageWidget(QWidget):
         # ---- Real-Time Engine Pipeline Wall ----
         wall_hdr_row = QHBoxLayout()
         self.lbl_wall_hdr = QLabel(tr("stage.wall_hdr", done=0, total=0))
-        self.lbl_wall_hdr.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #202124;")
+        self.lbl_wall_hdr.setObjectName("SectionTitle")
         self.lbl_wall_legend = QLabel(tr("stage.wall_legend"))
         self.lbl_wall_legend.setObjectName("SubHint")
         wall_hdr_row.addWidget(self.lbl_wall_hdr)
@@ -540,13 +546,39 @@ class LiveEvalStageWidget(QWidget):
 
         lay.addStretch(1)
         scroll.setWidget(body)
+        self.apply_theme(get_current_theme())
 
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(500)
         self._clock_timer.timeout.connect(self._tick_clock)
 
+    def apply_theme(self, theme: Optional[str] = None) -> None:
+        tok = get_theme_tokens(theme or get_current_theme())
+        self.lbl_title.setStyleSheet(f"font-size: 15.5px; font-weight: 700; color: {tok['ink']};")
+        self.lbl_hw_pill.setStyleSheet(
+            f"background:{tok['accent_soft']};color:{tok['accent']};border:1px solid {tok['accent_border']};"
+            "border-radius:8px;padding:2px 9px;font-size:11px;font-weight:600;"
+        )
+        self.lbl_timer.setStyleSheet(
+            f"background:{tok['inset']};color:{tok['ink']};border:1px solid {tok['hairline']};"
+            "border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;"
+            "font-family:'JetBrains Mono','Consolas',monospace;"
+        )
+        self.lbl_live_msg.setStyleSheet(f"font-size: 12.5px; font-weight: 600; color: {tok['accent']};")
+        self.lbl_listen_hdr.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {tok['ink_sub']};")
+        self.lbl_listen_body.setStyleSheet(f"font-size: 12.5px; color: {tok['ink']};")
+        self.lbl_warmup_hint.setStyleSheet(
+            f"font-size: 11.5px; color: {tok['emerald']}; background: {tok['emerald_soft']};"
+            f"border: 1px solid {tok['emerald_border']}; border-radius: 6px; padding: 5px 8px; margin-top: 4px;"
+        )
+        for key, (st, el) in list(self._chip_states.items()):
+            self._set_chip_state(key, st, el)
+        self.wave_canvas.update()
+        self.stage_bar.update()
+
     def _clear_wall(self) -> None:
         self._chip_map.clear()
+        self._chip_states.clear()
         while self.wall_grid.count():
             item = self.wall_grid.takeAt(0)
             w = item.widget()
@@ -577,59 +609,65 @@ class LiveEvalStageWidget(QWidget):
             lbl_name = QLabel(f"○  {loc_name}")
             lbl_name.setMinimumWidth(0)
             lbl_name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-            lbl_name.setStyleSheet("font-size: 12px; font-weight: 600; color: #5F6368; border: none; background: transparent;")
             lbl_stat = QLabel(tr("stage.chip_queued"))
-            lbl_stat.setStyleSheet("font-size: 11px; color: #80868B; border: none; background: transparent;")
             lbl_stat.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
             cl.addWidget(lbl_name, 1)
             cl.addWidget(lbl_stat)
-            chip.setStyleSheet(
-                "QFrame { background:#F8F9FA; border:1px solid #E8EAED; border-radius:8px; }"
-            )
 
             self.wall_grid.addWidget(chip, idx // cols, idx % cols)
             self._chip_map[key] = (chip, lbl_name, lbl_stat, loc_name)
+            self._set_chip_state(key, "queued", 0.0)
         for c in range(cols):
             self.wall_grid.setColumnStretch(c, 1)
 
     def _set_chip_state(self, key: str, state: str, elapsed_sec: float = 0.0) -> None:
+        self._chip_states[key] = (state, float(elapsed_sec))
         entry = self._chip_map.get(key)
         if entry is None:
             return
         chip, lbl_name, lbl_stat, loc_name = entry
+        tok = get_theme_tokens(get_current_theme())
         if state == "running":
             chip.setStyleSheet(
-                "QFrame { background:#E8F0FE; border:1.5px solid #1A73E8; border-radius:8px; }"
+                f"QFrame {{ background:{tok['accent_soft']}; border:1.5px solid {tok['accent']}; border-radius:8px; }}"
             )
             lbl_name.setText(f"◉  {loc_name}")
-            lbl_name.setStyleSheet("font-size: 12px; font-weight: 700; color: #1967D2; border: none; background: transparent;")
+            lbl_name.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {tok['accent']}; border: none; background: transparent;")
             lbl_stat.setText(tr("stage.chip_running"))
-            lbl_stat.setStyleSheet("font-size: 11px; font-weight: 600; color: #1A73E8; border: none; background: transparent;")
+            lbl_stat.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {tok['accent']}; border: none; background: transparent;")
         elif state == "cached":
             chip.setStyleSheet(
-                "QFrame { background:#E0F7FA; border:1px solid #80DEEA; border-radius:8px; }"
+                f"QFrame {{ background:{tok['surface_alt']}; border:1px solid {tok['accent_border']}; border-radius:8px; }}"
             )
-            lbl_name.setText(f"⚡ {loc_name}")
-            lbl_name.setStyleSheet("font-size: 12px; font-weight: 600; color: #006064; border: none; background: transparent;")
+            lbl_name.setText(f"◆  {loc_name}")
+            lbl_name.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {tok['accent']}; border: none; background: transparent;")
             lbl_stat.setText("0.0s")
-            lbl_stat.setStyleSheet("font-size: 11px; font-weight: 700; color: #00838F; border: none; background: transparent;")
+            lbl_stat.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {tok['accent']}; border: none; background: transparent;")
         elif state == "done":
             chip.setStyleSheet(
-                "QFrame { background:#E6F4EA; border:1px solid #CEEAD6; border-radius:8px; }"
+                f"QFrame {{ background:{tok['emerald_soft']}; border:1px solid {tok['emerald_border']}; border-radius:8px; }}"
             )
             lbl_name.setText(f"✓  {loc_name}")
-            lbl_name.setStyleSheet("font-size: 12px; font-weight: 600; color: #137333; border: none; background: transparent;")
+            lbl_name.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {tok['emerald']}; border: none; background: transparent;")
             lbl_stat.setText(f"{elapsed_sec:.1f}s")
-            lbl_stat.setStyleSheet("font-size: 11px; font-weight: 700; color: #137333; border: none; background: transparent;")
+            lbl_stat.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {tok['emerald']}; border: none; background: transparent;")
         elif state == "error":
             chip.setStyleSheet(
-                "QFrame { background:#FEF7E0; border:1px solid #FDE293; border-radius:8px; }"
+                f"QFrame {{ background:{tok['gold_soft']}; border:1px solid {tok['gold_border']}; border-radius:8px; }}"
             )
             lbl_name.setText(f"⚠  {loc_name}")
-            lbl_name.setStyleSheet("font-size: 12px; font-weight: 600; color: #B06000; border: none; background: transparent;")
+            lbl_name.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {tok['gold']}; border: none; background: transparent;")
             lbl_stat.setText(tr("stage.chip_skipped"))
-            lbl_stat.setStyleSheet("font-size: 11px; font-weight: 600; color: #B06000; border: none; background: transparent;")
+            lbl_stat.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {tok['gold']}; border: none; background: transparent;")
+        else:
+            chip.setStyleSheet(
+                f"QFrame {{ background:{tok['surface']}; border:1px solid {tok['hairline']}; border-radius:8px; }}"
+            )
+            lbl_name.setText(f"○  {loc_name}")
+            lbl_name.setStyleSheet(f"font-size: 12px; font-weight: 500; color: {tok['ink_sub']}; border: none; background: transparent;")
+            lbl_stat.setText(tr("stage.chip_queued"))
+            lbl_stat.setStyleSheet(f"font-size: 11px; color: {tok['ink_muted']}; border: none; background: transparent;")
 
     def _update_listen_tip(self, active_key: Optional[str]) -> None:
         if not active_key:
@@ -719,7 +757,7 @@ class LiveEvalStageWidget(QWidget):
             par = bool(ev.get("parallel", False))
             accel_badge = str(ev.get("accel_badge") or "").strip()
             if accel_badge:
-                self.lbl_hw_pill.setText(f"⚡ {accel_badge}")
+                self.lbl_hw_pill.setText(accel_badge)
             elif dev.startswith("cuda") and par:
                 self.lbl_hw_pill.setText(tr("stage.hw_cuda_par"))
             elif dev == "mps" and par:

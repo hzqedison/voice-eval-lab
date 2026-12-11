@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | **日本語** | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.55.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.56.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-エンジンの世代交代と-3-階層スリム構成1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
@@ -30,6 +30,7 @@
 
 ## 1. 主な特長
 
+- **🎨 Swiss Light ↔ Obsidian Dark & 96-bin 波形トランスポート**：右上ピルで **Swiss Acoustic Gallery（明）↔ Acoustic Obsidian（暗）** を瞬時切替。下部 **96-bin ライブ波形シーク + ワンクリック `A/B` 切替** と **音響ラボ鑑定書（Certificate）** 出力を搭載。
 - **🔀 プロ ↔ ガイド（4 ステップ）無損失デュアルモード**：6 タブ自由操作の **⚡ Pro** と、4 ユニット折りたたみサイドバー＋①素材投入→②盲聴→③評価・較正→④結論の **🧭 Guided** を `340ms` フロスト遷移で瞬時に切替可能。
 - **🎯 11 コア精鋭エンジン（約 4.96 GB）**：`UTMOSv2`・`DistillMOS`・`SCOREQ`・`DNSMOS Pro`・30+ 言語対応 `Qwen3-ASR 0.6B`・`ReDimNet2-B6`・`emotion2vec+` 等を重複ゼロで厳選（既定容量 **-58%**）。特化 3 種と旧版 7 種は任意選択。
 - **🛡️ 10 の心理音響ガード & 原音漏れハード門控**：無変換/原音透通による高スコア詐欺を `G1 3.30 / G2 2.60` で厳格封頂（同声線微補正モード切替可）。入力ビットレート不公平警告、金属音・ボコーダ歪み・オクターブ跳躍・歌唱自動移調評価に対応。
@@ -38,7 +39,15 @@
 
 ---
 
-## 2. デスクトップ画面ギャラリー（全 9 ビュー）
+## 2. デスクトップ画面ギャラリー（全 11 ビュー）
+
+<img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Acoustic Obsidian Dark Mode" />
+
+<sub>▲ **Acoustic Obsidian ダークテーマ + 96-bin 波形シーク & 鑑定書出力**</sub>
+
+<img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
+
+<br />
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
 

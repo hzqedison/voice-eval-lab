@@ -8,7 +8,7 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | **Español**
 
-[![Version](https://img.shields.io/badge/Version-v0.55.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.56.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-evolución-de-21-motores-y-arquitectura-en-3-niveles-1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
@@ -29,6 +29,7 @@
 
 ## 1. Puntos Clave
 
+- **🎨 Tema Dual Light / Obsidian Dark y Transporte de Onda 96-bin**: alterna al instante entre **Swiss Acoustic Gallery ↔ Acoustic Obsidian**, usa la barra **96-bin + conmutador `A/B`** y exporta el **Certificado Acústico de Laboratorio**.
 - **🔀 Modo Dual Sin Pérdidas (Pro ↔ Guided)**: cambia con transición suave (`340ms`) entre la estación libre de 6 pestañas (**⚡ Pro**) y el flujo guiado de 4 pasos (**🧭 Guided**: Importar → Prueba Ciega → Evaluar/Calibrar → Informe Final).
 - **🎯 11 Motores Core Elite (~4.96 GB)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, `Qwen3-ASR 0.6B` unificado para 30+ idiomas, `ReDimNet2-B6` y `emotion2vec+` (**-58%** en disco), más 3 especializados y 7 legados archivados.
 - **🛡️ 10 Guardas Psicoacústicos + Límite De-ID**: evita falsas puntuaciones altas en passthrough (`G1 3.30 / G2 2.60`), alerta desigualdad de bitrate/frecuencia y separa evaluación de **Habla vs Canto**.
@@ -37,7 +38,15 @@
 
 ---
 
-## 2. Recorrido Visual de Escritorio (9 Vistas)
+## 2. Recorrido Visual de Escritorio (11 Vistas)
+
+<img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Acoustic Obsidian Dark Mode" />
+
+<sub>▲ **Acoustic Obsidian Dark + Transporte 96-bin y Certificado de Laboratorio**</sub>
+
+<img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
+
+<br />
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
 

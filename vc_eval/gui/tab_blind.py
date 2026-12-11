@@ -45,6 +45,8 @@ from ..mushra import (
     screen_mushra_assessor,
 )
 from ..scoring import SampleEvalResult
+from .shell import StudioPageHeader
+from .styles import get_current_theme, get_theme_tokens
 from .widgets import AUDIO_EXTS, HoverGuideButton
 from .workers import EvalWorker
 
@@ -114,6 +116,7 @@ class BlindCalibrationTab(QWidget):
 
     def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None, get_voip_profile_fn=None, get_whisper_model_fn=None) -> None:
         super().__init__(parent)
+        self.setProperty("pageRoot", True)
         self.cfg = cfg
         self.get_compare_items_fn = get_compare_items_fn
         self.get_engines_fn = get_engines_fn
@@ -162,6 +165,11 @@ class BlindCalibrationTab(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        self.page_header = StudioPageHeader(tr("blind.title"), tr("blind.page_sub"))
+        self.btn_guide = HoverGuideButton("blind")
+        self.page_header.add_action(self.btn_guide)
+        outer.addWidget(self.page_header)
+
         self._page_scroll = QScrollArea()
         self._page_scroll.setWidgetResizable(True)
         self._page_scroll.setFrameShape(QFrame.NoFrame)
@@ -170,8 +178,8 @@ class BlindCalibrationTab(QWidget):
 
         page_host = QWidget()
         lay = QVBoxLayout(page_host)
-        lay.setContentsMargins(18, 10, 18, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(20, 14, 20, 14)
+        lay.setSpacing(12)
 
         # Top Source Import & Mode Bar (2 compact rows so 1280x720 fits cleanly across 4 langs)
         top = QFrame()
@@ -212,12 +220,10 @@ class BlindCalibrationTab(QWidget):
         self.btn_active_pick = QPushButton(tr("blind.btn_active_pick"))
         self.btn_active_pick.setObjectName("MiniBtn")
         self.btn_active_pick.clicked.connect(self._load_active_disputed_pairs)
-        self.btn_guide = HoverGuideButton("blind")
         tl1.addWidget(seg)
         tl1.addWidget(self.btn_from_cmp)
         tl1.addWidget(self.btn_active_pick)
         tl1.addStretch(1)
-        tl1.addWidget(self.btn_guide)
 
         tl2 = QHBoxLayout()
         tl2.setSpacing(8)
@@ -246,7 +252,7 @@ class BlindCalibrationTab(QWidget):
 
         # Middle Blind / MUSHRA Audition Card
         aud = QFrame()
-        aud.setObjectName("SubtleCard")
+        aud.setObjectName("Card")
         aud.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         al = QVBoxLayout(aud)
         al.setContentsMargins(16, 10, 16, 10)
@@ -415,28 +421,40 @@ class BlindCalibrationTab(QWidget):
         self.progress.setVisible(False)
         lay.addWidget(self.progress)
 
-        # Results split: left = revealed trials table, right = model alignment & weight calibration summary
+        # Results split: left = revealed trials card, right = model alignment & calibration card
         bot = QHBoxLayout()
         bot.setSpacing(12)
+        tbl_card = QFrame()
+        tbl_card.setObjectName("Card")
+        tcl = QVBoxLayout(tbl_card)
+        tcl.setContentsMargins(0, 0, 0, 0)
         self.tbl_trials = QTableWidget(0, 4)
+        self.tbl_trials.setProperty("frameless", True)
         self.tbl_trials.setHorizontalHeaderLabels(tr("blind.tbl_hdrs").split("|"))
         self.tbl_trials.verticalHeader().setVisible(False)
         self.tbl_trials.verticalHeader().setDefaultSectionSize(34)
         self.tbl_trials.setAlternatingRowColors(True)
-        self.tbl_trials.setMinimumHeight(225)
+        self.tbl_trials.setMinimumHeight(224)
         self.tbl_trials.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_trials.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_trials.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_trials.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         self.tbl_trials.setColumnWidth(0, 62)
         self.tbl_trials.cellClicked.connect(lambda row, _col: self._goto(row))
+        tcl.addWidget(self.tbl_trials)
 
+        cal_card = QFrame()
+        cal_card.setObjectName("Card")
+        ccl = QVBoxLayout(cal_card)
+        ccl.setContentsMargins(10, 8, 10, 8)
         self.txt_cal = QTextBrowser()
-        self.txt_cal.setMinimumHeight(225)
+        self.txt_cal.setStyleSheet("border: none; background: transparent;")
+        self.txt_cal.setMinimumHeight(224)
         self.txt_cal.setHtml(tr("blind.idle_html"))
+        ccl.addWidget(self.txt_cal)
 
-        bot.addWidget(self.tbl_trials, 1)
-        bot.addWidget(self.txt_cal, 1)
+        bot.addWidget(tbl_card, 1)
+        bot.addWidget(cal_card, 1)
         lay.addLayout(bot, 1)
         self._page_scroll.setWidget(page_host)
 
@@ -451,17 +469,29 @@ class BlindCalibrationTab(QWidget):
             return
         pairs = [((pk["left_path"], pk["left_name"]), (pk["right_path"], pk["right_name"])) for pk in picks]
         self._init_trials(pairs)
+        tok = get_theme_tokens(get_current_theme())
         self.txt_cal.setHtml(
-            f"<p style='color:#137333;font-weight:600;'>{tr('blind.active_picked', n=len(pairs))}</p>"
+            f"<p style='color:{tok['emerald']};font-weight:600;'>{tr('blind.active_picked', n=len(pairs))}</p>"
             + "".join(
-                f"<div style='font-size:12px;color:#5F6368;'>• #{i+1} ({pk['reason']})</div>"
+                f"<div style='font-size:12px;color:{tok['ink_sub']};'>• #{i+1} ({pk['reason']})</div>"
                 for i, pk in enumerate(picks)
             )
         )
 
+    def apply_theme(self, _theme: Optional[str] = None) -> None:
+        if self.eval_mode == "mushra" and self.mushra_trials:
+            self._render_current_mushra_sliders()
+        if self.last_fit:
+            self._finish_calibration()
+        elif not self.trials and not self.mushra_trials:
+            tok = get_theme_tokens(get_current_theme())
+            self.txt_cal.setHtml(f"<div style='color:{tok['ink_sub']};'>{tr('blind.idle_html')}</div>")
+
     def set_workflow_mode(self, enabled: bool) -> None:
         """Streamline BlindCalibrationTab when embedded inside Step 2 of the Quality pipeline."""
         self._workflow_mode = bool(enabled)
+        if hasattr(self, "page_header"):
+            self.page_header.setVisible(not enabled)
         self.btn_from_cmp.setVisible(not enabled)
         self._lbl_import_row.setVisible(not enabled)
         self.btn_from_dirs.setVisible(not enabled)
@@ -516,8 +546,9 @@ class BlindCalibrationTab(QWidget):
         ac2_s = f"{float(ac2):.3f}" if ac2 is not None else "N/A"
         alpha_s = f"{float(alpha):.3f}" if alpha is not None else "N/A"
         raters = int(rel.get("raters") or rel.get("valid_participants") or 0) or "-"
+        tok = get_theme_tokens(get_current_theme())
         return (
-            "<p style='background:#E8F0FE;color:#1967D2;padding:6px 10px;border-radius:8px;font-size:12px;'>"
+            f"<p style='background:{tok['accent_soft']};color:{tok['accent']};border:1px solid {tok['accent_border']};padding:6px 10px;border-radius:8px;font-size:12px;'>"
             + tr("blind.reliability_card", ac2=ac2_s, alpha=alpha_s, raters=raters)
             + "</p>"
         )
@@ -719,6 +750,7 @@ class BlindCalibrationTab(QWidget):
             rl.addWidget(btn_p)
 
             init_v = int(round(float(scores.get(sid, 50.0))))
+            tok = get_theme_tokens(get_current_theme())
             if self.mushra_orthogonal_2d:
                 init_tv = int(round(float(timbre_scores.get(sid, 50.0))))
                 ax_col = QVBoxLayout()
@@ -730,10 +762,10 @@ class BlindCalibrationTab(QWidget):
                 ax1_row.setSpacing(6)
                 lbl_a1 = QLabel(tr("blind.mushra_axis_nat"))
                 lbl_a1.setFixedWidth(132)
-                lbl_a1.setStyleSheet("font-size:11px;color:#5F6368;")
+                lbl_a1.setStyleSheet(f"font-size:11px;color:{tok['ink_sub']};")
                 ax1_row.addWidget(lbl_a1)
                 ctrl_obj, v_lbl = self._build_axis_controls(
-                    row_w, ax1_row, sid, mt, "scores", five_tiers, init_v, accent_color="#1A73E8"
+                    row_w, ax1_row, sid, mt, "scores", five_tiers, init_v, accent_color=tok["accent"]
                 )
 
                 ax2_row = QHBoxLayout()
@@ -741,10 +773,10 @@ class BlindCalibrationTab(QWidget):
                 ax2_row.setSpacing(6)
                 lbl_a2 = QLabel(tr("blind.mushra_axis_timbre"))
                 lbl_a2.setFixedWidth(132)
-                lbl_a2.setStyleSheet("font-size:11px;color:#1967D2;font-weight:600;")
+                lbl_a2.setStyleSheet(f"font-size:11px;color:{tok['emerald']};font-weight:600;")
                 ax2_row.addWidget(lbl_a2)
                 self._build_axis_controls(
-                    row_w, ax2_row, sid, mt, "timbre_scores", five_tiers, init_tv, accent_color="#137333"
+                    row_w, ax2_row, sid, mt, "timbre_scores", five_tiers, init_tv, accent_color=tok["emerald"]
                 )
 
                 ax_col.addLayout(ax1_row)
@@ -754,7 +786,7 @@ class BlindCalibrationTab(QWidget):
                 self._mushra_sliders[sid] = (ctrl_obj, v_lbl)
             else:
                 ctrl_obj, v_lbl = self._build_axis_controls(
-                    row_w, rl, sid, mt, "scores", five_tiers, init_v, accent_color="#1A73E8"
+                    row_w, rl, sid, mt, "scores", five_tiers, init_v, accent_color=tok["accent"]
                 )
                 self.mushra_rows_lay.addWidget(row_w)
                 self._mushra_sliders[sid] = (ctrl_obj, v_lbl)
@@ -1332,8 +1364,9 @@ class BlindCalibrationTab(QWidget):
                 tr("blind.res_eng_item", k=k, v=v)
                 for k, v in sorted(fit["eng_accs"].items(), key=lambda x: -x[1])
             )
+            tok = get_theme_tokens(get_current_theme())
             w_lines = "".join(
-                f"<li>{tr(f'grp.{k}')}：{fit['old_weights'][k]*100:.1f}% → <b style='color:#137333;'>{fit['new_weights'][k]*100:.1f}%</b></li>"
+                f"<li>{tr(f'grp.{k}')}：{fit['old_weights'][k]*100:.1f}% → <b style='color:{tok['emerald']};'>{fit['new_weights'][k]*100:.1f}%</b></li>"
                 for k in fit["new_weights"]
             )
             gate_str = "PASS" if fit.get("promoted") else "HOLD"
@@ -1348,10 +1381,10 @@ class BlindCalibrationTab(QWidget):
             )
             diag_warn = ""
             if fit.get("promotion_blocked_reason"):
-                diag_warn += f"<p style='color:#C5221F;'><b>[HOLD]</b> {fit['promotion_blocked_reason']}</p>"
+                diag_warn += f"<p style='color:{tok['crimson']};'><b>[HOLD]</b> {fit['promotion_blocked_reason']}</p>"
             if fit.get("flagged_engines"):
                 f_items = ", ".join(f"{fe['engine']} ({fe['reason']})" for fe in fit["flagged_engines"])
-                diag_warn += f"<p style='color:#B06000;'><b>[Flagged]</b> {f_items}</p>"
+                diag_warn += f"<p style='color:{tok['gold']};'><b>[Flagged]</b> {f_items}</p>"
             rel_html = self._reliability_html_banner()
             timbre_html = ""
             if conv.get("has_orthogonal_2d") and conv.get("timbre_leaderboard"):
@@ -1359,7 +1392,7 @@ class BlindCalibrationTab(QWidget):
                     f"<li><b>#{tr_row['rank']} {tr_row['name']}</b> — Timbre Fit <b>{tr_row['mushra_mean']:.1f}/100</b> (±{tr_row['ci95']:.1f})</li>"
                     for tr_row in conv["timbre_leaderboard"]
                 )
-                timbre_html = f"<h3 style='color:#1967D2;'>{tr('blind.mushra_timbre_lb_hdr')}</h3><ul>{t_lines}</ul>"
+                timbre_html = f"<h3 style='color:{tok['accent']};'>{tr('blind.mushra_timbre_lb_hdr')}</h3><ul>{t_lines}</ul>"
                 biased = [
                     f"{row['name']} ({float(row['timbre_bias_delta']):+.1f})"
                     for row in (conv.get("leaderboard") or [])
@@ -1367,16 +1400,16 @@ class BlindCalibrationTab(QWidget):
                 ]
                 if biased:
                     diag_warn += (
-                        "<p style='color:#B06000;background:#FEF7E0;padding:5px 8px;border-radius:6px;'>"
+                        f"<p style='color:{tok['gold']};background:{tok['gold_soft']};border:1px solid {tok['gold_border']};padding:5px 8px;border-radius:6px;'>"
                         + tr("blind.mushra_bias_warn", items=", ".join(biased))
                         + "</p>"
                     )
             self.txt_cal.setHtml(
                 f"{rel_html}<p><b>{scr_msg}</b></p>{diag_warn}"
-                f"<h3 style='color:#202124;'>{tr('blind.mushra_lb_hdr')}</h3><ul>{mos_lines}</ul>"
+                f"<h3 style='color:{tok['ink']};'>{tr('blind.mushra_lb_hdr')}</h3><ul>{mos_lines}</ul>"
                 f"{timbre_html}"
-                f"<h3 style='color:#202124;'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
-                f"<h3 style='color:#202124;'>{tr('blind.res_h3')}</h3>"
+                f"<h3 style='color:{tok['ink']};'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
+                f"<h3 style='color:{tok['ink']};'>{tr('blind.res_h3')}</h3>"
                 f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}<br>{cv_line}</p>"
                 f"<ul>{w_lines}</ul>"
             )
@@ -1415,8 +1448,9 @@ class BlindCalibrationTab(QWidget):
             tr("blind.res_eng_item", k=k, v=v)
             for k, v in sorted(fit["eng_accs"].items(), key=lambda x: -x[1])
         )
+        tok = get_theme_tokens(get_current_theme())
         w_lines = "".join(
-            f"<li>{tr(f'grp.{k}')}：{fit['old_weights'][k]*100:.1f}% → <b style='color:#137333;'>{fit['new_weights'][k]*100:.1f}%</b></li>"
+            f"<li>{tr(f'grp.{k}')}：{fit['old_weights'][k]*100:.1f}% → <b style='color:{tok['emerald']};'>{fit['new_weights'][k]*100:.1f}%</b></li>"
             for k in fit["new_weights"]
         )
         preview_rows = build_blind_before_after_rows(self.eval_cache, voted, fit["old_weights"], fit["new_weights"])
@@ -1426,26 +1460,26 @@ class BlindCalibrationTab(QWidget):
             for pr in preview_rows:
                 shift = pr["rank_shift"]
                 shift_s = (
-                    f" <span style='color:#137333;font-weight:700;'>↑{shift}</span>"
+                    f" <span style='color:{tok['emerald']};font-weight:700;'>↑{shift}</span>"
                     if shift > 0
-                    else (f" <span style='color:#C5221F;font-weight:700;'>↓{abs(shift)}</span>" if shift < 0 else " →")
+                    else (f" <span style='color:{tok['crimson']};font-weight:700;'>↓{abs(shift)}</span>" if shift < 0 else " →")
                 )
                 d_val = pr["delta"]
-                d_col = "#137333" if d_val > 0.005 else ("#C5221F" if d_val < -0.005 else "#5F6368")
+                d_col = tok["emerald"] if d_val > 0.005 else (tok["crimson"] if d_val < -0.005 else tok["ink_sub"])
                 p_trs.append(
-                    f"<tr><td style='padding:4px 6px;border:1px solid #E8EAED;'>{pr['name']}</td>"
-                    f"<td style='padding:4px 6px;border:1px solid #E8EAED;text-align:center;'>{pr['before_score']:.3f} (#{pr['before_rank']})</td>"
-                    f"<td style='padding:4px 6px;border:1px solid #E8EAED;text-align:center;font-weight:700;'>{pr['after_score']:.3f} (#{pr['after_rank']}){shift_s}</td>"
-                    f"<td style='padding:4px 6px;border:1px solid #E8EAED;text-align:center;color:{d_col};font-weight:600;'>{d_val:+.3f}</td></tr>"
+                    f"<tr><td style='padding:4px 6px;border:1px solid {tok['hairline']};color:{tok['ink']};'>{pr['name']}</td>"
+                    f"<td style='padding:4px 6px;border:1px solid {tok['hairline']};text-align:center;color:{tok['ink_sub']};'>{pr['before_score']:.3f} (#{pr['before_rank']})</td>"
+                    f"<td style='padding:4px 6px;border:1px solid {tok['hairline']};text-align:center;font-weight:700;color:{tok['ink']};'>{pr['after_score']:.3f} (#{pr['after_rank']}){shift_s}</td>"
+                    f"<td style='padding:4px 6px;border:1px solid {tok['hairline']};text-align:center;color:{d_col};font-weight:600;'>{d_val:+.3f}</td></tr>"
                 )
             preview_html = (
-                f"<h3 style='color:#202124;margin-bottom:4px;'>{tr('blind.res_h4')}</h3>"
-                f"<p style='color:#5F6368;font-size:11.5px;margin-top:0;'>{tr('blind.res_h4_note')}</p>"
-                "<table style='width:100%;border-collapse:collapse;font-size:12px;border:1px solid #DADCE0;'>"
-                f"<tr style='background:#F1F3F4;'><th style='padding:5px 6px;border:1px solid #DADCE0;text-align:left;'>{tr('blind.prev_col_sample')}</th>"
-                f"<th style='padding:5px 6px;border:1px solid #DADCE0;'>{tr('blind.prev_col_before')}</th>"
-                f"<th style='padding:5px 6px;border:1px solid #DADCE0;'>{tr('blind.prev_col_after')}</th>"
-                f"<th style='padding:5px 6px;border:1px solid #DADCE0;'>{tr('blind.prev_col_delta')}</th></tr>"
+                f"<h3 style='color:{tok['ink']};margin-bottom:4px;'>{tr('blind.res_h4')}</h3>"
+                f"<p style='color:{tok['ink_sub']};font-size:11.5px;margin-top:0;'>{tr('blind.res_h4_note')}</p>"
+                f"<table style='width:100%;border-collapse:collapse;font-size:12px;border:1px solid {tok['hairline_strong']};background:{tok['surface']};'>"
+                f"<tr style='background:{tok['surface_alt']};color:{tok['ink_sub']};'><th style='padding:5px 6px;border:1px solid {tok['hairline']};text-align:left;'>{tr('blind.prev_col_sample')}</th>"
+                f"<th style='padding:5px 6px;border:1px solid {tok['hairline']};'>{tr('blind.prev_col_before')}</th>"
+                f"<th style='padding:5px 6px;border:1px solid {tok['hairline']};'>{tr('blind.prev_col_after')}</th>"
+                f"<th style='padding:5px 6px;border:1px solid {tok['hairline']};'>{tr('blind.prev_col_delta')}</th></tr>"
                 + "".join(p_trs)
                 + "</table>"
             )
@@ -1456,7 +1490,7 @@ class BlindCalibrationTab(QWidget):
                 f"<li><b>#{er['rank']} {er['name']}</b> — Elo {er['elo']:.1f} (CI [{er['ci_low']:.0f}, {er['ci_high']:.0f}] · Win {er['win_rate_pct']:.0f}%)</li>"
                 for er in fit["elo_ranking"][:8]
             )
-            elo_html = f"<h3 style='color:#202124;'>{tr('blind.res_elo_hdr')}</h3><ul>{e_items}</ul>"
+            elo_html = f"<h3 style='color:{tok['ink']};'>{tr('blind.res_elo_hdr')}</h3><ul>{e_items}</ul>"
 
         gate_str = "PASS" if fit.get("promoted") else "HOLD"
         cv_line = tr(
@@ -1470,18 +1504,18 @@ class BlindCalibrationTab(QWidget):
         )
         diag_warn = ""
         if fit.get("promotion_blocked_reason"):
-            diag_warn += f"<p style='color:#C5221F;'><b>[HOLD]</b> {fit['promotion_blocked_reason']}</p>"
+            diag_warn += f"<p style='color:{tok['crimson']};'><b>[HOLD]</b> {fit['promotion_blocked_reason']}</p>"
         if fit.get("flagged_engines"):
             f_items = ", ".join(f"{fe['engine']} ({fe['reason']})" for fe in fit["flagged_engines"])
-            diag_warn += f"<p style='color:#B06000;'><b>[Flagged]</b> {f_items}</p>"
+            diag_warn += f"<p style='color:{tok['gold']};'><b>[Flagged]</b> {f_items}</p>"
         rel_html = self._reliability_html_banner()
 
         html = (
             f"{rel_html}{diag_warn}"
-            f"<h3 style='color:#202124;'>{tr('blind.res_h1', n=len(voted))}</h3><ul>{win_lines}</ul>"
+            f"<h3 style='color:{tok['ink']};'>{tr('blind.res_h1', n=len(voted))}</h3><ul>{win_lines}</ul>"
             f"{elo_html}"
-            f"<h3 style='color:#202124;'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
-            f"<h3 style='color:#202124;'>{tr('blind.res_h3')}</h3>"
+            f"<h3 style='color:{tok['ink']};'>{tr('blind.res_h2')}</h3><ul>{eng_lines}</ul>"
+            f"<h3 style='color:{tok['ink']};'>{tr('blind.res_h3')}</h3>"
             f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}<br>{cv_line}</p>"
             f"<ul>{w_lines}</ul>{preview_html}"
         )

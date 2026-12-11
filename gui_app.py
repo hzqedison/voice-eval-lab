@@ -89,7 +89,7 @@ _update_splash_state(30, "loading_torch")
 import torch  # noqa: E402, F401
 _update_splash_state(64, "building_ui")
 import yaml  # noqa: E402
-from PySide6.QtCore import QEasingCurve, QEvent, QRectF, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal  # noqa: E402
+from PySide6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -123,14 +123,17 @@ from PySide6.QtWidgets import (  # noqa: E402
 from vc_eval.gui.session import (  # noqa: E402
     AppSessionState,
     DEFAULT_WEIGHTS,
+    load_user_theme_pref,
     load_user_ui_language_pref,
     load_user_ui_mode_pref,
     save_ui_language_only,
+    save_user_theme_pref,
     save_user_ui_language_pref,
     save_user_ui_mode_pref,
 )
 from vc_eval.engines import get_all_plugins  # noqa: E402
-from vc_eval.gui.styles import APP_QSS, apply_app_theme  # noqa: E402
+from vc_eval.gui.shell import make_brand_badge_pixmap, make_studio_icon  # noqa: E402
+from vc_eval.gui.styles import APP_QSS, apply_app_theme, get_current_theme, get_theme_tokens  # noqa: E402
 from vc_eval.gui.tab_compare import CompareTab  # noqa: E402
 from vc_eval.gui.widgets import AudioPlayerBar  # noqa: E402
 from vc_eval.gui.workflow_pages import (  # noqa: E402
@@ -469,6 +472,7 @@ class ScoringRulesAndWeightsDialog(QDialog):
 
         rows = bd["rows"]
         self.tbl_eff.setRowCount(len(rows))
+        tok = get_theme_tokens(get_current_theme())
         for i, row in enumerate(rows):
             grp_txt = tr("grp." + row["group"])
             eng_hdr, eng_tip = tr_score_col(row["col_key"], row["header"], row["tooltip"])
@@ -481,14 +485,14 @@ class ScoringRulesAndWeightsDialog(QDialog):
                 if c_i in (2, 3, 4):
                     it.setTextAlignment(Qt.AlignCenter)
                 if not row["enabled"]:
-                    it.setForeground(QColor("#9AA0A6"))
+                    it.setForeground(QColor(tok["ink_muted"]))
                 elif c_i == 2:
-                    it.setForeground(QColor("#137333"))
+                    it.setForeground(QColor(tok["emerald"]))
                     f = QFont()
                     f.setBold(True)
                     it.setFont(f)
                 elif c_i == 4:
-                    it.setForeground(QColor("#1A73E8"))
+                    it.setForeground(QColor(tok["accent"]))
                     f = QFont()
                     f.setBold(True)
                     it.setFont(f)
@@ -506,17 +510,18 @@ class ScoringRulesAndWeightsDialog(QDialog):
         )
 
         # Tab 2 HTML: Grades + Exact Perceptual Veto Rules
+        is_dark_dlg = get_current_theme() == "dark"
         grade_rows = "".join(
-            f"<tr><td style='padding:5px 8px;'><span style='background:{bg};color:{fg};padding:2px 8px;border-radius:10px;font-weight:600;'>{tr('diag.grade_badge', g=g)}</span></td>"
-            f"<td style='padding:5px 8px;'><b>≥ {th:.2f}</b></td><td style='padding:5px 8px;'>{tr('grade.' + g)}</td></tr>"
+            f"<tr><td style='padding:5px 8px;'><span style='background:{tok['inset'] if is_dark_dlg else bg};color:{fg};border:1px solid {tok['hairline']};padding:2px 8px;border-radius:10px;font-weight:600;'>{tr('diag.grade_badge', g=g)}</span></td>"
+            f"<td style='padding:5px 8px;color:{tok['ink']};'><b>≥ {th:.2f}</b></td><td style='padding:5px 8px;color:{tok['ink_sub']};'>{tr('grade.' + g)}</td></tr>"
             for g, th, desc, fg, bg in GRADE_BANDS
         )
         v_cols = tr("guide.veto_cols").split("|")
         veto_rows = "".join(
-            f"<tr><td style='padding:5px 8px;'><b>{tr('guide.veto_' + vr['key'])}</b></td>"
-            f"<td style='padding:5px 8px;color:#3C4043;'><code>{vr['trigger']}</code></td>"
-            f"<td style='padding:5px 8px;'>{' + '.join(tr('grp.' + g) for g in vr['groups'])}</td>"
-            f"<td style='padding:5px 8px;color:#C5221F;font-weight:600;'>{vr['max_penalty']}</td></tr>"
+            f"<tr><td style='padding:5px 8px;color:{tok['ink']};'><b>{tr('guide.veto_' + vr['key'])}</b></td>"
+            f"<td style='padding:5px 8px;color:{tok['ink_sub']};'><code>{vr['trigger']}</code></td>"
+            f"<td style='padding:5px 8px;color:{tok['ink_sub']};'>{' + '.join(tr('grp.' + g) for g in vr['groups'])}</td>"
+            f"<td style='padding:5px 8px;color:{tok['crimson']};font-weight:600;'>{vr['max_penalty']}</td></tr>"
             for vr in PERCEPTUAL_VETO_RULES
         )
         pen_cfg = self.cfg.get("penalties", {}) if isinstance(self.cfg, dict) else {}
@@ -529,20 +534,20 @@ class ScoringRulesAndWeightsDialog(QDialog):
             state=tr("guide.status_on") if pen_on else tr("guide.status_off"),
         )
         self.txt_rules.setHtml(
-            f"<h3 style='color:#202124;margin-top:0;'>{tr('guide.grades_hdr')}</h3>"
-            f"<table width='100%' border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;font-size:12.5px;'>"
-            f"<tr style='background:#F8F9FA;'><th style='padding:6px;width:72px;'>{tr('guide.th_grade')}</th><th style='width:96px;'>{tr('guide.th_threshold')}</th><th style='text-align:left;padding:6px 8px;'>{tr('guide.th_desc')}</th></tr>"
+            f"<h3 style='color:{tok['ink']};margin-top:0;'>{tr('guide.grades_hdr')}</h3>"
+            f"<table width='100%' border='1' cellspacing='0' style='border-collapse:collapse;border-color:{tok['hairline']};font-size:12.5px;background:{tok['surface']};'>"
+            f"<tr style='background:{tok['surface_alt']};color:{tok['ink_sub']};'><th style='padding:6px;width:72px;'>{tr('guide.th_grade')}</th><th style='width:96px;'>{tr('guide.th_threshold')}</th><th style='text-align:left;padding:6px 8px;'>{tr('guide.th_desc')}</th></tr>"
             f"{grade_rows}</table>"
-            f"<h3 style='color:#202124;margin-top:14px;'>{tr('guide.veto_hdr')}</h3>"
-            f"<table width='100%' border='1' cellspacing='0' style='border-collapse:collapse;border-color:#E8EAED;font-size:12px;'>"
-            f"<tr style='background:#FCE8E6;color:#C5221F;'><th style='padding:6px;text-align:left;'>{v_cols[0]}</th>"
+            f"<h3 style='color:{tok['ink']};margin-top:14px;'>{tr('guide.veto_hdr')}</h3>"
+            f"<table width='100%' border='1' cellspacing='0' style='border-collapse:collapse;border-color:{tok['hairline']};font-size:12px;background:{tok['surface']};'>"
+            f"<tr style='background:{tok['crimson_soft']};color:{tok['crimson']};'><th style='padding:6px;text-align:left;'>{v_cols[0]}</th>"
             f"<th style='padding:6px;text-align:left;'>{v_cols[1]}</th><th style='padding:6px;text-align:left;'>{v_cols[2]}</th>"
             f"<th style='padding:6px;text-align:left;'>{v_cols[3]}</th></tr>{veto_rows}</table>"
-            f"<p style='color:#1967D2;margin-top:8px;font-size:12px;font-weight:600;'>{pen_note}</p>"
-            f"<p style='color:#5F6368;margin-top:6px;font-size:12px;'>{tr('guide.deid_hint')}<br>{tr('guide.debug_hint')}</p>"
+            f"<p style='color:{tok['accent']};margin-top:8px;font-size:12px;font-weight:600;'>{pen_note}</p>"
+            f"<p style='color:{tok['ink_sub']};margin-top:6px;font-size:12px;'>{tr('guide.deid_hint')}<br>{tr('guide.debug_hint')}</p>"
         )
 
-        # Tab 3 HTML: Self-Evolution Bank + 18 Engines Encyclopedia
+        # Tab 3 HTML: Self-Evolution Bank + 21 Engines Encyclopedia
         votes_bank = load_vote_bank()
         evo_hist = load_evolution_history()
         if votes_bank or evo_hist:
@@ -562,18 +567,18 @@ class ScoringRulesAndWeightsDialog(QDialog):
         for ck, k, v in tr_metric_guide_entries():
             is_on = en_map.get(ck) if ck else None
             if is_on is True:
-                b = f"<span style='background:#E6F4EA;color:#137333;padding:1px 6px;border-radius:8px;font-size:11px;font-weight:600;'>{tr('guide.status_on')}</span> "
+                b = f"<span style='background:{tok['emerald_soft']};color:{tok['emerald']};border:1px solid {tok['emerald_border']};padding:1px 6px;border-radius:8px;font-size:11px;font-weight:600;'>{tr('guide.status_on')}</span> "
             elif is_on is False:
-                b = f"<span style='background:#F1F3F4;color:#80868B;padding:1px 6px;border-radius:8px;font-size:11px;'>{tr('guide.status_off')}</span> "
+                b = f"<span style='background:{tok['inset']};color:{tok['ink_muted']};padding:1px 6px;border-radius:8px;font-size:11px;'>{tr('guide.status_off')}</span> "
             else:
                 b = ""
-            tip_rows.append(f"<li style='margin-bottom:4px;'>{b}<b>{k}</b>: {v}</li>")
+            tip_rows.append(f"<li style='margin-bottom:4px;color:{tok['ink_sub']};'>{b}<b style='color:{tok['ink']};'>{k}</b>: {v}</li>")
 
         self.txt_engines.setHtml(
-            f"<div style='background:#F8F9FA;border:1px solid #E8EAED;border-radius:8px;padding:10px 12px;margin-bottom:10px;'>"
-            f"<div style='font-weight:700;color:#202124;margin-bottom:4px;'>{tr('guide.evo_hdr')}</div>"
-            f"<div style='color:#3C4043;font-size:12.5px;'>{evo_html}</div></div>"
-            f"<h3 style='color:#202124;margin-top:4px;'>{tr('guide.engines_hdr')}</h3>"
+            f"<div style='background:{tok['surface_alt']};border:1px solid {tok['hairline']};border-radius:8px;padding:10px 12px;margin-bottom:10px;'>"
+            f"<div style='font-weight:700;color:{tok['ink']};margin-bottom:4px;'>{tr('guide.evo_hdr')}</div>"
+            f"<div style='color:{tok['ink_sub']};font-size:12.5px;'>{evo_html}</div></div>"
+            f"<h3 style='color:{tok['ink']};margin-top:4px;'>{tr('guide.engines_hdr')}</h3>"
             f"<ul style='font-size:12.5px;'>{''.join(tip_rows)}</ul>"
         )
 
@@ -1001,51 +1006,60 @@ class _ModeTransitionVeil(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         rect = self.rect()
 
-        # Soft frosted canvas masking the layout swap
-        p.fillRect(rect, QColor(246, 249, 253, int(238 * a)))
+        # Soft frosted canvas masking the layout swap (Light warm stone / Dark obsidian)
+        tok = get_theme_tokens(get_current_theme())
+        canvas_c = QColor(tok["canvas"])
+        canvas_c.setAlpha(int(238 * a))
+        p.fillRect(rect, canvas_c)
 
         is_guided = self._target_mode == "guided"
-        accent = QColor("#5B5CE6") if is_guided else QColor("#1A73E8")
-        accent_soft = QColor(91, 92, 230, int(36 * a)) if is_guided else QColor(26, 115, 232, int(36 * a))
-        border_col = QColor("#C7D2FE") if is_guided else QColor("#D2E3FC")
+        accent = QColor(tok["accent_guided"] if is_guided else tok["accent_pro"])
+        accent_soft = QColor(accent.red(), accent.green(), accent.blue(), int(36 * a))
+        border_col = QColor(tok["hairline_strong"])
         border_col.setAlpha(int(240 * a))
 
-        cw, ch = min(430, max(300, rect.width() - 60)), 142
+        cw, ch = min(430, max(300, rect.width() - 60)), 140
         cx = (rect.width() - cw) / 2.0
         cy = (rect.height() - ch) / 2.0 - 12.0
         card_rect = QRectF(cx, cy, cw, ch)
 
-        # Elevated Material card shadow + surface
+        # Elevated studio card shadow + surface
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(15, 23, 42, int(22 * a)))
-        p.drawRoundedRect(card_rect.adjusted(0, 4, 0, 6), 18, 18)
+        p.setBrush(QColor(0, 0, 0, int((38 if get_current_theme() == "dark" else 18) * a)))
+        p.drawRoundedRect(card_rect.adjusted(0, 4, 0, 6), 14, 14)
 
-        p.setBrush(QColor(255, 255, 255, int(252 * a)))
-        p.setPen(QPen(border_col, 1.5))
-        p.drawRoundedRect(card_rect, 18, 18)
+        surf_c = QColor(tok["surface"])
+        surf_c.setAlpha(int(252 * a))
+        p.setBrush(surf_c)
+        p.setPen(QPen(border_col, 1.2))
+        p.drawRoundedRect(card_rect, 14, 14)
 
-        # Circular emblem badge
+        # Circular emblem badge with crisp studio vector icon
         badge_r = QRectF(cx + 24, cy + 26, 44, 44)
         p.setPen(Qt.NoPen)
         p.setBrush(accent_soft)
         p.drawEllipse(badge_r)
-        p.setPen(QColor(accent.red(), accent.green(), accent.blue(), int(255 * a)))
-        f_ico = QFont(self.font())
-        f_ico.setPixelSize(20)
-        p.setFont(f_ico)
-        p.drawText(badge_r, Qt.AlignCenter, "🧭" if is_guided else "⚡")
+        ico = make_studio_icon("guided" if is_guided else "pro", color=accent.name(), size=20)
+        ico_pm = ico.pixmap(20, 20)
+        p.setOpacity(a)
+        p.drawPixmap(int(cx + 36), int(cy + 38), ico_pm)
+        p.setOpacity(1.0)
 
         # Title & Subtitle
         title_txt = tr("top.trans_to_guided_title") if is_guided else tr("top.trans_to_pro_title")
         sub_txt = tr("top.trans_to_guided_sub") if is_guided else tr("top.trans_to_pro_sub")
-        p.setPen(QColor(32, 33, 36, int(255 * a)))
+        ink_c = QColor(tok["ink"])
+        ink_c.setAlpha(int(255 * a))
+        p.setPen(ink_c)
         f_title = QFont(self.font())
         f_title.setPixelSize(16)
         f_title.setBold(True)
         p.setFont(f_title)
         p.drawText(QRectF(cx + 82, cy + 26, cw - 104, 24), Qt.AlignVCenter | Qt.AlignLeft, title_txt)
 
-        p.setPen(QColor(95, 99, 104, int(255 * a)))
+        sub_c = QColor(tok["ink_sub"])
+        sub_c.setAlpha(int(255 * a))
+        p.setPen(sub_c)
         f_sub = QFont(self.font())
         f_sub.setPixelSize(12)
         p.setFont(f_sub)
@@ -1054,14 +1068,16 @@ class _ModeTransitionVeil(QWidget):
         # Animated progress track
         bar_rect = QRectF(cx + 24, cy + ch - 28, cw - 48, 6)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(232, 234, 237, int(220 * a)))
+        track_c = QColor(tok["inset"])
+        track_c.setAlpha(int(220 * a))
+        p.setBrush(track_c)
         p.drawRoundedRect(bar_rect, 3, 3)
 
         fill_w = max(18.0, bar_rect.width() * max(0.08, min(1.0, self._progress)))
         fill_rect = QRectF(bar_rect.left(), bar_rect.top(), fill_w, bar_rect.height())
         grad = QLinearGradient(fill_rect.topLeft(), fill_rect.topRight())
         c1 = QColor(accent.red(), accent.green(), accent.blue(), int(220 * a))
-        c2 = QColor("#8B5CF6" if is_guided else "#4285F4")
+        c2 = QColor(tok["accent"])
         c2.setAlpha(int(255 * a))
         grad.setColorAt(0.0, c1)
         grad.setColorAt(1.0, c2)
@@ -1071,7 +1087,13 @@ class _ModeTransitionVeil(QWidget):
 
 
 class VCEvalMainWindow(QMainWindow):
-    def __init__(self, cfg: dict, initial_page: int | None = None, ui_mode: str | None = None) -> None:
+    def __init__(
+        self,
+        cfg: dict,
+        initial_page: int | None = None,
+        ui_mode: str | None = None,
+        ui_theme: str | None = None,
+    ) -> None:
         super().__init__()
         self.cfg = cfg
         self._single_instance_server = None
@@ -1086,6 +1108,8 @@ class VCEvalMainWindow(QMainWindow):
         self._show_report_bar: bool = False
         self._mushra_rating_style_pref: str = "5level"
         self._mode_switching: bool = False
+        raw_theme = ui_theme or str(self.cfg.get("runtime", {}).get("ui_theme", "") or get_current_theme())
+        self._ui_theme: str = "dark" if str(raw_theme).strip().lower() == "dark" else "light"
         if ui_mode and str(ui_mode).strip().lower() in ("pro", "guided"):
             self._ui_mode: str = str(ui_mode).strip().lower()
         elif initial_page in (6, 7):
@@ -1103,12 +1127,13 @@ class VCEvalMainWindow(QMainWindow):
         self.setWindowTitle(f"Voice Eval Lab v{__version__}")
         self.resize(1340, 820)
         self.setMinimumSize(1080, 660)
-        self._build_all_ui(active_page=eff_page)
         app = QApplication.instance()
         if app is not None:
-            if not getattr(app, "_vc_combo_filter", None):
-                apply_app_theme(app)
+            apply_app_theme(app, self._ui_theme)
+        self._build_all_ui(active_page=eff_page)
+        if app is not None:
             app.installEventFilter(self)
+            self.set_ui_theme(self._ui_theme, save_pref=False)
         if (
             "unittest" not in sys.modules
             and os.environ.get("QT_QPA_PLATFORM") != "offscreen"
@@ -1306,29 +1331,37 @@ class VCEvalMainWindow(QMainWindow):
         main_lay.setContentsMargins(0, 0, 0, 0)
         main_lay.setSpacing(0)
 
-        # ===== Google Workspace / AI Studio Minimal Top App Bar (50px) =====
+        # ===== Swiss Studio Minimal Top App Bar (50px) =====
         topbar = QFrame()
         topbar.setObjectName("TopBar")
         topbar.setFixedHeight(50)
         tl = QHBoxLayout(topbar)
         tl.setContentsMargins(8, 0, 8, 0)
-        tl.setSpacing(4)
+        tl.setSpacing(3)
 
         brand_wrap = QHBoxLayout()
+        brand_wrap.setContentsMargins(0, 0, 0, 0)
         brand_wrap.setSpacing(5)
-        dot = QLabel("●")
-        dot.setStyleSheet("color: #1A73E8; font-size: 13px;")
+        self._brand_badge = QLabel()
+        self._brand_badge.setFixedSize(22, 22)
+        self._brand_badge.setPixmap(make_brand_badge_pixmap(22, self._ui_theme))
         title = QLabel("Voice Eval Lab")
         title.setObjectName("AppTitle")
-        brand_wrap.addWidget(dot)
+        brand_wrap.addWidget(self._brand_badge)
         brand_wrap.addWidget(title)
         tl.addLayout(brand_wrap)
 
+        top_div = QFrame()
+        top_div.setObjectName("TopBarDivider")
+        top_div.setFixedSize(1, 18)
+        tl.addWidget(top_div)
+
         self._pro_nav_btns: list[QPushButton] = []
         self._pro_nav_wrap = QWidget()
+        self._pro_nav_wrap.setAttribute(Qt.WA_TranslucentBackground, True)
         nav_row = QHBoxLayout(self._pro_nav_wrap)
-        nav_row.setContentsMargins(0, 0, 0, 0)
-        nav_row.setSpacing(0)
+        nav_row.setContentsMargins(1, 0, 1, 0)
+        nav_row.setSpacing(1)
         nav_labels = [
             tr("nav.compare"),
             tr("nav.batch"),
@@ -1337,10 +1370,14 @@ class VCEvalMainWindow(QMainWindow):
             tr("nav.models"),
             tr("nav.wizard"),
         ]
+        is_compact_lang = get_ui_language() != "zh"
         for idx, label in enumerate(nav_labels):
             btn = QPushButton(label)
+            btn.setProperty("navTab", True)
+            if is_compact_lang:
+                btn.setProperty("compactNav", True)
             btn.setCheckable(True)
-            btn.setFixedHeight(48)
+            btn.setFixedHeight(30)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _=False, i=idx: self._switch_page(i))
             self._pro_nav_btns.append(btn)
@@ -1358,18 +1395,19 @@ class VCEvalMainWindow(QMainWindow):
 
         tl.addStretch(1)
 
-        # Prominent Color-Coded Dual-Mode Switcher: Pro (Blue) <-> Guided (Indigo)
+        # Low-saturation Morandi Dual-Mode Switcher: Pro <-> Guided
         self._mode_seg_wrap = QFrame()
         self._mode_seg_wrap.setObjectName("ModeSegWrap")
         self._mode_seg_wrap.setFixedHeight(34)
         self._mode_seg_wrap.setToolTip(tr("top.mode_switch_tip"))
         ms_lay = QHBoxLayout(self._mode_seg_wrap)
-        ms_lay.setContentsMargins(4, 3, 4, 3)
-        ms_lay.setSpacing(4)
+        ms_lay.setContentsMargins(3, 3, 3, 3)
+        ms_lay.setSpacing(3)
         self.btn_mode_pro = QPushButton(tr("top.mode_pro"))
         self.btn_mode_pro.setObjectName("ModeSegBtnPro")
         self.btn_mode_pro.setCheckable(True)
         self.btn_mode_pro.setFixedHeight(26)
+        self.btn_mode_pro.setIconSize(QSize(13, 13))
         self.btn_mode_pro.setCursor(Qt.PointingHandCursor)
         self.btn_mode_pro.setToolTip(tr("top.mode_switch_tip"))
         self.btn_mode_pro.clicked.connect(lambda: self.set_ui_mode("pro"))
@@ -1377,6 +1415,7 @@ class VCEvalMainWindow(QMainWindow):
         self.btn_mode_guided.setObjectName("ModeSegBtnGuided")
         self.btn_mode_guided.setCheckable(True)
         self.btn_mode_guided.setFixedHeight(26)
+        self.btn_mode_guided.setIconSize(QSize(13, 13))
         self.btn_mode_guided.setCursor(Qt.PointingHandCursor)
         self.btn_mode_guided.setToolTip(tr("top.mode_switch_tip"))
         self.btn_mode_guided.clicked.connect(lambda: self.set_ui_mode("guided"))
@@ -1384,22 +1423,23 @@ class VCEvalMainWindow(QMainWindow):
         ms_lay.addWidget(self.btn_mode_guided)
         self._sync_mode_buttons()
 
-        # Right status pills: Always visible across both Pro & Guided modes
+        # Right status pills: Unified 28px ceramic hardware indicators
         self.btn_update_pill = QPushButton("")
-        self.btn_update_pill.setFixedHeight(26)
+        self.btn_update_pill.setFixedHeight(28)
         self.btn_update_pill.setCursor(Qt.PointingHandCursor)
         self.btn_update_pill.setObjectName("UpdatePill")
         self.btn_update_pill.setVisible(False)
         self.btn_update_pill.clicked.connect(self._open_app_update_dialog)
 
         self.btn_weight_pill = QPushButton("")
-        self.btn_weight_pill.setFixedHeight(26)
+        self.btn_weight_pill.setFixedHeight(28)
+        self.btn_weight_pill.setIconSize(QSize(13, 13))
         self.btn_weight_pill.setCursor(Qt.PointingHandCursor)
         self.btn_weight_pill.setObjectName("WeightPillDefault")
         self.btn_weight_pill.clicked.connect(self._open_rules_and_weights_dialog)
 
-        self.lbl_model_pill = QLabel(tr("env.pill_scanning"))
-        self.lbl_model_pill.setFixedHeight(26)
+        self.lbl_model_pill = QLabel(f"● {tr('env.pill_scanning')}")
+        self.lbl_model_pill.setFixedHeight(28)
         self.lbl_model_pill.setAlignment(Qt.AlignCenter)
         self.lbl_model_pill.setObjectName("StatusPillWarn")
         self.lbl_model_pill.setCursor(Qt.PointingHandCursor)
@@ -1411,17 +1451,26 @@ class VCEvalMainWindow(QMainWindow):
         self.cmb_ui_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_ui_lang.setMinimumContentsLength(6)
         self.cmb_ui_lang.setFixedHeight(28)
-        self.cmb_ui_lang.setFixedWidth(106)
+        self.cmb_ui_lang.setFixedWidth(104)
         self.cmb_ui_lang.addItem(tr("top.lang_auto"), "auto")
         for code, lbl in UI_LANGUAGES:
             self.cmb_ui_lang.addItem(lbl, code)
         self._sync_ui_lang_combo()
         self.cmb_ui_lang.currentIndexChanged.connect(self._on_ui_lang_changed)
 
+        self.btn_theme_toggle = QPushButton("")
+        self.btn_theme_toggle.setObjectName("ThemeToggleBtn")
+        self.btn_theme_toggle.setFixedSize(28, 28)
+        self.btn_theme_toggle.setIconSize(QSize(14, 14))
+        self.btn_theme_toggle.setCursor(Qt.PointingHandCursor)
+        self.btn_theme_toggle.clicked.connect(self.toggle_ui_theme)
+        self._sync_theme_toggle_btn()
+
         tl.addWidget(self._mode_seg_wrap)
         tl.addWidget(self.btn_update_pill)
         tl.addWidget(self.btn_weight_pill)
         tl.addWidget(self.lbl_model_pill)
+        tl.addWidget(self.btn_theme_toggle)
         tl.addWidget(self.cmb_ui_lang)
         main_lay.addWidget(topbar)
         self._refresh_update_pill()
@@ -1440,16 +1489,17 @@ class VCEvalMainWindow(QMainWindow):
 
         self._guided_nav_btns: list[QPushButton] = []
         self._nav_specs = [
-            ("🎯", "nav.quality", self._on_nav_quality_clicked),
-            ("📈", "nav.history", lambda: self._switch_page(3)),
-            ("🧩", "nav.models", lambda: self._switch_page(4)),
-            ("🎙️", "nav.corpus_gen", lambda: self._switch_page(5)),
+            ("waveform", "nav.quality", self._on_nav_quality_clicked),
+            ("history", "nav.history", lambda: self._switch_page(3)),
+            ("models", "nav.models", lambda: self._switch_page(4)),
+            ("mic", "nav.corpus_gen", lambda: self._switch_page(5)),
         ]
-        for icon, key, slot in self._nav_specs:
+        for icon_kind, key, slot in self._nav_specs:
             btn = QPushButton()
             btn.setObjectName("SideNavBtn")
             btn.setCheckable(True)
             btn.setFixedHeight(40)
+            btn.setIconSize(QSize(15, 15))
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _=False, fn=slot: fn())
             self._guided_nav_btns.append(btn)
@@ -1679,13 +1729,35 @@ class VCEvalMainWindow(QMainWindow):
             self.stack.removeWidget(placeholder)
             placeholder.deleteLater()
         self._loaded_tabs[idx] = w
+        if hasattr(w, "apply_theme"):
+            try:
+                w.apply_theme(self._ui_theme)
+            except Exception:
+                pass
         return w
 
     def _on_eval_results_for_blind_and_player(self, results: list) -> None:
         self._cache_player_loudness(results)
+        self._sync_player_ab_pair(results)
         self._pending_blind_results = list(results or [])
         if 2 in self._loaded_tabs:
             self._loaded_tabs[2].cache_eval_results(results)
+
+    def _sync_player_ab_pair(self, results: list) -> None:
+        if not hasattr(self, "player_bar") or not results:
+            return
+        src = next((r for r in results if getattr(r, "is_source", False) and getattr(r, "path", "")), None)
+        vcs = sorted(
+            [r for r in results if not getattr(r, "is_source", False) and getattr(r, "path", "")],
+            key=lambda x: float(getattr(x, "total_score", 0.0)),
+            reverse=True,
+        )
+        if src and vcs:
+            self.player_bar.set_ab_pair(src.path, src.name, vcs[0].path, vcs[0].name)
+        elif len(vcs) >= 2:
+            self.player_bar.set_ab_pair(vcs[0].path, vcs[0].name, vcs[1].path, vcs[1].name)
+        else:
+            self.player_bar.set_ab_pair(None, "", None, "")
 
     def _on_player_state_for_blind(self, path: str, playing: bool) -> None:
         if 2 in self._loaded_tabs:
@@ -1729,7 +1801,14 @@ class VCEvalMainWindow(QMainWindow):
         en_cnt = sum(1 for v in sel.values() if v)
         tot_cnt = len(sel) if sel else 21
 
-        self.btn_weight_pill.setText(f"⚖ {lbl_src} {n_p}/{a_p}/{i_p}/{s_p}")
+        tok = get_theme_tokens(self._ui_theme)
+        icon_col = {
+            "WeightPillCalibrated": tok["emerald"],
+            "WeightPillCustom": tok["gold"],
+            "WeightPillSinging": tok["crimson"],
+        }.get(obj_name, tok["ink_sub"])
+        self.btn_weight_pill.setIcon(make_studio_icon("weights", color=icon_col, size=13))
+        self.btn_weight_pill.setText(f"{lbl_src} {n_p}/{a_p}/{i_p}/{s_p}")
         if self.btn_weight_pill.objectName() != obj_name:
             self.btn_weight_pill.setObjectName(obj_name)
             self.btn_weight_pill.style().unpolish(self.btn_weight_pill)
@@ -1838,13 +1917,59 @@ class VCEvalMainWindow(QMainWindow):
         mode_str = tr("top.lang_mode_auto") if self._ui_lang_pref == "auto" else tr("top.lang_mode_manual")
         self.cmb_ui_lang.setToolTip(tr("top.lang_tip", active=active_lbl, mode=mode_str))
 
+    def _sync_theme_toggle_btn(self) -> None:
+        if not hasattr(self, "btn_theme_toggle"):
+            return
+        tok = get_theme_tokens(self._ui_theme)
+        is_dark = self._ui_theme == "dark"
+        self.btn_theme_toggle.setIcon(
+            make_studio_icon("sun" if is_dark else "moon", color=tok["gold"] if is_dark else tok["ink_sub"], size=14)
+        )
+        self.btn_theme_toggle.setToolTip(tr("top.theme_to_light") if is_dark else tr("top.theme_to_dark"))
+
+    def toggle_ui_theme(self) -> None:
+        self.set_ui_theme("light" if self._ui_theme == "dark" else "dark", save_pref=True)
+
+    def set_ui_theme(self, theme: str, save_pref: bool = True) -> None:
+        """Switch instantly between Light ('Swiss Acoustic Gallery') and Dark ('Acoustic Obsidian')."""
+        target = "dark" if str(theme or "").strip().lower() == "dark" else "light"
+        self._ui_theme = target
+        self.cfg.setdefault("runtime", {})["ui_theme"] = target
+        if save_pref:
+            try:
+                save_user_theme_pref(USER_PREFS_PATH, target)
+            except Exception:
+                pass
+        app = QApplication.instance()
+        if app is not None:
+            apply_app_theme(app, target)
+        if hasattr(self, "_brand_badge"):
+            self._brand_badge.setPixmap(make_brand_badge_pixmap(22, target))
+        self._sync_theme_toggle_btn()
+        self._sync_mode_buttons()
+        self._refresh_weight_pill()
+        self._apply_sidebar_visual_state()
+        if hasattr(self, "player_bar") and hasattr(self.player_bar, "apply_theme"):
+            self.player_bar.apply_theme(target)
+        for tab in getattr(self, "_loaded_tabs", {}).values():
+            if hasattr(tab, "apply_theme"):
+                try:
+                    tab.apply_theme(target)
+                except Exception:
+                    pass
+
     def _sync_mode_buttons(self) -> None:
         if not hasattr(self, "btn_mode_pro"):
             return
         is_g = self._ui_mode == "guided"
-        for b, chk in ((self.btn_mode_pro, not is_g), (self.btn_mode_guided, is_g)):
+        tok = get_theme_tokens(self._ui_theme)
+        for b, kind, chk in (
+            (self.btn_mode_pro, "pro", not is_g),
+            (self.btn_mode_guided, "guided", is_g),
+        ):
             b.blockSignals(True)
             b.setChecked(chk)
+            b.setIcon(make_studio_icon(kind, color="#FFFFFF" if chk else tok["ink_sub"], size=13))
             b.blockSignals(False)
             b.style().unpolish(b)
             b.style().polish(b)
@@ -1962,6 +2087,7 @@ class VCEvalMainWindow(QMainWindow):
             self.tab_compare.btn_export.setEnabled(True)
             self.tab_compare._render_results()
             self._cache_player_loudness(snap["results"])
+            self._sync_player_ab_pair(snap["results"])
             self.tab_compare.res_tabs.setCurrentIndex(snap["sub"])
         if snap["batch_systems"]:
             bt = self.tab_batch
@@ -2134,9 +2260,11 @@ class VCEvalMainWindow(QMainWindow):
             return
         w = 52 if self._sidebar_collapsed else 158
         self.nav_sidebar.setFixedWidth(w)
-        for btn, (icon, key, _slot) in zip(self._guided_nav_btns, self._nav_specs):
+        tok = get_theme_tokens(self._ui_theme)
+        for btn, (icon_kind, key, _slot) in zip(self._guided_nav_btns, self._nav_specs):
             label = tr(key)
-            btn.setText(icon if self._sidebar_collapsed else f"{icon}  {label}")
+            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent"] if btn.isChecked() else tok["ink_sub"], size=15))
+            btn.setText("" if self._sidebar_collapsed else f" {label}")
             btn.setToolTip(label)
             btn.setProperty("compact", self._sidebar_collapsed)
             btn.style().unpolish(btn)
@@ -2360,31 +2488,22 @@ class VCEvalMainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
 
         if self._ui_mode == "pro":
-            lg_now = get_ui_language()
-            pad_h = "3px" if lg_now == "en" else "4px"
             for i, btn in enumerate(self.nav_btns):
                 active = i == index
                 btn.setChecked(active)
-                if active:
-                    btn.setStyleSheet(
-                        "QPushButton { background: transparent; color: #1A73E8; border: none; "
-                        f"border-bottom: 2.5px solid #1A73E8; border-radius: 0px; padding: 0 {pad_h}; font-weight: 600; }}"
-                    )
-                else:
-                    btn.setStyleSheet(
-                        "QPushButton { background: transparent; color: #5F6368; border: none; "
-                        f"border-bottom: 2.5px solid transparent; border-radius: 0px; padding: 0 {pad_h}; font-weight: 500; }}"
-                        "QPushButton:hover { color: #202124; background: #F1F3F4; }"
-                    )
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
             self.stepper_bar.setVisible(False)
             self._blind_wf_bar.setVisible(False)
             self._report_wf_bar.setVisible(False)
             return
 
+        tok = get_theme_tokens(self._ui_theme)
         unit = {6: 0, 2: 0, 7: 0, 0: 0, 1: 0, 3: 1, 4: 2, 5: 3}.get(index, 0)
-        for i, btn in enumerate(self.nav_btns):
+        for i, (btn, (icon_kind, _key, _slot)) in enumerate(zip(self.nav_btns, self._nav_specs)):
             active = i == unit
             btn.setChecked(active)
+            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent"] if active else tok["ink_sub"], size=15))
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 
@@ -2438,7 +2557,7 @@ class VCEvalMainWindow(QMainWindow):
             s_ok = sum(1 for x in spec_items if x["ready"])
             l_ok = sum(1 for x in leg_items if x["ready"])
             key = "top.models_ready" if ready == total else "top.models_missing"
-            self.lbl_model_pill.setText(tr(key, ready=ready, total=total))
+            self.lbl_model_pill.setText(f"● {tr(key, ready=ready, total=total)}")
             self.lbl_model_pill.setToolTip(
                 tr(
                     "top.models_tip",
@@ -2541,9 +2660,12 @@ def main() -> None:
             cfg.setdefault("runtime", {})["ui_language"] = saved_pref
         saved_mode = load_user_ui_mode_pref(USER_PREFS_PATH) or "pro"
         cfg.setdefault("runtime", {})["ui_mode"] = saved_mode
+        saved_theme = load_user_theme_pref(USER_PREFS_PATH)
+        cfg.setdefault("runtime", {})["ui_theme"] = saved_theme
+        apply_app_theme(app, saved_theme)
         _update_splash_state(82, "building_ui")
         start_pg = 5 if open_wizard else (6 if saved_mode == "guided" else 0)
-        win = VCEvalMainWindow(cfg, initial_page=start_pg, ui_mode=saved_mode)
+        win = VCEvalMainWindow(cfg, initial_page=start_pg, ui_mode=saved_mode, ui_theme=saved_theme)
         win._single_instance_server = server
         if ico_path.exists():
             win.setWindowIcon(QIcon(str(ico_path)))

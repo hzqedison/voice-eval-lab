@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 
 import matplotlib
 import numpy as np
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QCursor, QDragEnterEvent, QDropEvent, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioDevice, QAudioOutput, QMediaDevices, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
-    QSlider,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -35,10 +34,12 @@ matplotlib.use("QtAgg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
-from ..audio_io import AUDIO_EXTS, VIDEO_EXTS, ensure_playable_audio_path, extract_audio_tracks_to_wav
+from ..audio_io import AUDIO_EXTS, VIDEO_EXTS, ensure_playable_audio_path, extract_audio_tracks_to_wav, extract_waveform_envelope
 from ..audio_player import PortAudioPlayer, compute_equal_loudness_gain, list_audio_output_devices
 from ..i18n import tr
 from .guides import get_feature_guide
+from .shell import make_studio_icon
+from .styles import get_current_theme, get_theme_tokens
 
 plt.rcParams["font.sans-serif"] = [
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Yu Gothic", "Meiryo", "Malgun Gothic", "SimHei", "DejaVu Sans",
@@ -61,8 +62,8 @@ def get_audio_filter() -> str:
 def get_video_filter() -> str:
     return tr("drop.filter_video")
 
-# Official Google Data Visualization palette (8 distinct high-contrast hues)
-GOOGLE_PALETTE = ["#1A73E8", "#1E8E3E", "#F9AB00", "#D93025", "#9334E6", "#00897B", "#E37400", "#129EAF"]
+# Swiss Acoustic Gallery low-saturation high-contrast palette (8 distinct hues)
+GOOGLE_PALETTE = ["#25578A", "#1E6F50", "#C47F17", "#B53838", "#5B5F8D", "#2E7D7B", "#B85A26", "#475569"]
 
 
 def make_rank_badge_icon(color_hex: str, rank_text: str = "") -> QIcon:
@@ -96,7 +97,7 @@ def make_rank_badge_icon(color_hex: str, rank_text: str = "") -> QIcon:
     p.setBrush(col)
     p.drawEllipse(6, 6, 6, 6)
 
-    p.setPen(col.darker(115))
+    p.setPen(col.lighter(135) if get_current_theme() == "dark" else col.darker(115))
     f = QFont()
     f.setPointSize(8)
     f.setBold(True)
@@ -113,20 +114,171 @@ def _fmt_ms(ms: int) -> str:
     return f"{sec // 60:02d}:{sec % 60:02d}.{rem_ms:03d}"
 
 
-class _ClickSeekSlider(QSlider):
-    """Horizontal slider that jumps straight to the exact clicked millisecond on left-click."""
+class _WaveformScrubBar(QWidget):
+    """Studio Transport Deck live mini-waveform scrub bar with full QSlider API compatibility."""
+
+    sliderPressed = Signal()
+    sliderMoved = Signal(int)
+    sliderReleased = Signal()
+
+    def __init__(self, _orientation=Qt.Horizontal, parent=None) -> None:
+        super().__init__(parent)
+        self._min: int = 0
+        self._max: int = 0
+        self._val: int = 0
+        self._dragging: bool = False
+        self._peaks: List[float] = []
+        self._hover_ratio: Optional[float] = None
+        self.setFixedHeight(32)
+        self.setMinimumWidth(140)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMouseTracking(True)
+
+    def minimum(self) -> int:
+        return self._min
+
+    def maximum(self) -> int:
+        return self._max
+
+    def value(self) -> int:
+        return self._val
+
+    def isSliderDown(self) -> bool:
+        return self._dragging
+
+    def setRange(self, lo: int, hi: int) -> None:
+        lo_i = int(lo)
+        hi_i = max(lo_i, int(hi))
+        if lo_i != self._min or hi_i != self._max:
+            self._min = lo_i
+            self._max = hi_i
+            self._val = max(self._min, min(self._max, self._val))
+            self.update()
+
+    def setValue(self, val: int) -> None:
+        v = max(self._min, min(self._max, int(val)))
+        if v != self._val:
+            self._val = v
+            self.update()
+
+    def set_envelope(self, peaks: Optional[List[float]]) -> None:
+        self._peaks = list(peaks or [])
+        self.update()
+
+    def _x_to_val(self, x: float) -> int:
+        if self._max <= self._min:
+            return self._min
+        pad_x = 4.0
+        usable = max(1.0, float(self.width()) - pad_x * 2.0)
+        ratio = max(0.0, min(1.0, (x - pad_x) / usable))
+        return int(round(self._min + ratio * (self._max - self._min)))
 
     def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton and self.maximum() > self.minimum():
-            ratio = max(0.0, min(1.0, float(event.position().x()) / max(1.0, float(self.width()))))
-            val = int(round(self.minimum() + ratio * (self.maximum() - self.minimum())))
+        if event.button() == Qt.LeftButton and self._max > self._min:
+            self._dragging = True
+            val = self._x_to_val(float(event.position().x()))
             self.setValue(val)
             self.sliderPressed.emit()
             self.sliderMoved.emit(val)
-            self.sliderReleased.emit()
             event.accept()
             return
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        pad_x = 4.0
+        usable = max(1.0, float(self.width()) - pad_x * 2.0)
+        self._hover_ratio = max(0.0, min(1.0, (float(event.position().x()) - pad_x) / usable))
+        if self._dragging and self._max > self._min:
+            val = self._x_to_val(float(event.position().x()))
+            self.setValue(val)
+            self.sliderMoved.emit(val)
+            event.accept()
+            return
+        self.update()
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton and self._dragging:
+            self._dragging = False
+            if self._max > self._min:
+                val = self._x_to_val(float(event.position().x()))
+                self.setValue(val)
+            self.sliderReleased.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hover_ratio = None
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        tok = get_theme_tokens(get_current_theme())
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        w = float(self.width())
+        h = float(self.height())
+        pad_x = 4.0
+        usable = max(12.0, w - pad_x * 2.0)
+        mid_y = h * 0.5
+
+        # Recessed studio track slot
+        slot_rect = QRectF(1.0, 2.0, max(10.0, w - 2.0), h - 4.0)
+        p.setPen(QPen(QColor(tok["hairline"]), 1.0))
+        p.setBrush(QColor(tok["surface_alt"]))
+        p.drawRoundedRect(slot_rect, 7.0, 7.0)
+
+        span = self._max - self._min
+        progress = max(0.0, min(1.0, float(self._val - self._min) / float(span))) if span > 0 else 0.0
+        play_x = pad_x + usable * progress
+
+        accent_c = QColor(tok["accent"])
+        unplayed_c = QColor(tok["hairline_strong"])
+        muted_c = QColor(tok["hairline"])
+
+        if self._peaks and len(self._peaks) >= 12:
+            n_bars = len(self._peaks)
+            step = usable / float(n_bars)
+            bar_w = max(1.4, min(3.2, step * 0.56))
+            max_half = (h - 10.0) * 0.5
+            for idx, pk in enumerate(self._peaks):
+                bx = pad_x + (idx + 0.5) * step - bar_w * 0.5
+                bh_half = max(1.5, min(max_half, float(pk) * max_half))
+                is_played = span > 0 and (bx + bar_w * 0.5) <= play_x
+                p.setPen(Qt.NoPen)
+                p.setBrush(accent_c if is_played else unplayed_c)
+                p.drawRoundedRect(QRectF(bx, mid_y - bh_half, bar_w, bh_half * 2.0), 1.0, 1.0)
+        else:
+            # Clean idle precision rule ticks + centerline
+            p.setPen(QPen(muted_c, 1.0))
+            p.drawLine(QPointF(pad_x + 4, mid_y), QPointF(w - pad_x - 4, mid_y))
+            n_ticks = max(18, int(usable // 12))
+            for i in range(n_ticks):
+                tx = pad_x + 4 + (usable - 8) * (i / max(1, n_ticks - 1))
+                th = 5.0 if i % 4 == 0 else 2.5
+                p.setPen(QPen(unplayed_c if i % 4 == 0 else muted_c, 1.0))
+                p.drawLine(QPointF(tx, mid_y - th), QPointF(tx, mid_y + th))
+
+        if span > 0:
+            # Crisp playhead needle
+            p.setPen(QPen(accent_c, 1.8))
+            p.drawLine(QPointF(play_x, 4.0), QPointF(play_x, h - 4.0))
+            p.setBrush(accent_c)
+            p.setPen(Qt.NoPen)
+            p.drawEllipse(QPointF(play_x, 5.5), 2.8, 2.8)
+
+        if self._hover_ratio is not None and span > 0:
+            hx = pad_x + usable * self._hover_ratio
+            hc = QColor(tok["ink_muted"])
+            hc.setAlpha(120)
+            p.setPen(QPen(hc, 1.0, Qt.DashLine))
+            p.drawLine(QPointF(hx, 4.0), QPointF(hx, h - 4.0))
+
+        p.end()
+
+
+_ClickSeekSlider = _WaveformScrubBar
 
 
 class CollapsibleSection(QFrame):
@@ -177,7 +329,7 @@ class CollapsibleSection(QFrame):
 
 
 class AudioPlayerBar(QFrame):
-    """Minimal 46px bottom audition bar with PortAudio primary engine + QtMultimedia fallback & device selector."""
+    """Studio Transport Deck (52px) with live waveform scrub, A/B quick switch, PortAudio WASAPI/CoreAudio & LUFS lock."""
 
     position_updated = Signal(str, int, int)       # (resolved_path, pos_ms, dur_ms)
     loop_range_changed = Signal(object)            # (start_sec, end_sec) or None
@@ -187,7 +339,7 @@ class AudioPlayerBar(QFrame):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("PlayerBar")
-        self.setFixedHeight(46)
+        self.setFixedHeight(52)
 
         # Primary engine: low-latency stereo PortAudio (macOS Core Audio / Windows WASAPI)
         self._pa_player = PortAudioPlayer()
@@ -207,30 +359,48 @@ class AudioPlayerBar(QFrame):
         self._pending_seek_ms: int = 0
         self._loop_range_ms: Optional[tuple[int, int]] = None
         self._loudness_db_cache: dict[str, float] = {}
+        self._waveform_cache: dict[str, List[float]] = {}
+        self._ab_pair: Optional[Tuple[Tuple[str, str], Tuple[str, str]]] = None
+        self._ab_active_slot: str = "A"
         self._selected_device_id: Optional[str] = None
         self._sync_timer = QTimer(self)
         self._sync_timer.setInterval(45)
         self._sync_timer.timeout.connect(self._poll_playhead)
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 6, 14, 6)
+        lay.setContentsMargins(14, 7, 14, 7)
         lay.setSpacing(8)
 
         self.btn_toggle = QPushButton(tr("player.play"))
-        self.btn_toggle.setObjectName("MiniBtn")
-        self.btn_toggle.setMinimumWidth(58)
+        self.btn_toggle.setObjectName("TransportIconBtn")
+        self.btn_toggle.setFixedHeight(30)
+        self.btn_toggle.setIconSize(QSize(12, 12))
+        self.btn_toggle.setMinimumWidth(68)
+        self.btn_toggle.setCursor(Qt.PointingHandCursor)
         self.btn_toggle.clicked.connect(self.toggle_play)
 
         self.btn_stop = QPushButton(tr("player.stop"))
-        self.btn_stop.setObjectName("MiniBtn")
-        self.btn_stop.setMinimumWidth(52)
+        self.btn_stop.setObjectName("TransportIconBtn")
+        self.btn_stop.setFixedHeight(30)
+        self.btn_stop.setIconSize(QSize(11, 11))
+        self.btn_stop.setMinimumWidth(58)
+        self.btn_stop.setCursor(Qt.PointingHandCursor)
         self.btn_stop.clicked.connect(self.stop)
+
+        self.btn_ab_toggle = QPushButton(tr("player.ab_btn"))
+        self.btn_ab_toggle.setObjectName("TransportABBtn")
+        self.btn_ab_toggle.setFixedHeight(28)
+        self.btn_ab_toggle.setIconSize(QSize(12, 12))
+        self.btn_ab_toggle.setCursor(Qt.PointingHandCursor)
+        self.btn_ab_toggle.setEnabled(False)
+        self.btn_ab_toggle.setToolTip(tr("player.ab_tip"))
+        self.btn_ab_toggle.clicked.connect(self.toggle_ab_compare)
 
         self.lbl_now = QLabel(tr("player.idle"))
         self.lbl_now.setObjectName("SubHint")
-        self.lbl_now.setMinimumWidth(155)
+        self.lbl_now.setMinimumWidth(140)
 
-        self.slider = _ClickSeekSlider(Qt.Horizontal)
+        self.slider = _WaveformScrubBar(Qt.Horizontal)
         self.slider.setRange(0, 0)
         self.slider.sliderPressed.connect(lambda: setattr(self, "_seeking", True))
         self.slider.sliderMoved.connect(self._on_seek_moved)
@@ -238,17 +408,13 @@ class AudioPlayerBar(QFrame):
 
         self.lbl_loop = QLabel("")
         self.lbl_loop.setVisible(False)
-        self.lbl_loop.setStyleSheet(
-            "background:#E8F0FE;color:#1967D2;border-radius:9px;padding:1px 7px;"
-            "font-size:11px;font-weight:600;"
-        )
 
         self.cmb_device = QComboBox()
         self.cmb_device.setObjectName("PlayerDeviceCombo")
         self.cmb_device.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_device.setMinimumContentsLength(10)
+        self.cmb_device.setMinimumContentsLength(9)
         self.cmb_device.setFixedWidth(176)
-        self.cmb_device.setFixedHeight(26)
+        self.cmb_device.setFixedHeight(28)
         self.cmb_device.setToolTip(tr("player.dev_tip"))
         self._populate_device_combo(refresh_pa=False)
         self.cmb_device.currentIndexChanged.connect(self._on_device_combo_changed)
@@ -259,13 +425,13 @@ class AudioPlayerBar(QFrame):
         self.chk_norm.stateChanged.connect(self._apply_volume_for_current)
 
         self.lbl_time = QLabel("00:00.000 / 00:00.000")
-        self.lbl_time.setObjectName("SubHint")
+        self.lbl_time.setObjectName("TransportTimecode")
         self.lbl_time.setFixedWidth(148)
-        self.lbl_time.setStyleSheet("font-family: Consolas, Menlo, monospace; color: #5F6368;")
         self.lbl_time.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
         lay.addWidget(self.btn_toggle)
         lay.addWidget(self.btn_stop)
+        lay.addWidget(self.btn_ab_toggle)
         lay.addWidget(self.lbl_now, 2)
         lay.addWidget(self.slider, 3)
         lay.addWidget(self.lbl_loop)
@@ -273,12 +439,108 @@ class AudioPlayerBar(QFrame):
         lay.addWidget(self.chk_norm)
         lay.addWidget(self.lbl_time)
 
+        self.apply_theme(get_current_theme())
+
         self.player.positionChanged.connect(self._on_pos)
         self.player.durationChanged.connect(self._on_dur)
         self.player.playbackStateChanged.connect(self._on_state)
         self.player.mediaStatusChanged.connect(self._on_media_status)
         if hasattr(self.player, "errorOccurred"):
             self.player.errorOccurred.connect(self._on_qt_media_error)
+
+    def _sync_transport_icons(self, playing: bool) -> None:
+        tok = get_theme_tokens(get_current_theme())
+        self.btn_toggle.setProperty("playing", bool(playing))
+        self.btn_toggle.setIcon(
+            make_studio_icon("pause" if playing else "play", color="#FFFFFF" if playing else tok["ink"], size=12)
+        )
+        self.btn_toggle.setText(tr("player.pause") if playing else tr("player.play"))
+        self.btn_toggle.style().unpolish(self.btn_toggle)
+        self.btn_toggle.style().polish(self.btn_toggle)
+        self.btn_stop.setIcon(make_studio_icon("stop", color=tok["ink_sub"], size=11))
+        self.btn_ab_toggle.setIcon(
+            make_studio_icon("ab", color=tok["gold"] if self._ab_active_slot == "B" else tok["ink_sub"], size=12)
+        )
+
+    def apply_theme(self, theme: Optional[str] = None) -> None:
+        t_name = theme or get_current_theme()
+        tok = get_theme_tokens(t_name)
+        playing = self.is_playing_any()
+        self._sync_transport_icons(playing)
+        self.lbl_loop.setStyleSheet(
+            f"background:{tok['accent_soft']};color:{tok['accent']};border:1px solid {tok['accent_border']};"
+            "border-radius:8px;padding:2px 8px;font-size:11px;font-weight:600;"
+        )
+        if self._current_path:
+            self.lbl_now.setStyleSheet(f"color: {tok['accent']}; font-weight: 600;")
+        else:
+            self.lbl_now.setStyleSheet("")
+        self.slider.update()
+
+    def set_ab_pair(
+        self,
+        a_path: Optional[str],
+        a_label: str,
+        b_path: Optional[str],
+        b_label: str,
+    ) -> None:
+        """Register A/B quick-toggle reference pair (typically Source vs Top Candidate)."""
+        pa = str(Path(a_path).resolve()) if a_path and Path(a_path).is_file() else ""
+        pb = str(Path(b_path).resolve()) if b_path and Path(b_path).is_file() else ""
+        if pa and pb and pa != pb:
+            self._ab_pair = ((pa, a_label or Path(pa).name), (pb, b_label or Path(pb).name))
+            self.btn_ab_toggle.setEnabled(True)
+            self.btn_ab_toggle.setToolTip(tr("player.ab_active_tip", a=self._ab_pair[0][1], b=self._ab_pair[1][1]))
+            self._sync_ab_badge()
+        else:
+            self._ab_pair = None
+            self.btn_ab_toggle.setEnabled(False)
+            self.btn_ab_toggle.setProperty("activeAB", "A")
+            self.btn_ab_toggle.setToolTip(tr("player.ab_tip"))
+            self.btn_ab_toggle.style().unpolish(self.btn_ab_toggle)
+            self.btn_ab_toggle.style().polish(self.btn_ab_toggle)
+
+    def _sync_ab_badge(self) -> None:
+        if self._ab_pair and self._current_path == self._ab_pair[1][0]:
+            self._ab_active_slot = "B"
+        else:
+            self._ab_active_slot = "A"
+        self.btn_ab_toggle.setProperty("activeAB", self._ab_active_slot)
+        self.btn_ab_toggle.style().unpolish(self.btn_ab_toggle)
+        self.btn_ab_toggle.style().polish(self.btn_ab_toggle)
+        tok = get_theme_tokens(get_current_theme())
+        self.btn_ab_toggle.setIcon(
+            make_studio_icon("ab", color=tok["gold"] if self._ab_active_slot == "B" else tok["ink_sub"], size=12)
+        )
+
+    def toggle_ab_compare(self) -> None:
+        if not self._ab_pair:
+            return
+        (pa, la), (pb, lb) = self._ab_pair
+        if self._current_path == pa:
+            target_p, target_l = pb, lb
+        else:
+            target_p, target_l = pa, la
+        self.switch_sample_in_place(target_p, target_l)
+
+    def _load_waveform_peaks(self, path: str) -> List[float]:
+        if path in self._waveform_cache:
+            return self._waveform_cache[path]
+        try:
+            _t, env_min, env_max, _dur = extract_waveform_envelope(path, num_bins=96)
+            if len(env_max) > 0:
+                amp = np.maximum(np.abs(env_min), np.abs(env_max))
+                mx = float(np.max(amp))
+                if mx > 1e-6:
+                    norm = np.clip(amp / mx, 0.08, 1.0)
+                else:
+                    norm = np.full_like(amp, 0.12)
+                peaks = [float(x) for x in norm.tolist()]
+                self._waveform_cache[path] = peaks
+                return peaks
+        except Exception:
+            pass
+        return []
 
     def _populate_device_combo(self, refresh_pa: bool = False) -> None:
         devs = list_audio_output_devices(refresh=refresh_pa)
@@ -491,6 +753,9 @@ class AudioPlayerBar(QFrame):
         self._pending_seek_ms = max(0, int(round(max(0.0, float(start_sec)) * 1000)))
         self._pa_player.set_loop_range_ms(self._loop_range_ms)
         self._apply_volume_for_current()
+        self.slider.set_envelope(self._load_waveform_peaks(self._current_path))
+        self._sync_ab_badge()
+        tok = get_theme_tokens(get_current_theme())
 
         # 1. Try PortAudio (macOS Core Audio / Windows WASAPI) first
         ok_pa, _pa_err = self._pa_player.load_and_play(self._current_path, start_sec=start_sec)
@@ -503,8 +768,8 @@ class AudioPlayerBar(QFrame):
             self.slider.setValue(pos_ms)
             self.lbl_time.setText(f"{_fmt_ms(pos_ms)} / {_fmt_ms(dur_ms)}")
             self.lbl_now.setText(tr("player.now", label=self._current_label, sec=""))
-            self.lbl_now.setStyleSheet("color: #1A73E8; font-weight: 600;")
-            self.btn_toggle.setText(tr("player.pause"))
+            self.lbl_now.setStyleSheet(f"color: {tok['accent']}; font-weight: 600;")
+            self._sync_transport_icons(True)
             self._sync_timer.start()
             self._refresh_status_tooltip()
             self.position_updated.emit(self._current_path, pos_ms, dur_ms)
@@ -519,7 +784,8 @@ class AudioPlayerBar(QFrame):
             self._active_engine = "none"
             err_msg = tr("player.decode_err", label=self._current_label, err=exc)
             self.lbl_now.setText(err_msg)
-            self.lbl_now.setStyleSheet("color: #C5221F; font-weight: 600;")
+            self.lbl_now.setStyleSheet(f"color: {tok['crimson']}; font-weight: 600;")
+            self._sync_transport_icons(False)
             self.playback_error.emit(err_msg)
             self.playback_state_changed.emit(self._current_path, False)
             return
@@ -536,7 +802,8 @@ class AudioPlayerBar(QFrame):
             self.player.setPosition(self._pending_seek_ms)
             self._pending_seek_ms = 0
         self.lbl_now.setText(tr("player.now", label=self._current_label, sec=""))
-        self.lbl_now.setStyleSheet("color: #1A73E8; font-weight: 600;")
+        self.lbl_now.setStyleSheet(f"color: {tok['accent']}; font-weight: 600;")
+        self._sync_transport_icons(True)
         self._refresh_status_tooltip()
         self.position_updated.emit(self._current_path, self._pending_seek_ms, int(self.player.duration()))
         self.playback_state_changed.emit(self._current_path, True)
@@ -546,13 +813,13 @@ class AudioPlayerBar(QFrame):
             if self._pa_player.is_playing:
                 self._pa_player.pause()
                 self._sync_timer.stop()
-                self.btn_toggle.setText(tr("player.play"))
+                self._sync_transport_icons(False)
                 self.playback_state_changed.emit(self._current_path or "", False)
             elif self._current_path:
                 ok, _ = self._pa_player.resume()
                 if ok:
                     self._sync_timer.start()
-                    self.btn_toggle.setText(tr("player.pause"))
+                    self._sync_transport_icons(True)
                     self.playback_state_changed.emit(self._current_path, True)
             return
 
@@ -565,7 +832,7 @@ class AudioPlayerBar(QFrame):
         self._sync_timer.stop()
         self._pa_player.stop()
         self.player.stop()
-        self.btn_toggle.setText(tr("player.play"))
+        self._sync_transport_icons(False)
         self.slider.setValue(0)
         if self._current_path:
             dur = self._pa_player.duration_ms if self._active_engine == "portaudio" else int(self.player.duration())
@@ -586,7 +853,7 @@ class AudioPlayerBar(QFrame):
         except Exception:
             pass
         self._active_engine = "none"
-        self.btn_toggle.setText(tr("player.play"))
+        self._sync_transport_icons(False)
         self.playback_state_changed.emit("", False)
 
     def _enforce_loop_wrap(self, pos: int) -> None:
@@ -613,7 +880,7 @@ class AudioPlayerBar(QFrame):
                 self.position_updated.emit(self._current_path, pos, dur)
             if not playing:
                 self._sync_timer.stop()
-                self.btn_toggle.setText(tr("player.play"))
+                self._sync_transport_icons(False)
                 self.playback_state_changed.emit(self._current_path, False)
             return
 
@@ -696,7 +963,7 @@ class AudioPlayerBar(QFrame):
         if self._active_engine == "portaudio":
             return
         playing = state == QMediaPlayer.PlayingState
-        self.btn_toggle.setText(tr("player.pause") if playing else tr("player.play"))
+        self._sync_transport_icons(playing)
         if playing:
             self._sync_timer.start()
         else:
@@ -719,7 +986,7 @@ class SingleAudioDropCard(QFrame):
         card_object_name: str = "SourceCard",
         browse_title: Optional[str] = None,
         play_prefix: Optional[str] = None,
-        loaded_color: str = "#B06000",
+        loaded_color: str = "#9A6708",
     ) -> None:
         super().__init__(parent)
         self._hint_key = hint_key
@@ -737,7 +1004,7 @@ class SingleAudioDropCard(QFrame):
         top = QHBoxLayout()
         top.setSpacing(5)
         title = QLabel(tr(title_key))
-        title.setStyleSheet("font-weight: 600; color: #202124;")
+        title.setObjectName("SectionTitle")
         self.btn_pick = QPushButton(tr("drop.choose"))
         self.btn_pick.setObjectName("MiniBtn")
         self.btn_pick.clicked.connect(self._browse)
@@ -843,7 +1110,7 @@ class MultiAudioDropList(QFrame):
         hdr1 = QHBoxLayout()
         hdr1.setSpacing(5)
         self.lbl_title = QLabel(tr("drop.target_title", n=0))
-        self.lbl_title.setStyleSheet("font-weight: 600; color: #202124;")
+        self.lbl_title.setObjectName("SectionTitle")
         self.btn_add = QPushButton(tr("drop.add"))
         self.btn_add.setObjectName("MiniBtn")
         self.btn_add.clicked.connect(self._browse)
@@ -872,6 +1139,7 @@ class MultiAudioDropList(QFrame):
         hdr2.addStretch(1)
 
         self.table = QTableWidget(0, 3)
+        self.table.setProperty("frameless", True)
         self.table.setHorizontalHeaderLabels([tr("drop.col_name"), tr("drop.col_play"), tr("drop.col_del")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
@@ -880,7 +1148,6 @@ class MultiAudioDropList(QFrame):
         self.table.setColumnWidth(2, 42)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(34)
-        self.table.setMinimumHeight(105)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
@@ -891,16 +1158,30 @@ class MultiAudioDropList(QFrame):
         self.lbl_empty.setObjectName("SubHint")
         self.lbl_empty.setWordWrap(True)
         self.lbl_empty.setAlignment(Qt.AlignCenter)
+        self.lbl_empty.setStyleSheet("padding: 8px 6px;")
 
         lay.addLayout(hdr1)
         lay.addLayout(hdr2)
-        lay.addWidget(self.table, 1)
+        lay.addWidget(self.table, 0)
         lay.addWidget(self.lbl_empty)
+        self._sync_table_height()
+
+    def _sync_table_height(self) -> None:
+        """Hide empty table & fit populated table tightly (up to 6 rows) with zero dead white void."""
+        n = self.table.rowCount()
+        if n <= 0:
+            self.table.setVisible(False)
+        else:
+            self.table.setVisible(True)
+            hdr_h = max(30, self.table.horizontalHeader().sizeHint().height())
+            vis_rows = min(n, 6)
+            self.table.setFixedHeight(max(102, hdr_h + vis_rows * 34 + 4))
 
     def _sync_count(self) -> None:
         n = self.table.rowCount()
         self.lbl_title.setText(tr("drop.target_title", n=n))
         self.lbl_empty.setVisible(n == 0)
+        self._sync_table_height()
 
     def add_paths(self, paths: List[str]) -> None:
         existing = {str(Path(p).resolve()) for p in self._paths}
@@ -1108,35 +1389,51 @@ class MultiAudioDropList(QFrame):
 
 
 class RadarChartWidget(QWidget):
-    """Clean Google-styled radar chart comparing candidates across 4 capability groups."""
+    """Clean studio radar chart comparing candidates across 4 capability groups (Light & Dark aware)."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.fig = plt.Figure(figsize=(4.2, 2.5), dpi=100, facecolor="#FFFFFF")
+        self.fig = plt.Figure(figsize=(4.4, 2.7), dpi=100, facecolor="none")
+        self.fig.patch.set_alpha(0.0)
         self.canvas = FigureCanvas(self.fig)
+        self.canvas.setStyleSheet("background: transparent;")
         self._last_plotted_names: List[str] = []
         self._last_truncated_note: str = ""
+        self._last_results: list = []
+        self._last_highlight: Optional[str] = None
+        self._last_max_vc: int = 4
         lay.addWidget(self.canvas, 1)
         self.lbl_note = QLabel("")
+        self.lbl_note.setObjectName("SubHint")
         self.lbl_note.setAlignment(Qt.AlignCenter)
         self.lbl_note.setWordWrap(False)
         self.lbl_note.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.lbl_note.setStyleSheet("font-size: 10.5px; color: #80868B; padding: 0 4px 2px 4px;")
+        self.lbl_note.setStyleSheet("font-size: 10.5px; padding: 0 4px 2px 4px;")
         self.lbl_note.setVisible(False)
         lay.addWidget(self.lbl_note)
         self.show_empty()
 
+    def apply_theme(self, _theme: Optional[str] = None) -> None:
+        if self._last_results:
+            self.plot_results(self._last_results, highlight_name=self._last_highlight, max_vc=self._last_max_vc)
+        else:
+            self.show_empty()
+
     def show_empty(self) -> None:
+        self._last_results = []
         self._last_plotted_names = []
         self._last_truncated_note = ""
         self.lbl_note.setText("")
         self.lbl_note.setVisible(False)
+        tok = get_theme_tokens(get_current_theme())
         self.fig.clear()
+        self.fig.patch.set_alpha(0.0)
         ax = self.fig.add_subplot(111)
+        ax.patch.set_alpha(0.0)
         ax.axis("off")
-        ax.text(0.5, 0.5, tr("radar.empty"), ha="center", va="center", color="#80868B", fontsize=10)
+        ax.text(0.5, 0.5, tr("radar.empty"), ha="center", va="center", color=tok["ink_muted"], fontsize=10)
         self.canvas.draw()
 
     def plot_results(
@@ -1147,10 +1444,18 @@ class RadarChartWidget(QWidget):
     ) -> None:
         from ..scoring import GROUP_META
 
+        self._last_results = list(results or [])
+        self._last_highlight = highlight_name
+        self._last_max_vc = int(max_vc)
+        tok = get_theme_tokens(get_current_theme())
+        is_dark = get_current_theme() == "dark"
+
         self.fig.clear()
-        # Left polar radar with generous 24% top/bottom label headroom + right vertical legend
-        ax = self.fig.add_axes([0.14, 0.24, 0.41, 0.52], polar=True)
-        ax.spines["polar"].set_color("#DADCE0")
+        self.fig.patch.set_alpha(0.0)
+        # Expanded polar radar embedded seamlessly on ceramic/obsidian card surface with safe left/right margins
+        ax = self.fig.add_axes([0.16, 0.16, 0.41, 0.66], polar=True)
+        ax.patch.set_alpha(0.0)
+        ax.spines["polar"].set_color(tok["hairline_strong"])
         ax.spines["polar"].set_linewidth(0.9)
 
         short_labels = {
@@ -1167,14 +1472,14 @@ class RadarChartWidget(QWidget):
 
         ax.set_theta_offset(np.pi / 2)
         ax.set_theta_direction(-1)
-        ax.set_thetagrids(np.degrees(angles[:-1]), labels, fontsize=7.3, fontweight="bold", color="#3C4043")
+        ax.set_thetagrids(np.degrees(angles[:-1]), labels, fontsize=7.0, fontweight="bold", color=tok["ink_sub"])
         for lbl in ax.get_xticklabels():
-            lbl.set_linespacing(1.15)
-        ax.tick_params(axis="x", pad=5)
+            lbl.set_linespacing(1.12)
+        ax.tick_params(axis="x", pad=8)
         ax.set_ylim(1.0, 5.0)
         ax.set_yticks([2.0, 3.0, 4.0, 5.0])
-        ax.set_yticklabels(["2", "3", "4", "5"], fontsize=6.8, color="#80868B")
-        ax.grid(color="#E8EAED", linestyle="-", linewidth=0.7)
+        ax.set_yticklabels(["2", "3", "4", "5"], fontsize=7.0, color=tok["ink_muted"])
+        ax.grid(color=tok["hairline"], linestyle="-", linewidth=0.75)
 
         def _short_lbl(name: str, limit: int = 11) -> str:
             s = str(name or "")
@@ -1190,20 +1495,23 @@ class RadarChartWidget(QWidget):
                     chosen_vcs.append((i, r))
                     break
 
+        dark_palette = ["#4EA1F3", "#34D399", "#FBBF24", "#F87171", "#A5B4FC", "#2DD4BF", "#FB923C", "#94A3B8"]
+        active_pal = dark_palette if is_dark else GOOGLE_PALETTE
+
         plotted_names: List[str] = []
         for r in src_rows:
             vals = [float(r.dim_scores.get(k) or 1.0) for k in keys]
             vals += vals[:1]
-            ax.plot(angles, vals, linestyle="--", linewidth=1.6, color="#80868B", label=_short_lbl(r.name))
+            ax.plot(angles, vals, linestyle="--", linewidth=1.6, color=tok["ink_muted"], label=_short_lbl(r.name))
             plotted_names.append(str(r.name))
 
         for vc_idx, r in chosen_vcs:
             vals = [float(r.dim_scores.get(k) or 1.0) for k in keys]
             vals += vals[:1]
-            color = GOOGLE_PALETTE[vc_idx % len(GOOGLE_PALETTE)]
+            color = active_pal[vc_idx % len(active_pal)]
             is_hl = bool(highlight_name and r.name == highlight_name)
             lw = 2.5 if is_hl else (1.65 if highlight_name else 1.85)
-            alpha = 0.14 if is_hl else (0.06 if highlight_name else 0.09)
+            alpha = 0.16 if (is_hl and is_dark) else (0.14 if is_hl else (0.07 if highlight_name else 0.10))
             ax.plot(angles, vals, linewidth=lw, color=color, label=_short_lbl(r.name), zorder=5 if is_hl else 3)
             ax.fill(angles, vals, color=color, alpha=alpha, zorder=4 if is_hl else 2)
             plotted_names.append(str(r.name))
@@ -1218,18 +1526,21 @@ class RadarChartWidget(QWidget):
         self.lbl_note.setVisible(bool(self._last_truncated_note))
 
         handles, leg_labels = ax.get_legend_handles_labels()
-        self.fig.legend(
+        leg = self.fig.legend(
             handles,
             leg_labels,
             loc="center left",
-            bbox_to_anchor=(0.66, 0.50),
+            bbox_to_anchor=(0.68, 0.50),
             ncol=1,
             frameon=False,
-            fontsize=7.4,
-            handlelength=1.35,
-            handletextpad=0.45,
+            fontsize=7.3,
+            handlelength=1.25,
+            handletextpad=0.40,
             labelspacing=0.58,
         )
+        if leg is not None:
+            for txt in leg.get_texts():
+                txt.set_color(tok["ink"])
         self.canvas.draw()
 
 
@@ -1250,20 +1561,20 @@ class HoverGuidePopover(QFrame):
         lay.setSpacing(6)
 
         self.lbl_title = QLabel("")
-        self.lbl_title.setStyleSheet("font-size:13.5px;font-weight:700;color:#202124;background:transparent;")
+        self.lbl_title.setStyleSheet("font-size:13.5px;font-weight:700;background:transparent;")
         self.lbl_sub = QLabel("")
+        self.lbl_sub.setObjectName("SubHint")
         self.lbl_sub.setWordWrap(True)
-        self.lbl_sub.setStyleSheet("font-size:11.5px;color:#5F6368;background:transparent;")
 
         self.browser = QTextBrowser()
         self.browser.setReadOnly(True)
         self.browser.setOpenExternalLinks(False)
         self.browser.setFrameShape(QFrame.NoFrame)
-        self.browser.setStyleSheet("background:#FFFFFF;border:none;")
+        self.browser.setStyleSheet("background:transparent;border:none;")
 
         self.lbl_hint = QLabel(tr("guide.pin_hint"))
         self.lbl_hint.setAlignment(Qt.AlignRight)
-        self.lbl_hint.setStyleSheet("font-size:11px;color:#1967D2;background:transparent;")
+        self.lbl_hint.setStyleSheet("font-size:11px;background:transparent;")
 
         lay.addWidget(self.lbl_title)
         lay.addWidget(self.lbl_sub)
@@ -1391,13 +1702,14 @@ class HoverGuideButton(QPushButton):
         dl = QVBoxLayout(dlg)
         dl.setContentsMargins(16, 14, 16, 14)
         dl.setSpacing(8)
+        tok = get_theme_tokens(get_current_theme())
         if g.get("subtitle"):
             sub = QLabel(g["subtitle"])
-            sub.setStyleSheet("color:#5F6368;font-size:12px;")
+            sub.setStyleSheet(f"color:{tok['ink_sub']};font-size:12px;")
             sub.setWordWrap(True)
             dl.addWidget(sub)
         br = QTextBrowser()
-        br.setStyleSheet("border:1px solid #E8EAED;border-radius:8px;padding:6px;background:#FFFFFF;")
+        br.setStyleSheet(f"border:1px solid {tok['hairline']};border-radius:8px;padding:6px;background:{tok['surface']};color:{tok['ink']};")
         br.setHtml(g.get("html", ""))
         dl.addWidget(br, 1)
         btn_close = QPushButton(tr("btn.close"))

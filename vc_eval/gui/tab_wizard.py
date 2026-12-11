@@ -55,6 +55,8 @@ from ..corpus import GAMING_SCRIPTS, build_gaming_corpus, fetch_fleurs_corpus
 from ..engine import ROOT_DIR
 from ..i18n import resolve_speech_language, tr
 from ..net_env import open_in_file_manager
+from .shell import StudioPageHeader
+from .styles import get_current_theme, get_theme_tokens
 from .widgets import CollapsibleSection, get_audio_filter, get_video_filter
 
 
@@ -340,8 +342,10 @@ class TestWizardTab(QWidget):
 
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
+        self.setProperty("pageRoot", True)
         self.cfg = cfg
         self._cur_step = 0
+        self._capture_mode = 0
         self._rec_stream = None
         self._rec_frames: List[np.ndarray] = []
         self._rec_lock = threading.Lock()
@@ -381,9 +385,18 @@ class TestWizardTab(QWidget):
             self._live_session = None
 
     def _build_ui(self) -> None:
-        root_lay = QVBoxLayout(self)
-        root_lay.setContentsMargins(20, 14, 20, 12)
+        outer_lay = QVBoxLayout(self)
+        outer_lay.setContentsMargins(0, 0, 0, 0)
+        outer_lay.setSpacing(0)
+
+        self.page_header = StudioPageHeader(tr("wiz.page_title"), tr("wiz.page_sub"))
+        outer_lay.addWidget(self.page_header)
+
+        body = QWidget()
+        root_lay = QVBoxLayout(body)
+        root_lay.setContentsMargins(20, 12, 20, 12)
         root_lay.setSpacing(10)
+        outer_lay.addWidget(body, 1)
 
         # Top 4-Step Stepper Navigation
         stepper = QFrame()
@@ -446,20 +459,50 @@ class TestWizardTab(QWidget):
         sa.setWidget(inner)
         return sa
 
+    def apply_theme(self, theme: Optional[str] = None) -> None:
+        tok = get_theme_tokens(theme or get_current_theme())
+        self._goto_step(self._cur_step)
+        if hasattr(self, "btn_mode_live"):
+            self._set_capture_mode(self._capture_mode)
+        if hasattr(self, "lbl_prompt_meta"):
+            self.lbl_prompt_meta.setStyleSheet(f"color:{tok['accent']};font-weight:700;")
+        if hasattr(self, "lbl_prompt_text"):
+            self.lbl_prompt_text.setStyleSheet(
+                f"font-size:15px;font-weight:600;color:{tok['ink']};background:{tok['surface_alt']};padding:12px;border-radius:10px;border:1px solid {tok['hairline']};"
+            )
+        if hasattr(self, "_lbl_live_guide"):
+            self._lbl_live_guide.setStyleSheet(
+                f"background:{tok['surface_alt']};border:1px solid {tok['hairline']};border-radius:8px;padding:6px 10px;color:{tok['ink']};"
+            )
+        if hasattr(self, "_lbl_cable_guide"):
+            self._lbl_cable_guide.setStyleSheet(
+                f"background:{tok['surface_alt']};border:1px solid {tok['hairline']};border-radius:8px;padding:8px 12px;color:{tok['ink_sub']};"
+            )
+        if hasattr(self, "cap_log"):
+            self.cap_log.setStyleSheet(
+                f"background:{tok['surface_alt']};color:{tok['ink']};border:1px solid {tok['hairline']};border-radius:8px;font-size:12px;"
+            )
+        if hasattr(self, "txt_ana_out"):
+            self.txt_ana_out.setStyleSheet(
+                f"background:{tok['surface_alt']};color:{tok['ink']};border:1px solid {tok['hairline']};border-radius:8px;padding:6px;"
+            )
+        self._refresh_step1_table()
+
     def _goto_step(self, idx: int) -> None:
         self._cur_step = max(0, min(3, idx))
         self.step_stack.setCurrentIndex(self._cur_step)
+        tok = get_theme_tokens(get_current_theme())
         for i, btn in enumerate(self.step_btns):
             active = i == self._cur_step
             btn.setChecked(active)
             if active:
                 btn.setStyleSheet(
-                    "QPushButton { background: #E8F0FE; color: #1A73E8; border: 1.5px solid #1A73E8; border-radius: 8px; font-weight: 700; }"
+                    f"QPushButton {{ background: {tok['accent_soft']}; color: {tok['accent']}; border: 1.5px solid {tok['accent']}; border-radius: 8px; font-weight: 700; }}"
                 )
             else:
                 btn.setStyleSheet(
-                    "QPushButton { background: #F8F9FA; color: #5F6368; border: 1px solid #E0E3E7; border-radius: 8px; font-weight: 500; }"
-                    "QPushButton:hover { background: #F1F3F4; color: #202124; }"
+                    f"QPushButton {{ background: {tok['surface_alt']}; color: {tok['ink_sub']}; border: 1px solid {tok['hairline']}; border-radius: 8px; font-weight: 500; }}"
+                    f"QPushButton:hover {{ background: {tok['hover_bg']}; color: {tok['ink']}; }}"
                 )
         self.btn_prev_step.setEnabled(self._cur_step > 0)
         self.btn_next_step.setEnabled(self._cur_step < 3)
@@ -586,13 +629,14 @@ class TestWizardTab(QWidget):
         rl.setSpacing(10)
 
         self.lbl_prompt_meta = QLabel(tr("wiz.s1_prompt_idle"))
-        self.lbl_prompt_meta.setStyleSheet("color:#1A73E8;font-weight:700;")
+        tok = get_theme_tokens(get_current_theme())
+        self.lbl_prompt_meta.setStyleSheet(f"color:{tok['accent']};font-weight:700;")
         self.lbl_prompt_meta.setWordWrap(True)
         self.lbl_prompt_meta.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.lbl_prompt_text = QLabel("")
         self.lbl_prompt_text.setWordWrap(True)
         self.lbl_prompt_text.setStyleSheet(
-            "font-size:15px;font-weight:600;color:#202124;background:#F8F9FA;padding:12px;border-radius:10px;border:1px solid #E8EAED;"
+            f"font-size:15px;font-weight:600;color:{tok['ink']};background:{tok['surface_alt']};padding:12px;border-radius:10px;border:1px solid {tok['hairline']};"
         )
 
         mic_row = QHBoxLayout()
@@ -735,7 +779,8 @@ class TestWizardTab(QWidget):
                 it.setFlags(it.flags() & ~Qt.ItemIsEditable)
                 it.setTextAlignment(Qt.AlignCenter if c != 1 else Qt.AlignLeft | Qt.AlignVCenter)
                 if c == 2:
-                    it.setForeground(QColor("#137333" if done else "#B06000"))
+                    tok = get_theme_tokens(get_current_theme())
+                    it.setForeground(QColor(tok["emerald"] if done else tok["gold"]))
                 self.tbl_prompts.setItem(i, c, it)
         if prompts:
             self.tbl_prompts.selectRow(0)
@@ -743,15 +788,16 @@ class TestWizardTab(QWidget):
 
         n_raw = sum(1 for f in raw_d.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTS and f.stat().st_size > 1000)
         if hasattr(self, "lbl_raw_ready"):
+            tok = get_theme_tokens(get_current_theme())
             if n_raw > 0:
                 self.lbl_raw_ready.setText(tr("wiz.s1_ready_badge", n=n_raw))
                 self.lbl_raw_ready.setStyleSheet(
-                    "background:#E6F4EA;color:#137333;border:1px solid #CEEAD6;border-radius:13px;padding:0px 10px;font-size:11.5px;font-weight:700;"
+                    f"background:{tok['emerald_soft']};color:{tok['emerald']};border:1px solid {tok['emerald_border']};border-radius:13px;padding:0px 10px;font-size:11.5px;font-weight:700;"
                 )
             else:
                 self.lbl_raw_ready.setText(tr("wiz.s1_ready_zero"))
                 self.lbl_raw_ready.setStyleSheet(
-                    "background:#F1F3F4;color:#5F6368;border:1px solid #DADCE0;border-radius:13px;padding:0px 10px;font-size:11.5px;font-weight:600;"
+                    f"background:{tok['inset']};color:{tok['ink_sub']};border:1px solid {tok['hairline_strong']};border-radius:13px;padding:0px 10px;font-size:11.5px;font-weight:600;"
                 )
 
     def _on_prompt_selected(self, row: int) -> None:
@@ -1018,9 +1064,11 @@ class TestWizardTab(QWidget):
         pl.setContentsMargins(14, 10, 14, 10)
         pl.setSpacing(6)
 
+        tok = get_theme_tokens(get_current_theme())
         guide = QLabel(tr("wiz.s2_live_guide"))
         guide.setWordWrap(True)
-        guide.setStyleSheet("background:#F8F9FA;border:1px solid #E8EAED;border-radius:8px;padding:6px 10px;color:#202124;")
+        guide.setStyleSheet(f"background:{tok['surface_alt']};border:1px solid {tok['hairline']};border-radius:8px;padding:6px 10px;color:{tok['ink']};")
+        self._lbl_live_guide = guide
         pl.addWidget(guide)
 
         self.tbl_sim_tracks = QTableWidget(0, 5)
@@ -1083,7 +1131,9 @@ class TestWizardTab(QWidget):
 
         guide_lbl = QLabel(tr("wiz.s2_wiring_html"))
         guide_lbl.setWordWrap(True)
-        guide_lbl.setStyleSheet("background:#F8F9FA;border:1px solid #E8EAED;border-radius:8px;padding:8px 12px;color:#3C4043;")
+        tok = get_theme_tokens(get_current_theme())
+        guide_lbl.setStyleSheet(f"background:{tok['surface_alt']};border:1px solid {tok['hairline']};border-radius:8px;padding:8px 12px;color:{tok['ink_sub']};")
+        self._lbl_cable_guide = guide_lbl
         fl.addWidget(guide_lbl)
 
         self.lbl_probe_result = QLabel("")
@@ -1177,7 +1227,8 @@ class TestWizardTab(QWidget):
         self.cap_prog = QProgressBar()
         self.cap_log = QTextBrowser()
         self.cap_log.setMaximumHeight(64)
-        self.cap_log.setStyleSheet("background:#F8F9FA;border:1px solid #E8EAED;border-radius:8px;font-size:12px;")
+        tok = get_theme_tokens(get_current_theme())
+        self.cap_log.setStyleSheet(f"background:{tok['surface_alt']};color:{tok['ink']};border:1px solid {tok['hairline']};border-radius:8px;font-size:12px;")
 
         fl.addLayout(r1a)
         fl.addLayout(r1b)
@@ -1191,18 +1242,20 @@ class TestWizardTab(QWidget):
 
     def _set_capture_mode(self, mode_idx: int) -> None:
         mode = 0 if mode_idx <= 0 else 1
+        self._capture_mode = mode
         self.cap_mode_stack.setCurrentIndex(mode)
+        tok = get_theme_tokens(get_current_theme())
         for i, btn in enumerate((self.btn_mode_live, self.btn_mode_cable)):
             active = i == mode
             btn.setChecked(active)
             if active:
                 btn.setStyleSheet(
-                    "QPushButton { background: #E8F0FE; color: #1967D2; border: 1.5px solid #1A73E8; border-radius: 8px; font-weight: 700; }"
+                    f"QPushButton {{ background: {tok['accent_soft']}; color: {tok['accent']}; border: 1.5px solid {tok['accent']}; border-radius: 8px; font-weight: 700; }}"
                 )
             else:
                 btn.setStyleSheet(
-                    "QPushButton { background: #F8F9FA; color: #5F6368; border: 1px solid #DADCE0; border-radius: 8px; font-weight: 500; }"
-                    "QPushButton:hover { background: #F1F3F4; color: #202124; }"
+                    f"QPushButton {{ background: {tok['surface_alt']}; color: {tok['ink_sub']}; border: 1px solid {tok['hairline']}; border-radius: 8px; font-weight: 500; }}"
+                    f"QPushButton:hover {{ background: {tok['hover_bg']}; color: {tok['ink']}; }}"
                 )
 
     def _on_extra_rec_changed(self) -> None:
@@ -1339,15 +1392,16 @@ class TestWizardTab(QWidget):
             for d in (devs["inputs"] + devs["outputs"])
             if d["is_virtual"] and any(k in d["name"].lower() for k in ("cable", "blackhole", "vb-audio", "virtual", "loopback"))
         )
+        tok = get_theme_tokens(get_current_theme())
         if vcable_cnt > 0:
             self.lbl_vcable_status.setText(tr("wiz.s2_vcable_ok", count=vcable_cnt))
             self.lbl_vcable_status.setStyleSheet(
-                "background:#E6F4EA;color:#137333;border:1px solid #CEEAD6;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;"
+                f"background:{tok['emerald_soft']};color:{tok['emerald']};border:1px solid {tok['emerald_border']};border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;"
             )
         else:
             self.lbl_vcable_status.setText(tr("wiz.s2_vcable_missing"))
             self.lbl_vcable_status.setStyleSheet(
-                "background:#FEF7E0;color:#B06000;border:1px solid #FAD2A8;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;"
+                f"background:{tok['gold_soft']};color:{tok['gold']};border:1px solid {tok['gold_border']};border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;"
             )
 
         # Populate Mode A live track table if empty, else update device dropdown choices
@@ -1750,7 +1804,7 @@ class TestWizardTab(QWidget):
 
         self.lbl_step3_summary = QLabel("")
         self.lbl_step3_summary.setTextFormat(Qt.RichText)
-        self.lbl_step3_summary.setStyleSheet("color:#3C4043;")
+        self.lbl_step3_summary.setObjectName("SubHint")
         self.lbl_step3_summary.setWordWrap(True)
         sl.addWidget(self.lbl_step3_summary)
 
@@ -2023,8 +2077,9 @@ class TestWizardTab(QWidget):
 
         self.txt_ana_out = QTextBrowser()
         self.txt_ana_out.setMinimumHeight(130)
-        self.txt_ana_out.setStyleSheet("background:#F8F9FA;border:1px solid #E8EAED;border-radius:8px;padding:6px;")
-        self.txt_ana_out.setHtml(f"<span style='color:#5F6368;'>{tr('wiz.s4_ana_idle')}</span>")
+        tok = get_theme_tokens(get_current_theme())
+        self.txt_ana_out.setStyleSheet(f"background:{tok['surface_alt']};color:{tok['ink']};border:1px solid {tok['hairline']};border-radius:8px;padding:6px;")
+        self.txt_ana_out.setHtml(f"<span style='color:{tok['ink_sub']};'>{tr('wiz.s4_ana_idle')}</span>")
 
         al.addLayout(a1)
         al.addLayout(a2)

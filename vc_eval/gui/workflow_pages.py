@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from ..engines import get_default_engines_for_language
 from ..i18n import tr
 from .eval_stage import FluidWaveProgressBar, LiveEvalStageWidget
-from .styles import polish_table
+from .styles import get_current_theme, get_theme_tokens, polish_table
 from .widgets import AUDIO_EXTS, CollapsibleSection, MultiAudioDropList, SingleAudioDropCard
 
 
@@ -70,7 +70,8 @@ class QualityStepperBar(QFrame):
             lay.addWidget(btn)
             if idx < len(labels) - 1:
                 arr = QLabel("→")
-                arr.setStyleSheet("color:#9AA0A6; font-weight:700; font-size:12px;")
+                arr.setObjectName("SubHint")
+                arr.setStyleSheet("font-weight:700; font-size:12px;")
                 lay.addWidget(arr)
 
         lay.addStretch(1)
@@ -97,10 +98,7 @@ class QualityStepperBar(QFrame):
         self.btn_view_single.clicked.connect(lambda: self.report_view_requested.emit("single"))
 
         self.lbl_mode_badge = QLabel("")
-        self.lbl_mode_badge.setObjectName("SubHint")
-        self.lbl_mode_badge.setStyleSheet(
-            "background:#F1F3F4; color:#3C4043; border-radius:11px; padding:3px 10px; font-size:11.5px; font-weight:600;"
-        )
+        self.lbl_mode_badge.setObjectName("GuidedModeChip")
         lay.addWidget(self.btn_blind_next)
         lay.addWidget(self.btn_view_batch)
         lay.addWidget(self.btn_view_single)
@@ -283,6 +281,7 @@ class WorkflowImportPage(QWidget):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        self.setProperty("pageRoot", True)
         self.get_compare_tab = get_compare_tab_fn
         self.get_batch_tab = get_batch_tab_fn
         self.material_mode: str = "batch"  # "batch" | "single"
@@ -312,7 +311,8 @@ class WorkflowImportPage(QWidget):
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
         lbl_t = QLabel(tr("wf.import_title"))
-        lbl_t.setStyleSheet("font-size:16px; font-weight:700; color:#202124;")
+        lbl_t.setObjectName("PageHeaderTitle")
+        lbl_t.setStyleSheet("font-size:16px; font-weight:700;")
         lbl_s = QLabel(tr("wf.import_sub"))
         lbl_s.setObjectName("SubHint")
         lbl_s.setWordWrap(True)
@@ -419,7 +419,7 @@ class WorkflowImportPage(QWidget):
             card_object_name="TargetRefCard",
             browse_title=tr("drop.target_ref_browse"),
             play_prefix=tr("drop.target_ref_play_prefix"),
-            loaded_color="#137333",
+            loaded_color="#1E6F50",
         )
         self.single_target.changed.connect(self._on_single_materials_edited)
         self.single_ref_txt = QTextEdit()
@@ -440,7 +440,7 @@ class WorkflowImportPage(QWidget):
 
         # Shared Evaluation Configuration Card (with custom 21-engine drawer access)
         cfg_card = QFrame()
-        cfg_card.setObjectName("SubtleCard")
+        cfg_card.setObjectName("Card")
         cl = QVBoxLayout(cfg_card)
         cl.setContentsMargins(14, 10, 14, 10)
         cl.setSpacing(8)
@@ -836,6 +836,7 @@ class WorkflowEvalCalibPage(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.setProperty("pageRoot", True)
         self._eval_done = False
         self._build_ui()
 
@@ -859,7 +860,8 @@ class WorkflowEvalCalibPage(QWidget):
         lay.setSpacing(12)
 
         lbl_t = QLabel(tr("wf.eval_title"))
-        lbl_t.setStyleSheet("font-size:16px; font-weight:700; color:#202124;")
+        lbl_t.setObjectName("PageHeaderTitle")
+        lbl_t.setStyleSheet("font-size:16px; font-weight:700;")
         lbl_s = QLabel(tr("wf.eval_sub"))
         lbl_s.setObjectName("SubHint")
         lbl_s.setWordWrap(True)
@@ -875,7 +877,7 @@ class WorkflowEvalCalibPage(QWidget):
         sl = QVBoxLayout()
         sl.setSpacing(6)
         self.lbl_mat_info = QLabel("")
-        self.lbl_mat_info.setStyleSheet("font-weight:600; color:#202124;")
+        self.lbl_mat_info.setObjectName("SectionTitle")
         self.lbl_mat_info.setWordWrap(True)
         self.lbl_blind_info = QLabel("")
         self.lbl_blind_info.setObjectName("SubHint")
@@ -960,7 +962,8 @@ class WorkflowEvalCalibPage(QWidget):
         # Calibration & Evaluation Preview Browser
         self.txt_preview = QTextBrowser()
         self.txt_preview.setMinimumHeight(180)
-        self.txt_preview.setHtml(f"<p style='color:#5F6368;'>{tr('wf.eval_idle')}</p>")
+        tok = get_theme_tokens(get_current_theme())
+        self.txt_preview.setHtml(f"<p style='color:{tok['ink_sub']};'>{tr('wf.eval_idle')}</p>")
         lay.addWidget(self.txt_preview, 1)
 
         scroll.setWidget(host)
@@ -1091,4 +1094,12 @@ class WorkflowEvalCalibPage(QWidget):
         self.btn_stage_stop.setVisible(False)
         self.eval_stage.finish_run(ok=False)
         self._set_stage_page(0)
-        self.txt_preview.setHtml(f"<p style='color:#C5221F;'>{err_msg}</p>")
+        tok = get_theme_tokens(get_current_theme())
+        self.txt_preview.setHtml(f"<p style='color:{tok['crimson']};'>{err_msg}</p>")
+
+    def apply_theme(self, theme: Optional[str] = None) -> None:
+        if hasattr(self, "eval_stage"):
+            self.eval_stage.apply_theme(theme)
+        tok = get_theme_tokens(theme or get_current_theme())
+        if not self._eval_done:
+            self.txt_preview.setHtml(f"<p style='color:{tok['ink_sub']};'>{tr('wf.eval_idle')}</p>")

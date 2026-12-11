@@ -12,6 +12,38 @@ import yaml
 
 VALID_UI_LANG_PREFS: Tuple[str, ...] = ("auto", "en", "zh", "ja", "ko")
 VALID_UI_MODES: Tuple[str, ...] = ("pro", "guided")
+VALID_UI_THEMES: Tuple[str, ...] = ("light", "dark")
+
+
+def load_user_theme_pref(prefs_path: Path) -> str:
+    """Load local machine UI color theme preference (`light` | `dark`, default `light`)."""
+    if not prefs_path.is_file():
+        return "light"
+    try:
+        raw = json.loads(prefs_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            theme = str(raw.get("ui_theme", "")).strip().lower()
+            if theme in VALID_UI_THEMES:
+                return theme
+    except Exception:
+        pass
+    return "light"
+
+
+def save_user_theme_pref(prefs_path: Path, theme: str) -> None:
+    """Persist user UI color theme (`light` | `dark`) into local prefs JSON without overwriting other keys."""
+    clean = "dark" if str(theme or "").strip().lower() == "dark" else "light"
+    data: dict = {}
+    if prefs_path.is_file():
+        try:
+            loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    data["ui_theme"] = clean
+    prefs_path.parent.mkdir(parents=True, exist_ok=True)
+    prefs_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def load_user_ui_mode_pref(prefs_path: Path) -> Optional[str]:

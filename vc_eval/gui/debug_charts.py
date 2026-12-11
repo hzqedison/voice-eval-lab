@@ -32,6 +32,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from ..audio_io import compute_speech_onset_offsets, extract_waveform_envelope, load_audio_multi
 from ..i18n import get_ui_language, tr
 from ..scoring import SampleEvalResult
+from .styles import get_current_theme, get_theme_tokens
 from .widgets import HoverGuideButton
 
 plt.rcParams["font.sans-serif"] = [
@@ -135,9 +136,9 @@ class _SamplePill(QFrame):
         self.btn_main.double_clicked.connect(self._on_main_dblclick)
         self.btn_main.right_clicked.connect(lambda: self.toggled_visibility.emit(self.sample_name))
 
-        self.btn_eye = QPushButton("👁")
+        self.btn_eye = QPushButton("◉")
         self.btn_eye.setCursor(Qt.PointingHandCursor)
-        self.btn_eye.setFixedSize(28, 26)
+        self.btn_eye.setFixedSize(26, 26)
         self.btn_eye.setStyleSheet("padding: 0px;")
         self.btn_eye.setToolTip(tr("tl.eye_tip"))
         self.btn_eye.clicked.connect(lambda: self.toggled_visibility.emit(self.sample_name))
@@ -152,38 +153,35 @@ class _SamplePill(QFrame):
         self._playing = bool(playing) and self._visible
         mark = "▶" if self._playing else "●"
         self.btn_main.setText(f"{self.index_num} {mark} {self.sample_name}")
-        self.btn_eye.setText("👁" if self._visible else "⊘")
+        self.btn_eye.setText("◉" if self._visible else "⊘")
+        tok = get_theme_tokens(get_current_theme())
 
         if not self._visible:
             self.btn_main.setStyleSheet(
-                "QPushButton{background:#F1F3F4;color:#9AA0A6;border:1px dashed #DADCE0;"
+                f"QPushButton{{background:{tok['inset']};color:{tok['ink_muted']};border:1px dashed {tok['hairline_strong']};"
                 "border-radius:13px;padding:2px 9px;font-size:11.5px;text-decoration:line-through;}"
             )
             self.btn_eye.setStyleSheet(
-                "QPushButton{background:#F1F3F4;color:#9AA0A6;border:1px solid #DADCE0;font-size:12px;"
-                "padding:0px;border-radius:12px;font-family:'Segoe UI Emoji','Apple Color Emoji',sans-serif;}"
-                "QPushButton:hover{background:#E8EAED;}"
+                f"QPushButton{{background:{tok['inset']};color:{tok['ink_muted']};border:1px solid {tok['hairline']};font-size:11px;"
+                f"padding:0px;border-radius:12px;}}QPushButton:hover{{background:{tok['hover_bg']};}}"
             )
         elif self._focused or self._playing:
             self.btn_main.setStyleSheet(
-                f"QPushButton{{background:#EEF4FF;color:#202124;border:2.2px solid {self.color};"
-                "border-radius:13px;padding:2px 9px;font-size:11.5px;font-weight:700;}}"
+                f"QPushButton{{background:{tok['accent_soft']};color:{tok['ink']};border:2px solid {self.color};"
+                "border-radius:13px;padding:2px 9px;font-size:11.5px;font-weight:700;}"
             )
             self.btn_eye.setStyleSheet(
-                "QPushButton{background:#E8F0FE;color:#1A73E8;border:1px solid #AECBFA;font-size:12px;"
-                "padding:0px;border-radius:12px;font-family:'Segoe UI Emoji','Apple Color Emoji',sans-serif;}"
-                "QPushButton:hover{background:#D2E3FC;}"
+                f"QPushButton{{background:{tok['accent_soft']};color:{tok['accent']};border:1px solid {tok['accent_border']};font-size:11px;"
+                f"padding:0px;border-radius:12px;}}QPushButton:hover{{background:{tok['accent_soft_hover']};}}"
             )
         else:
             self.btn_main.setStyleSheet(
-                f"QPushButton{{background:#FFFFFF;color:#202124;border:1.2px solid {self.color};"
-                "border-radius:13px;padding:2px 9px;font-size:11.5px;font-weight:600;}}"
-                "QPushButton:hover{background:#F8F9FA;}"
+                f"QPushButton{{background:{tok['surface']};color:{tok['ink']};border:1.2px solid {self.color};"
+                f"border-radius:13px;padding:2px 9px;font-size:11.5px;font-weight:600;}}QPushButton:hover{{background:{tok['hover_bg']};}}"
             )
             self.btn_eye.setStyleSheet(
-                "QPushButton{background:#FFFFFF;color:#5F6368;border:1px solid #DADCE0;font-size:12px;"
-                "padding:0px;border-radius:12px;font-family:'Segoe UI Emoji','Apple Color Emoji',sans-serif;}"
-                "QPushButton:hover{background:#F1F3F4;}"
+                f"QPushButton{{background:{tok['surface']};color:{tok['ink_sub']};border:1px solid {tok['hairline_strong']};font-size:11px;"
+                f"padding:0px;border-radius:12px;}}QPushButton:hover{{background:{tok['inset']};}}"
             )
 
     def _on_main_clicked(self) -> None:
@@ -402,8 +400,10 @@ class TimelineChartWidget(QWidget):
         tool_row.addWidget(self.btn_clear_loop)
         lay.addLayout(tool_row)
 
-        self.fig = plt.Figure(figsize=(7.2, 5.4), dpi=100, facecolor="#FFFFFF")
+        self.fig = plt.Figure(figsize=(7.2, 5.4), dpi=100, facecolor="none")
+        self.fig.patch.set_alpha(0.0)
         self.canvas = FigureCanvas(self.fig)
+        self.canvas.setStyleSheet("background: transparent;")
         self.canvas.setMouseTracking(True)
         self.canvas.mpl_connect("button_press_event", self._on_mouse_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_mouse_move)
@@ -429,7 +429,25 @@ class TimelineChartWidget(QWidget):
         self._anom_callout_lbl.setStyleSheet("color:#FFFFFF;font-size:11.5px;background:transparent;border:none;")
         co_lay.addWidget(self._anom_callout_lbl)
 
+        self.apply_theme(get_current_theme())
         self.show_empty()
+
+    def apply_theme(self, theme: Optional[str] = None) -> None:
+        tok = get_theme_tokens(theme or get_current_theme())
+        self.lbl_hover_info.setStyleSheet(
+            f"background:{tok['surface_alt']};color:{tok['ink_sub']};border:1px solid {tok['hairline']};border-radius:6px;"
+            "padding:0px 10px;font-size:11.5px;"
+        )
+        self.lbl_anom_count.setStyleSheet(
+            f"background:{tok['inset']};color:{tok['ink_sub']};border:1px solid {tok['hairline_strong']};"
+            "border-radius:11px;padding:0px 8px;font-size:11px;font-weight:600;"
+        )
+        for pill in self._pills.values():
+            pill.set_state(visible=pill._visible, focused=pill._focused, playing=pill._playing)
+        if self._results:
+            self.plot_timelines(self._results)
+        else:
+            self.show_empty()
 
     def _clear_anomalies(self) -> None:
         self._anom_buttons.clear()
@@ -843,18 +861,21 @@ class TimelineChartWidget(QWidget):
                 "axis_anoms": axis_anoms,
             }
 
+        tok = get_theme_tokens(get_current_theme())
+        self.fig.patch.set_alpha(0.0)
         for idx_ax, ax in enumerate((ax1, ax_cl, ax2, ax_wav)):
+            ax.set_facecolor(tok["surface"])
             ax.spines["top"].set_visible(False)
             ax.spines["right"].set_visible(False)
-            ax.spines["left"].set_color("#DADCE0")
-            ax.spines["bottom"].set_color("#DADCE0")
-            ax.tick_params(colors="#5F6368", labelsize=8, labelbottom=(idx_ax == 3))
-            ax.grid(True, axis="x", color="#F4F5F7", linestyle="-", linewidth=0.7)
+            ax.spines["left"].set_color(tok["hairline_strong"])
+            ax.spines["bottom"].set_color(tok["hairline_strong"])
+            ax.tick_params(colors=tok["ink_sub"], labelsize=8, labelbottom=(idx_ax == 3))
+            ax.grid(True, axis="x", color=tok["hairline"], linestyle="-", linewidth=0.7)
             if idx_ax < 3:
-                ax.grid(True, axis="y", color="#F1F3F4", linestyle="-", linewidth=0.9)
-            ch = ax.axvline(0.0, color="#5F6368", linestyle="--", linewidth=0.95, alpha=0.75, visible=False, zorder=8)
-            pm = ax.axvline(0.0, color="#1A73E8", linestyle="-", linewidth=1.45, alpha=0.88, visible=False, zorder=9)
-            sp_poly = ax.axvspan(0.0, 0.0, color="#1A73E8", alpha=0.14, visible=False, zorder=1)
+                ax.grid(True, axis="y", color=tok["hairline"], linestyle="-", linewidth=0.8)
+            ch = ax.axvline(0.0, color=tok["ink_sub"], linestyle="--", linewidth=0.95, alpha=0.75, visible=False, zorder=8)
+            pm = ax.axvline(0.0, color=tok["accent"], linestyle="-", linewidth=1.45, alpha=0.88, visible=False, zorder=9)
+            sp_poly = ax.axvspan(0.0, 0.0, color=tok["accent"], alpha=0.14, visible=False, zorder=1)
             self._crosshairs.append(ch)
             self._play_markers.append(pm)
             self._loop_spans.append(sp_poly)
@@ -865,43 +886,43 @@ class TimelineChartWidget(QWidget):
                     marker="o",
                     markersize=12,
                     markerfacecolor="none",
-                    markeredgecolor="#D93025",
+                    markeredgecolor=tok["crimson"],
                     markeredgewidth=2.2,
                     visible=False,
                     zorder=15,
                 )
                 self._anom_halos.append(halo)
 
-        ax1.set_title(tr("tl.utmos_title"), fontsize=9.0, fontweight="bold", color="#202124", loc="left")
-        ax1.set_ylabel(tr("tl.utmos_ylabel"), fontsize=8.4, color="#5F6368")
+        ax1.set_title(tr("tl.utmos_title"), fontsize=9.0, fontweight="bold", color=tok["ink"], loc="left")
+        ax1.set_ylabel(tr("tl.utmos_ylabel"), fontsize=8.4, color=tok["ink_sub"])
         ax1.set_ylim(1.0, 5.0)
         if not has_ut:
-            ax1.text(0.5, 0.5, tr("tl.utmos_disabled"), ha="center", va="center", transform=ax1.transAxes, color="#80868B")
+            ax1.text(0.5, 0.5, tr("tl.utmos_disabled"), ha="center", va="center", transform=ax1.transAxes, color=tok["ink_muted"])
 
         x_lo = 0.0 if not self._align_onset_enabled else min(0.0, min_disp_x)
         ax1.set_xlim(x_lo, max(1.0, max_disp_x))
 
-        ax_cl.set_title(tr("tl.clarity_title"), fontsize=9.0, fontweight="bold", color="#202124", loc="left")
-        ax_cl.set_ylabel(tr("tl.clarity_ylabel"), fontsize=8.4, color="#5F6368")
+        ax_cl.set_title(tr("tl.clarity_title"), fontsize=9.0, fontweight="bold", color=tok["ink"], loc="left")
+        ax_cl.set_ylabel(tr("tl.clarity_ylabel"), fontsize=8.4, color=tok["ink_sub"])
         ax_cl.set_ylim(0.9, 5.1)
-        ax_cl.axhline(2.2, color="#D93025", linestyle=":", linewidth=1.0, alpha=0.65)
+        ax_cl.axhline(2.2, color=tok["crimson"], linestyle=":", linewidth=1.0, alpha=0.65)
         if not has_cl:
-            ax_cl.text(0.5, 0.5, tr("tl.clarity_disabled"), ha="center", va="center", transform=ax_cl.transAxes, color="#80868B")
+            ax_cl.text(0.5, 0.5, tr("tl.clarity_disabled"), ha="center", va="center", transform=ax_cl.transAxes, color=tok["ink_muted"])
 
-        ax2.set_title(tr("tl.timbre_title"), fontsize=9.0, fontweight="bold", color="#202124", loc="left")
-        ax2.set_ylabel(tr("tl.timbre_ylabel"), fontsize=8.4, color="#5F6368")
+        ax2.set_title(tr("tl.timbre_title"), fontsize=9.0, fontweight="bold", color=tok["ink"], loc="left")
+        ax2.set_ylabel(tr("tl.timbre_ylabel"), fontsize=8.4, color=tok["ink_sub"])
         ax2.set_ylim(0.45, 1.02)
-        ax2.axhline(0.72, color="#D93025", linestyle=":", linewidth=1.0, alpha=0.65)
+        ax2.axhline(0.72, color=tok["crimson"], linestyle=":", linewidth=1.0, alpha=0.65)
         if not has_spk:
-            ax2.text(0.5, 0.5, tr("tl.timbre_disabled"), ha="center", va="center", transform=ax2.transAxes, color="#80868B")
+            ax2.text(0.5, 0.5, tr("tl.timbre_disabled"), ha="center", va="center", transform=ax2.transAxes, color=tok["ink_muted"])
 
-        ax_wav.set_title(tr("tl.wave_title"), fontsize=9.0, fontweight="bold", color="#1A73E8", loc="left")
-        ax_wav.set_ylabel(tr("tl.wave_ylabel"), fontsize=8.4, color="#5F6368")
-        ax_wav.set_xlabel(tr("tl.xlabel"), fontsize=8.4, color="#5F6368", labelpad=3)
+        ax_wav.set_title(tr("tl.wave_title"), fontsize=9.0, fontweight="bold", color=tok["accent"], loc="left")
+        ax_wav.set_ylabel(tr("tl.wave_ylabel"), fontsize=8.4, color=tok["ink_sub"])
+        ax_wav.set_xlabel(tr("tl.xlabel"), fontsize=8.4, color=tok["ink_sub"], labelpad=3)
         ax_wav.set_yticks([])
         ax_wav.set_ylim(-1.08, 1.08)
-        ax_wav.axhline(0.0, color="#DADCE0", linewidth=0.8, zorder=1)
-        ax_wav.set_facecolor("#FAFBFC")
+        ax_wav.axhline(0.0, color=tok["hairline_strong"], linewidth=0.8, zorder=1)
+        ax_wav.set_facecolor(tok["surface_alt"])
 
         self.fig.subplots_adjust(left=0.072, right=0.985, top=0.945, bottom=0.115)
 
@@ -948,15 +969,16 @@ class TimelineChartWidget(QWidget):
             poly = ax.fill_between(ts_disp, env_min, env_max, color=color, alpha=0.34, linewidth=0.4, zorder=3)
             self._wave_artists.append(poly)
 
+        tok = get_theme_tokens(get_current_theme())
         x_lo, x_hi = ax.get_xlim()
         if dur > 0 and clip_end < x_hi - 0.05:
-            shade = ax.axvspan(clip_end, x_hi, color="#ECEFF1", alpha=0.72, zorder=1)
-            end_ln = ax.axvline(clip_end, color="#80868B", linestyle="--", linewidth=1.0, alpha=0.85, zorder=4)
+            shade = ax.axvspan(clip_end, x_hi, color=tok["inset"], alpha=0.72, zorder=1)
+            end_ln = ax.axvline(clip_end, color=tok["ink_muted"], linestyle="--", linewidth=1.0, alpha=0.85, zorder=4)
             end_txt = ax.text(
                 clip_end,
                 0.86,
                 f" {tr('tl.clip_end')}",
-                color="#5F6368",
+                color=tok["ink_sub"],
                 fontsize=7.5,
                 va="top",
                 ha="left",
@@ -964,14 +986,14 @@ class TimelineChartWidget(QWidget):
             )
             self._wave_artists.extend([shade, end_ln, end_txt])
 
-        prog_span = ax.axvspan(clip_start, clip_start, color="#1A73E8", alpha=0.14, visible=False, zorder=2)
+        prog_span = ax.axvspan(clip_start, clip_start, color=tok["accent"], alpha=0.14, visible=False, zorder=2)
         (knob,) = ax.plot(
             [clip_start],
             [0.0],
             marker="o",
             markersize=7.5,
-            color="#1A73E8",
-            markeredgecolor="#FFFFFF",
+            color=tok["accent"],
+            markeredgecolor=tok["surface"],
             markeredgewidth=1.4,
             visible=False,
             zorder=10,
@@ -1486,8 +1508,9 @@ class TimelineChartWidget(QWidget):
             else:
                 prefix = _fmt_tl_sec(x_sec)
         self.lbl_hover_info.setText(f"{prefix}  |  {target}:  {detail}")
+        tok = get_theme_tokens(get_current_theme())
         self.lbl_hover_info.setStyleSheet(
-            f"background:#EEF4FF;color:#202124;border:1px solid {info['color']};"
+            f"background:{tok['accent_soft']};color:{tok['ink']};border:1px solid {info['color']};"
             "border-radius:6px;padding:0px 10px;font-size:11.5px;font-weight:600;"
             "font-family:Consolas, Menlo, 'Microsoft YaHei', sans-serif;"
         )
@@ -1849,9 +1872,10 @@ class TimelineChartWidget(QWidget):
         if self._playhead_sec is not None:
             self._update_hover_readout(self._playhead_sec, focus_name=self._playhead_name)
         else:
+            tok = get_theme_tokens(get_current_theme())
             self.lbl_hover_info.setText(tr("tl.hover_idle"))
             self.lbl_hover_info.setStyleSheet(
-                "background:#F8F9FA;color:#5F6368;border:1px solid #E8EAED;border-radius:6px;"
+                f"background:{tok['surface_alt']};color:{tok['ink_sub']};border:1px solid {tok['hairline']};border-radius:6px;"
                 "padding:0px 10px;font-size:11.5px;"
             )
         self._apply_visual_state()
@@ -1997,8 +2021,10 @@ class SpectrogramCompareWidget(QWidget):
         self.cmb_fmax.currentIndexChanged.connect(lambda _i: self.render_selected())
         self.chk_residual.toggled.connect(lambda _c: self.render_selected())
 
-        self.fig = plt.Figure(figsize=(7.2, 5.2), dpi=100, facecolor="#FFFFFF")
+        self.fig = plt.Figure(figsize=(7.2, 5.2), dpi=100, facecolor="none")
+        self.fig.patch.set_alpha(0.0)
         self.canvas = FigureCanvas(self.fig)
+        self.canvas.setStyleSheet("background: transparent;")
         self.canvas.mpl_connect("button_press_event", self._on_canvas_click)
         lay.addWidget(self.canvas, 1)
 
@@ -2007,6 +2033,12 @@ class SpectrogramCompareWidget(QWidget):
         self.lbl_hint.setWordWrap(False)
         lay.addWidget(self.lbl_hint)
         self.show_empty()
+
+    def apply_theme(self, _theme: Optional[str] = None) -> None:
+        if self._results:
+            self.render_selected()
+        else:
+            self.show_empty()
 
     def _on_canvas_click(self, event) -> None:
         if getattr(event, "button", 1) != 1 or event.xdata is None or event.inaxes is None:
@@ -2020,7 +2052,10 @@ class SpectrogramCompareWidget(QWidget):
     def show_empty(self) -> None:
         self._axes_targets.clear()
         self.fig.clear()
+        self.fig.patch.set_alpha(0.0)
+        tok = get_theme_tokens(get_current_theme())
         ax = self.fig.add_subplot(111)
+        ax.patch.set_alpha(0.0)
         ax.axis("off")
         ax.text(
             0.5,
@@ -2028,7 +2063,7 @@ class SpectrogramCompareWidget(QWidget):
             tr("mel.empty"),
             ha="center",
             va="center",
-            color="#94A3B8",
+            color=tok["ink_muted"],
             fontsize=10.5,
         )
         self.canvas.draw()
@@ -2081,6 +2116,8 @@ class SpectrogramCompareWidget(QWidget):
 
         self._axes_targets.clear()
         self.fig.clear()
+        self.fig.patch.set_alpha(0.0)
+        tok = get_theme_tokens(get_current_theme())
         specs_db: List[np.ndarray] = []
 
         for idx, (name, path) in enumerate(pairs, 1):
@@ -2097,16 +2134,18 @@ class SpectrogramCompareWidget(QWidget):
                 librosa.display.specshow(
                     S_db, sr=spec_sr, hop_length=hop, x_axis="time", y_axis="mel", fmax=float(fmax), ax=ax, cmap="magma"
                 )
-                ax.set_title(tr("mel.plot_title_bw", name=name, khz=khz_lbl), fontsize=9, fontweight="bold")
-                ax.set_ylabel("Hz", fontsize=8)
-                ax.tick_params(axis="y", labelsize=7.5)
+                ax.set_title(tr("mel.plot_title_bw", name=name, khz=khz_lbl), fontsize=9, fontweight="bold", color=tok["ink"])
+                ax.set_ylabel("Hz", fontsize=8, color=tok["ink_sub"])
+                ax.tick_params(colors=tok["ink_sub"], labelsize=7.5)
+                for sp_k in ("top", "right", "left", "bottom"):
+                    ax.spines[sp_k].set_color(tok["hairline_strong"])
                 if idx < total_rows:
                     ax.set_xlabel("")
                 else:
-                    ax.set_xlabel(tr("mel.xlabel"), fontsize=8.5)
+                    ax.set_xlabel(tr("mel.xlabel"), fontsize=8.5, color=tok["ink_sub"])
             except Exception as exc:
                 ax.axis("off")
-                ax.text(0.5, 0.5, tr("mel.render_err", err=exc), ha="center", va="center", color="#DC2626")
+                ax.text(0.5, 0.5, tr("mel.render_err", err=exc), ha="center", va="center", color=tok["crimson"])
 
         if show_res and len(specs_db) == 2:
             ax_d = self.fig.add_subplot(total_rows, 1, 3)
@@ -2130,10 +2169,12 @@ class SpectrogramCompareWidget(QWidget):
                     vmin=-24.0,
                     vmax=24.0,
                 )
-                ax_d.set_title(tr("mel.diff_title", mean_db=mean_db, hi_db=hi_db), fontsize=8.5, fontweight="bold")
-                ax_d.set_ylabel("Hz", fontsize=8)
-                ax_d.tick_params(axis="y", labelsize=7.5)
-                ax_d.set_xlabel(tr("mel.xlabel"), fontsize=8.5)
+                ax_d.set_title(tr("mel.diff_title", mean_db=mean_db, hi_db=hi_db), fontsize=8.5, fontweight="bold", color=tok["ink"])
+                ax_d.set_ylabel("Hz", fontsize=8, color=tok["ink_sub"])
+                ax_d.tick_params(colors=tok["ink_sub"], labelsize=7.5)
+                ax_d.set_xlabel(tr("mel.xlabel"), fontsize=8.5, color=tok["ink_sub"])
+                for sp_k in ("top", "right", "left", "bottom"):
+                    ax_d.spines[sp_k].set_color(tok["hairline_strong"])
 
         self.fig.tight_layout(pad=0.8, h_pad=0.7)
         self.canvas.draw()

@@ -58,6 +58,8 @@ from ..i18n import tr
 from ..net_env import open_in_file_manager
 from ..report import export_artifacts
 from ..scoring import SampleEvalResult
+from .shell import StudioPageHeader
+from .styles import get_current_theme, get_theme_tokens
 from .widgets import AUDIO_EXTS, HoverGuideButton
 from .workers import EvalWorker
 
@@ -84,14 +86,13 @@ class FolderDropList(QFrame):
         btn_add.clicked.connect(self._browse)
         btn_clr = QPushButton(tr("batch.btn_clr"))
         btn_clr.setObjectName("MiniBtn")
-        btn_clr.clicked.connect(lambda: self.table.setRowCount(0))
-        self.btn_guide = HoverGuideButton("batch")
+        btn_clr.clicked.connect(self.clear_all)
         hdr.addWidget(lbl, 1)
         hdr.addWidget(btn_add)
         hdr.addWidget(btn_clr)
-        hdr.addWidget(self.btn_guide)
 
         self.table = QTableWidget(0, 4)
+        self.table.setProperty("frameless", True)
         self.table.setHorizontalHeaderLabels(tr("batch.tbl_dirs_hdrs").split("|"))
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(32)
@@ -100,7 +101,7 @@ class FolderDropList(QFrame):
         self.table.setColumnWidth(1, 72)
         self.table.setColumnWidth(3, 56)
         self.table.setMinimumHeight(86)
-        self.table.setMaximumHeight(136)
+        self.table.setMaximumHeight(168)
 
         lay.addLayout(hdr)
         lay.addWidget(self.table)
@@ -185,6 +186,7 @@ class BatchTab(QWidget):
         get_whisper_model_fn=None,
     ) -> None:
         super().__init__(parent)
+        self.setProperty("pageRoot", True)
         self.cfg = cfg
         self.get_engines_fn = get_engines_fn
         self.get_weights_fn = get_weights_fn
@@ -206,6 +208,11 @@ class BatchTab(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        self.page_header = StudioPageHeader(tr("batch.page_title"), tr("batch.page_sub"))
+        self.btn_guide = HoverGuideButton("batch")
+        self.page_header.add_action(self.btn_guide)
+        outer.addWidget(self.page_header)
+
         self._page_scroll = QScrollArea()
         self._page_scroll.setWidgetResizable(True)
         self._page_scroll.setFrameShape(QFrame.NoFrame)
@@ -214,12 +221,11 @@ class BatchTab(QWidget):
 
         page_host = QWidget()
         lay = QVBoxLayout(page_host)
-        lay.setContentsMargins(18, 12, 18, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(20, 14, 20, 14)
+        lay.setSpacing(12)
 
         self.folder_list = FolderDropList()
         self.folder_list.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
-        self.btn_guide = self.folder_list.btn_guide
         lay.addWidget(self.folder_list)
 
         # Optional Source Dir & Texts TSV
@@ -258,7 +264,8 @@ class BatchTab(QWidget):
         r2.addWidget(btn_t)
         r2.addWidget(self.inp_hw)
         lbl_vp = QLabel(tr("batch.voip_lbl"))
-        lbl_vp.setStyleSheet("color:#5F6368;font-size:12px;")
+        lbl_vp.setObjectName("SubHint")
+        lbl_vp.setStyleSheet("font-size:12px;")
         self.cmb_voip = QComboBox()
         self.cmb_voip.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_voip.setMinimumContentsLength(10)
@@ -324,11 +331,18 @@ class BatchTab(QWidget):
         act.addWidget(self.btn_open)
         lay.addLayout(act)
 
+        self._sep_line = QFrame()
+        self._sep_line.setObjectName("Hairline")
+        self._sep_line.setFrameShape(QFrame.HLine)
+        self._sep_line.setFixedHeight(1)
         self.progress = QProgressBar()
+        self.progress.setFixedHeight(3)
+        self.progress.setVisible(False)
         self.lbl_status = QLabel(tr("batch.status_idle"))
         self.lbl_status.setObjectName("SubHint")
         self.lbl_status.setWordWrap(True)
         self.lbl_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        lay.addWidget(self._sep_line)
         lay.addWidget(self.progress)
         lay.addWidget(self.lbl_status)
 
@@ -377,8 +391,10 @@ class BatchTab(QWidget):
         self.lbl_pareto_hint.setObjectName("SubHint")
         self.lbl_pareto_hint.setWordWrap(True)
         self.lbl_pareto_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.pareto_fig = Figure(figsize=(7.5, 3.0), dpi=100)
+        self.pareto_fig = Figure(figsize=(7.5, 3.0), dpi=100, facecolor="none")
+        self.pareto_fig.patch.set_alpha(0.0)
         self.pareto_canvas = FigureCanvasQTAgg(self.pareto_fig)
+        self.pareto_canvas.setStyleSheet("background: transparent;")
         self.pareto_canvas.setMinimumHeight(180)
         pl.addWidget(self.lbl_pareto_hint)
         pl.addWidget(self.pareto_canvas, 1)
@@ -509,6 +525,7 @@ class BatchTab(QWidget):
         self.btn_export_badcases.setEnabled(False)
         self.btn_open_wb.setEnabled(False)
         self.btn_open_html.setEnabled(False)
+        self.progress.setVisible(True)
         self.progress.setValue(2)
         self.lbl_status.setText(tr("batch.status_running", n=len(items), lang=lang))
 
@@ -540,6 +557,7 @@ class BatchTab(QWidget):
         self.btn_cancel.setEnabled(False)
         self.btn_export_badcases.setEnabled(bool(results))
         self.progress.setValue(100)
+        self.progress.setVisible(False)
 
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
@@ -655,21 +673,22 @@ class BatchTab(QWidget):
         else:
             self.lbl_sig_summary.setText(tr("batch.sig_empty"))
 
+        tok = get_theme_tokens(get_current_theme())
         self.tbl_sig.setRowCount(len(pw_sig))
         for ri, ps in enumerate(pw_sig):
             p_adj = float(ps.get("wilcoxon_p_adj", ps.get("wilcoxon_p", 1.0)))
             if ps.get("practical_significant"):
                 verd = tr("batch.sig_yes_prac")
-                v_col = QColor("#137333")
+                v_col = QColor(tok["emerald"])
             elif ps.get("significant_p05"):
                 verd = tr("batch.sig_yes")
-                v_col = QColor("#1967D2")
+                v_col = QColor(tok["accent"])
             elif ps.get("underpowered_n_lt_6"):
                 verd = tr("batch.sig_low_power")
-                v_col = QColor("#B06000")
+                v_col = QColor(tok["gold"])
             else:
                 verd = tr("batch.sig_no")
-                v_col = QColor("#5F6368")
+                v_col = QColor(tok["ink_sub"])
             row_vals = [
                 f"{ps['sys_a']} vs {ps['sys_b']}",
                 str(int(ps.get("n_paired") or 0)),
@@ -712,18 +731,31 @@ class BatchTab(QWidget):
                 it = QTableWidgetItem(f"{val:.3f}" if val is not None else "-")
                 it.setFlags(it.flags() & ~Qt.ItemIsEditable)
                 it.setTextAlignment(Qt.AlignCenter)
+                tok = get_theme_tokens(get_current_theme())
                 if val is not None:
                     if val >= 4.15:
-                        it.setBackground(QColor("#D1FAE5"))
+                        it.setBackground(QColor(tok["emerald_soft"]))
+                        it.setForeground(QColor(tok["emerald"]))
                     elif val >= 3.65:
-                        it.setBackground(QColor("#E8F0FE"))
+                        it.setBackground(QColor(tok["accent_soft"]))
+                        it.setForeground(QColor(tok["accent"]))
                     elif val < 3.20:
-                        it.setBackground(QColor("#FCE8E6"))
+                        it.setBackground(QColor(tok["crimson_soft"]))
+                        it.setForeground(QColor(tok["crimson"]))
                 self.tbl_matrix.setItem(ri, ci, it)
 
+    def apply_theme(self, _theme: Optional[str] = None) -> None:
+        if getattr(self, "_last_analytics", None):
+            self._populate_significance_tab(self._last_analytics)
+            self._populate_matrix_tab(self._last_analytics)
+            self._render_pareto_tab(self._last_analytics)
+
     def _render_pareto_tab(self, analytics: dict) -> None:
+        tok = get_theme_tokens(get_current_theme())
         self.pareto_fig.clear()
+        self.pareto_fig.patch.set_alpha(0.0)
         ax = self.pareto_fig.add_subplot(111)
+        ax.set_facecolor(tok["surface"])
         pts = analytics.get("pareto_points") or []
         with_lat = [p for p in pts if p.get("avg_latency_ms") is not None]
         if with_lat:
@@ -731,29 +763,32 @@ class BatchTab(QWidget):
             xs = [float(p["avg_latency_ms"]) for p in with_lat]
             ys = [float(p["total_score"]) for p in with_lat]
             sizes = [max(90.0, min(420.0, float(p.get("cpu_avg_pct") or 12.0) * 9.0)) for p in with_lat]
-            colors = ["#047857" if p.get("is_pareto") else "#1A73E8" for p in with_lat]
-            ax.scatter(xs, ys, s=sizes, c=colors, alpha=0.82, edgecolors="#202124", linewidths=1.0)
+            colors = [tok["emerald"] if p.get("is_pareto") else tok["accent"] for p in with_lat]
+            ax.scatter(xs, ys, s=sizes, c=colors, alpha=0.84, edgecolors=tok["ink"], linewidths=1.0)
             for p, x, y in zip(with_lat, xs, ys):
-                ax.annotate(f"{p['system']} ({'★' if p.get('is_pareto') else ''})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9)
+                ax.annotate(f"{p['system']} ({'★' if p.get('is_pareto') else ''})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9, color=tok["ink"])
             front = sorted([p for p in with_lat if p.get("is_pareto")], key=lambda z: float(z["avg_latency_ms"]))
             if len(front) >= 2:
-                ax.plot([float(p["avg_latency_ms"]) for p in front], [float(p["total_score"]) for p in front], "--", color="#047857", linewidth=1.4)
-            ax.set_xlabel(tr("batch.pareto_xlabel_lat"))
-            ax.set_ylabel(tr("batch.pareto_ylabel_qual"))
-            ax.set_title(tr("batch.pareto_title_lat"))
+                ax.plot([float(p["avg_latency_ms"]) for p in front], [float(p["total_score"]) for p in front], "--", color=tok["emerald"], linewidth=1.4)
+            ax.set_xlabel(tr("batch.pareto_xlabel_lat"), color=tok["ink_sub"])
+            ax.set_ylabel(tr("batch.pareto_ylabel_qual"), color=tok["ink_sub"])
+            ax.set_title(tr("batch.pareto_title_lat"), color=tok["ink"])
         else:
             self.lbl_pareto_hint.setVisible(True)
             rows = analytics.get("system_summary") or []
             if rows:
                 xs = [float(r.get("dim_acoustic") or 0.0) for r in rows]
                 ys = [float(r.get("dim_naturalness") or 0.0) for r in rows]
-                ax.scatter(xs, ys, s=140, c="#1A73E8", alpha=0.82, edgecolors="#202124")
+                ax.scatter(xs, ys, s=140, c=tok["accent"], alpha=0.84, edgecolors=tok["ink"])
                 for r, x, y in zip(rows, xs, ys):
-                    ax.annotate(f"{r['system']} ({r['total_score']:.2f})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9)
-                ax.set_xlabel(tr("batch.pareto_xlabel_aco"))
-                ax.set_ylabel(tr("batch.pareto_ylabel_nat"))
-                ax.set_title(tr("batch.pareto_title_pos"))
-        ax.grid(True, linestyle=":", alpha=0.45)
+                    ax.annotate(f"{r['system']} ({r['total_score']:.2f})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9, color=tok["ink"])
+                ax.set_xlabel(tr("batch.pareto_xlabel_aco"), color=tok["ink_sub"])
+                ax.set_ylabel(tr("batch.pareto_ylabel_nat"), color=tok["ink_sub"])
+                ax.set_title(tr("batch.pareto_title_pos"), color=tok["ink"])
+        ax.tick_params(colors=tok["ink_sub"])
+        for sp_k in ("top", "right", "left", "bottom"):
+            ax.spines[sp_k].set_color(tok["hairline_strong"])
+        ax.grid(True, linestyle=":", color=tok["hairline"], alpha=0.75)
         self.pareto_fig.tight_layout()
         self.pareto_canvas.draw_idle()
 
@@ -782,6 +817,7 @@ class BatchTab(QWidget):
         self.btn_run.setEnabled(True)
         self.btn_resume.setEnabled(True)
         self.btn_cancel.setEnabled(False)
+        self.progress.setVisible(False)
         self._refresh_resume_state()
         self.lbl_status.setText(tr("batch.status_aborted", msg=err.splitlines()[0]))
         if "取消" not in err and "cancel" not in err.lower():
@@ -801,6 +837,9 @@ class BatchTab(QWidget):
 
     def set_report_only_mode(self, enabled: bool) -> None:
         """Toggle streamlined report view inside Step 4 workflow."""
+        if hasattr(self, "page_header"):
+            self.page_header.setVisible(not enabled)
+        self.folder_list.setVisible(not enabled)
         self.opt_card.setVisible(not enabled)
 
     def _open_dir(self) -> None:

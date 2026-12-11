@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | **한국어** | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.55.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.56.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21개-엔진-세대-교체-및-3계층-슬림-구성-1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
@@ -30,6 +30,7 @@
 
 ## 1. 핵심 강점
 
+- **🎨 라이트·옵시디언 다크 & 96-bin 파형 트랜스포트**: 우측 상단 버튼으로 **Swiss Acoustic Gallery(라이트) ↔ Acoustic Obsidian(다크)** 를 즉시 전환하고, **96-bin 실시간 파형 스크럽 + 원클릭 `A/B` 비교** 및 **음향 연구소 인증서(Certificate)** PNG를 내보냅니다.
 - **🔀 프로 ↔ 가이드(4단계) 무손실 듀얼 모드**: 6개 탭 자유 워크플로의 **⚡ Pro** 와 접이식 4유닛 사이드바＋①자료 등록→②블라인드 청취→③평가·보정→④결론 **🧭 Guided** 모드를 `340ms` 프로스트 전환 애니메이션으로 오갑니다.
 - **🎯 핵심 11개 정예 엔진 (~4.96 GB)**: `UTMOSv2`·`DistillMOS`·`SCOREQ`·`DNSMOS Pro`·30+ 언어 통합 `Qwen3-ASR 0.6B`·`ReDimNet2-B6`·`emotion2vec+` 등 중복 없이 정선(기본 용량 **-58%**).
 - **🛡️ 10가지 심리음향 거부권 & 원음 누설 하드 캡**: 변조 없이 높은 점수를 노리는 꼼수를 `G1 3.30 / G2 2.60` 으로 차단(미세 보정 모드 전환 지원). 입력 비트레이트 공정성 경고 및 말하기/가창 전용 도메인 라우팅 제공.
@@ -38,7 +39,15 @@
 
 ---
 
-## 2. 데스크톱 주요 화면 (9개 실전 뷰)
+## 2. 데스크톱 주요 화면 (11개 실전 뷰)
+
+<img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Acoustic Obsidian Dark Mode" />
+
+<sub>▲ **Acoustic Obsidian 다크 테마 · 96-bin 파형 트랜스포트 및 연구소 인증서 출력**</sub>
+
+<img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
+
+<br />
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
 

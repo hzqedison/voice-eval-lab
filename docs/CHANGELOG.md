@@ -8,6 +8,22 @@
 
 ---
 
+## [v0.56.0] - 2026-12-11
+
+### Swiss Acoustic Gallery & Acoustic Obsidian Dual-Theme Studio, 96-Bin Waveform Transport Deck & Laboratory Certificates
+- **Global Surface Transparency & Instant Light ↔ Dark Theme Switcher (`vc_eval/gui/styles.py`, `vc_eval/gui/shell.py`, `vc_eval/gui/session.py`, `gui_app.py`)**:
+  - Replaced legacy stone-grey backing leaks in `TopBar` and nested panels with a root-transparent `QWidget` architecture (painting canvas surfaces solely on root containers) and per-theme `accent_fg` high-contrast primary foreground tokens (`#FFFFFF` on Light, `#0B1220` dark obsidian ink on Dark).
+  - Added an instant Light (**Swiss Acoustic Gallery**) ↔ Dark (**Acoustic Obsidian**) toggle button in the top-right bar with `.user_prefs.json` persistence (`ui_theme`) and full 4-language (`en`/`zh`/`ja`/`ko`) localization (`vc_eval/i18n.py`).
+- **TopBar Refinement & Focus-Mode Live Evaluation Stage (`gui_app.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/eval_stage.py`)**:
+  - Upgraded the `TopBar` brand emblem to a `22×22` cobalt acoustic squircle badge + crisp divider and `30px` floating pill nav tabs; automatically hides the idle KPI bar whenever `LiveEvalStageWidget` takes center stage.
+- **Studio Transport Deck Bottom Bar (`vc_eval/gui/widgets.py`)**:
+  - Upgraded the bottom audition player into a `52px` Studio Transport Deck featuring a live **96-bin amplitude waveform scrub bar**, vector play/stop controls, and a 1-click **`A/B` quick-toggle** (`Source vs Top 1`) synced directly to equal-loudness playback.
+- **Dual-Theme Laboratory Acoustic Certificate & Full-App Visual Polish (`vc_eval/gui/battle_card.py`, `vc_eval/gui/debug_charts.py`, `vc_eval/gui/tab_*.py`, `vc_eval/gui/workflow_pages.py`)**:
+  - Redesigned HD Battle Card exports into **Laboratory Acoustic Certificates** (Light Swiss Ceramic & Dark Acoustic Obsidian) with tri-color calibration trim, `LAB ID`, double-ring vector grade seal, monospace totals, clean radar padding, and numbered `01/02/03` R&D takeaways.
+  - Propagated live `apply_theme()` across all 6 Pro tabs, Guided 4-step workflow, 2D MUSHRA, DAW charts, Matplotlib figures, 4-step Test Wizard, and idle hairline separators in `BatchTab`.
+
+---
+
 ## [v0.55.0] - 2026-12-10
 
 ### Package C Full-Stack Evolution: Orthogonal 2D Blind Test, Batch Checkpoint/Workbook, 16 kHz Residual Mel & End-to-End Parity

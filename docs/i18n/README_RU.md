@@ -8,7 +8,7 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | **Русский** | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.55.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.56.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-эволюция-21-движка-и-трёхуровневая-архитектура-1184-гб--496-гб)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
@@ -29,6 +29,7 @@
 
 ## 1. Ключевые возможности
 
+- **🎨 Две темы (Light / Obsidian Dark) и 96-биновая волна**: мгновенное переключение **Swiss Acoustic Gallery ↔ Acoustic Obsidian**, **96-биновая полоса прокрутки формы волны + `A/B` тумблер** и экспорт **Лабораторного сертификата**.
 - **🔀 Два режима без потери данных (Pro ↔ Guided)**: мгновенное переключение с `340ms` матовым переходом между классическим 6-вкладочным режимом **⚡ Pro** и 4-шаговым мастером **🧭 Guided** (сворачиваемый сайдбар + пошаговый конвейер).
 - **🎯 11 базовых элитных движков (~4.96 ГБ)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, единый мультиязычный `Qwen3-ASR 0.6B` (30+ языков), `ReDimNet2-B6`, `emotion2vec+` (**-58%** объёма по умолчанию), плюс 3 спецмодели и 7 архивных.
 - **🛡️ 10 психоакустических правил вето и жёсткий порог De-ID**: защита от накрутки «без преобразования» (`G1 3.30 / G2 2.60`), проверка честности битрейта/частоты, детекция звона/щелчков/срыва F0, режимы **Речь / Вокал**.
@@ -37,7 +38,15 @@
 
 ---
 
-## 2. Галерея интерфейса (9 экранов)
+## 2. Галерея интерфейса (11 экранов)
+
+<img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Acoustic Obsidian Dark Mode" />
+
+<sub>▲ **Acoustic Obsidian Dark + 96-биновый транспорт и Лабораторный сертификат**</sub>
+
+<img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
+
+<br />
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
 
