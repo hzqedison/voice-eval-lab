@@ -674,9 +674,11 @@ class AppUpdateDialog(QDialog):
         self.lbl_mode.setObjectName("SubHint")
         self.lbl_mode.setWordWrap(True)
 
+        tok = get_theme_tokens(get_current_theme())
+
         self.lbl_status = QLabel("")
         self.lbl_status.setWordWrap(True)
-        self.lbl_status.setStyleSheet("font-weight: 600; color: #1A73E8; background: transparent;")
+        self.lbl_status.setStyleSheet(f"font-weight: 600; color: {tok['accent']}; background: transparent;")
 
         hl.addLayout(top_r)
         hl.addWidget(self.lbl_mode)
@@ -686,14 +688,14 @@ class AppUpdateDialog(QDialog):
         # Optional GitHub download mirror prefix (saved to untracked results/.user_prefs.json)
         mir_row = QHBoxLayout()
         mir_row.setSpacing(8)
-        lbl_mir = QLabel(tr("upd.mirror_lbl"))
-        lbl_mir.setStyleSheet("font-weight: 600; color: #3C4043;")
+        self._lbl_mir = QLabel(tr("upd.mirror_lbl"))
+        self._lbl_mir.setStyleSheet(f"font-weight: 600; color: {tok['ink_sub']}; background: transparent;")
         self.inp_mirror = QLineEdit()
         self.inp_mirror.setPlaceholderText(tr("upd.mirror_ph"))
         prefs = load_updater_prefs(USER_PREFS_PATH)
         self.inp_mirror.setText(prefs.get("mirror_prefix", ""))
         self.inp_mirror.editingFinished.connect(self._save_mirror_pref)
-        mir_row.addWidget(lbl_mir)
+        mir_row.addWidget(self._lbl_mir)
         mir_row.addWidget(self.inp_mirror, 1)
         lay.addLayout(mir_row)
 
@@ -703,6 +705,17 @@ class AppUpdateDialog(QDialog):
         lay.addWidget(lbl_notes)
         self.txt_notes = QTextBrowser()
         self.txt_notes.setOpenExternalLinks(True)
+        self.txt_notes.document().setDefaultStyleSheet(
+            f"body {{ color: {tok['ink']}; font-size: 12.5px; line-height: 1.48; }}"
+            f"h1 {{ font-size: 16px; font-weight: 700; color: {tok['ink']}; margin: 4px 0 8px 0; }}"
+            f"h2 {{ font-size: 14px; font-weight: 700; color: {tok['ink']}; margin: 10px 0 6px 0; }}"
+            f"h3 {{ font-size: 13px; font-weight: 600; color: {tok['ink_sub']}; margin: 8px 0 4px 0; }}"
+            f"p, ul, ol {{ margin: 4px 0; }}"
+            f"li {{ margin: 2px 0; }}"
+            f"a {{ color: {tok['accent']}; text-decoration: none; }}"
+            f"code {{ background: {tok['inset']}; color: {tok['ink']}; padding: 1px 4px; border-radius: 4px; font-family: Consolas, monospace; }}"
+            f"hr {{ border: none; border-top: 1px solid {tok['hairline']}; margin: 8px 0; }}"
+        )
         lay.addWidget(self.txt_notes, 1)
 
         # Progress bar
@@ -734,21 +747,32 @@ class AppUpdateDialog(QDialog):
         self.btn_update_now.setFixedHeight(32)
         self.btn_update_now.clicked.connect(self._start_online_update)
 
-        btn_close = QPushButton(tr("btn.close"))
-        btn_close.setObjectName("MiniBtn")
-        btn_close.clicked.connect(self.reject)
+        self.btn_close = QPushButton(tr("btn.close"))
+        self.btn_close.setObjectName("MiniBtn")
+        self.btn_close.clicked.connect(self.reject)
 
         foot.addWidget(self.btn_open_gh)
         foot.addWidget(self.btn_import_zip)
         foot.addStretch(1)
         foot.addWidget(self.btn_skip)
         foot.addWidget(self.btn_update_now)
-        foot.addWidget(btn_close)
+        foot.addWidget(self.btn_close)
         lay.addLayout(foot)
 
         self._render_info(self.release_info)
+        QTimer.singleShot(0, self._focus_default_button)
         if auto_check and not self.release_info:
             QTimer.singleShot(80, self.start_check)
+
+    def _can_update_now(self) -> bool:
+        return bool(isinstance(self.release_info, dict) and self.release_info.get("status") == "update_available")
+
+    def _focus_default_button(self) -> None:
+        try:
+            target = self.btn_update_now if (self._can_update_now() and self.btn_update_now.isEnabled()) else self.btn_close
+            target.setFocus()
+        except RuntimeError:
+            pass
 
     def _save_mirror_pref(self) -> None:
         try:
@@ -758,10 +782,12 @@ class AppUpdateDialog(QDialog):
 
     def _render_info(self, info: dict | None) -> None:
         self.release_info = info
+        tok = get_theme_tokens(get_current_theme())
         if not info:
             self.lbl_ver.setText(tr("upd.ver_line", cur=__version__, latest="-"))
             self.lbl_status.setText("")
             self.txt_notes.setPlainText(tr("upd.notes_empty"))
+            self.btn_update_now.setVisible(False)
             self.btn_update_now.setEnabled(False)
             self.btn_skip.setVisible(False)
             return
@@ -773,23 +799,27 @@ class AppUpdateDialog(QDialog):
         if st == "update_available":
             sz = float(info.get("asset_size_mb") or 0.0)
             sz_txt = f"{sz:.1f} MB" if sz > 0 else "Git / ZIP"
-            self.lbl_status.setStyleSheet("font-weight: 600; color: #B06000; background: transparent;")
+            self.lbl_status.setStyleSheet(f"font-weight: 600; color: {tok['gold']}; background: transparent;")
             self.lbl_status.setText(tr("upd.status_available", ver=latest, size=sz_txt))
+            self.btn_update_now.setVisible(True)
             self.btn_update_now.setEnabled(True)
             self.btn_skip.setVisible(True)
         elif st == "up_to_date":
-            self.lbl_status.setStyleSheet("font-weight: 600; color: #137333; background: transparent;")
+            self.lbl_status.setStyleSheet(f"font-weight: 600; color: {tok['emerald']}; background: transparent;")
             self.lbl_status.setText(tr("upd.status_up_to_date", cur=__version__))
-            self.btn_update_now.setEnabled(detect_install_mode(ROOT_DIR) == "git")
+            self.btn_update_now.setVisible(False)
+            self.btn_update_now.setEnabled(False)
             self.btn_skip.setVisible(False)
         elif st == "no_release":
-            self.lbl_status.setStyleSheet("font-weight: 600; color: #5F6368; background: transparent;")
+            self.lbl_status.setStyleSheet(f"font-weight: 600; color: {tok['ink_sub']}; background: transparent;")
             self.lbl_status.setText(tr("upd.status_no_release"))
-            self.btn_update_now.setEnabled(detect_install_mode(ROOT_DIR) == "git")
+            self.btn_update_now.setVisible(False)
+            self.btn_update_now.setEnabled(False)
             self.btn_skip.setVisible(False)
         else:
-            self.lbl_status.setStyleSheet("font-weight: 600; color: #C5221F; background: transparent;")
+            self.lbl_status.setStyleSheet(f"font-weight: 600; color: {tok['crimson']}; background: transparent;")
             self.lbl_status.setText(tr("upd.status_offline", err=info.get("message", "offline")))
+            self.btn_update_now.setVisible(False)
             self.btn_update_now.setEnabled(False)
             self.btn_skip.setVisible(False)
 
@@ -802,9 +832,10 @@ class AppUpdateDialog(QDialog):
     def start_check(self) -> None:
         if self._check_worker and self._check_worker.isRunning():
             return
+        tok = get_theme_tokens(get_current_theme())
         self._save_mirror_pref()
         self.btn_check_now.setEnabled(False)
-        self.lbl_status.setStyleSheet("font-weight: 600; color: #1A73E8; background: transparent;")
+        self.lbl_status.setStyleSheet(f"font-weight: 600; color: {tok['accent']}; background: transparent;")
         self.lbl_status.setText(tr("upd.status_checking"))
         self._check_worker = AppUpdateCheckWorker(
             mirror_prefix=self.inp_mirror.text().strip(),
@@ -831,10 +862,12 @@ class AppUpdateDialog(QDialog):
         self.accept()
 
     def _set_busy(self, busy: bool) -> None:
+        can_upd = self._can_update_now()
         self.btn_check_now.setEnabled(not busy)
-        self.btn_update_now.setEnabled(not busy)
+        self.btn_update_now.setVisible(can_upd)
+        self.btn_update_now.setEnabled((not busy) and can_upd)
         self.btn_import_zip.setEnabled(not busy)
-        self.btn_skip.setEnabled(not busy)
+        self.btn_skip.setEnabled((not busy) and can_upd)
         self.progress.setVisible(busy)
         self.lbl_prog.setVisible(busy)
 

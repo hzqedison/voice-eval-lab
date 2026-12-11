@@ -6000,6 +6000,38 @@ class TestVCEvalCore(unittest.TestCase):
                         self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in txt), f"CJK leak in EN updater UI: {txt}")
                 dlg.close()
 
+                # Option A regression guard: when already up-to-date (even in git mode),
+                # btn_update_now & btn_skip must stay hidden and disabled across _set_busy cycles.
+                cur_rel = {
+                    "ok": True,
+                    "status": "up_to_date",
+                    "update_available": False,
+                    "current_version": "0.56.0",
+                    "latest_version": "0.56.0",
+                    "tag_name": "v0.56.0",
+                    "release_notes": "# v0.56.0\nAlready on latest.",
+                    "html_url": "https://github.com/hzqedison/voice-eval-lab/releases/tag/v0.56.0",
+                    "install_mode": "git",
+                    "message": "Up to date",
+                }
+                for imode in ("git", "portable"):
+                    with mock.patch.object(gui_mod, "detect_install_mode", return_value=imode):
+                        dlg_cur = gui_mod.AppUpdateDialog(parent=win, release_info=cur_rel, auto_check=False)
+                        dlg_cur.show()
+                        app.processEvents()
+                        self.assertFalse(dlg_cur.btn_update_now.isVisibleTo(dlg_cur))
+                        self.assertFalse(dlg_cur.btn_update_now.isEnabled())
+                        self.assertFalse(dlg_cur.btn_skip.isVisibleTo(dlg_cur))
+                        dlg_cur._set_busy(True)
+                        app.processEvents()
+                        self.assertFalse(dlg_cur.btn_update_now.isVisibleTo(dlg_cur))
+                        self.assertFalse(dlg_cur.btn_update_now.isEnabled())
+                        dlg_cur._set_busy(False)
+                        app.processEvents()
+                        self.assertFalse(dlg_cur.btn_update_now.isVisibleTo(dlg_cur))
+                        self.assertFalse(dlg_cur.btn_update_now.isEnabled())
+                        dlg_cur.close()
+
                 env_t = win.tab_env
                 self.assertTrue(hasattr(env_t, "btn_app_update"))
                 win.close()
