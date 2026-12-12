@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
+from .audio_io import select_active_window_starts
 from .net_env import configure_local_model_cache, get_optimal_inference_profile
 
 WAVLM_SV_REPO_ID = "microsoft/wavlm-base-plus-sv"
@@ -112,18 +113,24 @@ class WavLMSpeakerMetric:
         if len(wav) <= max_direct:
             return self._encode_segment(wav, sr=sr)
 
-        # Deterministic 4 evenly-spaced 8s segments so memory stays bounded on long clips
+        # Filter all candidate 8s windows for active speech BEFORE subsampling to 4 evenly-spaced embeddings
         seg_len = int(8.0 * sr)
-        starts = np.linspace(0, max(0, len(wav) - seg_len), num=4, dtype=int)
+        starts = select_active_window_starts(
+            wav,
+            sr=sr,
+            win_samples=seg_len,
+            hop_samples=int(4.0 * sr),
+            max_windows=4,
+            active_thresh=0.15,
+            fallback_loudest=True,
+        )
         embs: List[np.ndarray] = []
         for s in starts:
-            chunk = wav[int(s) : int(s) + seg_len]
-            if _chunk_active_ratio(chunk, sr=sr) >= 0.15 or not embs:
-                e = self._encode_segment(chunk, sr=sr)
-                if e is not None:
-                    embs.append(e)
+            e = self._encode_segment(wav[s : s + seg_len], sr=sr)
+            if e is not None:
+                embs.append(e)
         if not embs:
-            return self._encode_segment(wav[:seg_len], sr=sr)
+            return None
         return _l2_norm(np.mean(np.stack(embs, axis=0), axis=0))
 
     def evaluate(
@@ -143,14 +150,20 @@ class WavLMSpeakerMetric:
         min_tail = int(1.0 * sr)
         chunks: List[np.ndarray] = []
         if len(wav) > win_samples:
-            for s in range(0, len(wav), hop_samples):
+            all_starts = select_active_window_starts(
+                wav,
+                sr=sr,
+                win_samples=win_samples,
+                hop_samples=hop_samples,
+                max_windows=16,
+                active_thresh=0.25,
+                fallback_loudest=False,
+            )
+            for s in all_starts:
                 chunk = wav[s : min(len(wav), s + win_samples)]
                 if len(chunk) < min_tail:
                     continue
-                if _chunk_active_ratio(chunk, sr=sr) >= 0.25:
-                    chunks.append(chunk)
-                if s + win_samples >= len(wav) or len(chunks) >= 16:
-                    break
+                chunks.append(chunk)
 
         sims: List[float] = []
         full_chunks = [ch for ch in chunks if len(ch) == win_samples]
@@ -171,8 +184,9 @@ class WavLMSpeakerMetric:
             cons_mean = float(np.mean(sims))
             cons_min = float(np.min(sims))
         else:
-            cons_mean = 1.0
-            cons_min = 1.0
+            # Conservative baseline matching CAM++ / emotion2vec+ so short clips aren't auto-maxed to 5.0
+            cons_mean = 0.85
+            cons_min = 0.85
 
         out: Dict[str, Any] = {
             "wavlm_consistency_mean": round(cons_mean, 4),

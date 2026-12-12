@@ -10,7 +10,7 @@ import numpy as np
 import torch
 
 from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
-from .audio_io import chunk_active_ratio
+from .audio_io import select_active_window_starts
 
 
 def _chunk_for_dnsmos_pro(wav: np.ndarray, sr: int = 16000) -> List[Tuple[float, float, np.ndarray]]:
@@ -23,25 +23,19 @@ def _chunk_for_dnsmos_pro(wav: np.ndarray, sr: int = 16000) -> List[Tuple[float,
         padded = np.tile(wav, reps)[:target_len]
         return [(0.0, round(len(wav) / float(sr), 2), padded.astype(np.float32))]
 
-    starts = list(range(0, len(wav) - target_len + 1, hop_len))
-    if starts[-1] + target_len < len(wav):
-        starts.append(len(wav) - target_len)
-    if len(starts) > 10:
-        idxs = np.linspace(0, len(starts) - 1, 10, dtype=int)
-        starts = [starts[i] for i in idxs]
-    active: List[Tuple[float, float, np.ndarray]] = []
-    for st in starts:
-        seg = wav[st : st + target_len].astype(np.float32)
-        if chunk_active_ratio(seg, sr=sr) >= 0.25:
-            active.append((round(st / float(sr), 2), round((st + target_len) / float(sr), 2), seg))
-    if not active:
-        best_st = max(starts, key=lambda s: float(np.mean(wav[s : s + target_len] ** 2)))
-        active.append((
-            round(best_st / float(sr), 2),
-            round((best_st + target_len) / float(sr), 2),
-            wav[best_st : best_st + target_len].astype(np.float32),
-        ))
-    return active
+    starts = select_active_window_starts(
+        wav,
+        sr=sr,
+        win_samples=target_len,
+        hop_samples=hop_len,
+        max_windows=10,
+        active_thresh=0.25,
+        fallback_loudest=True,
+    )
+    return [
+        (round(st / float(sr), 2), round((st + target_len) / float(sr), 2), wav[st : st + target_len].astype(np.float32))
+        for st in starts
+    ]
 
 
 class DNSMOSProMetric:

@@ -34,6 +34,10 @@ DIM_COLS: List[Tuple[str, str, str]] = [
     ("stability", "dim_stability", "Stability & Prosody"),
 ]
 
+# Minimum out-of-fold evidence required before auto-promoting 4-group weights (prevents tiny-sample overfitting)
+MIN_PROMOTION_DECISIVE_PAIRS = 6
+MIN_PROMOTION_GROUPS = 4
+
 
 def _alignment(scores_diff: np.ndarray, y: np.ndarray, margin: float = 0.03) -> float:
     preds = np.where(scores_diff > margin, 1, np.where(scores_diff < -margin, -1, 0))
@@ -266,6 +270,84 @@ def _build_lookup(eval_records: List[dict]) -> Dict[str, dict]:
     return lookup
 
 
+def _project_simplex_bounded(
+    w_raw: np.ndarray,
+    lo: float = 0.05,
+    hi: float = 0.55,
+    decimals: int = 3,
+) -> np.ndarray:
+    """Project weight vector onto {lo <= w_i <= hi, sum(w) == 1.0} with exact rounded sum."""
+    n = len(w_raw)
+    if n == 0:
+        return np.zeros(0, dtype=np.float64)
+    w = np.asarray(w_raw, dtype=np.float64).copy()
+    if not np.all(np.isfinite(w)):
+        w = np.full(n, 1.0 / n, dtype=np.float64)
+    # Bisection for exact Euclidean projection onto bounded simplex
+    lam_lo = float(np.min(w - hi)) - 1.0
+    lam_hi = float(np.max(w - lo)) + 1.0
+    for _ in range(60):
+        mid = 0.5 * (lam_lo + lam_hi)
+        s = float(np.sum(np.clip(w - mid, lo, hi)))
+        if s > 1.0:
+            lam_lo = mid
+        else:
+            lam_hi = mid
+    proj = np.clip(w - 0.5 * (lam_lo + lam_hi), lo, hi)
+
+    scale = 10 ** int(decimals)
+    lo_i = int(math.ceil(lo * scale - 1e-9))
+    hi_i = int(math.floor(hi * scale + 1e-9))
+    scaled = proj * scale
+    ints = np.clip(np.floor(scaled + 0.5).astype(np.int64), lo_i, hi_i)
+    rem = int(scale - int(np.sum(ints)))
+    if rem != 0:
+        fracs = scaled - ints
+        if rem > 0:
+            order = np.argsort(-fracs)
+            for idx in order:
+                if rem <= 0:
+                    break
+                room = hi_i - int(ints[idx])
+                if room > 0:
+                    add = min(rem, room)
+                    ints[idx] += add
+                    rem -= add
+        else:
+            order = np.argsort(fracs)
+            for idx in order:
+                if rem >= 0:
+                    break
+                room = int(ints[idx]) - lo_i
+                if room > 0:
+                    sub = min(-rem, room)
+                    ints[idx] -= sub
+                    rem += sub
+    return np.round(ints.astype(np.float64) / float(scale), int(decimals))
+
+
+def _symmetrized_oof_rank_correlations(
+    oof_diffs: Iterable[float],
+    oof_ys: Iterable[float],
+) -> Dict[str, Any]:
+    """Compute sign-symmetric OOF rank correlations immune to all-A / position-biased vote encodings."""
+    xs: List[float] = []
+    ys_out: List[float] = []
+    for d, yv in zip(oof_diffs, oof_ys):
+        fd, fy = float(d), float(yv)
+        if not (math.isfinite(fd) and math.isfinite(fy)) or fy == 0.0:
+            continue
+        xs.append(fd)
+        ys_out.append(fy)
+        xs.append(-fd)
+        ys_out.append(-fy)
+    if len(xs) < 6:
+        return {"srcc": 0.0, "ktau": 0.0, "lcc": 0.0, "n": len(xs) // 2}
+    res = compute_rank_correlations(xs, ys_out)
+    res["n"] = len(xs) // 2
+    return res
+
+
 def _fit_weights_simplex(X: np.ndarray, y: np.ndarray, w0: np.ndarray, reg_lambda: float = 0.08) -> np.ndarray:
     non_tie = y != 0
     if np.sum(non_tie) < 2:
@@ -290,9 +372,7 @@ def _fit_weights_simplex(X: np.ndarray, y: np.ndarray, w0: np.ndarray, reg_lambd
         bounds=[(0.05, 0.55)] * len(DIM_COLS),
         constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
     )
-    w_opt = np.round(res.x if np.all(np.isfinite(res.x)) else w0, 3)
-    w_opt[-1] = round(max(0.0, 1.0 - float(np.sum(w_opt[:-1]))), 3)
-    return w_opt
+    return _project_simplex_bounded(res.x if np.all(np.isfinite(res.x)) else w0, lo=0.05, hi=0.55, decimals=3)
 
 
 def _cross_validate_weights(
@@ -357,8 +437,8 @@ def _cross_validate_weights(
 
     if total_dec == 0:
         return 100.0, 100.0, 0.0, 0.0
-    oof_sr_b = compute_rank_correlations(list(oof_b[y != 0]), list(y[y != 0].astype(float)))["srcc"] if np.sum(y != 0) >= 3 else 0.0
-    oof_sr_a = compute_rank_correlations(list(oof_a[y != 0]), list(y[y != 0].astype(float)))["srcc"] if np.sum(y != 0) >= 3 else 0.0
+    oof_sr_b = _symmetrized_oof_rank_correlations(oof_b[y != 0], y[y != 0].astype(float))["srcc"] if np.sum(y != 0) >= 3 else 0.0
+    oof_sr_a = _symmetrized_oof_rank_correlations(oof_a[y != 0], y[y != 0].astype(float))["srcc"] if np.sum(y != 0) >= 3 else 0.0
     return (
         round(before_hits / total_dec * 100.0, 1),
         round(after_hits / total_dec * 100.0, 1),
@@ -588,15 +668,23 @@ def evolve_alignment_profile(
             })
     flagged_engines.sort(key=lambda x: (x["agreement_pct"] if x["agreement_pct"] is not None else 100.0, x["engine"]))
 
-    # Strict out-of-fold self-evolution promotion gate + immunity to Kappa prevalence paradox via Gwet's AC2
+    # Strict out-of-fold self-evolution promotion gate + tiny-sample guard + Gwet's AC2 reliability gate
     promotion_blocked_reason: Optional[str] = None
+    n_decisive = int(np.sum(y != 0))
+    n_dec_groups = len({g for g, yv in zip(cv_groups, y) if yv != 0})
     has_oof_srcc = abs(oof_srcc_after) > 1e-6 or abs(oof_srcc_before) > 1e-6
-    srcc_cmp_before = oof_srcc_before if has_oof_srcc else corr_before["srcc"]
-    srcc_cmp_after = oof_srcc_after if has_oof_srcc else corr_after["srcc"]
-    promoted = bool(
-        (cv_after_acc > cv_before_acc + 0.5)
-        or (cv_after_acc >= cv_before_acc and srcc_cmp_after > srcc_cmp_before + 0.015)
-    )
+    if n_decisive < MIN_PROMOTION_DECISIVE_PAIRS or n_dec_groups < MIN_PROMOTION_GROUPS:
+        promoted = False
+        promotion_blocked_reason = (
+            f"Insufficient decisive pairs/groups for auto-promotion "
+            f"(decisive={n_decisive} < {MIN_PROMOTION_DECISIVE_PAIRS} or groups={n_dec_groups} < {MIN_PROMOTION_GROUPS}); "
+            f"minimum {MIN_PROMOTION_DECISIVE_PAIRS} decisive votes across >={MIN_PROMOTION_GROUPS} distinct pairs required"
+        )
+    else:
+        promoted = bool(
+            (cv_after_acc > cv_before_acc + 0.5)
+            or (cv_after_acc >= cv_before_acc and has_oof_srcc and oof_srcc_after > oof_srcc_before + 0.015)
+        )
     rel_metric = inter_rater_ac2 if inter_rater_ac2 is not None else inter_rater_kappa
     rel_name = "Gwet's AC2" if inter_rater_ac2 is not None else "Fleiss' Kappa"
     if rel_metric is not None and float(rel_metric) < 0.21:
@@ -1118,6 +1206,8 @@ def _fit_perceptual_weights_with_rank_loss(
     caps_samples: Optional[np.ndarray] = None,
     human_elo: Optional[np.ndarray] = None,
     reg_lambda: float = 0.08,
+    pair_indices: Optional[List[Tuple[int, int]]] = None,
+    rank_sample_idxs: Optional[List[int]] = None,
 ) -> np.ndarray:
     """Optimize 4-group simplex weights with pairwise margin + smooth rank-correlation + L2 shrinkage."""
     non_tie = y != 0
@@ -1126,6 +1216,18 @@ def _fit_perceptual_weights_with_rank_loss(
     X_fit, y_fit = X[non_tie], y[non_tie]
     tie_mask = y == 0
     X_tie = X[tie_mask] if np.any(tie_mask) else None
+
+    use_prod_pairs = (
+        pair_indices is not None
+        and len(pair_indices) == len(y)
+        and D_samples is not None
+        and M_samples is not None
+    )
+    pair_a_nt = np.array([pair_indices[i][0] for i in np.flatnonzero(non_tie)], dtype=np.int64) if use_prod_pairs else None
+    pair_b_nt = np.array([pair_indices[i][1] for i in np.flatnonzero(non_tie)], dtype=np.int64) if use_prod_pairs else None
+    pair_a_t = np.array([pair_indices[i][0] for i in np.flatnonzero(tie_mask)], dtype=np.int64) if (use_prod_pairs and np.any(tie_mask)) else None
+    pair_b_t = np.array([pair_indices[i][1] for i in np.flatnonzero(tie_mask)], dtype=np.int64) if (use_prod_pairs and np.any(tie_mask)) else None
+    rank_idx_arr = np.array(rank_sample_idxs, dtype=np.int64) if rank_sample_idxs is not None else None
 
     rank_pairs: List[Tuple[int, int]] = []
     use_rank = (
@@ -1158,16 +1260,26 @@ def _fit_perceptual_weights_with_rank_loss(
         return s
 
     def loss_fn(w: np.ndarray) -> float:
-        # 1. Pairwise margin logistic loss
-        logits = (y_fit * (X_fit @ w) - 0.04) * 5.0
-        loss = float(np.mean(np.logaddexp(0.0, -logits)))
-        if X_tie is not None and len(X_tie) > 0:
-            tie_diffs = np.abs(X_tie @ w) * 4.0
-            loss += 0.35 * float(np.mean(np.logaddexp(0.0, tie_diffs - 0.5)))
+        s_all = _sample_scores(w) if (use_prod_pairs or (use_rank and rank_pairs)) else None
+
+        # 1. Pairwise margin logistic loss (uses full production scoring with missing-dim renorm & De-ID caps)
+        if use_prod_pairs and s_all is not None and pair_a_nt is not None and pair_b_nt is not None:
+            diffs_nt = s_all[pair_a_nt] - s_all[pair_b_nt]
+            logits = (y_fit * diffs_nt - 0.04) * 5.0
+            loss = float(np.mean(np.logaddexp(0.0, -logits)))
+            if pair_a_t is not None and pair_b_t is not None and len(pair_a_t) > 0:
+                tie_diffs = np.abs(s_all[pair_a_t] - s_all[pair_b_t]) * 4.0
+                loss += 0.35 * float(np.mean(np.logaddexp(0.0, tie_diffs - 0.5)))
+        else:
+            logits = (y_fit * (X_fit @ w) - 0.04) * 5.0
+            loss = float(np.mean(np.logaddexp(0.0, -logits)))
+            if X_tie is not None and len(X_tie) > 0:
+                tie_diffs = np.abs(X_tie @ w) * 4.0
+                loss += 0.35 * float(np.mean(np.logaddexp(0.0, tie_diffs - 0.5)))
 
         # 2. Smooth rank-concordance + correlation loss against human Elo
-        if use_rank and rank_pairs:
-            s = _sample_scores(w)
+        if use_rank and rank_pairs and s_all is not None:
+            s = s_all[rank_idx_arr] if rank_idx_arr is not None else s_all
             diffs_r = np.array([s[i] - s[j] for i, j in rank_pairs], dtype=np.float64)
             loss += 0.55 * float(np.mean(np.logaddexp(0.0, -(diffs_r - 0.03) * 4.5)))
             s_c = s - float(np.mean(s))
@@ -1186,11 +1298,7 @@ def _fit_perceptual_weights_with_rank_loss(
         bounds=[(0.05, 0.55)] * len(DIM_COLS),
         constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
     )
-    w_opt = np.round(res.x if np.all(np.isfinite(res.x)) else w0, 3)
-    w_opt = np.clip(w_opt, 0.05, 0.55)
-    w_opt = np.round(w_opt / float(np.sum(w_opt)), 3)
-    w_opt[-1] = round(max(0.05, 1.0 - float(np.sum(w_opt[:-1]))), 3)
-    return w_opt
+    return _project_simplex_bounded(res.x if np.all(np.isfinite(res.x)) else w0, lo=0.05, hi=0.55, decimals=3)
 
 
 def optimize_perceptual_rank_profile(
@@ -1256,10 +1364,14 @@ def optimize_perceptual_rank_profile(
         if cap is not None and not pd.isna(cap):
             caps_samples[si] = float(cap)
 
+    sample_idx_map = {nm: si for si, nm in enumerate(sample_names)}
+    all_pair_indices = [(sample_idx_map[na], sample_idx_map[nb]) for na, nb, _wu in matched_votes]
+
     w_opt = _fit_perceptual_weights_with_rank_loss(
         X, y, w0,
         D_samples=D_samples, M_samples=M_samples, caps_samples=caps_samples,
         human_elo=human_elo, reg_lambda=float(l2_lambda),
+        pair_indices=all_pair_indices,
     )
 
     def _eval_profile(wv: np.ndarray) -> Dict[str, Any]:
@@ -1284,12 +1396,14 @@ def optimize_perceptual_rank_profile(
     before_stats = _eval_profile(w0)
     after_stats = _eval_profile(w_opt)
 
-    # Group-CV anti-overfitting gate
+    # Group-CV anti-overfitting gate (strictly out-of-fold; requires >=6 decisive votes across >=4 distinct pairs)
     uniq_g = sorted(set(cv_groups))
     n_groups = len(uniq_g)
+    n_decisive = int(np.sum(y != 0))
+    n_dec_groups = len({g for g, yv in zip(cv_groups, y) if yv != 0})
     n_folds = n_groups if n_groups <= 25 else 5
     cv_blocked_reason: Optional[str] = None
-    if len(y) < 3 or np.sum(y != 0) < 2 or n_groups < 2:
+    if len(y) < 3 or n_decisive < 2 or n_groups < 2:
         cv_before_acc = before_stats["pairwise_agreement_pct"]
         cv_after_acc = after_stats["pairwise_agreement_pct"]
         cv_ktau_before = before_stats["kendall_tau"]
@@ -1313,20 +1427,36 @@ def optimize_perceptual_rank_profile(
             trn_m = ~val_m
             if not np.any(val_m) or not np.any(trn_m):
                 continue
-            trn_votes = [matched_votes[idx] for idx in np.flatnonzero(trn_m)]
+            trn_idxs = np.flatnonzero(trn_m)
+            trn_votes = [matched_votes[idx] for idx in trn_idxs]
+            trn_pair_indices = [all_pair_indices[idx] for idx in trn_idxs]
             bt_f = fit_bradley_terry_elo(trn_votes, n_bootstrap=0, seed=42)
-            h_f = np.array([bt_f["elo_map"].get(nm, 1500.0) for nm in sample_names], dtype=np.float64)
+            # Only include samples actually observed in training fold votes so unseen validation
+            # samples are never assigned a bogus Elo=1500 anchor in rank loss.
+            trn_elo_map = bt_f["elo_map"]
+            trn_sample_idxs = [si for si, nm in enumerate(sample_names) if nm in trn_elo_map]
+            if len(trn_sample_idxs) >= 3:
+                h_trn = np.array([trn_elo_map[sample_names[si]] for si in trn_sample_idxs], dtype=np.float64)
+                rank_idxs_trn: Optional[List[int]] = trn_sample_idxs
+            else:
+                h_trn = None
+                rank_idxs_trn = None
             w_fold = _fit_perceptual_weights_with_rank_loss(
                 X[trn_m], y[trn_m], w0,
                 D_samples=D_samples, M_samples=M_samples, caps_samples=caps_samples,
-                human_elo=h_f, reg_lambda=float(l2_lambda),
+                human_elo=h_trn, reg_lambda=float(l2_lambda),
+                pair_indices=trn_pair_indices,
+                rank_sample_idxs=rank_idxs_trn,
             )
             for idx in np.flatnonzero(val_m):
                 if y[idx] == 0:
                     continue
                 total_dec += 1
-                s0 = float(X[idx] @ w0)
-                s1 = float(X[idx] @ w_fold)
+                na, nb, _wu = matched_votes[idx]
+                ra_v, rb_v = matched_recs[na], matched_recs[nb]
+                # Use full production scoring (with missing-dim renormalization & De-ID gate cap)
+                s0 = _compute_record_total(ra_v, w0) - _compute_record_total(rb_v, w0)
+                s1 = _compute_record_total(ra_v, w_fold) - _compute_record_total(rb_v, w_fold)
                 oof_b.append(s0)
                 oof_a.append(s1)
                 oof_y.append(float(y[idx]))
@@ -1337,19 +1467,30 @@ def optimize_perceptual_rank_profile(
 
         cv_before_acc = round((before_hits / total_dec * 100.0) if total_dec > 0 else 100.0, 2)
         cv_after_acc = round((after_hits / total_dec * 100.0) if total_dec > 0 else 100.0, 2)
-        c_oof_b = compute_rank_correlations(oof_b, oof_y)
-        c_oof_a = compute_rank_correlations(oof_a, oof_y)
+        c_oof_b = _symmetrized_oof_rank_correlations(oof_b, oof_y)
+        c_oof_a = _symmetrized_oof_rank_correlations(oof_a, oof_y)
         cv_ktau_before, cv_ktau_after = c_oof_b["ktau"], c_oof_a["ktau"]
         cv_srcc_before, cv_srcc_after = c_oof_b["srcc"], c_oof_a["srcc"]
+        oof_margin_before = float(np.mean([d * yv for d, yv in zip(oof_b, oof_y)])) if oof_b else 0.0
+        oof_margin_after = float(np.mean([d * yv for d, yv in zip(oof_a, oof_y)])) if oof_a else 0.0
 
-        corr_gain = (after_stats["kendall_tau"] + after_stats["spearman_rho"]) - (
-            before_stats["kendall_tau"] + before_stats["spearman_rho"]
-        )
         oof_corr_gain = (cv_ktau_after + cv_srcc_after) - (cv_ktau_before + cv_srcc_before)
-        if cv_after_acc < cv_before_acc:
+        if n_decisive < MIN_PROMOTION_DECISIVE_PAIRS or n_dec_groups < MIN_PROMOTION_GROUPS:
+            promoted = False
+            cv_blocked_reason = (
+                f"Insufficient decisive pairs/groups for auto-promotion "
+                f"(decisive={n_decisive} < {MIN_PROMOTION_DECISIVE_PAIRS} or groups={n_dec_groups} < {MIN_PROMOTION_GROUPS})"
+            )
+        elif cv_after_acc < cv_before_acc:
             promoted = False
             cv_blocked_reason = f"Group-CV agreement regressed ({cv_before_acc:.1f}% -> {cv_after_acc:.1f}%)"
-        elif (cv_after_acc > cv_before_acc + 0.5) or (cv_after_acc >= cv_before_acc and (oof_corr_gain > 0.015 or corr_gain > 0.015 or after_stats["mean_pairwise_margin"] > before_stats["mean_pairwise_margin"] + 0.015)):
+        elif (cv_after_acc > cv_before_acc + 0.5) or (
+            cv_after_acc >= cv_before_acc
+            and (
+                oof_corr_gain > 0.015
+                or (oof_margin_after > oof_margin_before + 0.015 and oof_corr_gain >= -0.005)
+            )
+        ):
             promoted = True
         else:
             promoted = False

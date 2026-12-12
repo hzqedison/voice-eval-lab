@@ -421,6 +421,60 @@ class SerialMultiEngineEvaluator:
             completed_count = 0
             emit_lock = threading.Lock()
             total_active = len(active_plugins)
+            source_item_paths = list(
+                dict.fromkeys(
+                    str(Path(rs.path).resolve())
+                    for rs in results
+                    if rs.is_source and rs.path
+                )
+            )
+            source_item_path_set = set(source_item_paths)
+            single_src_path: Optional[str] = source_item_paths[0] if len(source_item_paths) == 1 else None
+
+            def _extra_src_cache_key(plugin_key: str, src_res_path: str, hotwords: Optional[str]) -> Optional[str]:
+                src_dig = digest_by_resolved.get(src_res_path)
+                if not src_dig:
+                    return None
+                mf_ver = str((manifest_map.get(plugin_key) or {}).get("local_version") or "")
+                return build_eval_cache_key(
+                    plugin_key=plugin_key,
+                    audio_digest=src_dig,
+                    voip_profile=self.voip_profile,
+                    language=self.language,
+                    whisper_model=self.whisper_model,
+                    ref_text=None,
+                    hotwords=hotwords,
+                    source_digest=None,
+                    target_digest=None,
+                    is_source=True,
+                    precision_mode=self.precision_mode,
+                    device=str(self.device),
+                    ui_language=ui_lang,
+                    model_fingerprint=mf_ver or None,
+                )
+
+            def _resolve_auto_src_ref(
+                it_obj: Dict[str, Optional[str]],
+                is_src_flag: bool,
+                src_map: Dict[str, str],
+                extra_map: Optional[Dict[tuple, str]] = None,
+            ) -> Optional[str]:
+                if is_src_flag or (it_obj.get("ref_text") or "").strip():
+                    return None
+                sp_raw = it_obj.get("source_path")
+                if sp_raw:
+                    sp_res = str(Path(str(sp_raw)).resolve())
+                    if extra_map is not None:
+                        hw_norm = (it_obj.get("hotwords") or "").strip()
+                        txt_ex = (extra_map.get((sp_res, hw_norm)) or "").strip()
+                        if txt_ex:
+                            return txt_ex
+                    txt = (src_map.get(sp_res) or "").strip()
+                    return txt or None
+                if single_src_path:
+                    txt = (src_map.get(single_src_path) or "").strip()
+                    return txt or None
+                return None
 
             def _run_one_plugin(plugin, use_shadow: bool = False) -> None:
                 nonlocal completed_count
@@ -441,17 +495,38 @@ class SerialMultiEngineEvaluator:
                     )
 
                 is_asr_stage = pkey in {"asr", "whisper", "qwen3_asr"}
-                stage_src_txt = ""
+                stage_src_txt_by_path: Dict[str, str] = {}
+                stage_extra_src_txt: Dict[tuple, str] = {}
                 if is_asr_stage:
                     with results_lock:
-                        stage_src_txt = next(
-                            (
-                                str(rs.raw_metrics.get(f"{pkey}_text") or rs.asr_text or "").strip()
-                                for rs in results
-                                if rs.is_source and str(rs.raw_metrics.get(f"{pkey}_text") or rs.asr_text or "").strip()
-                            ),
-                            "",
-                        )
+                        for rs in results:
+                            if rs.is_source and rs.path:
+                                txt_s = str(rs.raw_metrics.get(f"{pkey}_text") or "").strip()
+                                if txt_s:
+                                    stage_src_txt_by_path[str(Path(rs.path).resolve())] = txt_s
+                    if eval_cache is not None:
+                        for it_i, r_i in zip(eval_items, results):
+                            if r_i.is_source or (it_i.get("ref_text") or "").strip() or not it_i.get("source_path"):
+                                continue
+                            sp_res = str(Path(str(it_i["source_path"])).resolve())
+                            if sp_res in source_item_path_set:
+                                continue
+                            hw_norm = (it_i.get("hotwords") or "").strip()
+                            if (sp_res, hw_norm) in stage_extra_src_txt:
+                                continue
+                            ex_ck = _extra_src_cache_key(pkey, sp_res, it_i.get("hotwords"))
+                            if not ex_ck:
+                                continue
+                            ex_hit = eval_cache.lookup(ex_ck)
+                            if ex_hit is not None:
+                                hit_txt = str(
+                                    (ex_hit.get("raw_metrics") or {}).get(f"{pkey}_text")
+                                    or ex_hit.get("asr_text")
+                                    or ""
+                                ).strip()
+                                if hit_txt:
+                                    stage_extra_src_txt[(sp_res, hw_norm)] = hit_txt
+                                    stage_src_txt_by_path.setdefault(sp_res, hit_txt)
 
                 miss_indices: List[int] = []
                 hits = 0
@@ -462,30 +537,44 @@ class SerialMultiEngineEvaluator:
                 )
                 for i_item in src_first_order:
                     if eval_cache is not None:
+                        it_cur = eval_items[i_item]
+                        is_src_cur = results[i_item].is_source
+                        needs_auto_ref_here = bool(
+                            is_asr_stage
+                            and not is_src_cur
+                            and not (it_cur.get("ref_text") or "").strip()
+                            and (it_cur.get("source_path") or single_src_path is not None)
+                        )
                         auto_ref_here = (
-                            stage_src_txt
-                            if (is_asr_stage and not results[i_item].is_source and not eval_items[i_item].get("ref_text"))
+                            _resolve_auto_src_ref(it_cur, is_src_cur, stage_src_txt_by_path, stage_extra_src_txt)
+                            if is_asr_stage
                             else None
                         )
                         ck = _item_cache_key(pkey, i_item, auto_ref_override=auto_ref_here)
                         cache_keys[i_item] = ck
-                        cached_payload = eval_cache.lookup(ck)
-                        if cached_payload is not None:
-                            with results_lock:
-                                target_r = results[i_item]
-                                target_r.raw_metrics.update(cached_payload.get("raw_metrics", {}))
-                                for tk, tv in (cached_payload.get("timelines") or {}).items():
-                                    target_r.timelines[tk] = list(tv)
-                                if cached_payload.get("asr_text") and not target_r.asr_text:
-                                    target_r.asr_text = str(cached_payload["asr_text"])
-                                if cached_payload.get("asr_diff") and not target_r.asr_diff:
-                                    target_r.asr_diff = list(cached_payload["asr_diff"])
-                                if is_asr_stage and target_r.is_source:
-                                    hit_src = str(cached_payload.get("asr_text") or target_r.asr_text or "").strip()
-                                    if hit_src:
-                                        stage_src_txt = hit_src
-                            hits += 1
-                            continue
+                        # Never match a stale empty-ref cache entry when a paired source transcript is expected
+                        if not (needs_auto_ref_here and not auto_ref_here):
+                            cached_payload = eval_cache.lookup(ck)
+                            if cached_payload is not None:
+                                with results_lock:
+                                    target_r = results[i_item]
+                                    target_r.raw_metrics.update(cached_payload.get("raw_metrics", {}))
+                                    for tk, tv in (cached_payload.get("timelines") or {}).items():
+                                        target_r.timelines[tk] = list(tv)
+                                    if cached_payload.get("asr_text") and not target_r.asr_text:
+                                        target_r.asr_text = str(cached_payload["asr_text"])
+                                    if cached_payload.get("asr_diff") and not target_r.asr_diff:
+                                        target_r.asr_diff = list(cached_payload["asr_diff"])
+                                    if is_asr_stage and target_r.is_source and target_r.path:
+                                        hit_src = str(
+                                            (cached_payload.get("raw_metrics") or {}).get(f"{pkey}_text")
+                                            or cached_payload.get("asr_text")
+                                            or ""
+                                        ).strip()
+                                        if hit_src:
+                                            stage_src_txt_by_path[str(Path(target_r.path).resolve())] = hit_src
+                                hits += 1
+                                continue
                     miss_indices.append(i_item)
 
                 stage_cache_hits[pkey] = hits
@@ -515,10 +604,13 @@ class SerialMultiEngineEvaluator:
                 if not is_asr_stage:
                     miss_indices.sort()
                 sub_items = [dict(eval_items[i]) for i in miss_indices]
-                if is_asr_stage and stage_src_txt:
-                    for si in sub_items:
-                        if not si.get("is_source") and not si.get("ref_text"):
-                            si["_auto_src_ref"] = stage_src_txt
+                if is_asr_stage:
+                    for i_orig, si in zip(miss_indices, sub_items):
+                        auto_ref_si = _resolve_auto_src_ref(
+                            si, results[i_orig].is_source, stage_src_txt_by_path, stage_extra_src_txt
+                        )
+                        if auto_ref_si:
+                            si["_auto_src_ref"] = auto_ref_si
                 sub_audios = [audios[i] for i in miss_indices]
                 sub_shadows: List[SampleEvalResult] = []
                 for i in miss_indices:
@@ -573,20 +665,31 @@ class SerialMultiEngineEvaluator:
                             raise
 
                     # Merge shadow delta into live results + persist per-sample cache payloads incrementally
-                    live_src_txt = stage_src_txt
-                    if is_asr_stage and not live_src_txt:
-                        live_src_txt = next(
-                            (str(sh.asr_text).strip() for sh in sub_shadows if sh.is_source and str(sh.asr_text or "").strip()),
-                            "",
-                        )
-                    if is_asr_stage and not live_src_txt:
+                    live_src_txt_by_path: Dict[str, str] = dict(stage_src_txt_by_path)
+                    live_extra_src_txt: Dict[tuple, str] = dict(stage_extra_src_txt)
+                    if is_asr_stage:
+                        for sh in sub_shadows:
+                            if sh.is_source and sh.path:
+                                t_sh = str(sh.raw_metrics.get(f"{pkey}_text") or sh.asr_text or "").strip()
+                                if t_sh:
+                                    live_src_txt_by_path[str(Path(sh.path).resolve())] = t_sh
+                        for si in sub_items:
+                            ref_used = str(si.get("_resolved_auto_src_ref") or "").strip()
+                            sp_raw = si.get("source_path")
+                            if ref_used and sp_raw:
+                                sp_res = str(Path(str(sp_raw)).resolve())
+                                hw_norm = (si.get("hotwords") or "").strip()
+                                live_extra_src_txt.setdefault((sp_res, hw_norm), ref_used)
+                                live_src_txt_by_path.setdefault(sp_res, ref_used)
                         with results_lock:
-                            live_src_txt = next(
-                                (str(rs.asr_text).strip() for rs in results if rs.is_source and str(rs.asr_text or "").strip()),
-                                "",
-                            )
+                            for rs in results:
+                                if rs.is_source and rs.path:
+                                    t_rs = str(rs.raw_metrics.get(f"{pkey}_text") or "").strip()
+                                    if t_rs:
+                                        live_src_txt_by_path.setdefault(str(Path(rs.path).resolve()), t_rs)
                     with results_lock:
-                        for i_orig, sh in zip(miss_indices, sub_shadows):
+                        stored_extra_src_keys: set = set()
+                        for i_orig, si, sh in zip(miss_indices, sub_items, sub_shadows):
                             target_r = results[i_orig]
                             target_r.raw_metrics.update(sh.raw_metrics)
                             for tk, tv in sh.timelines.items():
@@ -596,21 +699,26 @@ class SerialMultiEngineEvaluator:
                             if sh.asr_diff and not target_r.asr_diff:
                                 target_r.asr_diff = list(sh.asr_diff)
                             if eval_cache is not None and i_orig in cache_keys:
+                                it_orig = eval_items[i_orig]
                                 needs_auto_ref = bool(
                                     is_asr_stage
                                     and not target_r.is_source
-                                    and not eval_items[i_orig].get("ref_text")
-                                    and eval_items[i_orig].get("source_path")
+                                    and not (it_orig.get("ref_text") or "").strip()
+                                    and (it_orig.get("source_path") or single_src_path is not None)
                                 )
-                                has_source_item = any(rs.is_source for rs in results)
-                                # Never persist broken empty-ref ASR metrics when a Mode 1 source transcript was expected
-                                if needs_auto_ref and not live_src_txt and has_source_item:
+                                item_live_src_txt = (
+                                    str(si.get("_resolved_auto_src_ref") or "").strip()
+                                    or (
+                                        _resolve_auto_src_ref(
+                                            it_orig, target_r.is_source, live_src_txt_by_path, live_extra_src_txt
+                                        )
+                                        or ""
+                                    )
+                                ) if is_asr_stage else ""
+                                # Never persist broken empty-ref ASR metrics when a paired source transcript was expected
+                                if needs_auto_ref and not item_live_src_txt:
                                     continue
-                                eff_auto_ref = (
-                                    live_src_txt
-                                    if (is_asr_stage and not target_r.is_source and not eval_items[i_orig].get("ref_text") and live_src_txt)
-                                    else None
-                                )
+                                eff_auto_ref = item_live_src_txt if (needs_auto_ref and item_live_src_txt) else None
                                 store_key = (
                                     _item_cache_key(pkey, i_orig, auto_ref_override=eff_auto_ref)
                                     if eff_auto_ref
@@ -627,6 +735,22 @@ class SerialMultiEngineEvaluator:
                                     flush=False,
                                 )
                                 stage_dirty = True
+                                if is_asr_stage and it_orig.get("source_path") and eff_auto_ref:
+                                    sp_res = str(Path(str(it_orig["source_path"])).resolve())
+                                    if sp_res not in source_item_path_set:
+                                        ex_ck = _extra_src_cache_key(pkey, sp_res, it_orig.get("hotwords"))
+                                        if ex_ck and ex_ck not in stored_extra_src_keys:
+                                            stored_extra_src_keys.add(ex_ck)
+                                            eval_cache.store(
+                                                ex_ck,
+                                                {
+                                                    "raw_metrics": {f"{pkey}_text": eff_auto_ref},
+                                                    "timelines": {},
+                                                    "asr_text": eff_auto_ref,
+                                                    "asr_diff": [],
+                                                },
+                                                flush=False,
+                                            )
 
                     if stage_dirty and eval_cache is not None:
                         try:
@@ -741,15 +865,18 @@ class SerialMultiEngineEvaluator:
 
             _emit(98, f"汇总 {total_active} 引擎指标并计算加权综合评分...")
             _emit_event({"type": "stage_scoring", "pct": 98})
-            src_ref = next((x for x in results if x.is_source), None)
-            for r in results:
+            src_by_path = {str(Path(x.path).resolve()): x for x in results if x.is_source and x.path}
+            unique_src_ref = next(iter(src_by_path.values())) if len(src_by_path) == 1 else None
+            for it, r in zip(eval_items, results):
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
                 r.dsp["eval_cache_hits"] = dict(stage_cache_hits)
                 if stage_rss_mb:
                     r.dsp["eval_stage_rss_mb"] = dict(stage_rss_mb)
                 r.dsp["accelerator_summary"] = str(self.accel_info.get("summary_badge") or self.device)
                 r.dsp["precision_mode"] = self.precision_mode
-                compute_scores(r, self.cfg, source_ref=src_ref)
+                sp_it = str(Path(str(it["source_path"])).resolve()) if it.get("source_path") else None
+                eff_src_ref = src_by_path.get(sp_it) if sp_it else unique_src_ref
+                compute_scores(r, self.cfg, source_ref=eff_src_ref)
             tot_s = round(sum(stage_timings.values()), 1)
             tot_hits = sum(stage_cache_hits.values())
             hit_summary = f"，命中跨轮缓存 {tot_hits} 项" if tot_hits else ""

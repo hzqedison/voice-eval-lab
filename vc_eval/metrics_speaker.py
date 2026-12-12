@@ -9,7 +9,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import soundfile as sf
 
-from .audio_io import chunk_active_ratio
+from .audio_io import select_active_window_starts
 from .net_env import resolve_local_modelscope_dir
 
 
@@ -98,14 +98,17 @@ class SpeakerCAMPP:
         seg_embs: List[np.ndarray] = []
         seg_spans: List[tuple] = []
         with tempfile.TemporaryDirectory(prefix="vc_spk_") as tmpdir:
-            starts = list(range(0, max(1, n - win + 1), hop))
-            if len(starts) > 12:
-                idxs = np.linspace(0, len(starts) - 1, 12, dtype=int)
-                starts = [starts[i] for i in idxs]
+            starts = select_active_window_starts(
+                waveform_16k,
+                sr=sr,
+                win_samples=win,
+                hop_samples=hop,
+                max_windows=12,
+                active_thresh=0.30,
+                fallback_loudest=False,
+            )
             for idx, st in enumerate(starts):
                 chunk = waveform_16k[st : st + win]
-                if chunk_active_ratio(chunk, sr=sr) < 0.30:
-                    continue
                 seg_path = os.path.join(tmpdir, f"seg_{idx}.wav")
                 sf.write(seg_path, chunk, sr, subtype="PCM_16")
                 try:

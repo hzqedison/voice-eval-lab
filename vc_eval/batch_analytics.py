@@ -466,7 +466,14 @@ def compute_batch_config_sig(cfg: dict, selected_engines: Optional[Dict[str, boo
         "content_type": str(rt.get("content_type", "speech")),
         "voip_profile": str(rt.get("voip_profile", "none")),
         "whisper_model": str(rt.get("whisper_model", "small")),
+        "precision_mode": str(rt.get("precision_mode", "fast_fp16")),
         "weights": cfg.get("weights", {}) if isinstance(cfg, dict) else {},
+        "sub_weights": cfg.get("sub_weights", {}) if isinstance(cfg, dict) else {},
+        "sub_weights_singing": cfg.get("sub_weights_singing", {}) if isinstance(cfg, dict) else {},
+        "singing": cfg.get("singing", {}) if isinstance(cfg, dict) else {},
+        "deid_gate": cfg.get("deid_gate", {}) if isinstance(cfg, dict) else {},
+        "penalties": cfg.get("penalties", {}) if isinstance(cfg, dict) else {},
+        "rank_alignment": cfg.get("rank_alignment", {}) if isinstance(cfg, dict) else {},
         "engines": {k: bool(v) for k, v in sorted((selected_engines or {}).items()) if v},
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]

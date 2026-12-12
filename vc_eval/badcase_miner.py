@@ -47,8 +47,14 @@ def _anomaly_severity(anom: Dict[str, Any]) -> float:
         return 95.0
     if "octave" in t or "f0 glitch" in t or "八度" in t:
         return 92.0
+    if "singpitch" in t or "跑调" in t or "破音" in t:
+        return 91.0
     if "click" in t or "咔嗒" in t:
         return 88.0
+    if "aasist3" in t or "vocoder artifact" in t or "合成伪影" in t:
+        return 86.0
+    if "singmos" in t or "歌声自然度" in t:
+        return 85.0
     if "utmos" in t or "scoreq" in t:
         return 84.0
     if "midhnr" in t or "mud" in t or "谐波" in t:
@@ -66,6 +72,7 @@ def export_badcase_bundle(
     top_k: int = 5,
     pad_sec: float = 0.8,
     max_clip_sec: float = 4.0,
+    content_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Extract worst Top-K failure slices per sample alongside source/peer A/B reference clips."""
     out_root = Path(out_dir).resolve()
@@ -90,7 +97,21 @@ def export_badcase_bundle(
     records: List[Dict[str, Any]] = []
     idx_seq = 0
     for r in vcs:
-        anoms = list(detect_timeline_anomalies(r))
+        if content_type is not None:
+            eff_ctype = str(content_type).strip().lower() or "speech"
+        else:
+            rm = r.raw_metrics or {}
+            eff_ctype = (
+                "singing"
+                if (
+                    rm.get("singmos_mos") is not None
+                    or rm.get("sing_break_pct") is not None
+                    or bool(r.timelines.get("sing_pitch"))
+                    or bool(r.timelines.get("singmos"))
+                )
+                else "speech"
+            )
+        anoms = list(detect_timeline_anomalies(r, content_type=eff_ctype))
         # Fallback to lowest UTMOSv2 / SingMOS / AASIST3 window if no formal threshold alert tripped
         if not anoms:
             picked_fb = None

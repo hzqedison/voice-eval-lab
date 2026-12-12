@@ -18,7 +18,7 @@ import numpy as np
 import soundfile as sf
 
 from .accelerator import PRECISION_FAST, amp_autocast
-from .audio_io import chunk_active_ratio
+from .audio_io import select_active_window_starts
 from .net_env import configure_local_model_cache, resolve_local_modelscope_dir
 
 EMOTION_MODEL_ID = "iic/emotion2vec_plus_base"
@@ -147,19 +147,20 @@ class Emotion2VecMetric:
         win = int(4.0 * sr)
         hop = int(2.0 * sr)
         if len(waveform_16k) < int(5.0 * sr):
-            out["emotion_consistency"] = 1.0
+            # Conservative baseline matching CAM++ on short clips so <5s clips aren't auto-maxed to 5.0
+            out["emotion_consistency"] = 0.85
             return out
 
-        starts = list(range(0, max(1, len(waveform_16k) - win + 1), hop))
-        if len(starts) > 12:
-            idxs = np.linspace(0, len(starts) - 1, 12, dtype=int)
-            starts = [starts[i] for i in idxs]
-
-        active_segs: List[np.ndarray] = []
-        for s in starts:
-            seg = waveform_16k[s : s + win]
-            if chunk_active_ratio(seg, sr=sr) >= 0.30:
-                active_segs.append(seg)
+        starts = select_active_window_starts(
+            waveform_16k,
+            sr=sr,
+            win_samples=win,
+            hop_samples=hop,
+            max_windows=12,
+            active_thresh=0.30,
+            fallback_loudest=False,
+        )
+        active_segs: List[np.ndarray] = [waveform_16k[s : s + win] for s in starts]
 
         sims: List[float] = []
         if active_segs:
@@ -171,5 +172,5 @@ class Emotion2VecMetric:
         if sims:
             out["emotion_consistency"] = round(float(np.mean(sims)), 4)
         else:
-            out["emotion_consistency"] = 1.0
+            out["emotion_consistency"] = 0.85
         return out

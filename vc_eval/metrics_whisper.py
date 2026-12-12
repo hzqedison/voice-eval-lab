@@ -70,17 +70,51 @@ def _norm_words(text: str, language: str = "en") -> List[str]:
         norm = norm.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ة", "ه").replace("ى", "ي")
     # Normalize typographic apostrophes and hyphens across EN/FR/DE/ES/PT
     norm = norm.replace("’", "'").replace("‘", "'").replace("-", " ")
-    clean = re.sub(r"[^\w\s']", " ", norm)
+    clean = "".join(
+        ch if (ch == "'" or ch.isspace() or unicodedata.category(ch)[0] in ("L", "N", "M")) else " "
+        for ch in norm
+    )
     return [w for w in clean.split() if w]
 
 
 def _norm_chars(text: str) -> str:
-    norm = unicodedata.normalize("NFC", text or "").lower()
-    return re.sub(r"[\s，。！？、；：\"'‘’“”（）()【】\[\]《》<>—\-·.,!?;:/\\]+", "", norm)
+    # NFKC normalizes fullwidth ASCII/digits (e.g. １２３ -> 123, ＡＢＣ -> abc) cleanly;
+    # filtering by Unicode category (Letters, Numbers, Combining Marks) strips punctuation
+    # (「」『』, …, quotes, hyphens), whitespace, underscores, and symbols while preserving
+    # Thai/Lao/Indic combining vowels and tone marks (category Mn/Mc).
+    norm = unicodedata.normalize("NFKC", text or "").lower()
+    return "".join(ch for ch in norm if unicodedata.category(ch)[0] in ("L", "N", "M"))
+
+
+def _levenshtein_distance(ref: Any, hyp: Any) -> int:
+    """Exact minimum edit distance (insertions + deletions + substitutions) on char or word sequences."""
+    m, n = len(ref), len(hyp)
+    if m == 0:
+        return n
+    if n == 0:
+        return m
+    dp = list(range(n + 1))
+    for i in range(1, m + 1):
+        prev = dp[0]
+        dp[0] = i
+        ri = ref[i - 1]
+        for j in range(1, n + 1):
+            cur = dp[j]
+            cost = 0 if ri == hyp[j - 1] else 1
+            v = dp[j] + 1
+            ins = dp[j - 1] + 1
+            sub = prev + cost
+            if ins < v:
+                v = ins
+            if sub < v:
+                v = sub
+            dp[j] = v
+            prev = cur
+    return dp[n]
 
 
 def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") -> Tuple[float, List[str], str]:
-    """Compute exact WER (for space-separated languages) or CER (for CJK) + readable diff chips.
+    """Compute exact Levenshtein WER (space-separated languages) or CER (CJK) + readable diff chips.
 
     Returns: (error_rate, diff_list, metric_kind 'WER'|'CER')
     """
@@ -99,21 +133,18 @@ def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") 
         h = _norm_chars(hyp_text)
         if not r:
             return 0.0, [], "CER"
-        sm = SequenceMatcher(None, r, h)
-        errs = 0
+        errs = _levenshtein_distance(r, h)
+        sm = SequenceMatcher(None, r, h, autojunk=False)
         diffs: List[str] = []
         for tag, i1, i2, j1, j2 in sm.get_opcodes():
             if tag == "equal":
                 continue
             rs, hs = r[i1:i2], h[j1:j2]
             if tag == "delete":
-                errs += len(rs)
                 diffs.append(f"吞字[{rs}]" if is_zh_ui else f"Omit[{rs}]")
             elif tag == "insert":
-                errs += len(hs)
                 diffs.append(f"多字[{hs}]" if is_zh_ui else f"Extra[{hs}]")
             elif tag == "replace":
-                errs += max(len(rs), len(hs))
                 diffs.append(f"错音[{rs}→{hs}]" if is_zh_ui else f"Sub[{rs} -> {hs}]")
         return round(min(1.0, errs / max(1, len(r))), 4), diffs[:12], "CER"
 
@@ -121,8 +152,8 @@ def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") 
     hw = _norm_words(hyp_text, language=lang)
     if not rw:
         return 0.0, [], "WER"
-    sm = SequenceMatcher(None, rw, hw)
-    errs = 0
+    errs = _levenshtein_distance(rw, hw)
+    sm = SequenceMatcher(None, rw, hw, autojunk=False)
     diffs = []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -130,13 +161,10 @@ def compute_wer_or_cer_diff(ref_text: str, hyp_text: str, language: str = "en") 
         rs = " ".join(rw[i1:i2])
         hs = " ".join(hw[j1:j2])
         if tag == "delete":
-            errs += i2 - i1
             diffs.append(f"漏词[{rs}]" if is_zh_ui else f"Omit[{rs}]")
         elif tag == "insert":
-            errs += j2 - j1
             diffs.append(f"多词[{hs}]" if is_zh_ui else f"Extra[{hs}]")
         elif tag == "replace":
-            errs += max(i2 - i1, j2 - j1)
             diffs.append(f"错词[{rs}→{hs}]" if is_zh_ui else f"Sub[{rs} -> {hs}]")
     return round(min(1.0, errs / max(1, len(rw))), 4), diffs[:12], "WER"
 

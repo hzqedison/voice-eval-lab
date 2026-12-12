@@ -503,7 +503,15 @@ def compute_scores(
     for plugin in plugins:
         col_vals = plugin.normalize_scores(result, cfg)
         for col in plugin.spec.score_columns:
-            val = col_vals.get(col.key)
+            raw_val = col_vals.get(col.key)
+            val: Optional[float] = None
+            if raw_val is not None:
+                try:
+                    fv = float(raw_val)
+                    if math.isfinite(fv):
+                        val = round(_clip(fv), 4)
+                except (TypeError, ValueError):
+                    val = None
             eng_scores[col.key] = val
             METRIC_TOOLTIPS.setdefault(col.header, col.tooltip)
             sub_w = float(sw.get(col.sub_weight_key, col.default_sub_weight))
@@ -564,7 +572,7 @@ def compute_scores(
         or (mid_hnr is not None and float(mid_hnr) < mud_thresh_pre)
     )
     exempt_downward = (
-        {"utmos", "scoreq", "distillmos", "singmos", "nisqa", "dnsmos_pro", "squim"}
+        {"utmos", "scoreq", "distillmos", "singmos", "nisqa", "dnsmos", "dnsmos_pro", "squim"}
         if dsp_corroborated
         else None
     )
@@ -605,9 +613,10 @@ def compute_scores(
         asr_g3 = 5.0
 
     sig_raw = m.get("dns_sig") if m.get("dns_sig") is not None else m.get("dnsmos_sig")
-    sig_5 = _clip(float(sig_raw)) if sig_raw is not None else None
-    stoi_5 = _scale_to_5(float(m["squim_stoi"]), 0.55, 1.0) if m.get("squim_stoi") is not None else None
-    midhnr_5 = _scale_to_5(float(mid_hnr), -3.0, 4.0) if mid_hnr is not None else None
+    sig_5 = _clip(float(sig_raw)) if (sig_raw is not None and math.isfinite(float(sig_raw))) else None
+    stoi_raw = m.get("squim_stoi")
+    stoi_5 = _scale_to_5(float(stoi_raw), 0.55, 1.0) if (stoi_raw is not None and math.isfinite(float(stoi_raw))) else None
+    midhnr_5 = _scale_to_5(float(mid_hnr), -3.0, 4.0) if (mid_hnr is not None and math.isfinite(float(mid_hnr))) else None
     ac_clarity = _weighted_avg([(0.40, sig_5), (0.35, stoi_5), (0.25, midhnr_5)])
     if asr_g3 is not None and ac_clarity is not None:
         g3_asr_w = 0.35 if is_singing else 0.60
@@ -940,11 +949,11 @@ def compute_scores(
     wlm_tgt = m.get("wavlm_tgt_sim")
     rdm_tgt = m.get("redimnet2_tgt_sim")
     margins: List[float] = []
-    if cam_tgt is not None and cam_sim is not None:
+    if cam_tgt is not None and cam_sim is not None and math.isfinite(float(cam_tgt)) and math.isfinite(float(cam_sim)):
         margins.append(float(cam_tgt) - float(cam_sim))
-    if wlm_tgt is not None and wlm_sim is not None:
+    if wlm_tgt is not None and wlm_sim is not None and math.isfinite(float(wlm_tgt)) and math.isfinite(float(wlm_sim)):
         margins.append(float(wlm_tgt) - float(wlm_sim))
-    if rdm_tgt is not None and rdm_sim is not None:
+    if rdm_tgt is not None and rdm_sim is not None and math.isfinite(float(rdm_tgt)) and math.isfinite(float(rdm_sim)):
         margins.append(float(rdm_tgt) - float(rdm_sim))
     if margins:
         result.dsp["target_source_margin"] = round(float(np.mean(margins)), 4)
@@ -1834,24 +1843,35 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     if srcs:
         s0 = srcs[0]
         gap = s0.total_score - best.total_score
-        sim_candidates = [
+        # CAM++ & ReDimNet2 share the [0.25, 0.55] unrelated/leakage cosine scale, whereas
+        # WavLM-SV unrelated speakers sit at ~0.55-0.72 (mild threshold 0.78); never mix raw scales.
+        primary_sims = [
             float(v)
-            for v in (
-                best.raw_metrics.get("src_speaker_sim"),
-                best.raw_metrics.get("redimnet2_src_sim"),
-                best.raw_metrics.get("wavlm_src_sim"),
-            )
-            if v is not None
+            for v in (best.raw_metrics.get("src_speaker_sim"), best.raw_metrics.get("redimnet2_src_sim"))
+            if v is not None and math.isfinite(float(v))
         ]
-        eff_sim = max(sim_candidates) if sim_candidates else None
+        wlm_only = best.raw_metrics.get("wavlm_src_sim")
         gate_b = str((best.dsp or {}).get("deid_gate_status") or best.raw_metrics.get("deid_gate_status") or "")
         deid_txt = ""
-        if eff_sim is not None:
+        if gate_b == "G_EXEMPT":
+            deid_txt = ""
+        elif primary_sims:
+            eff_sim = max(primary_sims)
             if gate_b in ("G1_MILD", "G2_SEVERE"):
                 deid_txt = tr("sum.deid_risk", sim=eff_sim)
             elif eff_sim < 0.25:
                 deid_txt = tr("sum.deid_full", sim=eff_sim)
             elif eff_sim < 0.50:
+                deid_txt = tr("sum.deid_good", sim=eff_sim)
+            else:
+                deid_txt = tr("sum.deid_risk", sim=eff_sim)
+        elif wlm_only is not None and math.isfinite(float(wlm_only)):
+            eff_sim = float(wlm_only)
+            if gate_b in ("G1_MILD", "G2_SEVERE"):
+                deid_txt = tr("sum.deid_risk", sim=eff_sim)
+            elif eff_sim < 0.65:
+                deid_txt = tr("sum.deid_full", sim=eff_sim)
+            elif eff_sim < 0.78:
                 deid_txt = tr("sum.deid_good", sim=eff_sim)
             else:
                 deid_txt = tr("sum.deid_risk", sim=eff_sim)

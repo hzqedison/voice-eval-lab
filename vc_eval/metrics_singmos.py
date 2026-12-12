@@ -16,7 +16,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .audio_io import chunk_active_ratio
+from .audio_io import select_active_window_starts
 from .net_env import get_singmos_weight_path
 
 
@@ -179,36 +179,30 @@ class SingMOSMetric:
                 "score": round(self._predict_chunk(wav), 4),
             })
         else:
-            pos = 0
-            while pos < len(wav):
+            starts = select_active_window_starts(
+                wav,
+                sr=sr,
+                win_samples=win,
+                hop_samples=hop,
+                max_windows=16,
+                active_thresh=0.15,
+                fallback_loudest=True,
+            )
+            for pos in starts:
                 chunk = wav[pos : pos + win]
                 if len(chunk) < int(1.0 * sr) and slices:
-                    break
-                if chunk_active_ratio(chunk, sr=sr) < 0.15:
-                    if pos + win >= len(wav):
-                        break
-                    pos += hop
                     continue
                 slices.append({
                     "start": round(pos / sr, 2),
                     "end": round((pos + len(chunk)) / sr, 2),
                     "score": round(self._predict_chunk(chunk), 4),
                 })
-                if pos + win >= len(wav):
-                    break
-                pos += hop
 
-            if not slices:
-                slices.append({
-                    "start": 0.0,
-                    "end": round(len(wav) / sr, 2),
-                    "score": round(self._predict_chunk(wav[:win]), 4),
-                })
-
-        scores = [s["score"] for s in slices]
+        arr = np.sort(np.asarray([s["score"] for s in slices], dtype=np.float64))
+        tail_k = max(1, int(np.ceil(len(arr) * 0.20)))
         return {
-            "singmos_mos": round(float(np.mean(scores)), 4),
-            "singmos_p20": round(float(np.percentile(scores, 20)), 4),
-            "singmos_min": round(float(np.min(scores)), 4),
+            "singmos_mos": round(float(np.mean(arr)), 4),
+            "singmos_p20": round(float(np.mean(arr[:tail_k])), 4),
+            "singmos_min": round(float(arr[0]), 4),
             "_timeline": slices,
         }

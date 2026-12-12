@@ -8,7 +8,7 @@ import math
 import numpy as np
 import torch
 
-from .audio_io import chunk_active_ratio
+from .audio_io import select_active_window_starts
 
 
 class SQUIMMetric:
@@ -34,19 +34,16 @@ class SQUIMMetric:
         if len(wav) <= win:
             chunks.append(wav)
         else:
-            starts = list(range(0, len(wav) - win + 1, hop))
-            if starts[-1] + win < len(wav):
-                starts.append(len(wav) - win)
-            if len(starts) > 6:
-                idxs = np.linspace(0, len(starts) - 1, 6, dtype=int)
-                starts = [starts[i] for i in idxs]
-            for st in starts:
-                c = wav[st : st + win]
-                if chunk_active_ratio(c, sr=sr) >= 0.25:
-                    chunks.append(c)
-            if not chunks:
-                best_st = max(starts, key=lambda s: float(np.mean(wav[s : s + win] ** 2)))
-                chunks.append(wav[best_st : best_st + win])
+            starts = select_active_window_starts(
+                wav,
+                sr=sr,
+                win_samples=win,
+                hop_samples=hop,
+                max_windows=6,
+                active_thresh=0.25,
+                fallback_loudest=True,
+            )
+            chunks = [wav[st : st + win] for st in starts]
 
         stois, pesqs, sisdrs = [], [], []
         with torch.no_grad():

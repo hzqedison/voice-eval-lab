@@ -8,6 +8,27 @@
 
 ---
 
+## [v0.61.0] - 2026-12-12
+
+### Evaluation Precision Overhaul, Anti-Aliased DSP Diagnostics, Sparse-Speech Active Windowing, Multi-Source ASR Isolation & OOF Aligner Gate
+- **Anti-Aliased Vocoder Buzz, Deep-Male Chunk Pumping & Narrowband/NaN Safety (`vc_eval/voice_diagnostics.py`, `vc_eval/audio_io.py`)**:
+  - Applied a 120 Hz 4th-order Butterworth lowpass anti-aliasing filter before 500 Hz envelope decimation, strictly restricting `vocoder_buzz_index` / `chunk_pumping_index` to continuous active-speech segments with dual-band depth/power validation (preventing 135–285 Hz vocal harmonics and pause-stitching false positives).
+  - Applied genuine 65–125 Hz fundamental `f0_notch` (verified at >= 8% acoustic energy share) consistently to both numerator and denominator so deep male speech retains full 8–35 Hz chunk pumping and 35–105 Hz buzz sensitivity; added Nyquist clamping for 8 kHz narrowband clips, odd-length FFT scaling fixes, and `np.nan_to_num` sanitization at audio decode & DSP entry points.
+- **Praat Linear-Power CPPS & SingPitch Timeline Fidelity (`vc_eval/diagnostics_ai.py`)**:
+  - Computed `cpps_db` smoothing in linear power-cepstrum domain (`ceps_raw ** 2`) prior to `10 * log10` conversion, eliminating `-120 dB` log-zero singularities that inflated 0 dB noisy speech by `+3.6 dB`, and ensured `detect_timeline_anomalies` displays `Break %` alongside `err_st` on `SingPitch` pitch breaks.
+- **Thai / Combining-Mark CER & Exact Unicode Normalization (`vc_eval/metrics_whisper.py`, `vc_eval/metrics_asr.py`)**:
+  - Replaced regex `\W` stripping with `NFKC` + Unicode category filtering retaining letters, digits, and combining marks (`L`/`N`/`M`) while removing punctuation, protecting Thai vowels/tone marks and Southeast Asian diacritics; disabled `SequenceMatcher(autojunk=False)` in `metrics_asr.py`.
+- **Unified Sparse-Speech Active Windowing Across All 11 Windowed Engines (`vc_eval/audio_io.py`, `vc_eval/metrics_*.py`)**:
+  - Extracted `select_active_window_starts()` filtering ALL candidate sliding windows for active speech before uniform subsampling (with full-clip loudest fallback), preventing sparse short utterances embedded in long silence from being skipped across `UTMOSv2`, `DistillMOS`, `DNSMOS Pro`, `SQUIM`, `SingMOS`, `Spectra-AASIST3`, `CAM++`, `ReDimNet2`, `WavLM-SV`, `Authenticity`, and `emotion2vec+`; aligned `WavLM-SV` short-clip baseline (`0.85`) and `Authenticity` worst-20% CVaR `auth_real_p20`.
+- **Multi-Source Batch Isolation, OOF Aligner Gate & Scoring Hygiene (`vc_eval/engine.py`, `vc_eval/engines/p08_asr.py`, `vc_eval/engines/p09_whisper.py`, `vc_eval/engines/p20_qwen3_asr.py`, `vc_eval/human_aligner.py`, `vc_eval/scoring.py`, `vc_eval/engines/p13_wavlm_sv.py`, `vc_eval/badcase_miner.py`, `vc_eval/batch_analytics.py`)**:
+  - Isolated per-engine `raw_metrics[f"{pkey}_text"]` and routed multi-source ASR references & `EvalResultHashCache` keys strictly by each sample's own `source_path` (matching `compute_scores(..., source_ref=...)` per sample).
+  - Aligned `HumanAligner` training pairwise loss (`_fit_perceptual_weights_with_rank_loss`) with full missing-dimension renormalization + `dsp_deid_gate_cap` and enforced pure out-of-fold (`oof_corr_gain` / `oof_margin`) promotion gates.
+  - Separated `WavLM-SV` similarity thresholds from `CAM++`/`ReDimNet2` in `generate_plain_summary`, added `DNSMOS` downward exemption & `target_source_margin` finiteness guards, prioritized `SingPitch`/`AASIST3`/`SingMOS` in `badcase_miner.py`, and included `singing`/`sub_weights_singing` in `compute_batch_config_sig`.
+- **4-Language TopBar & EnvModelsTab UI Gate Fixes (`vc_eval/gui/styles.py`, `gui_app.py`, `vc_eval/gui/tab_env.py`, `tests/test_web_and_rank.py`)**:
+  - Widened `EnvModelsTab` Col 1 (`Languages`) from `140px` to `156px` and tightened `TopBar` compact pill/nav padding so all 4 UI languages (`zh`/`en`/`ja`/`ko`) stay `<= 1240px` with zero clipping (`test_v0340` & `test_v0490` green); locked all precision & multi-source regressions in `tests/test_web_and_rank.py`.
+
+---
+
 ## [v0.60.0] - 2026-12-12
 
 ### macOS Apple Silicon Unified Memory Anti-OOM Overhaul & Browser-Local Dual-Mic Latency Isolation

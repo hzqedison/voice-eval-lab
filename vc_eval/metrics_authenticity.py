@@ -14,6 +14,7 @@ import numpy as np
 import torch
 
 from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device
+from .audio_io import select_active_window_starts
 from .net_env import configure_local_model_cache, get_optimal_inference_profile
 
 AUTHENTICITY_REPO_ID = "MelodyMachine/Deepfake-audio-detection-V2"
@@ -137,18 +138,21 @@ class AuthenticityMetric:
         if len(wav) <= win_samples:
             windows.append((0.0, len(wav) / float(sr), wav))
         else:
-            for start in range(0, len(wav), hop_samples):
+            starts = select_active_window_starts(
+                wav,
+                sr=sr,
+                win_samples=win_samples,
+                hop_samples=hop_samples,
+                max_windows=16,
+                active_thresh=0.25,
+                fallback_loudest=True,
+            )
+            for start in starts:
                 end = min(len(wav), start + win_samples)
                 chunk = wav[start:end]
                 if len(chunk) < min_tail:
                     continue
-                if _chunk_active_ratio(chunk, sr=sr) >= 0.25:
-                    windows.append((start / float(sr), end / float(sr), chunk))
-                if end >= len(wav):
-                    break
-            if not windows:
-                cap = min(len(wav), int(12.0 * sr))
-                windows.append((0.0, cap / float(sr), wav[:cap]))
+                windows.append((start / float(sr), end / float(sr), chunk))
 
         probs: List[float] = [0.0] * len(windows)
         full_indices = [i for i, (_, _, ch) in enumerate(windows) if len(ch) == win_samples]
@@ -168,9 +172,11 @@ class AuthenticityMetric:
             for (st_s, ed_s, _), p_real in zip(windows, probs)
         ]
 
-        mean_p = float(np.mean(probs))
-        p20 = float(np.percentile(probs, 20))
-        min_p = float(np.min(probs))
+        arr = np.sort(np.asarray(probs, dtype=np.float64))
+        tail_k = max(1, int(np.ceil(len(arr) * 0.20)))
+        mean_p = float(np.mean(arr))
+        p20 = float(np.mean(arr[:tail_k]))
+        min_p = float(arr[0])
         return {
             "auth_real_prob": round(mean_p, 4),
             "auth_real_p20": round(p20, 4),

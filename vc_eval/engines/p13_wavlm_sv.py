@@ -123,14 +123,20 @@ class WavLMSVPlugin(BaseEnginePlugin):
             score = _weighted_avg([(0.60, self_score), (0.40, deid_score)])
         return {"wavlm_sv": score}
 
-    def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
+    def check_diagnostics(self, result: SampleEvalResult, cfg: Optional[dict] = None) -> List[str]:
         m = result.raw_metrics
         out: List[str] = []
         if result.is_source:
             return out
+        rt = (cfg or {}).get("runtime", {}) if isinstance(cfg, dict) else {}
+        is_singing = str(rt.get("content_type", "speech")).lower() == "singing"
+        deid_cfg = (cfg or {}).get("deid_gate", {}) if isinstance(cfg, dict) else {}
+        gate_enabled = bool(deid_cfg.get("enabled", True)) and str(deid_cfg.get("mode", "standard")).lower() != "mild_beautify"
+        headroom = float((cfg or {}).get("singing", {}).get("deid_headroom", 0.06)) if (isinstance(cfg, dict) and is_singing) else 0.0
+        wlm_thr = min(0.985, 0.85 + headroom)
         src_sim = m.get("wavlm_src_sim")
         tgt_sim = m.get("wavlm_tgt_sim")
-        if src_sim is not None and float(src_sim) >= 0.85:
+        if gate_enabled and src_sim is not None and float(src_sim) >= wlm_thr:
             out.append(f"跨语种声纹疑似残留原声特征 (WavLM 原声相似度={float(src_sim):.3f})")
         if tgt_sim is not None and float(tgt_sim) < 0.68:
             out.append(f"与目标参考音色贴合度偏低 (WavLM 目标相似度={float(tgt_sim):.3f})")

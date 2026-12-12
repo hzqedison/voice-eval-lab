@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from .accelerator import PRECISION_FAST, create_onnx_session
-from .audio_io import chunk_active_ratio
+from .audio_io import select_active_window_starts
 from .net_env import MODELS_CACHE_DIR, configure_local_model_cache
 
 REDIMNET2_REPO_ID = "soniqo/ReDimNet2-B6-ONNX-FP32"
@@ -116,18 +116,24 @@ class ReDimNet2SpeakerMetric:
         if wav.size <= int(8.0 * sr):
             return self._encode_segment(wav, sr=sr)
 
-        # Deterministic up to 4 evenly-spaced 6s active windows averaged on unit hypersphere
+        # Filter all candidate 6s windows for active speech BEFORE subsampling to 4 evenly-spaced embeddings
         seg_len = REDIMNET2_INPUT_SAMPLES
-        starts = np.linspace(0, max(0, wav.size - seg_len), num=4, dtype=int)
+        starts = select_active_window_starts(
+            wav,
+            sr=sr,
+            win_samples=seg_len,
+            hop_samples=seg_len // 2,
+            max_windows=4,
+            active_thresh=0.15,
+            fallback_loudest=True,
+        )
         embs: List[np.ndarray] = []
         for s in starts:
-            chunk = wav[int(s) : int(s) + seg_len]
-            if chunk_active_ratio(chunk, sr=sr) >= 0.15 or not embs:
-                e = self._encode_segment(chunk, sr=sr)
-                if e is not None:
-                    embs.append(e)
+            e = self._encode_segment(wav[s : s + seg_len], sr=sr)
+            if e is not None:
+                embs.append(e)
         if not embs:
-            return self._encode_segment(wav[:seg_len], sr=sr)
+            return None
         return _l2_norm(np.mean(np.stack(embs, axis=0), axis=0))
 
     def evaluate(
@@ -149,16 +155,22 @@ class ReDimNet2SpeakerMetric:
         sims: List[float] = []
         timeline: List[Dict[str, float]] = []
         if wav.size > int(4.5 * sr):
+            all_starts = select_active_window_starts(
+                wav,
+                sr=sr,
+                win_samples=win_samples,
+                hop_samples=hop_samples,
+                max_windows=10,
+                active_thresh=0.25,
+                fallback_loudest=False,
+            )
             chunks: List[tuple] = []
-            for s in range(0, wav.size, hop_samples):
+            for s in all_starts:
                 ed = min(wav.size, s + win_samples)
                 chunk = wav[s:ed]
                 if chunk.size < min_tail:
                     continue
-                if chunk_active_ratio(chunk, sr=sr) >= 0.25:
-                    chunks.append((round(s / float(sr), 2), round(ed / float(sr), 2), chunk))
-                if s + win_samples >= wav.size or len(chunks) >= 10:
-                    break
+                chunks.append((round(s / float(sr), 2), round(ed / float(sr), 2), chunk))
             for st_s, ed_s, ch in chunks:
                 ce = self._encode_segment(ch, sr=sr)
                 if ce is not None:

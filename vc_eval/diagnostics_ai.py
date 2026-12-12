@@ -185,12 +185,20 @@ def compute_vocal_clarity_profile(
     wet_lo_db = max(-56.0, voiced_thr_db - 10.0)
     wet_smear = (~voiced) & (rms_db >= wet_lo_db) & (rms_db <= -24.0) & ((e_mid / e_tot) > 0.55) & ((e_sib / e_tot) < 0.40)
 
-    # Clinical CPPS (Smoothed Cepstral Peak Prominence) on voiced frames (quefrency 2ms..16ms -> 62.5..500Hz)
+    # Clinical CPPS (Smoothed Cepstral Peak Prominence, dB) on voiced frames (quefrency 2ms..16ms -> 62.5..500Hz)
     cpps_db = 0.0
     if int(np.sum(voiced)) >= 3:
-        log_pow = np.log10(np.maximum(pow_spec[voiced, :], 1e-12)) * 10.0
-        ceps = np.abs(np.fft.irfft(log_pow, n=2048, axis=1))[:, : win // 2]
-        # Temporal 5-frame & quefrency 5-bin smoothing
+        from scipy.ndimage import uniform_filter1d
+
+        log_pow = 10.0 * np.log10(np.maximum(pow_spec[voiced, :], 1e-12))
+        ceps_raw = np.fft.irfft(log_pow, n=2048, axis=1)[:, : win // 2]
+        # Hillenbrand & Houde / Praat PowerCepstrogram: smooth linear cepstral power BEFORE dB log
+        # so zero-crossings in ceps_raw never inject -120 dB singularities into the regression baseline.
+        ceps_pow = ceps_raw ** 2
+        if ceps_pow.shape[0] >= 5:
+            ceps_pow = uniform_filter1d(ceps_pow, size=5, axis=0, mode="nearest")
+        ceps_pow = uniform_filter1d(ceps_pow, size=5, axis=1, mode="nearest")
+        ceps = 10.0 * np.log10(np.maximum(ceps_pow, 1e-12))
         q_lo, q_hi = max(4, int(0.002 * sr)), min(ceps.shape[1] - 1, int(0.016 * sr))
         if q_hi > q_lo + 4:
             # Normalize per frame against linear regression baseline across quefrencies
@@ -202,7 +210,7 @@ def compute_vocal_clarity_profile(
             slopes = np.sum((qs[None, :] - q_mean) * (sub_c - c_mean), axis=1, keepdims=True) / q_var
             baseline = c_mean + slopes * (qs[None, :] - q_mean)
             cpps_vals = np.max(sub_c - baseline, axis=1)
-            cpps_db = round(float(np.median(cpps_vals)), 2)
+            cpps_db = round(float(max(0.0, np.median(cpps_vals))), 2)
 
     n_voiced = int(np.sum(voiced))
     vf_full = hnr_full[voiced]
@@ -424,15 +432,24 @@ def detect_timeline_anomalies(result: SampleEvalResult, content_type: str = "spe
 
     sp_tl = result.timelines.get("sing_pitch") or []
     for pt in sp_tl:
-        err_st = pt.get("err_st")
-        is_brk = bool(pt.get("is_break"))
+        err_st = pt.get("rmse_st") if pt.get("rmse_st") is not None else pt.get("err_st")
+        brk_pct = float(pt.get("break_pct") or 0.0)
+        is_brk = bool(pt.get("is_break")) or brk_pct >= 3.5
         if is_brk or (err_st is not None and abs(float(err_st)) >= 1.2):
+            if is_brk and err_st is not None and brk_pct >= 3.5:
+                val_str = f"{float(err_st):+.2f} st · Break {brk_pct:.1f}%"
+            elif err_st is not None:
+                val_str = f"{float(err_st):+.2f} st"
+            elif brk_pct > 0.0:
+                val_str = f"Break {brk_pct:.1f}%"
+            else:
+                val_str = "Break"
             anomalies.append({
                 "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                 "start_sec": float(pt["start"]),
                 "end_sec": float(pt["end"]),
                 "type": "歌声高音破音/跑调 (SingPitch)" if is_zh else "Singing Pitch Off-Key / Break (SingPitch)",
-                "value": f"{float(err_st or 0.0):+.2f} st" if err_st is not None else "Break",
+                "value": val_str,
                 "delta_vs_mean": None,
                 "hint": "歌唱音准偏离原曲音阶或出现假声换声断音" if is_zh else "Singing pitch drifted off melody/12-TET or suffered vocal register break",
             })

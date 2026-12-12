@@ -1710,6 +1710,543 @@ class TestWebAndRank(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_evaluation_precision_and_diagnostics_audit_guards(self) -> None:
+        """Precision regression guard covering anti-aliased buzz/pumping, CPPS dB, exact Levenshtein CER/WER,
+        DNSMOS downward exemption, NaN scoring hygiene, SingPitch timeline anomalies, Group-CV De-ID/OOF, and windowing."""
+        import math
+        import numpy as np
+
+        from vc_eval.batch_analytics import compute_batch_config_sig
+        from vc_eval.diagnostics_ai import compute_vocal_clarity_profile, detect_timeline_anomalies
+        from vc_eval.human_aligner import _project_simplex_bounded, optimize_perceptual_rank_profile
+        from vc_eval.metrics_asr import compute_cer_and_diff
+        from vc_eval.metrics_distillmos import _extract_windows
+        from vc_eval.metrics_sing_pitch import compute_singing_pitch_metrics
+        from vc_eval.metrics_whisper import compute_wer_or_cer_diff
+        from vc_eval.rank_audit import _make_base_sample
+        from vc_eval.scoring import SampleEvalResult, compute_scores
+        from vc_eval.voice_diagnostics import compute_metallic_vocoder_profile
+
+        sr = 16000
+
+        def _synth(f0_hz: float, pauses: bool = False, am_hz: float = 0.0, am_depth: float = 0.0, pump_hz: float = 0.0, noise_std: float = 0.0) -> np.ndarray:
+            t = np.arange(int(3.0 * sr)) / float(sr)
+            f0_inst = f0_hz * (1.0 + 0.10 * np.sin(2.0 * np.pi * 0.7 * t))
+            phase = 2.0 * np.pi * np.cumsum(f0_inst) / float(sr)
+            sig = np.zeros_like(t)
+            for k in range(1, 25):
+                fk = k * f0_hz
+                if fk > 7000.0:
+                    break
+                amp = (1.0 / (k ** 1.1)) * (
+                    1.0
+                    + 3.0 * np.exp(-((fk - 550.0) / 120.0) ** 2)
+                    + 2.0 * np.exp(-((fk - 1450.0) / 180.0) ** 2)
+                    + 1.0 * np.exp(-((fk - 2550.0) / 250.0) ** 2)
+                )
+                sig += amp * np.sin(k * phase)
+            if pauses:
+                env = np.zeros_like(t)
+                for s0, s1 in ((0.15, 0.85), (1.10, 1.75), (2.05, 2.75)):
+                    m = (t >= s0) & (t < s1)
+                    n_m = int(np.sum(m))
+                    e = np.ones(n_m)
+                    fd = min(int(0.025 * sr), n_m // 3)
+                    e[:fd] = np.linspace(0.0, 1.0, fd)
+                    e[-fd:] = np.linspace(1.0, 0.0, fd)
+                    env[m] = e
+                sig *= env
+            if am_hz > 0.0 and am_depth > 0.0:
+                sig *= (1.0 - am_depth + am_depth * (0.5 + 0.5 * np.sin(2.0 * np.pi * am_hz * t)))
+            if pump_hz > 0.0:
+                sig *= (0.45 + 0.55 * (0.5 + 0.5 * np.sin(2.0 * np.pi * pump_hz * t)))
+            sig = sig / (float(np.max(np.abs(sig))) + 1e-8) * 0.5
+            if noise_std > 0.0:
+                sig += np.random.default_rng(42).normal(0.0, noise_std, size=len(sig))
+            return np.clip(sig, -1.0, 1.0).astype(np.float32)
+
+        # 1. Clean male/female voices (continuous & paused) must never false-trigger buzz aliasing or chunk pumping
+        for f0 in (95.0, 155.0, 220.0, 285.0):
+            for pauses in (False, True):
+                prof, _ = compute_metallic_vocoder_profile(_synth(f0, pauses=pauses), sr=sr)
+                self.assertLess(prof["vocoder_buzz_index"], 10.0, f"False buzz on clean {f0}Hz pauses={pauses}")
+                self.assertLess(prof["chunk_pumping_index"], 10.0, f"False pumping on clean {f0}Hz pauses={pauses}")
+
+        # Real AM buzz (55Hz male & 75Hz female) and real 20Hz pumping must still be strongly detected,
+        # including on deep male voices (95Hz F0) where F0-notching must not blind pumping/buzz detectors.
+        prof_b55, _ = compute_metallic_vocoder_profile(_synth(155.0, pauses=True, am_hz=55.0, am_depth=0.7), sr=sr)
+        prof_b75, _ = compute_metallic_vocoder_profile(_synth(220.0, pauses=True, am_hz=75.0, am_depth=0.6), sr=sr)
+        prof_p20, _ = compute_metallic_vocoder_profile(_synth(155.0, pauses=True, pump_hz=20.0), sr=sr)
+        prof_95_p20, _ = compute_metallic_vocoder_profile(_synth(95.0, pauses=True, pump_hz=20.0), sr=sr)
+        prof_95_b55, _ = compute_metallic_vocoder_profile(_synth(95.0, pauses=True, am_hz=55.0, am_depth=0.7), sr=sr)
+        self.assertGreater(prof_b55["vocoder_buzz_index"], 55.0)
+        self.assertGreater(prof_b75["vocoder_buzz_index"], 45.0)
+        self.assertGreater(prof_p20["chunk_pumping_index"], 35.0)
+        self.assertGreater(prof_95_p20["chunk_pumping_index"], 35.0)
+        self.assertGreater(prof_95_b55["vocoder_buzz_index"], 55.0)
+
+        # Narrowband 8kHz and non-finite inputs must never crash DSP filters
+        from vc_eval.voice_diagnostics import compute_streaming_glitch_profile
+
+        prof_8k, _ = compute_metallic_vocoder_profile(_synth(155.0)[::2], sr=8000)
+        clk_8k, _ = compute_streaming_glitch_profile(_synth(155.0)[::2], sr=8000)
+        prof_nan, _ = compute_metallic_vocoder_profile(np.array([np.nan] * 4000, dtype=np.float32), sr=sr)
+        self.assertGreaterEqual(prof_8k["vocoder_buzz_index"], 0.0)
+        self.assertEqual(clk_8k["chunk_click_count"], 0)
+        self.assertEqual(prof_nan["vocoder_buzz_index"], 0.0)
+
+        # 2. Clinical CPPS (dB, Praat power-domain smoothed) must stay in realistic dB range and drop below 10dB under heavy noise
+        cl_clean, _ = compute_vocal_clarity_profile(_synth(155.0, pauses=True))
+        cl_noisy, _ = compute_vocal_clarity_profile(_synth(155.0, pauses=True, noise_std=0.08))
+        cl_heavy, _ = compute_vocal_clarity_profile(_synth(155.0, pauses=True, noise_std=0.18))
+        self.assertGreater(cl_clean["cpps_db"], 12.0)
+        self.assertGreater(cl_clean["cpps_db"], cl_noisy["cpps_db"])
+        self.assertGreater(cl_noisy["cpps_db"], cl_heavy["cpps_db"])
+        self.assertLess(cl_heavy["cpps_db"], 10.5)
+
+        # 3. Exact Levenshtein CER/WER + NFKC fullwidth/CJK punctuation normalization + Thai combining marks preserved
+        cer_fw, d_fw, _ = compute_wer_or_cer_diff("「Hello」１２３…", "Hello 123", language="zh")
+        self.assertEqual(cer_fw, 0.0)
+        self.assertEqual(d_fw, [])
+        cer_asr_fw, _ = compute_cer_and_diff("「Hello」１２３…", "Hello 123")
+        self.assertEqual(cer_asr_fw, 0.0)
+        cer_th_tone, _, _ = compute_wer_or_cer_diff("ขาว", "ข้าว", language="th")
+        cer_th_vowel, _, _ = compute_wer_or_cer_diff("สวัสดีครับ", "สวสดครบ", language="th")
+        self.assertGreater(cer_th_tone, 0.2)
+        self.assertGreater(cer_th_vowel, 0.2)
+        ref_shift = "你好世界测试一下吧你好世界测试"
+        hyp_shift = "世界测试你好世界测试一下吧"
+        cer_w, _, _ = compute_wer_or_cer_diff(ref_shift, hyp_shift, language="zh")
+        cer_exact, _ = compute_cer_and_diff(ref_shift, hyp_shift)
+        self.assertEqual(cer_w, cer_exact)
+
+        # 4. DNSMOS must be exempt from downward outlier dampening when DSP corroborates noise/clicks,
+        # and NaN raw metrics must never leak NaN into engine_scores or fabricate a 3.0 G3 score.
+        s_noisy = _make_base_sample(
+            "NoisyMissedByPeers",
+            dsp_overrides={"chunk_click_count": 5},
+            raw_overrides={
+                "nisqa_col": 4.3, "nisqa_dis": 4.3, "nisqa_noi": 4.3, "nisqa_mos": 4.3,
+                "dnsmos_pro_mos": 4.2, "dnsmos_pro_var": 0.1,
+                "squim_pesq": 3.8, "squim_stoi": 0.96, "squim_sisdr": 22.0,
+                "dns_bak": 1.6, "dns_ovr": 1.8, "dns_sig": 2.4,
+            },
+        )
+        compute_scores(s_noisy, self.cfg)
+        self.assertNotIn("dnsmos", s_noisy.raw_metrics["rank_diagnostics"]["outlier_engines"])
+
+        r_nan = SampleEvalResult(name="nan_guard", path="nan.wav", dsp={"mid_hnr_db": float("nan")})
+        for k in ("utmosv2_mos", "nisqa_col", "nisqa_dis", "nisqa_noi", "nisqa_mos", "dns_sig", "dns_bak", "dns_ovr", "squim_stoi"):
+            r_nan.raw_metrics[k] = float("nan")
+        compute_scores(r_nan, self.cfg)
+        self.assertTrue(all(v is None or math.isfinite(float(v)) for v in r_nan.engine_scores.values()))
+        self.assertIsNone(r_nan.dim_scores["intelligibility"])
+
+        # 5. Singing pitch timeline anomaly detection must read rmse_st / break_pct
+        t3 = np.arange(int(3.0 * sr)) / float(sr)
+        src_sing = (0.3 * np.sin(2.0 * np.pi * 220.0 * t3)).astype(np.float32)
+        vc_sing = (0.3 * np.sin(2.0 * np.pi * np.where((t3 > 1.0) & (t3 < 2.0), 261.63, 220.0) * t3)).astype(np.float32)
+        sp_out = compute_singing_pitch_metrics(vc_sing, src_sing, pitch_align_mode="octave_only")
+        tl_sp = sp_out.pop("_timeline", [])
+        r_sing = SampleEvalResult(name="OffKeySing", path="offkey.wav", raw_metrics=sp_out, timelines={"sing_pitch": tl_sp})
+        anoms = detect_timeline_anomalies(r_sing, content_type="singing")
+        self.assertGreaterEqual(len(anoms), 1)
+        self.assertTrue(any("SingPitch" in str(a.get("type", "")) for a in anoms))
+
+        # 6. Human aligner Group-CV respects De-ID cap, all-A vote OOF correlations, and exact simplex projection
+        recs = []
+        for idx, (nat, ac, intel, stab) in enumerate([
+            (4.6, 3.5, 4.0, 4.0),
+            (4.2, 3.8, 4.0, 4.0),
+            (3.8, 4.2, 4.0, 4.0),
+            (3.4, 4.5, 4.0, 4.0),
+            (4.9, 4.9, 4.9, 4.9),
+        ]):
+            rec = {
+                "name": f"S{idx}", "path": f"S{idx}.wav", "is_source": False,
+                "dim_naturalness": nat, "dim_acoustic": ac, "dim_intelligibility": intel, "dim_stability": stab,
+                "total_score": 0.3 * nat + 0.3 * ac + 0.2 * intel + 0.2 * stab,
+            }
+            if idx == 4:
+                rec["dsp_deid_gate_cap"] = 2.60
+                rec["total_score"] = 2.60
+            recs.append(rec)
+        votes_all_a = [(f"S{i}", f"S{j}", "A") for i in range(5) for j in range(i + 1, 5)]
+        opt = optimize_perceptual_rank_profile(votes_all_a, recs, self.cfg)
+        self.assertEqual(opt["cv_gate"]["cv_before_acc"], opt["before"]["pairwise_agreement_pct"])
+        self.assertGreater(opt["cv_gate"]["cv_srcc_after"], 0.5)
+        self.assertGreater(opt["cv_gate"]["cv_ktau_after"], 0.5)
+
+        w_proj = _project_simplex_bounded(np.array([0.9, 0.9, 0.9, -2.0]), lo=0.05, hi=0.55, decimals=3)
+        self.assertAlmostEqual(float(np.sum(w_proj)), 1.0, places=6)
+        self.assertGreaterEqual(float(np.min(w_proj)), 0.05)
+        self.assertLessEqual(float(np.max(w_proj)), 0.55)
+
+        # 7. DistillMOS quiet fallback picks loudest window & batch config sig tracks scoring/singing gates
+        quiet_lead = np.zeros(12 * sr, dtype=np.float32)
+        quiet_lead[8 * sr : 11 * sr] = 0.004 * np.sin(2.0 * np.pi * 200.0 * np.arange(3 * sr) / float(sr))
+        wins = _extract_windows(quiet_lead, sr=sr)
+        self.assertGreaterEqual(wins[0][0], 5.0)
+        sig1 = compute_batch_config_sig(self.cfg, {"utmos": True})
+        cfg_alt = copy.deepcopy(self.cfg)
+        cfg_alt.setdefault("deid_gate", {})["mode"] = "mild_beautify"
+        sig2 = compute_batch_config_sig(cfg_alt, {"utmos": True})
+        self.assertNotEqual(sig1, sig2)
+        cfg_sing_a = copy.deepcopy(self.cfg)
+        cfg_sing_a.setdefault("singing", {})["pitch_align_mode"] = "octave_only"
+        cfg_sing_b = copy.deepcopy(self.cfg)
+        cfg_sing_b.setdefault("singing", {})["pitch_align_mode"] = "semitone"
+        self.assertNotEqual(
+            compute_batch_config_sig(cfg_sing_a, {"sing_pitch": True}),
+            compute_batch_config_sig(cfg_sing_b, {"sing_pitch": True}),
+        )
+
+        # 8. Summary De-ID scale separation (WavLM vs CAM++/ReDimNet2), p13 mild_beautify exemption,
+        # badcase severity ordering, and WavLM/Authenticity windowing + short-clip guards
+        from vc_eval.badcase_miner import _anomaly_severity
+        from vc_eval.engines.p13_wavlm_sv import WavLMSVPlugin
+        from vc_eval.metrics_authenticity import AuthenticityMetric
+        from vc_eval.metrics_wavlm_sv import WavLMSpeakerMetric
+        from vc_eval.scoring import generate_plain_summary
+
+        src_s = compute_scores(_make_base_sample("SrcRef", is_source=True), self.cfg)
+        vc_s = compute_scores(
+            _make_base_sample("CleanVC", raw_overrides={"src_speaker_sim": 0.14, "redimnet2_src_sim": 0.16, "wavlm_src_sim": 0.65}),
+            self.cfg,
+            source_ref=src_s,
+        )
+        summ = generate_plain_summary([src_s, vc_s], self.cfg)
+        self.assertFalse(any("0.65" in b for b in summ["bullets"]))
+
+        r_wlm_hi = SampleEvalResult(name="beautify", path="b.wav", raw_metrics={"wavlm_src_sim": 0.90})
+        self.assertEqual(WavLMSVPlugin().check_diagnostics(r_wlm_hi, cfg=cfg_alt), [])
+        self.assertGreaterEqual(len(WavLMSVPlugin().check_diagnostics(r_wlm_hi, cfg=self.cfg)), 1)
+
+        self.assertGreater(
+            _anomaly_severity({"type": "Singing Pitch Off-Key / Break (SingPitch)"}),
+            _anomaly_severity({"type": "Timbre Drift (CAM++)"}),
+        )
+        self.assertGreater(
+            _anomaly_severity({"type": "Neural Vocoder Artifact (AASIST3)"}),
+            _anomaly_severity({"type": "Timbre Drift (CAM++)"}),
+        )
+
+        # Mock-inference verification of WavLMSpeakerMetric short-clip baseline & silence-safe extract_embedding
+        wlm_mock = WavLMSpeakerMetric.__new__(WavLMSpeakerMetric)
+        wlm_mock.batch_size = 4
+        encoded_energies = []
+
+        def _fake_encode(seg, sr=16000):
+            e = float(np.mean(np.asarray(seg, dtype=np.float32) ** 2))
+            encoded_energies.append(e)
+            return np.array([1.0, 0.0], dtype=np.float32)
+
+        wlm_mock._encode_segment = _fake_encode
+        wlm_mock._encode_equal_segments_batch = lambda segs, sr=16000: [_fake_encode(s, sr) for s in segs]
+        short_out = wlm_mock.evaluate(np.ones(int(2.0 * sr), dtype=np.float32) * 0.1, sr=sr)
+        self.assertEqual(short_out["wavlm_consistency_mean"], 0.85)
+        encoded_energies.clear()
+        long_lead_sil = np.zeros(24 * sr, dtype=np.float32)
+        long_lead_sil[16 * sr : 22 * sr] = 0.2 * np.sin(2.0 * np.pi * 200.0 * np.arange(6 * sr) / float(sr))
+        wlm_mock.extract_embedding(long_lead_sil, sr=sr)
+        self.assertTrue(encoded_energies and all(e > 1e-4 for e in encoded_energies))
+
+        # Mock-inference verification of AuthenticityMetric loudest fallback + CVaR p20
+        auth_mock = AuthenticityMetric.__new__(AuthenticityMetric)
+        auth_mock.batch_size = 4
+        auth_seen_starts = []
+        auth_scores_seq = iter([0.95, 0.90, 0.85, 0.80, 0.20])
+        auth_mock._predict_chunk_real_prob = lambda ch, sr=16000: float(np.mean(ch ** 2) > 1e-7)
+        auth_mock._predict_batch_real_probs = lambda chs, sr=16000: [next(auth_scores_seq, 0.9) for _ in chs]
+        q_auth = auth_mock.evaluate(quiet_lead, sr=sr)
+        self.assertGreaterEqual(q_auth["_timeline"][0]["t"], 5.0)
+        act_wav = 0.2 * np.sin(2.0 * np.pi * 200.0 * np.arange(12 * sr) / float(sr)).astype(np.float32)
+        cvar_auth = auth_mock.evaluate(act_wav, sr=sr)
+        # Worst-20% CVaR of [0.95, 0.90, 0.85, 0.80, 0.20] is exact 0.20 (percentile(20) would interpolate to 0.68!)
+        self.assertAlmostEqual(cvar_auth["auth_real_p20"], 0.20, places=4)
+
+    def test_multisource_asr_cache_isolation_small_sample_gate_and_sparse_window_sampling(self) -> None:
+        """Offline regression suite for multi-source ASR/cache isolation, tiny-sample promotion gate & sparse-speech windowing."""
+        import copy
+        from unittest import mock
+
+        import soundfile as sf
+
+        from vc_eval.audio_io import select_active_window_starts
+        from vc_eval.engine import SerialMultiEngineEvaluator
+        from vc_eval.human_aligner import evolve_alignment_profile, optimize_perceptual_rank_profile
+        from vc_eval.metrics_aasist3 import SpectraAASIST3Metric
+        from vc_eval.metrics_asr import compute_cer_and_diff
+        from vc_eval.metrics_authenticity import AuthenticityMetric
+        from vc_eval.metrics_distillmos import _extract_windows as distill_windows
+        from vc_eval.metrics_dnsmos_pro import _chunk_for_dnsmos_pro
+        from vc_eval.metrics_redimnet2 import ReDimNet2SpeakerMetric
+        from vc_eval.metrics_singmos import SingMOSMetric
+        from vc_eval.metrics_utmos import _extract_active_windows as utmos_windows
+        from vc_eval.metrics_wavlm_sv import WavLMSpeakerMetric
+        from vc_eval.metrics_whisper import compute_wer_or_cer_diff
+        from vc_eval.runtime_cache import EvalResultHashCache
+
+        sr = 16000
+
+        # ------------------------------------------------------------------
+        # 1. Sparse speech burst inside 180s silence (active-first windowing)
+        # ------------------------------------------------------------------
+        long_sparse = np.zeros(180 * sr, dtype=np.float32)
+        burst_t = np.arange(4 * sr, dtype=np.float32) / float(sr)
+        long_sparse[51 * sr : 55 * sr] = 0.22 * np.sin(2.0 * np.pi * 220.0 * burst_t)
+
+        # Direct helper check: loud 4s burst & quiet 1s burst (below -40 dBFS)
+        starts_4s = select_active_window_starts(long_sparse, sr=sr, win_samples=4 * sr, hop_samples=2 * sr, max_windows=16, active_thresh=0.25)
+        self.assertTrue(starts_4s)
+        self.assertTrue(all(48 * sr <= s <= 55 * sr for s in starts_4s))
+
+        long_quiet_burst = np.zeros(180 * sr, dtype=np.float32)
+        long_quiet_burst[51 * sr : 52 * sr] = 0.004 * np.sin(2.0 * np.pi * 220.0 * np.arange(sr, dtype=np.float32) / float(sr))
+        q_starts = select_active_window_starts(long_quiet_burst, sr=sr, win_samples=4 * sr, hop_samples=2 * sr, max_windows=16, active_thresh=0.25, fallback_loudest=True)
+        self.assertEqual(len(q_starts), 1)
+        self.assertGreater(float(np.mean(long_quiet_burst[q_starts[0] : q_starts[0] + 4 * sr] ** 2)), 1e-8)
+
+        # UTMOSv2, DistillMOS, DNSMOS Pro extractors all land on [51s..55s]
+        u_wins = utmos_windows(long_sparse, sr=sr)
+        self.assertTrue(u_wins and all(float(np.mean(ch ** 2)) > 1e-4 for _, _, ch in u_wins))
+        d_wins = distill_windows(long_sparse, sr=sr)
+        self.assertTrue(d_wins and all(float(np.mean(ch ** 2)) > 1e-4 for _, _, ch in d_wins))
+        dp_wins = _chunk_for_dnsmos_pro(long_sparse, sr=sr)
+        self.assertTrue(dp_wins and all(float(np.mean(ch ** 2)) > 1e-4 for _, _, ch in dp_wins))
+
+        # SingMOS, AASIST3, ReDimNet2, WavLM-SV, Authenticity mocked inference checks
+        sm_mock = SingMOSMetric.__new__(SingMOSMetric)
+        sm_energies = []
+        sm_mock._predict_chunk = lambda ch: (sm_energies.append(float(np.mean(ch ** 2))), 4.0)[1]
+        sm_mock.evaluate(long_sparse)
+        self.assertTrue(sm_energies and all(e > 1e-4 for e in sm_energies))
+
+        aa_mock = SpectraAASIST3Metric.__new__(SpectraAASIST3Metric)
+        aa_energies = []
+        aa_mock._score_windows = lambda ws: [aa_energies.append(float(np.mean(w ** 2))) or 0.9 for w in ws]
+        aa_mock.evaluate(long_sparse, sr=sr)
+        self.assertTrue(aa_energies and all(e > 1e-5 for e in aa_energies))
+
+        rd_mock = ReDimNet2SpeakerMetric.__new__(ReDimNet2SpeakerMetric)
+        rd_energies = []
+        rd_mock._encode_segment = lambda seg, sr=16000: (rd_energies.append(float(np.mean(seg ** 2))), np.array([1.0, 0.0], dtype=np.float32))[1]
+        rd_mock.extract_embedding(long_sparse, sr=sr)
+        self.assertTrue(rd_energies and all(e > 1e-4 for e in rd_energies))
+        rd_energies.clear()
+        rd_out = rd_mock.evaluate(long_sparse, sr=sr)
+        self.assertTrue(rd_out["_timeline"] and all(e > 1e-4 for e in rd_energies))
+
+        wlm_mock = WavLMSpeakerMetric.__new__(WavLMSpeakerMetric)
+        wlm_mock.batch_size = 4
+        wlm_energies = []
+        wlm_mock._encode_segment = lambda seg, sr=16000: (wlm_energies.append(float(np.mean(seg ** 2))), np.array([1.0, 0.0], dtype=np.float32))[1]
+        wlm_mock._encode_equal_segments_batch = lambda segs, sr=16000: [wlm_mock._encode_segment(s, sr=sr) for s in segs]
+        wlm_mock.extract_embedding(long_sparse, sr=sr)
+        self.assertTrue(wlm_energies and all(e > 1e-4 for e in wlm_energies))
+
+        auth_mock = AuthenticityMetric.__new__(AuthenticityMetric)
+        auth_mock.batch_size = 4
+        auth_energies = []
+        auth_mock._predict_chunk_real_prob = lambda ch, sr=16000: (auth_energies.append(float(np.mean(ch ** 2))), 0.9)[1]
+        auth_mock._predict_batch_real_probs = lambda chs, sr=16000: [auth_mock._predict_chunk_real_prob(c, sr=sr) for c in chs]
+        auth_mock.evaluate(long_sparse, sr=sr)
+        self.assertTrue(auth_energies and all(e > 1e-4 for e in auth_energies))
+
+        # ------------------------------------------------------------------
+        # 2. HumanAligner tiny-sample (<6 decisive pairs or <4 distinct groups) promotion gate
+        # ------------------------------------------------------------------
+        tiny_recs = [
+            {"name": "M0", "path": "M0.wav", "dim_naturalness": 4.8, "dim_acoustic": 2.0, "dim_intelligibility": 3.5, "dim_stability": 3.5, "total_score": 3.45},
+            {"name": "M1", "path": "M1.wav", "dim_naturalness": 4.1, "dim_acoustic": 3.0, "dim_intelligibility": 3.5, "dim_stability": 3.5, "total_score": 3.53},
+            {"name": "M2", "path": "M2.wav", "dim_naturalness": 3.2, "dim_acoustic": 4.2, "dim_intelligibility": 3.5, "dim_stability": 3.5, "total_score": 3.62},
+            {"name": "M3", "path": "M3.wav", "dim_naturalness": 2.3, "dim_acoustic": 4.9, "dim_intelligibility": 3.5, "dim_stability": 3.5, "total_score": 3.56},
+        ]
+        # 5 decisive pairs (<6) must NEVER auto-promote in either entrypoint
+        votes_5 = [("M0", "M1", "A"), ("M0", "M2", "A"), ("M0", "M3", "A"), ("M1", "M2", "A"), ("M1", "M3", "A")]
+        ev5 = evolve_alignment_profile(tiny_recs, votes_5, self.cfg)
+        self.assertFalse(ev5["promoted"])
+        self.assertIsNotNone(ev5["promotion_blocked_reason"])
+        opt5 = optimize_perceptual_rank_profile(votes_5, tiny_recs, self.cfg)
+        self.assertFalse(opt5["promoted"])
+        self.assertIsNotNone(opt5["cv_gate"]["blocked_reason"])
+
+        # 8 decisive votes repeated on only 2 distinct pairs (<4 groups) must also be blocked
+        votes_2grp = [("M0", "M3", "A")] * 4 + [("M1", "M2", "A")] * 4
+        ev_2g = evolve_alignment_profile(tiny_recs, votes_2grp, self.cfg)
+        self.assertFalse(ev_2g["promoted"])
+        opt_2g = optimize_perceptual_rank_profile(votes_2grp, tiny_recs, self.cfg)
+        self.assertFalse(opt_2g["promoted"])
+
+        # 6 decisive pairs across 6 distinct pairs with genuine OOF gain CAN promote
+        votes_6 = votes_5 + [("M2", "M3", "A")]
+        opt6 = optimize_perceptual_rank_profile(votes_6, tiny_recs, self.cfg)
+        self.assertTrue(opt6["promoted"])
+        self.assertGreater(opt6["cv_gate"]["cv_after_acc"], opt6["cv_gate"]["cv_before_acc"])
+
+        # ------------------------------------------------------------------
+        # 3. Multi-source ASR pairing + multi-ASR cache isolation (FunASR + Whisper + Qwen3)
+        # ------------------------------------------------------------------
+        with tempfile.TemporaryDirectory() as tmp_d:
+            td = Path(tmp_d)
+            t1 = np.arange(int(1.2 * sr), dtype=np.float32) / float(sr)
+            f_src1 = td / "src1.wav"
+            f_src2 = td / "src2.wav"
+            f_src_empty = td / "src_empty.wav"
+            f_vc1 = td / "vc1.wav"
+            f_vc2 = td / "vc2.wav"
+            f_vc_empty = td / "vc_empty.wav"
+            # Distinct waveforms so audio content digests differ
+            sf.write(f_src1, 0.25 * np.sin(2.0 * np.pi * 220.0 * t1), sr, subtype="PCM_16")
+            sf.write(f_src2, 0.25 * np.sin(2.0 * np.pi * 330.0 * t1), sr, subtype="PCM_16")
+            sf.write(f_src_empty, 0.001 * np.sin(2.0 * np.pi * 150.0 * t1), sr, subtype="PCM_16")
+            sf.write(f_vc1, 0.25 * np.sin(2.0 * np.pi * 240.0 * t1), sr, subtype="PCM_16")
+            sf.write(f_vc2, 0.25 * np.sin(2.0 * np.pi * 350.0 * t1), sr, subtype="PCM_16")
+            sf.write(f_vc_empty, 0.25 * np.sin(2.0 * np.pi * 180.0 * t1), sr, subtype="PCM_16")
+
+            # Map waveform fundamental freq (or filename stem) -> engine-specific transcripts
+            def _identify_clip(wav_or_path) -> str:
+                if isinstance(wav_or_path, str):
+                    low = Path(wav_or_path).name.lower()
+                    for tag in ("src_empty", "vc_empty", "src1", "src2", "vc1", "vc2"):
+                        if tag in low:
+                            return tag
+                arr = np.asarray(wav_or_path, dtype=np.float32).reshape(-1)
+                if float(np.max(np.abs(arr))) < 0.01:
+                    return "src_empty"
+                spec = np.abs(np.fft.rfft(arr))
+                freqs = np.fft.rfftfreq(len(arr), 1.0 / sr)
+                f_peak = float(freqs[int(np.argmax(spec))])
+                return min(
+                    [("vc_empty", 180.0), ("src1", 220.0), ("vc1", 240.0), ("src2", 330.0), ("vc2", 350.0)],
+                    key=lambda kv: abs(kv[1] - f_peak),
+                )[0]
+
+            call_counts = {"asr": 0, "whisper": 0, "qwen3_asr": 0}
+            asr_map = {"src1": "你好世界", "vc1": "你好世界", "src2": "今天天气真好", "vc2": "今天天气真好", "src_empty": "", "vc_empty": "随便一句"}
+            wh_map = {"src1": "你好世界啊", "vc1": "你好世界啊", "src2": "天气真不错", "vc2": "天气真不错", "src_empty": "", "vc_empty": "随便一句"}
+            qw_map = {"src1": "你好呀世界", "vc1": "你好呀世界", "src2": "今日天气极佳", "vc2": "今日天气极佳", "src_empty": "", "vc_empty": "随便一句"}
+
+            class _FakeFunASR:
+                def transcribe_batch(self, paths, hotwords=None):
+                    call_counts["asr"] += len(paths)
+                    return [asr_map[_identify_clip(p)] for p in paths]
+
+                def evaluate(self, path, ref_text=None, hotwords=None):
+                    call_counts["asr"] += 1
+                    hyp = asr_map[_identify_clip(path)]
+                    if ref_text:
+                        cer, diffs = compute_cer_and_diff(ref_text, hyp)
+                    else:
+                        cer, diffs = None, []
+                    return {"asr_text": hyp, "asr_cer": cer, "asr_diff": diffs}
+
+            class _FakeWhisper:
+                def evaluate(self, wav_16k, ref_text=None, language="zh", hotwords=None):
+                    call_counts["whisper"] += 1
+                    hyp = wh_map[_identify_clip(wav_16k)]
+                    if ref_text:
+                        err, diffs, kind = compute_wer_or_cer_diff(ref_text, hyp, language=language)
+                    else:
+                        err, diffs, kind = None, [], "CER"
+                    return {"whisper_text": hyp, "whisper_err": err, "whisper_diff": diffs, "whisper_metric_kind": kind}
+
+            class _FakeQwen3:
+                def evaluate(self, wav_16k, ref_text=None, language="zh", hotwords=None):
+                    call_counts["qwen3_asr"] += 1
+                    hyp = qw_map[_identify_clip(wav_16k)]
+                    if ref_text:
+                        err, diffs, kind = compute_wer_or_cer_diff(ref_text, hyp, language=language)
+                    else:
+                        err, diffs, kind = None, [], "CER"
+                    return {"qwen3_asr_text": hyp, "qwen3_asr_err": err, "qwen3_asr_diff": diffs, "qwen3_asr_metric_kind": kind}
+
+            import vc_eval.engine as eng_mod
+            import vc_eval.metrics_asr as m_asr_mod
+            import vc_eval.metrics_qwen3_asr as m_qw_mod
+            import vc_eval.metrics_whisper as m_wh_mod
+            import vc_eval.runtime_cache as rc_mod
+
+            cache_inst = EvalResultHashCache(cache_file=td / "eval_cache.json")
+            cfg_asr = copy.deepcopy(self.cfg)
+            cfg_asr.setdefault("runtime", {})["language"] = "zh"
+            cfg_asr["runtime"]["device"] = "cpu"
+            cfg_asr["runtime"]["enable_eval_cache"] = True
+            cfg_asr["runtime"]["parallel_cpu_gpu"] = False
+            cfg_asr["runtime"]["model_cache_mode"] = "off"
+
+            sel_engines = {k: False for k in cfg_asr.get("runtime", {}).get("engines", {})}
+            sel_engines.update({"asr": True, "whisper": True, "qwen3_asr": True})
+
+            fake_status = [{"key": k, "ready": True} for k in ("asr", "whisper", "qwen3_asr")]
+            multi_items = [
+                {"path": str(f_src1), "name": "src1", "is_source": True},
+                {"path": str(f_src2), "name": "src2", "is_source": True},
+                {"path": str(f_src_empty), "name": "src_empty", "is_source": True},
+                {"path": str(f_vc1), "name": "vc1", "source_path": str(f_src1), "is_source": False},
+                {"path": str(f_vc2), "name": "vc2", "source_path": str(f_src2), "is_source": False},
+                {"path": str(f_vc_empty), "name": "vc_empty", "source_path": str(f_src_empty), "is_source": False},
+            ]
+
+            with (
+                mock.patch.object(eng_mod, "get_eval_cache", return_value=cache_inst),
+                mock.patch.object(eng_mod, "inspect_models_status", return_value=fake_status),
+                mock.patch.object(m_asr_mod, "FunASRMetric", lambda **kw: _FakeFunASR()),
+                mock.patch.object(m_wh_mod, "WhisperMultilingualASRMetric", lambda **kw: _FakeWhisper()),
+                mock.patch.object(m_qw_mod, "Qwen3ASRMetric", lambda **kw: _FakeQwen3()),
+                mock.patch.object(rc_mod, "get_or_load_model", lambda key, loader, **kw: (loader(), False)),
+            ):
+                ev = SerialMultiEngineEvaluator(cfg_asr, selected_engines=sel_engines, language="zh")
+                res1 = ev.evaluate_items(multi_items, include_source_baseline=False)
+                by_name1 = {r.name: r for r in res1}
+
+                # Each VC matches its OWN source across all 3 ASR engines (zero cross-source overwrite!)
+                for vc_nm in ("vc1", "vc2"):
+                    self.assertEqual(by_name1[vc_nm].raw_metrics["asr_cer"], 0.0)
+                    self.assertEqual(by_name1[vc_nm].raw_metrics["whisper_err"], 0.0)
+                    self.assertEqual(by_name1[vc_nm].raw_metrics["qwen3_asr_err"], 0.0)
+                    self.assertEqual(by_name1[vc_nm].raw_metrics["asr_text"], asr_map[vc_nm])
+                    self.assertEqual(by_name1[vc_nm].raw_metrics["whisper_text"], wh_map[vc_nm])
+                    self.assertEqual(by_name1[vc_nm].raw_metrics["qwen3_asr_text"], qw_map[vc_nm])
+
+                # Empty source transcript never cross-contaminates with src1/src2
+                self.assertIsNone(by_name1["vc_empty"].raw_metrics["asr_cer"])
+                self.assertIsNone(by_name1["vc_empty"].raw_metrics["whisper_err"])
+                self.assertIsNone(by_name1["vc_empty"].raw_metrics["qwen3_asr_err"])
+
+                # Run 2 on valid paired items hits cache 100% across all 3 ASR engines (zero model calls!)
+                call_counts.update({"asr": 0, "whisper": 0, "qwen3_asr": 0})
+                valid_items = [it for it in multi_items if "empty" not in it["name"]]
+                res2 = ev.evaluate_items(valid_items, include_source_baseline=False)
+                by_name2 = {r.name: r for r in res2}
+                self.assertEqual(call_counts, {"asr": 0, "whisper": 0, "qwen3_asr": 0})
+                for vc_nm in ("vc1", "vc2"):
+                    self.assertEqual(by_name2[vc_nm].raw_metrics["asr_cer"], 0.0)
+                    self.assertEqual(by_name2[vc_nm].raw_metrics["whisper_err"], 0.0)
+                    self.assertEqual(by_name2[vc_nm].raw_metrics["qwen3_asr_err"], 0.0)
+                    self.assertEqual(by_name2[vc_nm].raw_metrics["whisper_text"], wh_map[vc_nm])
+                    self.assertEqual(by_name2[vc_nm].raw_metrics["qwen3_asr_text"], qw_map[vc_nm])
+
+                # Run 3: Multi-source extra_ref mode (NO is_source=True rows in items, only source_path!)
+                cache_extra = EvalResultHashCache(cache_file=td / "eval_cache_extra.json")
+                with mock.patch.object(eng_mod, "get_eval_cache", return_value=cache_extra):
+                    extra_items = [
+                        {"path": str(f_vc1), "name": "vc1", "source_path": str(f_src1), "is_source": False},
+                        {"path": str(f_vc2), "name": "vc2", "source_path": str(f_src2), "is_source": False},
+                    ]
+                    res_ex1 = ev.evaluate_items(extra_items, include_source_baseline=False)
+                    by_ex1 = {r.name: r for r in res_ex1}
+                    for vc_nm in ("vc1", "vc2"):
+                        self.assertEqual(by_ex1[vc_nm].raw_metrics["asr_cer"], 0.0)
+                        self.assertEqual(by_ex1[vc_nm].raw_metrics["whisper_err"], 0.0)
+                        self.assertEqual(by_ex1[vc_nm].raw_metrics["qwen3_asr_err"], 0.0)
+                    # Second run in extra_ref mode hits cache cleanly (zero model calls!)
+                    call_counts.update({"asr": 0, "whisper": 0, "qwen3_asr": 0})
+                    res_ex2 = ev.evaluate_items(extra_items, include_source_baseline=False)
+                    self.assertEqual(call_counts, {"asr": 0, "whisper": 0, "qwen3_asr": 0})
+                    self.assertEqual(res_ex2[0].raw_metrics["qwen3_asr_err"], 0.0)
+                    self.assertEqual(res_ex2[1].raw_metrics["qwen3_asr_err"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

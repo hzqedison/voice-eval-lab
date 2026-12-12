@@ -117,7 +117,7 @@ def _decode_with_pyav(path: str, target_sr: int | None = None) -> Tuple[np.ndarr
 
     if not chunks:
         raise ValueError(f"无法从媒体中解码有效音频帧: {path}")
-    wav = np.concatenate(chunks).astype(np.float32)
+    wav = np.nan_to_num(np.concatenate(chunks).astype(np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
     return np.clip(wav, -1.0, 1.0), orig_sr
 
 
@@ -239,7 +239,11 @@ def load_audio_multi(path: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, int
     if p.suffix.lower() in LOSSLESS_EXTS:
         try:
             data, sr = sf.read(str(p), dtype="float32", always_2d=True)
-            orig = np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0)
+            orig = np.clip(
+                np.nan_to_num(data.mean(axis=1).astype(np.float32), nan=0.0, posinf=1.0, neginf=-1.0),
+                -1.0,
+                1.0,
+            )
             orig_sr = int(sr)
             wav_16k = resample_deterministic(orig, orig_sr, 16000)
             wav_48k = resample_deterministic(orig, orig_sr, 48000)
@@ -300,6 +304,56 @@ def chunk_active_ratio(chunk: np.ndarray, sr: int = 16000, rms_thresh: float = 0
     frames = wav[: n_frames * frame_len].reshape(n_frames, frame_len)
     f_rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-10)
     return float(np.mean(f_rms >= rms_thresh))
+
+
+def select_active_window_starts(
+    wav: np.ndarray,
+    sr: int = 16000,
+    win_samples: int = 64000,
+    hop_samples: int = 32000,
+    max_windows: int = 16,
+    active_thresh: float = 0.25,
+    rms_thresh: float = 0.01,
+    include_tail: bool = True,
+    fallback_loudest: bool = True,
+) -> List[int]:
+    """Select up to `max_windows` active-speech window starts without jumping over sparse speech.
+
+    Filters ALL candidate sliding windows for active speech BEFORE uniformly subsampling down
+    to `max_windows`, so long silence with short isolated speech bursts is never skipped.
+    When no window passes `active_thresh` and `fallback_loudest` is True, picks the loudest
+    window across ALL candidate positions rather than a pre-subsampled subset.
+    """
+    arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    n = int(arr.size)
+    if n <= 0:
+        return []
+    win = max(1, int(win_samples))
+    hop = max(1, int(hop_samples))
+    if n <= win:
+        return [0]
+
+    all_starts = list(range(0, n - win + 1, hop))
+    if include_tail and (all_starts[-1] + win < n):
+        tail_st = max(0, n - win)
+        if tail_st != all_starts[-1]:
+            all_starts.append(tail_st)
+
+    active_starts = [
+        st
+        for st in all_starts
+        if chunk_active_ratio(arr[st : st + win], sr=sr, rms_thresh=rms_thresh) >= active_thresh
+    ]
+    cap = max(1, int(max_windows))
+    if len(active_starts) > cap:
+        idxs = np.linspace(0, len(active_starts) - 1, cap, dtype=int)
+        return [active_starts[int(i)] for i in idxs]
+    if active_starts:
+        return active_starts
+    if fallback_loudest:
+        best_st = max(all_starts, key=lambda s: float(np.mean(arr[s : s + win] ** 2)))
+        return [int(best_st)]
+    return []
 
 
 def compute_dsp_stats(audio: AudioData, edge_window_sec: float = 1.5) -> dict:

@@ -1374,8 +1374,8 @@ class VCEvalMainWindow(QMainWindow):
         topbar.setObjectName("TopBar")
         topbar.setFixedHeight(50)
         tl = QHBoxLayout(topbar)
-        tl.setContentsMargins(8, 0, 8, 0)
-        tl.setSpacing(3)
+        tl.setContentsMargins(6, 0, 6, 0)
+        tl.setSpacing(2)
 
         brand_wrap = QHBoxLayout()
         brand_wrap.setContentsMargins(0, 0, 0, 0)

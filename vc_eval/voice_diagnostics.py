@@ -18,8 +18,8 @@ def compute_metallic_vocoder_profile(
     sr: int = 16000,
 ) -> Tuple[Dict[str, Any], List[Dict[str, float]]]:
     """Detect metallic comb-filter harshness, ringing, electronic vocoder buzz, and chunk pumping."""
-    y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
-    if len(y) < 1024:
+    y = np.nan_to_num(np.asarray(wav_16k, dtype=np.float32).reshape(-1), nan=0.0, posinf=1.0, neginf=-1.0)
+    if len(y) < 1024 or sr < 1000:
         return {
             "metallic_harshness_index": 0.0,
             "vocoder_buzz_index": 0.0,
@@ -100,50 +100,131 @@ def compute_metallic_vocoder_profile(
     )
 
     # 2. Electronic ring-mod / AM buzz modulation (35-105 Hz) & streaming chunk pumping (8-35 Hz)
-    # Bandpass 220-4500 Hz first to strip natural male F0 fundamental pulse (75-180 Hz) and avoid aliasing into buzz band
+    # Anti-aliased envelope extraction (120 Hz lowpass BEFORE 500 Hz decimation) prevents 130-350 Hz
+    # natural vocal harmonics from aliasing into 35-105 Hz, and per-segment analysis avoids stitching pauses.
     buzz_idx = 0.0
     pumping_idx = 0.0
     env = np.sqrt(np.mean(power[(freqs >= 250.0) & (freqs <= 4500.0), :], axis=0) + 1e-12)
     env_active = env[voiced_mask]
     if len(env_active) >= 24:
-        env_ac = env_active - np.mean(env_active)
-        env_rms = float(np.sqrt(np.mean(env_ac ** 2)) + 1e-8)
-        sos_bp = sps.butter(4, [220.0, 4500.0], btype="bandpass", fs=sr, output="sos")
-        y_bp = sps.sosfiltfilt(sos_bp, y.astype(np.float64))
-        win2 = int(0.002 * sr)
-        n2 = len(y_bp) // win2
-        if n2 >= 128:
-            e2 = np.sqrt(np.mean(y_bp[: n2 * win2].reshape(n2, win2) ** 2, axis=1) + 1e-12)
-            # Focus only on active envelope segments
-            act_e2_thr = max(float(np.percentile(e2, 40)), float(np.percentile(e2, 85)) * 0.12)
-            if act_e2_thr > 1e-5:
-                e2_act = e2[e2 >= act_e2_thr * 0.5]
-                if len(e2_act) < 128:
-                    e2_act = e2
-                e2_c = e2_act - np.mean(e2_act)
-                spec_e = np.abs(np.fft.rfft(e2_c * np.hanning(len(e2_c)))) ** 2
-                f_e = np.fft.rfftfreq(len(e2_c), d=0.002)
-                # Measure pre-notch total low-band modulation so real F0 energy stays in denominator,
-                # while removing natural F0 glottal pulse (+-18Hz) from the vocoder buzz numerator.
-                mod_tot = float(np.sum(spec_e[(f_e >= 2.0) & (f_e <= 120.0)]) + 1e-12)
-                spec_buzz = spec_e.copy()
-                try:
-                    f0_e = librosa.yin(y, fmin=65.0, fmax=220.0, sr=sr, frame_length=1024, hop_length=hop)
-                    vf0_m = f0_e[: len(voiced_mask)][voiced_mask]
-                    if len(vf0_m) >= 4:
-                        f0_c = float(np.median(vf0_m))
-                        if 65.0 <= f0_c <= 130.0:
-                            spec_buzz[np.abs(f_e - f0_c) <= 18.0] = 0.0
-                except Exception:
-                    pass
-                mod_buzz = float(np.sum(spec_buzz[(f_e >= 35.0) & (f_e <= 105.0)]))
-                mod_pump = float(np.sum(spec_e[(f_e >= 8.0) & (f_e < 35.0)]))
-                buzz_ratio = mod_buzz / mod_tot
-                pump_ratio = mod_pump / mod_tot
-                buzz_idx = float(np.clip((buzz_ratio - 0.14) / 0.36 * 100.0, 0.0, 100.0))
-                pumping_idx = float(np.clip((pump_ratio - 0.22) / 0.35 * 100.0, 0.0, 100.0))
-        else:
-            buzz_idx = float(np.clip((env_rms / (np.mean(env_active) + 1e-8) - 0.45) * 40.0, 0.0, 100.0))
+        # Notch genuine low male F0 (65-125 Hz) ONLY when actual acoustic energy exists at F0
+        # so high-F0 female speech with 55-90 Hz AM buzz never gets self-notched.
+        f0_notch: float | None = None
+        try:
+            f0_e = librosa.yin(y, fmin=65.0, fmax=450.0, sr=sr, frame_length=1024, hop_length=hop)
+            m_n = min(len(f0_e), len(voiced_mask), power.shape[1])
+            vm = voiced_mask[:m_n]
+            if int(np.sum(vm)) >= 4:
+                f0_c = float(np.median(f0_e[:m_n][vm]))
+                if 65.0 <= f0_c <= 125.0:
+                    f0_band = (freqs >= max(50.0, f0_c - 18.0)) & (freqs <= f0_c + 18.0)
+                    ref_band = (freqs >= 50.0) & (freqs <= 1500.0)
+                    e_f0 = float(np.sum(power[f0_band, :m_n][:, vm]))
+                    e_ref = float(np.sum(power[ref_band, :m_n][:, vm])) + 1e-12
+                    if (e_f0 / e_ref) >= 0.08:
+                        f0_notch = f0_c
+        except Exception:
+            f0_notch = None
+
+        nyq = 0.5 * float(sr)
+        lp_hz = min(120.0, nyq * 0.85)
+        sos_lp = sps.butter(4, lp_hz, btype="lowpass", fs=sr, output="sos")
+        step = max(1, int(round(0.002 * sr)))  # ~500 Hz envelope sampling rate
+        fs_e = sr / float(step)
+        sm_k = max(3, int(round(0.040 * fs_e)))
+        sm_kernel = np.ones(sm_k, dtype=np.float64) / float(sm_k)
+        trim_bins = int(round(0.025 * fs_e))
+        min_run = int(round(0.160 * fs_e))
+
+        def _band_mod_scores(lo_hz: float, hi_hz: float) -> Tuple[float, float, float]:
+            eff_hi = min(float(hi_hz), nyq * 0.94)
+            if eff_hi <= float(lo_hz) + 50.0 or len(y) <= 32:
+                return 0.0, 0.0, 0.0
+            sos_bp = sps.butter(4, [float(lo_hz), eff_hi], btype="bandpass", fs=sr, output="sos")
+            y_bp = sps.sosfiltfilt(sos_bp, y.astype(np.float64))
+            band_energy = float(np.mean(y_bp ** 2))
+            env_full = np.maximum(0.0, sps.sosfiltfilt(sos_lp, np.abs(y_bp)))
+            e2 = env_full[::step]
+            n2 = len(e2)
+            if n2 < 64:
+                return 0.0, 0.0, band_energy
+            e_smooth = np.convolve(e2, sm_kernel, mode="same")
+            p90 = float(np.percentile(e_smooth, 90))
+            if p90 < 1e-4:
+                return 0.0, 0.0, band_energy
+            act_mask = e_smooth >= max(p90 * 0.22, 1e-5)
+
+            segs: List[np.ndarray] = []
+            i_run = 0
+            while i_run < n2:
+                if not act_mask[i_run]:
+                    i_run += 1
+                    continue
+                j_run = i_run
+                while j_run < n2 and act_mask[j_run]:
+                    j_run += 1
+                if (j_run - i_run) >= min_run:
+                    s0 = i_run + trim_bins
+                    s1 = j_run - trim_bins
+                    if (s1 - s0) >= 48:
+                        segs.append(e2[s0:s1])
+                i_run = j_run
+
+            if not segs:
+                return 0.0, 0.0, band_energy
+
+            b_acc = 0.0
+            p_acc = 0.0
+            w_acc = 0.0
+            for seg in segs:
+                mu = float(np.mean(seg))
+                if mu < 1e-5:
+                    continue
+                seg_det = sps.detrend((seg - mu) / mu, type="linear")
+                seg_len = len(seg_det)
+                win_h = np.hanning(seg_len)
+                win_pow = float(np.sum(win_h ** 2)) + 1e-12
+                psd = (np.abs(np.fft.rfft(seg_det * win_h)) ** 2) / (float(seg_len) * win_pow)
+                if len(psd) > 2:
+                    if seg_len % 2 == 0:
+                        psd[1:-1] *= 2.0
+                    else:
+                        psd[1:] *= 2.0
+                f_e = np.fft.rfftfreq(seg_len, d=1.0 / fs_e)
+
+                # Exclude genuine low male glottal F0 beat from both numerator and total-modulation
+                # denominator so deep male voices (65-125 Hz) remain sensitive to 8-35 Hz chunk pumping
+                # and 35-105 Hz buzz while absolute depth gates (m_buzz/m_pump) prevent noise blow-up.
+                psd_clean = psd.copy()
+                if f0_notch is not None:
+                    notch_w = max(10.0, min(14.0, 0.13 * f0_notch))
+                    psd_clean[np.abs(f_e - f0_notch) <= notch_w] = 0.0
+
+                p_buzz = float(np.sum(psd_clean[(f_e >= 35.0) & (f_e <= 105.0)]))
+                p_pump = float(np.sum(psd_clean[(f_e >= 8.0) & (f_e < 35.0)]))
+                p_tot = float(np.sum(psd_clean[(f_e >= 2.0) & (f_e <= 120.0)])) + 1e-12
+
+                m_buzz = float(np.sqrt(max(0.0, 2.0 * p_buzz)))
+                m_pump = float(np.sqrt(max(0.0, 2.0 * p_pump)))
+                r_buzz = p_buzz / p_tot
+                r_pump = p_pump / p_tot
+
+                seg_buzz = float(np.clip((m_buzz - 0.12) / 0.36, 0.0, 1.0)) * float(np.clip((r_buzz - 0.12) / 0.32, 0.0, 1.0)) * 100.0
+                seg_pump = float(np.clip((m_pump - 0.18) / 0.38, 0.0, 1.0)) * float(np.clip((r_pump - 0.18) / 0.34, 0.0, 1.0)) * 100.0
+                w_seg = float(seg_len)
+                b_acc += w_seg * seg_buzz
+                p_acc += w_seg * seg_pump
+                w_acc += w_seg
+
+            if w_acc <= 0.0:
+                return 0.0, 0.0, band_energy
+            return b_acc / w_acc, p_acc / w_acc, band_energy
+
+        b_full, p_full, e_full = _band_mod_scores(220.0, 4500.0)
+        b_mid, p_mid, e_mid = _band_mod_scores(220.0, 1800.0)
+        use_mid = e_mid >= e_full * 0.08
+        buzz_idx = float(np.clip(max(b_full, b_mid if use_mid else 0.0), 0.0, 100.0))
+        pumping_idx = float(np.clip(max(p_full, p_mid if use_mid else 0.0), 0.0, 100.0))
 
     # 3. Build 0.5s bucket events for Timeline / Badcase Miner
     metallic_events: List[Dict[str, float]] = []
@@ -191,7 +272,7 @@ def compute_pitch_and_formant_profile(
     sr: int = 16000,
 ) -> Tuple[Dict[str, Any], List[Dict[str, float]]]:
     """Extract F0 octave-jump glitches, LPC vowel formants (F1/F2/F3), and cross-gender coherence."""
-    y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
+    y = np.nan_to_num(np.asarray(wav_16k, dtype=np.float32).reshape(-1), nan=0.0, posinf=1.0, neginf=-1.0)
     frame_len = 1024
     hop = 160  # 10 ms
     if len(y) < frame_len + hop * 4:
@@ -382,8 +463,8 @@ def compute_streaming_glitch_profile(
     sr: int = 16000,
 ) -> Tuple[Dict[str, Any], List[Dict[str, float]]]:
     """Detect streaming chunk-boundary clicks/pops and abrupt VAD onset/tail truncation."""
-    y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
-    if len(y) < int(0.4 * sr):
+    y = np.nan_to_num(np.asarray(wav_16k, dtype=np.float32).reshape(-1), nan=0.0, posinf=1.0, neginf=-1.0)
+    if len(y) < max(64, int(0.4 * sr)) or sr < 1000:
         return {
             "chunk_click_count": 0,
             "chunk_click_rate_per_min": 0.0,
@@ -391,8 +472,9 @@ def compute_streaming_glitch_profile(
             "vad_tail_clip_risk": False,
         }, []
 
-    # High-pass > 3.5 kHz isolates crisp impulsive phase clicks from natural voiced speech vowels
-    sos_hp = sps.butter(4, 3500.0, btype="highpass", fs=sr, output="sos")
+    # High-pass > 3.5 kHz (clamped safely below Nyquist for narrowband clips) isolates crisp impulsive phase clicks
+    hp_hz = min(3500.0, float(sr) * 0.46)
+    sos_hp = sps.butter(4, hp_hz, btype="highpass", fs=sr, output="sos")
     y_hp = sps.sosfiltfilt(sos_hp, y.astype(np.float64))
 
     hop2 = max(1, int(0.002 * sr))  # 2ms resolution
@@ -479,7 +561,7 @@ def compute_noise_hallucination_metrics(
     + speech-band energy concentration (80-3500 Hz) + >= 30ms run-length persistence so pure silence,
     broadband fan hum, and transient mechanical keyboard clicks do not false-trigger.
     """
-    y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
+    y = np.nan_to_num(np.asarray(wav_16k, dtype=np.float32).reshape(-1), nan=0.0, posinf=1.0, neginf=-1.0)
     win = 512   # 32 ms @ 16 kHz
     hop = 160   # 10 ms @ 16 kHz
     if len(y) < win:

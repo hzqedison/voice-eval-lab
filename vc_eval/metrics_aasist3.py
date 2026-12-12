@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from .accelerator import PRECISION_FAST, create_onnx_session
-from .audio_io import chunk_active_ratio
+from .audio_io import select_active_window_starts
 from .net_env import MODELS_CACHE_DIR, configure_local_model_cache
 
 AASIST3_REPO_ID = "lab260/Spectra-AASIST3"
@@ -158,25 +158,17 @@ class SpectraAASIST3Metric:
                 "_timeline": [{"start": 0.0, "end": round(raw.size / float(sr), 2), "score": round(p0, 4)}],
             }
 
-        starts = list(range(0, max(1, wav.size - win + 1), hop))
-        if starts[-1] + win < wav.size:
-            starts.append(max(0, wav.size - win))
-
-        active_wins: List[np.ndarray] = []
-        active_meta: List[Tuple[float, float]] = []
-        for s in starts:
-            raw_chunk = raw[s : s + win]
-            if chunk_active_ratio(raw_chunk, sr=sr) < 0.25:
-                continue
-            active_wins.append(pad_or_crop_aasist3(wav[s : s + win], win))
-            active_meta.append((round(s / float(sr), 2), round((s + win) / float(sr), 2)))
-            if len(active_wins) >= 12:
-                break
-
-        if not active_wins:
-            best_s = max(starts, key=lambda s: float(np.mean(raw[s : s + win] ** 2)))
-            active_wins = [pad_or_crop_aasist3(wav[best_s : best_s + win], win)]
-            active_meta = [(round(best_s / float(sr), 2), round((best_s + win) / float(sr), 2))]
+        starts = select_active_window_starts(
+            raw,
+            sr=sr,
+            win_samples=win,
+            hop_samples=hop,
+            max_windows=12,
+            active_thresh=0.25,
+            fallback_loudest=True,
+        )
+        active_wins = [pad_or_crop_aasist3(wav[s : s + win], win) for s in starts]
+        active_meta = [(round(s / float(sr), 2), round((s + win) / float(sr), 2)) for s in starts]
 
         probs = self._score_windows(active_wins)
         timeline = [

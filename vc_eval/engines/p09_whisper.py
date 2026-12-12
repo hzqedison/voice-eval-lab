@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -56,16 +57,50 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
             mode=get_cache_mode_from_ctx(ctx),
         )
         try:
-            auto_src_ref: Optional[str] = None
-            for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
-                ctx.check_cancel()
-                manual_ref = (it.get("ref_text") or "").strip() or None
-                eff_ref = manual_ref or (
-                    auto_src_ref
-                    or ((it.get("_auto_src_ref") or "").strip() or None)
-                    if not r.is_source
-                    else None
+            source_indices = [i for i, r in enumerate(ctx.results) if r.is_source]
+            non_source_indices = [i for i, r in enumerate(ctx.results) if not r.is_source]
+            source_paths_in_stage = list(
+                dict.fromkeys(
+                    str(Path(ctx.results[i].path).resolve())
+                    for i in source_indices
+                    if ctx.results[i].path
                 )
+            )
+            unique_src_path: Optional[str] = source_paths_in_stage[0] if len(source_paths_in_stage) == 1 else None
+            src_txt_by_path: Dict[str, str] = {}
+            extra_src_txt: Dict[Tuple[str, str], str] = {}
+
+            for idx_i in source_indices + non_source_indices:
+                ctx.check_cancel()
+                it = ctx.eval_items[idx_i]
+                a = ctx.audios[idx_i]
+                r = ctx.results[idx_i]
+                manual_ref = (it.get("ref_text") or "").strip() or None
+                eff_ref: Optional[str] = manual_ref
+                if not manual_ref and not r.is_source:
+                    sp_raw = it.get("source_path")
+                    hw_norm = (it.get("hotwords") or "").strip()
+                    if sp_raw:
+                        sp_res = str(Path(str(sp_raw)).resolve())
+                        eff_ref = (
+                            src_txt_by_path.get(sp_res)
+                            or extra_src_txt.get((sp_res, hw_norm))
+                            or ((it.get("_auto_src_ref") or "").strip() or None)
+                        )
+                        if not eff_ref and (sp_res, hw_norm) not in extra_src_txt and sp_res in ctx.audio_by_resolved:
+                            src_out = m.evaluate(
+                                ctx.audio_by_resolved[sp_res].waveform_16k,
+                                ref_text=None,
+                                language=ctx.language,
+                                hotwords=it.get("hotwords"),
+                            )
+                            extra_src_txt[(sp_res, hw_norm)] = str(src_out.get("whisper_text") or "").strip()
+                            eff_ref = extra_src_txt[(sp_res, hw_norm)] or None
+                    else:
+                        eff_ref = (
+                            ((it.get("_auto_src_ref") or "").strip() or None)
+                            or (src_txt_by_path.get(unique_src_path) if unique_src_path else None)
+                        )
                 out = m.evaluate(
                     a.waveform_16k,
                     ref_text=eff_ref,
@@ -73,6 +108,7 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
                     hotwords=it.get("hotwords"),
                 )
                 w_text = str(out.get("whisper_text") or "")
+                r.raw_metrics["whisper_text"] = w_text
                 if not r.asr_text:
                     r.asr_text = w_text
                 if not r.asr_diff and out.get("whisper_diff"):
@@ -80,10 +116,11 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
                 r.raw_metrics["whisper_err"] = out.get("whisper_err")
                 r.raw_metrics["whisper_metric_kind"] = out.get("whisper_metric_kind")
                 r.raw_metrics["whisper_model_tier"] = tier
-                if r.is_source and w_text.strip():
-                    auto_src_ref = w_text.strip()
+                if r.is_source and r.path and w_text.strip():
+                    src_txt_by_path[str(Path(r.path).resolve())] = w_text.strip()
                 if not manual_ref and eff_ref:
                     r.raw_metrics["whisper_ref_mode"] = "source_asr"
+                    it["_resolved_auto_src_ref"] = eff_ref
         finally:
             if not retained:
                 del m

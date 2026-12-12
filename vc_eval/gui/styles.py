@@ -205,14 +205,14 @@ QPushButton[navTab="true"] {
     color: {{ink_sub}};
     border: 1px solid transparent;
     border-radius: 8px;
-    padding: 0px 6px;
+    padding: 0px 4px;
     font-size: 12.5px;
     font-weight: 500;
 }
 
 QPushButton[navTab="true"][compactNav="true"] {
-    padding: 0px 4px;
-    font-size: 11.5px;
+    padding: 0px 3px;
+    font-size: 11px;
 }
 
 QPushButton[navTab="true"]:hover {
@@ -224,7 +224,7 @@ QPushButton[navTab="true"]:checked {
     background-color: {{accent_soft}};
     color: {{accent}};
     border: 1px solid {{accent_border}};
-    font-weight: 700;
+    font-weight: 600;
 }
 
 QPushButton#ThemeToggleBtn {
@@ -307,7 +307,7 @@ QPushButton#ModeSegBtnPro, QPushButton#ModeSegBtnGuided {
     color: {{ink_sub}};
     border: 1px solid transparent;
     border-radius: 7px;
-    padding: 0 5px;
+    padding: 0 4px;
     font-size: 12px;
     font-weight: 600;
 }
@@ -614,7 +614,7 @@ QLabel#StatusPillReady {
     color: {{emerald}};
     border: 1px solid {{emerald_border}};
     border-radius: 8px;
-    padding: 0px 7px;
+    padding: 0px 5px;
     font-size: 11.5px;
     font-weight: 600;
 }
@@ -624,7 +624,7 @@ QLabel#StatusPillWarn {
     color: {{gold}};
     border: 1px solid {{gold_border}};
     border-radius: 8px;
-    padding: 0px 7px;
+    padding: 0px 5px;
     font-size: 11.5px;
     font-weight: 600;
 }
@@ -634,7 +634,7 @@ QPushButton#WeightPillDefault {
     color: {{ink}};
     border: 1px solid {{hairline_strong}};
     border-radius: 8px;
-    padding: 0px 7px;
+    padding: 0px 5px;
     font-size: 11.5px;
     font-weight: 600;
 }
@@ -649,7 +649,7 @@ QPushButton#WeightPillCalibrated {
     color: {{emerald}};
     border: 1px solid {{emerald_border}};
     border-radius: 8px;
-    padding: 0px 7px;
+    padding: 0px 5px;
     font-size: 11.5px;
     font-weight: 600;
 }
@@ -663,7 +663,7 @@ QPushButton#WeightPillCustom {
     color: {{gold}};
     border: 1px solid {{gold_border}};
     border-radius: 8px;
-    padding: 0px 7px;
+    padding: 0px 5px;
     font-size: 11.5px;
     font-weight: 600;
 }
@@ -677,7 +677,7 @@ QPushButton#WeightPillSinging {
     color: {{crimson}};
     border: 1px solid {{crimson_border}};
     border-radius: 8px;
-    padding: 0px 7px;
+    padding: 0px 5px;
     font-size: 11.5px;
     font-weight: 600;
 }

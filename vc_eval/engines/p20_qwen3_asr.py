@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -59,16 +60,50 @@ class Qwen3ASRPlugin(BaseEnginePlugin):
             mode=get_cache_mode_from_ctx(ctx),
             gpu_device=dev,
         ) as m:
-            auto_src_ref: Optional[str] = None
-            for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
-                ctx.check_cancel()
-                manual_ref = (it.get("ref_text") or "").strip() or None
-                eff_ref = manual_ref or (
-                    auto_src_ref
-                    or ((it.get("_auto_src_ref") or "").strip() or None)
-                    if not r.is_source
-                    else None
+            source_indices = [i for i, r in enumerate(ctx.results) if r.is_source]
+            non_source_indices = [i for i, r in enumerate(ctx.results) if not r.is_source]
+            source_paths_in_stage = list(
+                dict.fromkeys(
+                    str(Path(ctx.results[i].path).resolve())
+                    for i in source_indices
+                    if ctx.results[i].path
                 )
+            )
+            unique_src_path: Optional[str] = source_paths_in_stage[0] if len(source_paths_in_stage) == 1 else None
+            src_txt_by_path: Dict[str, str] = {}
+            extra_src_txt: Dict[Tuple[str, str], str] = {}
+
+            for idx_i in source_indices + non_source_indices:
+                ctx.check_cancel()
+                it = ctx.eval_items[idx_i]
+                a = ctx.audios[idx_i]
+                r = ctx.results[idx_i]
+                manual_ref = (it.get("ref_text") or "").strip() or None
+                eff_ref: Optional[str] = manual_ref
+                if not manual_ref and not r.is_source:
+                    sp_raw = it.get("source_path")
+                    hw_norm = (it.get("hotwords") or "").strip()
+                    if sp_raw:
+                        sp_res = str(Path(str(sp_raw)).resolve())
+                        eff_ref = (
+                            src_txt_by_path.get(sp_res)
+                            or extra_src_txt.get((sp_res, hw_norm))
+                            or ((it.get("_auto_src_ref") or "").strip() or None)
+                        )
+                        if not eff_ref and (sp_res, hw_norm) not in extra_src_txt and sp_res in ctx.audio_by_resolved:
+                            src_out = m.evaluate(
+                                ctx.audio_by_resolved[sp_res].waveform_16k,
+                                ref_text=None,
+                                language=ctx.language,
+                                hotwords=it.get("hotwords"),
+                            )
+                            extra_src_txt[(sp_res, hw_norm)] = str(src_out.get("qwen3_asr_text") or "").strip()
+                            eff_ref = extra_src_txt[(sp_res, hw_norm)] or None
+                    else:
+                        eff_ref = (
+                            ((it.get("_auto_src_ref") or "").strip() or None)
+                            or (src_txt_by_path.get(unique_src_path) if unique_src_path else None)
+                        )
                 out = m.evaluate(
                     a.waveform_16k,
                     ref_text=eff_ref,
@@ -76,16 +111,18 @@ class Qwen3ASRPlugin(BaseEnginePlugin):
                     hotwords=it.get("hotwords"),
                 )
                 q_text = str(out.get("qwen3_asr_text") or "")
+                r.raw_metrics["qwen3_asr_text"] = q_text
                 if not r.asr_text:
                     r.asr_text = q_text
                 if not r.asr_diff and out.get("qwen3_asr_diff"):
                     r.asr_diff = list(out["qwen3_asr_diff"])
                 r.raw_metrics["qwen3_asr_err"] = out.get("qwen3_asr_err")
                 r.raw_metrics["qwen3_asr_metric_kind"] = out.get("qwen3_asr_metric_kind")
-                if r.is_source and q_text.strip():
-                    auto_src_ref = q_text.strip()
+                if r.is_source and r.path and q_text.strip():
+                    src_txt_by_path[str(Path(r.path).resolve())] = q_text.strip()
                 if not manual_ref and eff_ref:
                     r.raw_metrics["qwen3_asr_ref_mode"] = "source_asr"
+                    it["_resolved_auto_src_ref"] = eff_ref
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         err = result.raw_metrics.get("qwen3_asr_err")

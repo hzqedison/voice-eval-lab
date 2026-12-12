@@ -572,7 +572,7 @@ class EnvModelsTab(QWidget):
         self.table.setMinimumHeight(280)
         self.table.setIconSize(QSize(20, 20))
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
-        for c, w in [(0, 184), (1, 140), (2, 176), (3, 108), (4, 124), (5, 116), (6, 92)]:
+        for c, w in [(0, 176), (1, 156), (2, 172), (3, 104), (4, 120), (5, 122), (6, 90)]:
             self.table.setColumnWidth(c, w)
         tcl.addWidget(self.table)
         lay.addWidget(tbl_card, 1)

@@ -26,7 +26,7 @@ import soundfile as sf
 import torch
 
 from .accelerator import PRECISION_FAST, amp_autocast, resolve_torch_device, unsafe_torch_load_guard
-from .audio_io import chunk_active_ratio
+from .audio_io import select_active_window_starts
 from .net_env import get_optimal_inference_profile
 
 
@@ -94,29 +94,19 @@ def _extract_active_windows(wav: np.ndarray, sr: int = 16000) -> List[Tuple[floa
     if len(wav) <= win_len:
         return [(0.0, round(len(wav) / float(sr), 2), wav)]
 
-    starts = list(range(0, len(wav) - win_len + 1, hop_len))
-    if starts[-1] + win_len < len(wav):
-        starts.append(len(wav) - win_len)
-    if len(starts) > 16:
-        idxs = np.linspace(0, len(starts) - 1, 16, dtype=int)
-        starts = [starts[i] for i in idxs]
-
-    windows: List[Tuple[float, float, np.ndarray]] = []
-    for st in starts:
-        chunk = wav[st : st + win_len]
-        if chunk_active_ratio(chunk, sr=sr) < 0.30:
-            continue
-        windows.append((round(st / float(sr), 2), round((st + win_len) / float(sr), 2), chunk))
-
-    if not windows:
-        # Fallback for very quiet audio: pick the single loudest 4s slice
-        best_st = max(starts, key=lambda s: float(np.mean(wav[s : s + win_len] ** 2)))
-        windows.append((
-            round(best_st / float(sr), 2),
-            round((best_st + win_len) / float(sr), 2),
-            wav[best_st : best_st + win_len],
-        ))
-    return windows
+    starts = select_active_window_starts(
+        wav,
+        sr=sr,
+        win_samples=win_len,
+        hop_samples=hop_len,
+        max_windows=16,
+        active_thresh=0.30,
+        fallback_loudest=True,
+    )
+    return [
+        (round(st / float(sr), 2), round((st + win_len) / float(sr), 2), wav[st : st + win_len])
+        for st in starts
+    ]
 
 
 def _summarize_scores(scores: List[float], timeline: List[Dict[str, float]]) -> Dict[str, Any]:

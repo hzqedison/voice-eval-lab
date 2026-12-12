@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import difflib
-import re
+import unicodedata
 from typing import Dict, List, Optional, Tuple
 
 
-_PUNCT_RE = re.compile(r"[\s\W_]+", re.UNICODE)
-
-
 def normalize_text(text: str) -> str:
-    """Strip punctuation & whitespace; lowercase English; preserve Chinese chars & alphanumerics."""
-    cleaned = _PUNCT_RE.sub("", text or "")
-    return cleaned.lower()
+    """NFKC-normalize fullwidth chars; strip punctuation & whitespace; preserve letters, digits & combining marks."""
+    norm = unicodedata.normalize("NFKC", text or "").lower()
+    return "".join(ch for ch in norm if unicodedata.category(ch)[0] in ("L", "N", "M"))
 
 
 def _tokenize_mixed(text: str) -> List[str]:
@@ -55,7 +52,7 @@ def compute_cer_and_diff(ref_text: str, hyp_text: str) -> Tuple[float, List[str]
     cer = round(dp[n] / float(m), 4)
 
     diffs: List[str] = []
-    sm = difflib.SequenceMatcher(None, ref_toks, hyp_toks)
+    sm = difflib.SequenceMatcher(None, ref_toks, hyp_toks, autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
             continue
