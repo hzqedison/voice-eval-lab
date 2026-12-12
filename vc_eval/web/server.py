@@ -10,6 +10,7 @@ import mimetypes
 import os
 import re
 import shutil
+import socket
 import threading
 import time
 import uuid
@@ -904,6 +905,14 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
+            try:
+                self.wfile.flush()
+            except Exception:
+                pass
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
             self.close_connection = True
 
     def _drain_small_body(self, max_drain: int = 1024 * 1024) -> None:

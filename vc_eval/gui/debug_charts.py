@@ -72,7 +72,10 @@ class _HorizontalStripScrollArea(QScrollArea):
             self.setFixedHeight(target_h)
 
     def refresh_clearance(self) -> None:
-        self._sync_height(0, self.horizontalScrollBar().maximum())
+        try:
+            self._sync_height(0, self.horizontalScrollBar().maximum())
+        except RuntimeError:
+            return
 
     def wheelEvent(self, event) -> None:
         hb = self.horizontalScrollBar()

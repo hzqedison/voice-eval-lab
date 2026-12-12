@@ -253,6 +253,42 @@ class TestWebAndRank(unittest.TestCase):
         with open(ROOT / "config.yaml", "r", encoding="utf-8") as fh:
             cls.cfg = yaml.safe_load(fh)
 
+    def tearDown(self) -> None:
+        import gc
+        try:
+            from PySide6.QtCore import QEvent, QTimer
+            from PySide6.QtWidgets import QApplication
+
+            app = QApplication.instance()
+            if app is not None:
+                for w in list(app.topLevelWidgets()):
+                    pb = getattr(w, "player_bar", None)
+                    if pb is not None and hasattr(pb, "stop"):
+                        try:
+                            pb.stop()
+                        except Exception:
+                            pass
+                    for tm in w.findChildren(QTimer):
+                        try:
+                            tm.stop()
+                        except Exception:
+                            pass
+                    try:
+                        w.close()
+                    except Exception:
+                        pass
+                    try:
+                        w.deleteLater()
+                    except Exception:
+                        pass
+                app.sendPostedEvents(None, QEvent.DeferredDelete)
+                app.processEvents()
+                gc.collect()
+                app.sendPostedEvents(None, QEvent.DeferredDelete)
+                app.processEvents()
+        except Exception:
+            pass
+
     def test_rank_audit_12_of_12_and_zero_drift(self) -> None:
         rep1 = run_perceptual_rank_audit(copy.deepcopy(self.cfg))
         rep2 = run_perceptual_rank_audit(copy.deepcopy(self.cfg))
@@ -540,7 +576,10 @@ class TestWebAndRank(unittest.TestCase):
                 self.assertEqual(sse_resp.status, 200)
                 cur_ev = "message"
                 while True:
-                    raw_line = sse_resp.fp.readline()
+                    try:
+                        raw_line = sse_resp.fp.readline()
+                    except (ConnectionResetError, BrokenPipeError):
+                        break
                     if not raw_line:
                         break
                     line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")

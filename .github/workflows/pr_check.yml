@@ -102,6 +102,7 @@ jobs:
 
   windows-unit-and-gui-gate:
     runs-on: windows-latest
+    timeout-minutes: 25
     env:
       VC_EVAL_NO_UPDATE_CHECK: '1'
       VC_EVAL_NO_SPLASH: '1'

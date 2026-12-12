@@ -1422,13 +1422,15 @@ class ModernComboBoxFilter(QObject):
         return super().eventFilter(obj, event)
 
 
-def apply_app_theme(app: QApplication, theme: str = "light") -> None:
+def apply_app_theme(app: QApplication, theme: str = "light", force: bool = False) -> None:
     """Install QSS stylesheet and automatic QComboBox/QTableWidget polishing idempotently."""
     global _CURRENT_THEME
     norm = "dark" if str(theme or "").strip().lower() == "dark" else "light"
     _CURRENT_THEME = norm
     qss = APP_QSS if norm == "light" else build_app_qss(norm)
-    app.setStyleSheet(qss)
+    if force or getattr(app, "_vc_applied_theme", None) != norm or app.styleSheet() != qss:
+        app.setStyleSheet(qss)
+        app._vc_applied_theme = norm
     if not getattr(app, "_vc_combo_filter", None):
         flt = ModernComboBoxFilter(app)
         app.installEventFilter(flt)

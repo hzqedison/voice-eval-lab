@@ -97,6 +97,42 @@ class TestVCEvalCore(unittest.TestCase):
         with open(ROOT / "config.yaml", "r", encoding="utf-8") as f:
             cls.cfg = yaml.safe_load(f)
 
+    def tearDown(self) -> None:
+        import gc
+        try:
+            from PySide6.QtCore import QEvent, QTimer
+            from PySide6.QtWidgets import QApplication
+
+            app = QApplication.instance()
+            if app is not None:
+                for w in list(app.topLevelWidgets()):
+                    pb = getattr(w, "player_bar", None)
+                    if pb is not None and hasattr(pb, "stop"):
+                        try:
+                            pb.stop()
+                        except Exception:
+                            pass
+                    for tm in w.findChildren(QTimer):
+                        try:
+                            tm.stop()
+                        except Exception:
+                            pass
+                    try:
+                        w.close()
+                    except Exception:
+                        pass
+                    try:
+                        w.deleteLater()
+                    except Exception:
+                        pass
+                app.sendPostedEvents(None, QEvent.DeferredDelete)
+                app.processEvents()
+                gc.collect()
+                app.sendPostedEvents(None, QEvent.DeferredDelete)
+                app.processEvents()
+        except Exception:
+            pass
+
     def test_cer_and_diff(self) -> None:
         cer, diffs = compute_cer_and_diff("我们是开发运营方判断本次检测属于误报", "我们是开发运方判断本次建呵属于误报")
         self.assertGreater(cer, 0.10)
@@ -4134,6 +4170,8 @@ class TestVCEvalCore(unittest.TestCase):
 
                 win.player_bar.stop()
                 win.close()
+                win.deleteLater()
+                app.processEvents()
         finally:
             set_ui_language(prev_ui)
 
@@ -4260,6 +4298,8 @@ class TestVCEvalCore(unittest.TestCase):
 
                 win.player_bar.stop()
                 win.close()
+                win.deleteLater()
+                app.processEvents()
         finally:
             set_ui_language(prev_ui)
 
@@ -4386,6 +4426,8 @@ class TestVCEvalCore(unittest.TestCase):
 
                 win.player_bar.stop()
                 win.close()
+                win.deleteLater()
+                app.processEvents()
         finally:
             set_ui_language(prev_ui)
 
@@ -5769,6 +5811,7 @@ class TestVCEvalCore(unittest.TestCase):
                 vis_rows = sum(1 for r in range(env_tab.table.rowCount()) if not env_tab.table.isRowHidden(r))
                 self.assertEqual(vis_rows, 7)
                 env_tab.close()
+                env_tab.deleteLater()
 
                 win = gui_mod.VCEvalMainWindow(cfg_c)
                 win._refresh_model_pill()
@@ -5778,6 +5821,8 @@ class TestVCEvalCore(unittest.TestCase):
                 if lang == "en":
                     self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in pill_txt + pill_tip), f"CJK leak: {pill_txt} / {pill_tip}")
                 win.close()
+                win.deleteLater()
+                app.processEvents()
         finally:
             set_ui_language(prev_ui)
 
@@ -6036,6 +6081,8 @@ class TestVCEvalCore(unittest.TestCase):
                 env_t = win.tab_env
                 self.assertTrue(hasattr(env_t, "btn_app_update"))
                 win.close()
+                win.deleteLater()
+                app.processEvents()
         finally:
             set_ui_language(prev_ui)
 
@@ -6192,6 +6239,7 @@ class TestVCEvalCore(unittest.TestCase):
                         self.assertLessEqual(h_fm.horizontalAdvance(it0.text()) + 14, ts_cw + 2)
 
                 win.close()
+                win.deleteLater()
                 for _ in range(3):
                     app.processEvents()
         finally:
@@ -6864,6 +6912,8 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertIn("35/25/10/30", win.btn_weight_pill.text())
 
                 win.close()
+                win.deleteLater()
+                app.processEvents()
         set_ui_language("auto")
 
     def test_v0540_prominent_mode_switcher_inplace_transition_and_release_fix(self) -> None:
@@ -7463,6 +7513,8 @@ class TestVCEvalCore(unittest.TestCase):
                         app.processEvents()
                         self.assertLessEqual(tb.minimumSizeHint().width(), 1240, f"TopBar minW overflow on {code}: {tb.minimumSizeHint().width()}")
                     win.close()
+                    win.deleteLater()
+                    app.processEvents()
         finally:
             set_ui_language(prev_ui)
 
