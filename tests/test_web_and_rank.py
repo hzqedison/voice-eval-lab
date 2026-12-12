@@ -1232,6 +1232,9 @@ class TestWebAndRank(unittest.TestCase):
         from vc_eval.web.server import create_web_server
         from vc_eval.web.showcase import export_static_web_arena
 
+        default_lat = ROOT / "results" / "web_cache" / "latency"
+        pre_default_sessions = set(default_lat.rglob("session.json")) if default_lat.exists() else set()
+
         def _write_pcm16_wav(wav_path: Path, samples: np.ndarray, sr: int = 48000) -> None:
             pcm = np.clip(np.round(samples * 32767.0), -32767, 32767).astype("<i2")
             with wave.open(str(wav_path), "wb") as wf:
@@ -1599,9 +1602,8 @@ class TestWebAndRank(unittest.TestCase):
             )
             self.assertEqual(tracked_recs.returncode, 0, tracked_recs.stderr)
             self.assertEqual(tracked_recs.stdout.strip(), "", f"Tracked latency recordings found: {tracked_recs.stdout}")
-            default_lat = ROOT / "results" / "web_cache" / "latency"
             if default_lat.exists():
-                self.assertEqual(list(default_lat.rglob("session.json")), [])
+                self.assertEqual(set(default_lat.rglob("session.json")), pre_default_sessions)
 
             # Unified cache_dir overrides all 4 Web storage locations into one folder
             with tempfile.TemporaryDirectory() as _cdir:
@@ -2285,6 +2287,95 @@ class TestWebAndRank(unittest.TestCase):
                     self.assertEqual(call_counts, {"asr": 0, "whisper": 0, "qwen3_asr": 0})
                     self.assertEqual(res_ex2[0].raw_metrics["qwen3_asr_err"], 0.0)
                     self.assertEqual(res_ex2[1].raw_metrics["qwen3_asr_err"], 0.0)
+
+    def test_v0611_dynamic_free_vram_guard_and_web_idle_release(self) -> None:
+        """Verify live free-VRAM budget contraction, release_idle_gpu_models(), and WebEvalServer idle release timer."""
+        from unittest import mock
+        from vc_eval.runtime_cache import ModelResidentCache, get_resident_budget
+
+        # 1. get_resident_budget dynamically shrinks on low free VRAM (while keeping explicit vram_gb deterministic)
+        b_full = get_resident_budget("auto", vram_gb=8.0, ram_gb=32.0, free_vram_gb=6.5)
+        self.assertEqual(b_full["max_gpu_mb"], 2600)
+        self.assertEqual(b_full["max_gpu_models"], 3)
+        self.assertFalse(b_full["vram_tight"])
+
+        b_tight = get_resident_budget("auto", vram_gb=8.0, ram_gb=32.0, free_vram_gb=2.6)
+        self.assertTrue(b_tight["vram_tight"])
+        self.assertLessEqual(b_tight["max_gpu_mb"], 1500)
+        self.assertLessEqual(b_tight["max_gpu_models"], 2)
+
+        b_starved = get_resident_budget("auto", vram_gb=8.0, ram_gb=32.0, free_vram_gb=1.1)
+        self.assertTrue(b_starved["vram_tight"])
+        self.assertEqual(b_starved["max_gpu_mb"], 0)
+        self.assertEqual(b_starved["max_gpu_models"], 0)
+
+        # 2. ModelResidentCache.release_idle_gpu_models evicts unpinned GPU entries & clears allocator
+        cache = ModelResidentCache()
+        with mock.patch("vc_eval.runtime_cache.get_resident_budget", return_value={
+            "mode": "auto", "max_gpu_mb": 2600, "max_gpu_models": 3,
+            "max_cpu_mb": 1600, "max_cpu_models": 4,
+            "max_ram_offload_mb": 0, "max_ram_offload_models": 0,
+        }), mock.patch("vc_eval.runtime_cache.detect_gpu_free_vram_gb", return_value=6.0):
+            cache.get_or_load("k_gpu|cuda:0", lambda: object(), est_mb=500, on_gpu=True, gpu_device="cuda:0")
+            cache.get_or_load("k_cpu|cpu", lambda: object(), est_mb=300, on_gpu=False)
+            self.assertEqual(sum(1 for e in cache._entries.values() if e.on_gpu), 1)
+            evicted = cache.release_idle_gpu_models(keep_in_ram=False)
+            self.assertEqual(evicted, 1)
+            self.assertEqual(sum(1 for e in cache._entries.values() if e.on_gpu), 0)
+            self.assertEqual(sum(1 for e in cache._entries.values() if not e.on_gpu), 1)
+
+        # 3. WebEvalServer automatically invokes release_idle_gpu_models(keep_in_ram=False) after idle timeout
+        release_calls: List[bool] = []
+
+        class _SpyCache:
+            def release_idle_gpu_models(self, keep_in_ram: bool = False) -> int:
+                release_calls.append(keep_in_ram)
+                return 0
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            td = Path(tmp_dir)
+            srv = create_web_server(
+                host="127.0.0.1",
+                port=0,
+                media_dir=td / "media",
+                votes_path=td / "votes.jsonl",
+                jobs_dir=td / "jobs",
+                evaluator_factory=_FastFakeEvaluator,
+                idle_vram_release_sec=0.15,
+            )
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                with mock.patch("vc_eval.web.server.get_model_cache", return_value=_SpyCache()):
+                    src_b = _write_test_wav(td / "s.wav", freq=180.0)
+                    c1_b = _write_test_wav(td / "c1.wav", freq=240.0)
+                    mp_body, mp_ct = _encode_multipart(
+                        {"language": "zh", "content_type": "speech", "preset": "fast_5"},
+                        [("source", "src.wav", src_b), ("samples", "c1.wav", c1_b)],
+                    )
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                    conn.request("POST", "/api/evaluate", body=mp_body, headers={"Content-Type": mp_ct})
+                    r_post = conn.getresponse()
+                    jid = json.loads(r_post.read().decode("utf-8"))["job_id"]
+                    conn.close()
+
+                    # Wait for job completion + 0.15s idle timer firing
+                    deadline = time.monotonic() + 8.0
+                    while time.monotonic() < deadline and not release_calls:
+                        time.sleep(0.05)
+                    self.assertTrue(len(release_calls) >= 1, f"Idle VRAM release did not trigger for job {jid}")
+                    self.assertEqual(release_calls[0], False)
+
+                    # Health endpoint exposes idle_vram_release_sec
+                    conn_h = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn_h.request("GET", "/api/health")
+                    rh = json.loads(conn_h.getresponse().read().decode("utf-8"))
+                    conn_h.close()
+                    self.assertEqual(rh["idle_vram_release_sec"], 0.15)
+                    self.assertIn("gpu_free_vram_gb", rh)
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ from vc_eval.engines import get_default_engines_for_language
 from vc_eval.i18n import resolve_speech_language
 from vc_eval.latency import LatencySessionManager, protocol as latency_protocol
 from vc_eval.net_env import inspect_models_status
+from vc_eval.runtime_cache import detect_gpu_free_vram_gb, get_model_cache
 from vc_eval.scoring import SampleEvalResult, generate_plain_summary, recompute_all
 
 from .showcase import (
@@ -589,6 +590,7 @@ class WebEvalServer(ThreadingHTTPServer):
         cache_dir: Optional[Path | str] = None,
         evaluator_factory: Optional[Callable[..., Any]] = None,
         access_token: Optional[str] = None,
+        idle_vram_release_sec: Optional[float] = None,
     ) -> None:
         self.showcase_cfg = showcase_cfg if showcase_cfg is not None else load_showcase_config()
         raw_cache = cache_dir if cache_dir is not None else os.environ.get("VC_EVAL_WEB_CACHE_DIR", "")
@@ -602,15 +604,71 @@ class WebEvalServer(ThreadingHTTPServer):
         self.evaluator_factory = evaluator_factory
         raw_tok = os.environ.get("VC_EVAL_WEB_TOKEN", "") if access_token is None else access_token
         self.access_token = str(raw_tok or "").strip()
+        if idle_vram_release_sec is None:
+            raw_idle = str(os.environ.get("VC_EVAL_WEB_IDLE_VRAM_SEC", "60")).strip()
+            try:
+                idle_sec = float(raw_idle)
+            except ValueError:
+                idle_sec = 60.0
+        else:
+            idle_sec = float(idle_vram_release_sec)
+        self.idle_vram_release_sec: float = max(0.0, idle_sec)
         self.jobs = JobStore()
         self.latency = LatencySessionManager(self.latency_dir)
         self.vote_lock = threading.Lock()
         self._eval_sem = threading.Semaphore(1)
         self._queue_lock = threading.Lock()
         self._queued_ids: List[str] = []
+        self._idle_vram_lock = threading.Lock()
+        self._idle_vram_timer: Optional[threading.Timer] = None
+        self._last_vram_release_ts: Optional[float] = None
         self._mushra_lock = threading.Lock()
         self.mushra_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         super().__init__(server_address, WebEvalRequestHandler)
+
+    def _cancel_idle_vram_timer(self) -> None:
+        with self._idle_vram_lock:
+            tm = self._idle_vram_timer
+            self._idle_vram_timer = None
+        if tm is not None:
+            try:
+                tm.cancel()
+            except Exception:
+                pass
+
+    def _schedule_idle_vram_release(self) -> None:
+        if self.idle_vram_release_sec <= 0.0:
+            return
+        with self._idle_vram_lock:
+            old_tm = self._idle_vram_timer
+            if old_tm is not None:
+                try:
+                    old_tm.cancel()
+                except Exception:
+                    pass
+            tm = threading.Timer(self.idle_vram_release_sec, self._release_idle_vram_if_idle)
+            tm.daemon = True
+            self._idle_vram_timer = tm
+            tm.start()
+
+    def _release_idle_vram_if_idle(self) -> None:
+        with self._idle_vram_lock:
+            self._idle_vram_timer = None
+        if not self._eval_sem.acquire(blocking=False):
+            return
+        try:
+            with self._queue_lock:
+                has_queued = bool(self._queued_ids)
+            if has_queued:
+                return
+            get_model_cache().release_idle_gpu_models(keep_in_ram=False)
+            self._last_vram_release_ts = time.time()
+        finally:
+            self._eval_sem.release()
+
+    def server_close(self) -> None:
+        self._cancel_idle_vram_timer()
+        super().server_close()
 
     def _prune_old_jobs(self, max_age_sec: float = 3600.0, max_jobs: int = 30) -> int:
         return self.jobs.prune_old_jobs(self.jobs_dir, max_age_sec=max_age_sec, max_jobs=max_jobs)
@@ -808,6 +866,8 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                 "auth_required": bool(getattr(self.server, "access_token", "")),
                 "web_cache_dir": str(self.server.cache_dir),
                 "accel": accel,
+                "gpu_free_vram_gb": detect_gpu_free_vram_gb(),
+                "idle_vram_release_sec": self.server.idle_vram_release_sec,
                 "engines_ready": engines_ready,
                 "engines_total": engines_total,
                 "rank_audit_summary": rank_audit.get("summary") or {},
@@ -1056,6 +1116,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             queue_position=initial_pos,
         )
 
+        self.server._cancel_idle_vram_timer()
         def _worker() -> None:
             acquired = server_ref._eval_sem.acquire(blocking=False)
             if not acquired:
@@ -1137,7 +1198,10 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                 with server_ref._queue_lock:
                     if job_id in server_ref._queued_ids:
                         server_ref._queued_ids.remove(job_id)
+                    no_more_jobs = not server_ref._queued_ids
                 server_ref._eval_sem.release()
+                if no_more_jobs:
+                    server_ref._schedule_idle_vram_release()
 
         t = threading.Thread(target=_worker, name=f"web-eval-{job_id[:8]}", daemon=True)
         t.start()
@@ -2150,6 +2214,7 @@ def create_web_server(
     cache_dir: Optional[Path | str] = None,
     evaluator_factory: Optional[Callable[..., Any]] = None,
     access_token: Optional[str] = None,
+    idle_vram_release_sec: Optional[float] = None,
 ) -> WebEvalServer:
     """Create configured WebEvalServer (use port=0 for ephemeral OS-assigned port in tests)."""
     sc_cfg = load_showcase_config(showcase_config)
@@ -2164,6 +2229,7 @@ def create_web_server(
         cache_dir=cache_dir,
         evaluator_factory=evaluator_factory,
         access_token=access_token,
+        idle_vram_release_sec=idle_vram_release_sec,
     )
 
 

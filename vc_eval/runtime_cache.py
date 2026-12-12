@@ -112,11 +112,51 @@ def detect_gpu_vram_gb() -> float:
     return 0.0
 
 
+def detect_gpu_free_vram_gb() -> Optional[float]:
+    """Return currently free CUDA VRAM on device 0 in GB, or None when CUDA is unavailable."""
+    try:
+        if torch.cuda.is_available():
+            free_bytes, _total_bytes = torch.cuda.mem_get_info(0)
+            return round(float(free_bytes) / (1024.0 ** 3), 2)
+    except Exception:
+        pass
+    return None
+
+
+def _apply_live_free_vram_guard(
+    budget: Dict[str, Any],
+    free_vg: Optional[float],
+) -> Dict[str, Any]:
+    """Shrink GPU resident budget when live free VRAM is constrained by external desktop/remote apps."""
+    if free_vg is None:
+        return budget
+    free_f = max(0.0, float(free_vg))
+    out = dict(budget)
+    out["free_vram_gb"] = round(free_f, 2)
+    base_gpu_mb = int(out.get("max_gpu_mb") or 0)
+    base_gpu_cnt = int(out.get("max_gpu_models") or 0)
+    if free_f < 1.8:
+        out["max_gpu_mb"] = 0
+        out["max_gpu_models"] = 0
+        out["vram_tight"] = True
+        return out
+    safe_free_mb = max(0, int((free_f - 1.2) * 1024))
+    if safe_free_mb < base_gpu_mb:
+        shrunk_mb = max(700, safe_free_mb)
+        out["max_gpu_mb"] = shrunk_mb
+        out["max_gpu_models"] = min(base_gpu_cnt, 1 if shrunk_mb < 1500 else 2)
+        out["vram_tight"] = True
+    else:
+        out["vram_tight"] = False
+    return out
+
+
 def get_resident_budget(
     mode: str = "auto",
     vram_gb: Optional[float] = None,
     mps_available: Optional[bool] = None,
     ram_gb: Optional[float] = None,
+    free_vram_gb: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Compute safe resident GPU, Host-RAM standby & CPU model budgets for CUDA / Apple Silicon / CPU."""
     from .accelerator import detect_unified_ram_gb
@@ -148,28 +188,39 @@ def get_resident_budget(
         }
 
     vg = float(vram_gb if vram_gb is not None else detect_gpu_vram_gb())
+    live_free_vg = (
+        float(free_vram_gb)
+        if free_vram_gb is not None
+        else (detect_gpu_free_vram_gb() if vram_gb is None else None)
+    )
     if vg >= 10.0:
-        return {
-            "mode": "auto",
-            "vram_gb": round(vg, 2),
-            "max_gpu_mb": 4500,
-            "max_gpu_models": 6,
-            "max_cpu_mb": 1400,
-            "max_cpu_models": 6,
-            "max_ram_offload_mb": ram_offload_mb,
-            "max_ram_offload_models": ram_offload_cnt,
-        }
+        return _apply_live_free_vram_guard(
+            {
+                "mode": "auto",
+                "vram_gb": round(vg, 2),
+                "max_gpu_mb": 4500,
+                "max_gpu_models": 6,
+                "max_cpu_mb": 1400,
+                "max_cpu_models": 6,
+                "max_ram_offload_mb": ram_offload_mb,
+                "max_ram_offload_models": ram_offload_cnt,
+            },
+            live_free_vg,
+        )
     if vg >= 6.0:
-        return {
-            "mode": "auto",
-            "vram_gb": round(vg, 2),
-            "max_gpu_mb": 2600,
-            "max_gpu_models": 3,
-            "max_cpu_mb": 1600,
-            "max_cpu_models": 5,
-            "max_ram_offload_mb": ram_offload_mb,
-            "max_ram_offload_models": ram_offload_cnt,
-        }
+        return _apply_live_free_vram_guard(
+            {
+                "mode": "auto",
+                "vram_gb": round(vg, 2),
+                "max_gpu_mb": 2600,
+                "max_gpu_models": 3,
+                "max_cpu_mb": 1600,
+                "max_cpu_models": 5,
+                "max_ram_offload_mb": ram_offload_mb,
+                "max_ram_offload_models": ram_offload_cnt,
+            },
+            live_free_vg,
+        )
 
     # Apple Silicon MPS Unified Memory tier (active when no discrete CUDA VRAM is present)
     # Offloading MPS -> Host RAM saves zero unified memory on macOS, so keep max_ram_offload_mb=0
@@ -377,6 +428,11 @@ class ModelResidentCache:
                 except Exception:
                     pass
 
+        if on_gpu and eff_gpu_dev.startswith("cuda"):
+            live_free_vg = detect_gpu_free_vram_gb()
+            if live_free_vg is not None and (live_free_vg * 1024.0) < float(est_mb + 900):
+                self.evict_gpu_models(keep_in_ram=ram_mb > 0)
+
         self._evict_pool_with_lock(
             on_gpu=on_gpu,
             max_mb=max_mb,
@@ -444,6 +500,8 @@ class ModelResidentCache:
                 except Exception:
                     pass
                 gc.collect()
+                if on_gpu:
+                    _clear_torch_cache()
 
     @contextlib.contextmanager
     def pin(self, cache_key: str) -> Iterator[None]:
@@ -477,6 +535,12 @@ class ModelResidentCache:
             if gpu_keys:
                 _clear_torch_cache()
             return len(gpu_keys)
+
+    def release_idle_gpu_models(self, keep_in_ram: bool = False) -> int:
+        """Evict all unpinned GPU-resident models and clear CUDA/MPS allocators."""
+        n_evicted = self.evict_gpu_models(keep_in_ram=keep_in_ram)
+        _clear_torch_cache()
+        return n_evicted
 
     def get_or_load(
         self,
@@ -558,6 +622,11 @@ class ModelResidentCache:
 
 
 _RESIDENT_CACHE = ModelResidentCache()
+
+
+def get_model_cache() -> ModelResidentCache:
+    """Return the process-wide singleton `ModelResidentCache`."""
+    return _RESIDENT_CACHE
 
 
 def get_or_load_model(

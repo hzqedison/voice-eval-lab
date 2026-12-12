@@ -52,7 +52,9 @@ from .net_env import (
 from .runtime_cache import (
     build_eval_cache_key,
     compute_audio_digest,
+    detect_gpu_free_vram_gb,
     get_eval_cache,
+    get_model_cache,
 )
 from .scoring import SampleEvalResult, compute_scores
 
@@ -253,7 +255,30 @@ class SerialMultiEngineEvaluator:
         # Apple Silicon shares one unified RAM/GPU pool; running 3 heavy engines concurrently
         # thrash-allocates swap. Keep CUDA+CPU overlap on discrete VRAM while serializing MPS safely.
         is_cuda_primary = str(self.device).startswith("cuda")
-        use_parallel = self.parallel_cpu_gpu and is_cuda_primary and len(active_plugins) > 1
+        low_vram_guard = False
+        severe_vram_starved = False
+        free_vram_gb: Optional[float] = None
+        if is_cuda_primary:
+            free_vram_gb = detect_gpu_free_vram_gb()
+            if free_vram_gb is not None and free_vram_gb < 1.5:
+                get_model_cache().release_idle_gpu_models(keep_in_ram=False)
+                _release_device_memory()
+                free_vram_gb = detect_gpu_free_vram_gb()
+            if free_vram_gb is not None:
+                low_vram_guard = free_vram_gb < 2.2
+                severe_vram_starved = free_vram_gb < 0.9
+                if severe_vram_starved:
+                    _emit(
+                        2,
+                        f"[显存告警] 当前 CUDA 可用显存仅 {free_vram_gb:.2f} GB（可能被远程桌面或其他应用占用），"
+                        "已自动启用逐阶段回收与 CPU 安全降级以防共享显存卡死。",
+                    )
+                elif low_vram_guard:
+                    _emit(
+                        2,
+                        f"[显存保护] 当前 CUDA 可用显存 {free_vram_gb:.2f} GB 偏紧，已切换串行逐阶段释放模式。",
+                    )
+        use_parallel = self.parallel_cpu_gpu and is_cuda_primary and (not low_vram_guard) and len(active_plugins) > 1
         _emit_event(
             {
                 "type": "run_start",
@@ -624,9 +649,14 @@ class SerialMultiEngineEvaluator:
                     )
                     sub_shadows.append(sh)
 
+                stage_device = (
+                    "cpu"
+                    if (severe_vram_starved and str(self.device).startswith("cuda"))
+                    else self.device
+                )
                 ctx = EvalStageContext(
                     cfg=self.cfg,
-                    device=self.device,
+                    device=stage_device,
                     seed=self.seed,
                     language=self.language,
                     eval_items=sub_items,
@@ -822,6 +852,7 @@ class SerialMultiEngineEvaluator:
                 finally:
                     if not use_shadow and (
                         str(self.device) == "mps"
+                        or low_vram_guard
                         or (self.vram_safe and self.model_cache_mode == "off")
                     ):
                         _release_device_memory()
