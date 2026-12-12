@@ -9,7 +9,7 @@
 
 **简体中文** | [English](docs/i18n/README_EN.md) | [日本語](docs/i18n/README_JA.md) | [한국어](docs/i18n/README_KO.md) | [Русский](docs/i18n/README_RU.md) | [Português](docs/i18n/README_PT.md) | [Español](docs/i18n/README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.62.0-1A73E8?style=flat-square)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.63.0-4B6BFB?style=flat-square)](docs/CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#三21-引擎演进路线与三层瘦身架构1184-gb--496-gb)
@@ -170,5 +170,5 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[架构、CLI、插件扩展与 CI 门禁](docs/ARCHITECTURE_AND_CLI.md)** | 完整目录说明、双模式工作台、14 语种档案、VoIP 链路仿真参数、批量对标/盲测/CI 命令行与第 22 引擎插件接入指南 |
 | **[录音采集与同源压测 SOP](docs/AUDIO_ACQUISITION_SOP_ZH.md)** | 真人一麦多录、虚拟声卡播录与 S1–S8 极限工况采录标准流程 |
-| **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.62.0` 的全部演进记录 |
+| **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.63.0` 的全部演进记录 |
 | **[贡献指南](.github/CONTRIBUTING.md)** · **[第三方开源许可](docs/THIRD_PARTY_LICENSES.md)** | 开发协作规范、21 项开源引擎出处与 MIT 协议说明 |

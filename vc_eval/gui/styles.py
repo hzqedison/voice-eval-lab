@@ -1,12 +1,12 @@
-"""Swiss Acoustic Gallery (Light) & Acoustic Obsidian (Dark) semantic token QSS engine for Voice Eval Lab.
+"""Cloud Indigo Soft-SaaS (Light Default) & Obsidian Indigo (Dark) semantic token QSS engine for Voice Eval Lab.
 
-Design tokens ("light" default — Braun x B&O x Linear tactile studio aesthetic):
-  - Canvas:           #F4F3EF (anodized warm stone)
-  - Surface / Card:   #FCFCFA (ceramic paper white)
-  - Inset / Slot:     #ECEAE3 (precision recessed tray)
-  - Hairline:         #E2E0D8 / #CFCDC3
-  - Ink:              #18181B (primary), #575650 (secondary), #8A8880 (muted)
-  - Accent Slate:     #25578A (Morandi cobalt accent, hover #1C436B, soft #EBF2F8)
+Design tokens ("light" default — Cloud Mist Sidebar + Electric Indigo Gradient Pill + Soft-SaaS studio):
+  - Canvas:           #FFFFFF (crisp gallery white workspace)
+  - Sidebar / Alt:    #F7F8FC (cloud mist cool slate)
+  - Inset / Slot:     #F3F5FA (recessed pill tray)
+  - Hairline:         #EAECF2 / #D8DCE8
+  - Ink:              #181C26 (deep indigo charcoal), #5E667A (secondary), #8E95A9 (muted)
+  - Electric Indigo:  #4B6BFB -> #6A63FF gradient pills, #F2F7FF ice-blue selection, #4E93E6 border
 """
 
 from __future__ import annotations
@@ -29,82 +29,86 @@ from PySide6.QtWidgets import (
 
 THEME_TOKENS: Dict[str, Dict[str, str]] = {
     "light": {
-        "canvas": "#F4F3EF",
-        "surface": "#FCFCFA",
-        "surface_alt": "#F7F6F2",
-        "inset": "#ECEAE3",
-        "hover_bg": "#EAE8E0",
-        "hairline": "#E2E0D8",
-        "hairline_strong": "#CFCDC3",
-        "ink": "#18181B",
-        "ink_sub": "#575650",
-        "ink_muted": "#8A8880",
-        "accent": "#25578A",
-        "accent_hover": "#1C436B",
+        "canvas": "#FFFFFF",
+        "surface": "#FFFFFF",
+        "surface_alt": "#F7F8FC",
+        "inset": "#F3F5FA",
+        "hover_bg": "#EEF1F9",
+        "hairline": "#EAECF2",
+        "hairline_strong": "#D8DCE8",
+        "ink": "#181C26",
+        "ink_sub": "#5E667A",
+        "ink_muted": "#8E95A9",
+        "accent": "#4B6BFB",
+        "accent_end": "#6A63FF",
+        "accent_hover": "#3B5BEB",
         "accent_fg": "#FFFFFF",
-        "accent_soft": "#EBF2F8",
-        "accent_soft_hover": "#DCE9F5",
-        "accent_border": "#BDD2E6",
-        "accent_disabled": "#B6C7D8",
-        "accent_pro": "#345E8C",
-        "accent_pro_border": "#2A4E75",
-        "accent_guided": "#5B5F8D",
-        "accent_guided_border": "#4A4E78",
-        "gold": "#B47B1B",
-        "gold_soft": "#FAF6EB",
-        "gold_soft_hover": "#F4EBD3",
-        "gold_border": "#E5D3A3",
-        "emerald": "#1E6F50",
-        "emerald_soft": "#ECF6F1",
-        "emerald_soft_hover": "#DAEFE4",
-        "emerald_border": "#BFE0CF",
-        "crimson": "#B53838",
-        "crimson_soft": "#FBF0F0",
-        "crimson_soft_hover": "#F6E0E0",
-        "crimson_border": "#E7C2C2",
-        "tooltip_bg": "#18181B",
-        "tooltip_border": "#3F3F46",
-        "scroll_handle": "#D0CEC5",
-        "scroll_hover": "#B5B2A8",
+        "accent_soft": "#F2F7FF",
+        "accent_soft_hover": "#E5EEFF",
+        "accent_border": "#4E93E6",
+        "accent_disabled": "#B8C7FA",
+        "accent_pro": "#4B6BFB",
+        "accent_pro_border": "#3B5BEB",
+        "accent_guided": "#6A63FF",
+        "accent_guided_border": "#5A52EB",
+        "chart_bar": "#3B82F6",
+        "gold": "#9A671F",
+        "gold_soft": "#FFF7E8",
+        "gold_soft_hover": "#FEEFD3",
+        "gold_border": "#F5DFB8",
+        "emerald": "#16A34A",
+        "emerald_soft": "#ECFDF5",
+        "emerald_soft_hover": "#D1FAE5",
+        "emerald_border": "#BBF7D0",
+        "crimson": "#EF4444",
+        "crimson_soft": "#FEF2F2",
+        "crimson_soft_hover": "#FEE2E2",
+        "crimson_border": "#FECACA",
+        "tooltip_bg": "#181C26",
+        "tooltip_border": "#31374A",
+        "scroll_handle": "#D6DAE6",
+        "scroll_hover": "#B6BDCE",
     },
     "dark": {
-        "canvas": "#0D0F13",
-        "surface": "#15181F",
-        "surface_alt": "#11141A",
-        "inset": "#1D212B",
-        "hover_bg": "#232834",
-        "hairline": "#262B36",
-        "hairline_strong": "#363D4D",
-        "ink": "#F2F3F5",
-        "ink_sub": "#9EA4B0",
-        "ink_muted": "#6B7280",
-        "accent": "#4EA1F3",
-        "accent_hover": "#74B8F8",
-        "accent_fg": "#0B1220",
-        "accent_soft": "#19283B",
-        "accent_soft_hover": "#223650",
-        "accent_border": "#2E4C70",
-        "accent_disabled": "#29415A",
-        "accent_pro": "#3B74B3",
-        "accent_pro_border": "#508ED1",
-        "accent_guided": "#5B609A",
-        "accent_guided_border": "#7378B8",
-        "gold": "#EAB308",
-        "gold_soft": "#2A2414",
-        "gold_soft_hover": "#38301B",
-        "gold_border": "#5C4B1D",
+        "canvas": "#0B0E17",
+        "surface": "#141927",
+        "surface_alt": "#0F1320",
+        "inset": "#1A2033",
+        "hover_bg": "#212840",
+        "hairline": "#22293C",
+        "hairline_strong": "#333D58",
+        "ink": "#F3F5FC",
+        "ink_sub": "#A1AAC0",
+        "ink_muted": "#6D7791",
+        "accent": "#6382FF",
+        "accent_end": "#8178FF",
+        "accent_hover": "#7B96FF",
+        "accent_fg": "#FFFFFF",
+        "accent_soft": "#192342",
+        "accent_soft_hover": "#223059",
+        "accent_border": "#3E5BB8",
+        "accent_disabled": "#2C3B66",
+        "accent_pro": "#6382FF",
+        "accent_pro_border": "#7B96FF",
+        "accent_guided": "#8178FF",
+        "accent_guided_border": "#9A92FF",
+        "chart_bar": "#60A5FA",
+        "gold": "#FBBF24",
+        "gold_soft": "#282112",
+        "gold_soft_hover": "#362C17",
+        "gold_border": "#5E4A1C",
         "emerald": "#34D399",
-        "emerald_soft": "#122B22",
-        "emerald_soft_hover": "#1A3D30",
-        "emerald_border": "#255745",
+        "emerald_soft": "#102920",
+        "emerald_soft_hover": "#16382B",
+        "emerald_border": "#245844",
         "crimson": "#F87171",
-        "crimson_soft": "#2E1719",
-        "crimson_soft_hover": "#3E1F22",
-        "crimson_border": "#662C30",
-        "tooltip_bg": "#090B0E",
-        "tooltip_border": "#363D4D",
-        "scroll_handle": "#323846",
-        "scroll_hover": "#495266",
+        "crimson_soft": "#2C161B",
+        "crimson_soft_hover": "#3A1D24",
+        "crimson_border": "#662C34",
+        "tooltip_bg": "#080A12",
+        "tooltip_border": "#333D58",
+        "scroll_handle": "#2F374E",
+        "scroll_hover": "#465273",
     },
 }
 
@@ -260,7 +264,7 @@ QFrame#SidebarFooter {
     border-top: 1px solid {{hairline}};
 }
 
-/* ===== Left App Navigation Sidebar (Guided Mode) ===== */
+/* ===== Left App Navigation Sidebar (Unified Cloud Mist + Electric Indigo Pills) ===== */
 QFrame#AppNavSidebar {
     background-color: {{surface_alt}};
     border-right: 1px solid {{hairline}};
@@ -270,44 +274,45 @@ QPushButton#SideNavBtn {
     background-color: transparent;
     color: {{ink_sub}};
     border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 8px 12px;
+    border-radius: 18px;
+    padding: 7px 12px;
     text-align: left;
     font-size: 13px;
     font-weight: 500;
 }
 
 QPushButton#SideNavBtn:hover {
-    background-color: {{inset}};
+    background-color: {{hover_bg}};
     color: {{ink}};
 }
 
 QPushButton#SideNavBtn:checked {
-    background-color: {{accent_soft}};
-    color: {{accent}};
-    border-color: {{accent_border}};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent}}, stop:1 {{accent_end}});
+    color: {{accent_fg}};
+    border: 1px solid {{accent}};
     font-weight: 600;
 }
 
 QPushButton#SideNavBtn[compact="true"] {
     padding: 0;
+    border-radius: 14px;
     text-align: center;
     font-size: 14px;
 }
 
-/* Low-saturation Morandi Dual-Mode Pill Switcher */
+/* Soft-SaaS Dual-Mode Pill Switcher */
 QFrame#ModeSegWrap {
     background-color: {{inset}};
-    border: 1px solid {{hairline_strong}};
-    border-radius: 10px;
+    border: 1px solid {{hairline}};
+    border-radius: 15px;
 }
 
 QPushButton#ModeSegBtnPro, QPushButton#ModeSegBtnGuided {
     background-color: transparent;
     color: {{ink_sub}};
     border: 1px solid transparent;
-    border-radius: 7px;
-    padding: 0 4px;
+    border-radius: 12px;
+    padding: 0 7px;
     font-size: 12px;
     font-weight: 600;
 }
@@ -323,14 +328,14 @@ QPushButton#ModeSegBtnGuided:hover {
 }
 
 QPushButton#ModeSegBtnPro:checked {
-    background-color: {{accent_pro}};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent}}, stop:1 {{accent_end}});
     color: #FFFFFF;
-    border: 1px solid {{accent_pro_border}};
+    border: 1px solid {{accent}};
     font-weight: 600;
 }
 
 QPushButton#ModeSegBtnGuided:checked {
-    background-color: {{accent_guided}};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent_guided}}, stop:1 {{accent}});
     color: #FFFFFF;
     border: 1px solid {{accent_guided_border}};
     font-weight: 600;
@@ -383,15 +388,17 @@ QPushButton#StepPillBtn:hover {
 }
 
 QPushButton#StepPillBtn[stepState="active"] {
-    background-color: {{accent}};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent}}, stop:1 {{accent_end}});
     color: {{accent_fg}};
     border-color: {{accent}};
+    border-radius: 14px;
 }
 
 QPushButton#StepPillBtn[stepState="done"] {
     background-color: {{emerald_soft}};
     color: {{emerald}};
     border-color: {{emerald_border}};
+    border-radius: 14px;
 }
 
 QFrame#WorkflowActionBar {
@@ -399,17 +406,17 @@ QFrame#WorkflowActionBar {
     border-top: 1px solid {{hairline}};
 }
 
-/* ===== 3-Level Ceramic Surface Hierarchy (Canvas -> Card -> Inset) ===== */
+/* ===== Cloud Indigo Soft-SaaS Cards & Showcase Components ===== */
 QFrame#Card {
     background-color: {{surface}};
     border: 1px solid {{hairline}};
-    border-radius: 10px;
+    border-radius: 14px;
 }
 
 QFrame#SubtleCard {
     background-color: {{surface}};
     border: 1px solid {{hairline}};
-    border-radius: 10px;
+    border-radius: 14px;
 }
 
 QFrame#HeroKpiCard, QFrame#KpiBar {
@@ -420,7 +427,78 @@ QFrame#HeroKpiCard, QFrame#KpiBar {
 QFrame#EmptyStageCard {
     background-color: {{surface}};
     border: 1px solid {{hairline}};
+    border-radius: 16px;
+}
+
+QFrame#TriMetricDeck {
+    background-color: {{surface}};
+    border: 1px solid {{hairline}};
+    border-radius: 16px;
+}
+
+QFrame#TriMetricDivider {
+    background-color: {{hairline}};
+    border: none;
+}
+
+QFrame#MergedKpiCard {
+    background-color: {{surface}};
+    border: 1px solid {{hairline}};
+    border-radius: 16px;
+}
+
+QFrame#MergedKpiCell {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+}
+
+QFrame#MergedKpiCellActive {
+    background: transparent;
+    border: none;
+    border-bottom: 2.5px solid {{ink}};
+}
+
+QFrame#ApricotNotice, QLabel#ApricotNotice {
+    background-color: {{gold_soft}};
+    border: 1px solid {{gold_border}};
+    border-radius: 14px;
+    color: {{gold}};
+    padding: 8px 12px;
+}
+
+QFrame#StepListCard {
+    background-color: {{surface}};
+    border: 1px solid {{hairline}};
+    border-radius: 18px;
+}
+
+QFrame#StepListRow {
+    background-color: {{surface}};
+    border-bottom: 1px solid {{hairline}};
+}
+
+QLabel#StepBadgeActive {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {{accent}}, stop:1 {{accent_end}});
+    color: #FFFFFF;
     border-radius: 12px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+QLabel#StepBadgeIdle {
+    background-color: {{inset}};
+    color: {{ink_muted}};
+    border: 1px solid {{hairline}};
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QFrame#DialogFootNote {
+    background-color: {{surface_alt}};
+    border: 1px solid {{hairline}};
+    border-radius: 14px;
 }
 
 QSplitter::handle {
@@ -439,7 +517,7 @@ QSplitter::handle:vertical {
 QFrame#DropZone {
     background-color: {{surface}};
     border: 1px solid {{hairline}};
-    border-radius: 10px;
+    border-radius: 14px;
 }
 
 QFrame#DropZone[dragActive="true"] {
@@ -450,14 +528,13 @@ QFrame#DropZone[dragActive="true"] {
 QFrame#SourceCard {
     background-color: {{surface}};
     border: 1px solid {{hairline}};
-    border-radius: 10px;
+    border-radius: 14px;
 }
 
 QFrame#SourceCard[loaded="true"] {
-    background-color: {{surface}};
-    border: 1px solid {{hairline}};
-    border-left: 3px solid {{gold}};
-    border-radius: 10px;
+    background-color: {{accent_soft}};
+    border: 1.5px solid {{accent_border}};
+    border-radius: 14px;
 }
 
 QFrame#SourceCard[dragActive="true"] {
@@ -468,14 +545,13 @@ QFrame#SourceCard[dragActive="true"] {
 QFrame#TargetRefCard {
     background-color: {{surface}};
     border: 1px solid {{hairline}};
-    border-radius: 10px;
+    border-radius: 14px;
 }
 
 QFrame#TargetRefCard[loaded="true"] {
-    background-color: {{surface}};
-    border: 1px solid {{hairline}};
-    border-left: 3px solid {{emerald}};
-    border-radius: 10px;
+    background-color: {{emerald_soft}};
+    border: 1.5px solid {{emerald_border}};
+    border-radius: 14px;
 }
 
 QFrame#TargetRefCard[dragActive="true"] {
@@ -557,7 +633,7 @@ QLabel#TransportTrackLbl {
 QFrame#AccordionCard {
     background-color: {{surface}};
     border: 1px solid {{hairline}};
-    border-radius: 10px;
+    border-radius: 14px;
 }
 
 /* ===== Typography ===== */
@@ -573,7 +649,7 @@ QLabel#AppTitle {
 }
 
 QLabel#PageHeaderTitle {
-    font-size: 15.5px;
+    font-size: 18px;
     font-weight: 700;
     color: {{ink}};
 }
@@ -722,32 +798,32 @@ QPushButton:disabled {
 }
 
 QPushButton#PrimaryBtn {
-    background-color: {{accent}};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent}}, stop:1 {{accent_end}});
     color: {{accent_fg}};
     border: 1px solid {{accent}};
-    border-radius: 8px;
+    border-radius: 18px;
     min-height: 36px;
-    padding: 0px 18px;
+    padding: 0px 20px;
     font-size: 13px;
     font-weight: 600;
 }
 
 QPushButton#PrimaryBtn:hover {
-    background-color: {{accent_hover}};
+    background: {{accent_hover}};
     border-color: {{accent_hover}};
 }
 
 QPushButton#PrimaryBtn:disabled {
-    background-color: {{accent_disabled}};
+    background: {{accent_disabled}};
     border-color: {{accent_disabled}};
-    color: {{ink_muted}};
+    color: #FFFFFF;
 }
 
 QPushButton#TonalBtn {
     background-color: {{accent_soft}};
     color: {{accent}};
     border: 1px solid {{accent_border}};
-    border-radius: 8px;
+    border-radius: 14px;
     padding: 5px 14px;
     font-weight: 600;
 }
@@ -982,15 +1058,15 @@ QComboBox#TopLangCombo::drop-down {
     width: 22px;
 }
 
-/* ===== Clean Ceramic Tables (Seamless Frameless Inside Cards) ===== */
+/* ===== Cloud Indigo Minimal Gridless Tables ===== */
 QTableWidget {
     background-color: {{surface}};
-    alternate-background-color: {{surface_alt}};
+    alternate-background-color: {{surface}};
     border: 1px solid {{hairline}};
-    border-radius: 8px;
-    gridline-color: {{hairline}};
+    border-radius: 14px;
+    gridline-color: transparent;
     selection-background-color: {{accent_soft}};
-    selection-color: {{accent}};
+    selection-color: {{ink}};
     outline: 0;
 }
 
@@ -1001,12 +1077,13 @@ QTableWidget[frameless="true"] {
 }
 
 QTableWidget::item {
-    padding: 4px 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid {{hairline}};
 }
 
 QTableWidget::item:selected {
     background-color: {{accent_soft}};
-    color: {{accent}};
+    color: {{ink}};
 }
 
 QTableWidget::item:selected:!active {
@@ -1020,10 +1097,10 @@ QTableWidget::item:focus {
 
 QHeaderView::section {
     background-color: {{surface_alt}};
-    color: {{ink_sub}};
+    color: {{ink_muted}};
     font-weight: 600;
     font-size: 11.5px;
-    padding: 7px 6px;
+    padding: 9px 8px;
     border: none;
     border-bottom: 1px solid {{hairline}};
 }

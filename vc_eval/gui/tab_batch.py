@@ -57,7 +57,7 @@ from ..engine import ROOT_DIR
 from ..i18n import tr
 from ..net_env import open_in_file_manager
 from ..report import export_artifacts
-from ..scoring import SampleEvalResult
+from ..scoring import SampleEvalResult, assign_grade
 from .shell import StudioPageHeader
 from .styles import get_current_theme, get_theme_tokens
 from .widgets import AUDIO_EXTS, HoverGuideButton
@@ -346,6 +346,30 @@ class BatchTab(QWidget):
         lay.addWidget(self.progress)
         lay.addWidget(self.lbl_status)
 
+        # Screenshot-4 Merged Soft-SaaS KPI Summary Card (shown once batch results arrive)
+        self.batch_kpi_card = QFrame()
+        self.batch_kpi_card.setObjectName("MergedKpiCard")
+        self.batch_kpi_card.setVisible(False)
+        bk_lay = QHBoxLayout(self.batch_kpi_card)
+        bk_lay.setContentsMargins(16, 10, 16, 6)
+        bk_lay.setSpacing(12)
+        self._bk_cells: List[Tuple[QFrame, QLabel, QLabel]] = []
+        for idx_k, key_k in enumerate(
+            ("batch.kpi_systems", "batch.kpi_top_score", "batch.kpi_top_grade", "batch.kpi_gate_pass")
+        ):
+            cell = QFrame()
+            cell.setObjectName("MergedKpiCellActive" if idx_k == 0 else "MergedKpiCell")
+            cl_v = QVBoxLayout(cell)
+            cl_v.setContentsMargins(4, 2, 4, 8)
+            cl_v.setSpacing(3)
+            lk = QLabel(tr(key_k))
+            lv = QLabel("-")
+            cl_v.addWidget(lk)
+            cl_v.addWidget(lv)
+            bk_lay.addWidget(cell, 1)
+            self._bk_cells.append((cell, lk, lv))
+        lay.addWidget(self.batch_kpi_card)
+
         self.res_tabs = QTabWidget()
         self.res_tabs.setMinimumHeight(230)
 
@@ -356,7 +380,7 @@ class BatchTab(QWidget):
         self.tbl_sum = QTableWidget(0, 9)
         self.tbl_sum.setHorizontalHeaderLabels(tr("batch.sum_hdrs_v3").split("|"))
         self.tbl_sum.verticalHeader().setVisible(False)
-        self.tbl_sum.verticalHeader().setDefaultSectionSize(34)
+        self.tbl_sum.verticalHeader().setDefaultSectionSize(42)
         self.tbl_sum.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_sum.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         for ci_f, w_f in ((0, 70), (2, 56), (3, 58), (4, 58), (5, 58), (6, 58), (7, 72)):
@@ -411,7 +435,7 @@ class BatchTab(QWidget):
         self.tbl_sig = QTableWidget(0, 6)
         self.tbl_sig.setHorizontalHeaderLabels(tr("batch.sig_hdrs").split("|"))
         self.tbl_sig.verticalHeader().setVisible(False)
-        self.tbl_sig.verticalHeader().setDefaultSectionSize(32)
+        self.tbl_sig.verticalHeader().setDefaultSectionSize(38)
         self.tbl_sig.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_sig.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_sig.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
@@ -642,6 +666,7 @@ class BatchTab(QWidget):
         self._populate_matrix_tab(analytics)
         self._render_pareto_tab(analytics)
         self._populate_sig_tab(analytics)
+        self._update_batch_kpi_card(analytics)
         self._refresh_resume_state()
         b_sum = getattr(self, "_last_batch_summary", {}) or {}
         err_n = int(b_sum.get("error_count") or 0)
@@ -744,11 +769,42 @@ class BatchTab(QWidget):
                         it.setForeground(QColor(tok["crimson"]))
                 self.tbl_matrix.setItem(ri, ci, it)
 
+    def _update_batch_kpi_card(self, analytics: dict) -> None:
+        if not hasattr(self, "batch_kpi_card"):
+            return
+        sys_sum = analytics.get("system_summary") or []
+        if not sys_sum:
+            self.batch_kpi_card.setVisible(False)
+            return
+        top = sys_sum[0]
+        tot_clips = sum(int(r.get("count") or 0) for r in sys_sum)
+        g_letter, _gd, _fg, _bg = assign_grade(float(top.get("total_score") or 0.0))
+        fail_g2 = sum(int(r.get("deid_g2_count") or 0) for r in sys_sum)
+        s8_fail = any(r.get("s8_pass_clean") is False for r in sys_sum)
+        gate_txt = "PASS" if (fail_g2 == 0 and not s8_fail) else f"G2:{fail_g2}"
+        vals = [
+            f"{len(sys_sum)} / {tot_clips}",
+            f"{float(top.get('total_score') or 0.0):.3f}",
+            f"{g_letter} · {top.get('system', '-')}",
+            gate_txt,
+        ]
+        tok = get_theme_tokens(get_current_theme())
+        for idx_k, ((_cell, lk, lv), v_txt) in enumerate(zip(self._bk_cells, vals)):
+            lk.setStyleSheet(f"font-size: 11.5px; color: {tok['ink_sub']}; background: transparent;")
+            col_v = tok["emerald"] if (idx_k == 3 and gate_txt == "PASS") else (tok["crimson"] if idx_k == 3 else tok["ink"])
+            lv.setStyleSheet(
+                f"font-size: 20px; font-weight: 700; color: {col_v}; "
+                "font-family: 'JetBrains Mono','Consolas',monospace; background: transparent;"
+            )
+            lv.setText(v_txt)
+        self.batch_kpi_card.setVisible(True)
+
     def apply_theme(self, _theme: Optional[str] = None) -> None:
         if getattr(self, "_last_analytics", None):
-            self._populate_significance_tab(self._last_analytics)
+            self._populate_sig_tab(self._last_analytics)
             self._populate_matrix_tab(self._last_analytics)
             self._render_pareto_tab(self._last_analytics)
+            self._update_batch_kpi_card(self._last_analytics)
 
     def _render_pareto_tab(self, analytics: dict) -> None:
         tok = get_theme_tokens(get_current_theme())

@@ -615,7 +615,9 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
             elif ci == 8 and row["deid_g1_count"] > 0:
                 it.setForeground(QColor("#B06000"))
             bt.tbl_sum.setItem(ri, ci, it)
+    bt._last_analytics = batch_analytics
     bt._populate_sig_tab(batch_analytics)
+    bt._update_batch_kpi_card(batch_analytics)
     bt.btn_export_badcases.setEnabled(True)
     bt.btn_open_wb.setEnabled(True)
     bt.btn_open_html.setEnabled(True)

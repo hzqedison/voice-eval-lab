@@ -970,7 +970,9 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             try:
-                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(0.25)
+                while self.connection.recv(1024):
+                    pass
             except OSError:
                 pass
             self.close_connection = True

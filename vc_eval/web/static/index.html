@@ -1,27 +1,27 @@
 <!DOCTYPE html>
-<html lang="zh" data-theme="dark">
+<html lang="zh" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice Eval Lab v0.62.0 — Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%2325578A'/%3E%3Cpath d='M10 12v8M16 8v16M22 11v10' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <title>Voice Eval Lab v0.63.0 — Cloud Indigo Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='8' fill='%234B6BFB'/%3E%3Cpath d='M10 12v8M16 8v16M22 11v10' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- ==================== 52px SINGLE-ROW GLASSMORPHIC TOPBAR ==================== -->
-    <header class="topbar" role="banner">
-      <div class="topbar-inner">
+    <!-- ==================== CLOUD MIST LEFT NAVIGATION SIDEBAR ==================== -->
+    <aside class="app-sidebar" aria-label="Workspace Navigation">
+      <div class="sidebar-brand">
         <div class="brand-cluster">
           <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 26 26" width="26" height="26">
+            <svg viewBox="0 0 26 26" width="28" height="28">
               <defs>
                 <linearGradient id="velBrandGrad" x1="0" y1="0" x2="1" y2="1">
                   <stop offset="0%" stop-color="var(--brand-grad-a)" />
                   <stop offset="100%" stop-color="var(--brand-grad-b)" />
                 </linearGradient>
               </defs>
-              <rect x="1" y="1" width="24" height="24" rx="6.5" fill="url(#velBrandGrad)" stroke="var(--accent-border)" stroke-width="1" />
+              <rect x="1" y="1" width="24" height="24" rx="7" fill="url(#velBrandGrad)" />
               <line x1="7.8" y1="9.5" x2="7.8" y2="16.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" />
               <line x1="13" y1="6.2" x2="13" y2="19.8" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" />
               <line x1="18.2" y1="9" x2="18.2" y2="17" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" />
@@ -30,57 +30,69 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <span class="brand-name">Voice Eval Lab</span>
-              <span class="version-pill" id="appVersionBadge">v0.62.0</span>
-              <span class="topbar-divider" aria-hidden="true"></span>
-              <span class="brand-sub" id="modeStatusLine">Acoustic Obsidian · 21-Engine VC Studio</span>
+              <span class="version-pill" id="appVersionBadge">v0.63.0</span>
             </div>
           </div>
         </div>
+      </div>
 
-        <nav class="main-nav" role="tablist" aria-label="Primary Views">
-          <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-tab="eval" id="tabBtnEval">
-            <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-              <path d="M3 10h2.5M7.5 5.5v9M12.5 3.5v13M16.5 7v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            </svg>
-            <span data-i18n="nav.eval">对比评测</span>
-          </button>
-          <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="blind" id="tabBtnBlind">
-            <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-              <path d="M3 15l4-4 3 3 7-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-              <circle cx="17" cy="6" r="1.5" fill="currentColor"/>
-            </svg>
-            <span data-i18n="nav.blind">双盲校准</span>
-          </button>
-          <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="engines" id="tabBtnEngines">
-            <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-              <rect x="3" y="3" width="5.5" height="5.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
-              <rect x="11.5" y="3" width="5.5" height="5.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
-              <rect x="3" y="11.5" width="5.5" height="5.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
-              <rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            </svg>
-            <span data-i18n="nav.engines">引擎矩阵</span>
-          </button>
-          <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="arena" id="tabBtnArena">
-            <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-              <rect x="3.5" y="4.5" width="5.5" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
-              <rect x="11" y="4.5" width="5.5" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            </svg>
-            <span data-i18n="nav.arena">产品擂台</span>
-          </button>
-          <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="latency" id="tabBtnLatency">
-            <svg class="nav-ico" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-              <circle cx="10" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-              <path d="M8 2.5h4M10 11l2.8-2.4M14.5 5l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            </svg>
-            <span data-i18n="nav.latency">延迟测速</span>
-          </button>
-        </nav>
+      <nav class="main-nav" role="tablist" aria-label="Primary Views">
+        <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-tab="eval" id="tabBtnEval">
+          <svg class="nav-ico" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <path d="M3 10h2.5M7.5 5.5v9M12.5 3.5v13M16.5 7v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <span data-i18n="nav.eval">对比评测</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="blind" id="tabBtnBlind">
+          <svg class="nav-ico" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <path d="M3 15l4-4 3 3 7-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="17" cy="6" r="1.5" fill="currentColor"/>
+          </svg>
+          <span data-i18n="nav.blind">双盲校准</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="engines" id="tabBtnEngines">
+          <svg class="nav-ico" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <rect x="3" y="3" width="5.5" height="5.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <rect x="11.5" y="3" width="5.5" height="5.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <rect x="3" y="11.5" width="5.5" height="5.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+          <span data-i18n="nav.engines">引擎矩阵</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="arena" id="tabBtnArena">
+          <svg class="nav-ico" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <rect x="3.5" y="4.5" width="5.5" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <rect x="11" y="4.5" width="5.5" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+          <span data-i18n="nav.arena">产品擂台</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="latency" id="tabBtnLatency">
+          <svg class="nav-ico" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <circle cx="10" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M8 2.5h4M10 11l2.8-2.4M14.5 5l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span data-i18n="nav.latency">延迟测速</span>
+        </button>
+      </nav>
 
-        <div class="header-controls">
+      <div class="sidebar-meta-foot">
+        <span class="brand-sub" id="modeStatusLine">Cloud Indigo · 21-Engine VC Studio</span>
+      </div>
+    </aside>
+
+    <!-- ==================== RIGHT WORKSPACE SHELL ==================== -->
+    <div class="app-workspace">
+    <!-- ==================== 52px UTILITY TOPBAR ==================== -->
+    <header class="topbar" role="banner">
+      <div class="topbar-inner">
+        <div class="topbar-context">
           <div class="status-chip" id="runtimeModeChip" title="Execution Environment">
             <span class="status-dot" id="runtimeModeDot"></span>
             <span class="mono-text" id="runtimeModeText">Connecting...</span>
           </div>
+        </div>
+
+        <div class="header-controls">
           <button type="button" class="weight-header-pill mono-text" id="globalWeightPill" title="Open Weight & Engine Rules">
             <span aria-hidden="true">&#9878;</span>
             <span id="globalWeightPillText">30/30/20/20</span>
@@ -103,14 +115,14 @@
             <option value="ko">한국어</option>
           </select>
           <button type="button" id="themeToggleBtn" class="icon-btn" aria-label="Toggle Theme" title="Switch Light / Dark Theme">
-            <svg id="themeSunIcon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" hidden>
+            <svg id="themeSunIcon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
               <circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/>
               <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
-            <svg id="themeMoonIcon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+            <svg id="themeMoonIcon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" hidden>
               <path d="M15.8 12.6A6.5 6.5 0 0 1 7.4 4.2a6.6 6.6 0 1 0 8.4 8.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
             </svg>
-            <span id="themeToggleLabel" class="theme-label">Obsidian</span>
+            <span id="themeToggleLabel" class="theme-label">Cloud Indigo</span>
           </button>
         </div>
       </div>
@@ -327,7 +339,7 @@
               </div>
             </div>
 
-            <!-- Live Aurora Evaluation Stage (active during run) -->
+            <!-- Live Aurora Evaluation Stage (C1: Particle Energy Ring + Tri-Metric Deck) -->
             <div id="evalProgressCard" class="card aurora-stage-card" hidden>
               <canvas id="auroraCanvas" class="aurora-canvas"></canvas>
               <div class="aurora-overlay">
@@ -343,11 +355,44 @@
                   <div class="progress-fill" id="evalProgressBar" style="width:0%"></div>
                 </div>
                 <div class="engine-chips" id="evalEngineChips"></div>
+                <div class="tri-metric-deck" id="evalTriMetricDeck">
+                  <div class="tri-metric-cell">
+                    <span class="tri-metric-lbl" data-i18n="stage.tri_stage">当前阶段</span>
+                    <span class="tri-metric-val tri-metric-accent mono-text" id="evalTriStage">DSP</span>
+                  </div>
+                  <div class="tri-metric-cell">
+                    <span class="tri-metric-lbl" data-i18n="stage.tri_elapsed">已耗时</span>
+                    <span class="tri-metric-val mono-score" id="evalTriElapsed">00:00</span>
+                  </div>
+                  <div class="tri-metric-cell">
+                    <span class="tri-metric-lbl" data-i18n="stage.tri_engines">完成引擎</span>
+                    <span class="tri-metric-val mono-score" id="evalTriEngines">0 / 21</span>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <!-- Results Workspace (Hero Verdict + 5 Sub-Tabs) -->
+            <!-- Results Workspace (Hero Verdict + C2 Merged KPI Deck + 5 Sub-Tabs) -->
             <div id="evalResultsWrap">
+              <div class="merged-kpi-card" id="evalMergedKpiCard">
+                <div class="merged-kpi-cell merged-kpi-cell-active">
+                  <div class="merged-kpi-lbl" data-i18n="batch.kpi_top_score">榜首加权分</div>
+                  <div class="merged-kpi-val mono-score" id="evalKpiTopScore">0.000</div>
+                </div>
+                <div class="merged-kpi-cell">
+                  <div class="merged-kpi-lbl" data-i18n="batch.kpi_systems">对比样本数</div>
+                  <div class="merged-kpi-val mono-score" id="evalKpiCount">0</div>
+                </div>
+                <div class="merged-kpi-cell">
+                  <div class="merged-kpi-lbl" data-i18n="batch.kpi_top_grade">声学评级</div>
+                  <div class="merged-kpi-val mono-score" id="evalKpiGrade">—</div>
+                </div>
+                <div class="merged-kpi-cell">
+                  <div class="merged-kpi-lbl" data-i18n="batch.kpi_gate_pass">去原声达标</div>
+                  <div class="merged-kpi-val mono-score" id="evalKpiGatePass">0 / 0</div>
+                </div>
+              </div>
+
               <div class="card hero-verdict-card">
                 <div class="spectrum-trim" aria-hidden="true"></div>
                 <div class="hero-verdict-inner">
@@ -1315,12 +1360,35 @@
             <div id="modalVetoList" class="veto-guards-grid"></div>
           </div>
 
-          <!-- Modal Tab 3: Methodology & Shortcuts -->
+          <!-- Modal Tab 3: Methodology & Shortcuts (C4 Step Progression + Callout) -->
           <div id="modalTabGuide" hidden>
+            <div class="step-list-card" id="modalStepListCard">
+              <div class="step-list-row">
+                <span class="step-badge step-badge-active">1</span>
+                <div class="step-list-body">
+                  <div class="step-list-title" data-i18n="eval.qs_1">选场景或上传音频</div>
+                  <div class="step-list-desc mono-text">16 kHz / 48 kHz WAV · Equal-Loudness (-22 dBFS)</div>
+                </div>
+              </div>
+              <div class="step-list-row">
+                <span class="step-badge">2</span>
+                <div class="step-list-body">
+                  <div class="step-list-title" data-i18n="eval.qs_2">看雷达 / 排障曲线 / 调权重</div>
+                  <div class="step-list-desc mono-text">21-Engine Consensus + Tail &amp; Coincidence Guards</div>
+                </div>
+              </div>
+              <div class="step-list-row">
+                <span class="step-badge">3</span>
+                <div class="step-list-body">
+                  <div class="step-list-title" data-i18n="eval.qs_3">导入双盲校准对齐人耳</div>
+                  <div class="step-list-desc mono-text">MUSHRA / ABX / ELO + De-ID Gate</div>
+                </div>
+              </div>
+            </div>
             <div class="guide-block">
               <h3 class="card-title" data-i18n="modal.formula_title">确定性评分合成公式</h3>
               <p class="mono-text guide-formula">Total = Clamp( Σ w_g · (RobustConsensus(G_g) - Coincidence/VetoPen_g) , 1.0, 5.0 ) → De-ID Gate Cap</p>
-              <p class="card-sub" data-i18n="modal.formula_desc">通过全段 4s 确定性滑窗 + 离群单引擎权重衰减（×0.35）+ 神经尾段/DSP物理共现护盾，确保每次运行结果零漂移且与人耳感知单调对齐。</p>
+              <p class="dialog-footnote" data-i18n="modal.formula_desc">通过全段 4s 确定性滑窗 + 离群单引擎权重衰减（×0.35）+ 神经尾段/DSP物理共现护盾，确保每次运行结果零漂移且与人耳感知单调对齐。</p>
             </div>
             <div class="guide-shortcuts-grid">
               <div class="shortcut-row"><kbd>Space</kbd><span data-i18n="modal.sc_space">播放 / 暂停当前激活音轨</span></div>
@@ -1380,7 +1448,8 @@
 
     <!-- Hidden HiDPI Certificate Canvas -->
     <canvas id="certificateCanvas" hidden></canvas>
-  </div>
+    </div> <!-- /.app-workspace -->
+  </div> <!-- /.app-shell -->
 
   <!-- Optional Static Export Data Bundle (200 OK stub in server mode; full JSON in static export) -->
   <script src="static_data.js"></script>

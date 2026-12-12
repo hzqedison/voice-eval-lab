@@ -638,7 +638,7 @@ class TimelineChartWidget(QWidget):
         elif len(results) == 1:
             self._ab_pair = [results[0].name]
 
-        palette = ["#1A73E8", "#1E8E3E", "#F9AB00", "#9334E6", "#D93025", "#00897B"]
+        palette = ["#4B6BFB", "#16A34A", "#3B82F6", "#6A63FF", "#EF4444", "#0EA5E9"]
         vc_i = 0
         if self._pill_lay.count() > 0:
             self._pill_lay.takeAt(self._pill_lay.count() - 1)
@@ -687,7 +687,7 @@ class TimelineChartWidget(QWidget):
         self._axes = (ax1, ax_cl, ax2, ax_wav)
         self._wave_ax = ax_wav
 
-        palette = ["#1A73E8", "#1E8E3E", "#F9AB00", "#9334E6", "#D93025", "#00897B"]
+        palette = ["#4B6BFB", "#16A34A", "#3B82F6", "#6A63FF", "#EF4444", "#0EA5E9"]
         vc_i = 0
         has_ut = False
         has_cl = False
@@ -1805,7 +1805,7 @@ class TimelineChartWidget(QWidget):
             return
 
         is_anom = bool(anom.get("is_anomaly", True))
-        col_hex = str(anom.get("color", "#1A73E8"))
+        col_hex = str(anom.get("color", "#4B6BFB"))
         accent = "#D93025" if is_anom else col_hex
         title_color = "#FCA5A5" if is_anom else "#F8FAFC"
 

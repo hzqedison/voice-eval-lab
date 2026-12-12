@@ -8,6 +8,22 @@
 
 ---
 
+## [v0.63.0] - 2026-12-13
+
+### Cloud Indigo Soft-SaaS UI Overhaul (Desktop PySide6 + Web Studio SPA)
+- **Cloud Indigo (Light Default) & Obsidian Indigo (Dark Harmonized) Design System (`vc_eval/gui/{styles,shell,widgets,battle_card,debug_charts}.py`, `vc_eval/web/static/{index.html,styles.css,app.js}`)**:
+  - Replaced `Swiss Light` tokens with crisp **Cloud Indigo** Soft-SaaS aesthetics: `#F7F8FC` cloud-mist sidebar surface, `#FFFFFF` pure canvas, `#4B6BFB -> #6A63FF` electric indigo gradient active navigation pills and primary CTAs, `#F2F7FF` / `#4E93E6` soft ice-blue active selection states, `#FFF7E8` / `#F5DFB8` warm apricot notice banners, and `16px` rounded studio cards.
+  - Co-tuned Dark mode into **Obsidian Indigo** (`#0B0E17` canvas, `#121726` surface, `#6382FF -> #8178FF` indigo glow accents) and switched Web Studio SPA default theme to `"light"` (`Cloud Indigo`).
+- **Unified Left Cloud-Mist Navigation Skeleton (`gui_app.py`, `vc_eval/web/static/{index.html,styles.css}`)**:
+  - Upgraded Desktop (`VCEvalMainWindow`) and Web Studio SPA to share a unified left cloud-mist navigation rail (`AppNavSidebar` / `.app-sidebar`) with electric indigo gradient active pills in both **Pro** (6 tabs) and **Guided** (4 steps) modes while preserving the compact utility TopBar.
+- **4 Signature SaaS Components (`vc_eval/gui/{eval_stage,tab_batch,tab_compare}.py`, `gui_app.py`, `vc_eval/web/static/*`)**:
+  - **C1**: Luminous glowing indigo particle energy ring canvas (`AuroraWaveCanvas` / `#auroraCanvas`) paired with a crisp 3-cell white metric deck (`#TriMetricDeck` / `.tri-metric-deck`).
+  - **C2**: Integrated 4-column summary card (`#MergedKpiCard` / `.merged-kpi-card`) with active bottom indigo underline indicator, paired with borderless-vertical generous-row-height (`38–46px`) tables.
+  - **C3**: `16px` large-radius white cards, ice-blue active item styling, and warm apricot notice strips (`#ApricotNotice` / `.apricot-notice` / `lbl_fairness_banner`).
+  - **C4**: `20px` rounded dialog shells (`AppUpdateDialog`, `#rulesModal`) featuring numbered step-progression cards (`#StepListCard` / `.step-list-card`) and soft callout footnotes (`#DialogFootNote` / `.dialog-footnote`).
+
+---
+
 ## [v0.62.0] - 2026-12-12
 
 ### Live Free-VRAM Anti-Thrash Guard, Web 60s Idle VRAM Release & 1024px UI / 7-Min Green CI Overhaul

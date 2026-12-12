@@ -1074,7 +1074,7 @@ class TestWizardTab(QWidget):
         self.tbl_sim_tracks = QTableWidget(0, 5)
         self.tbl_sim_tracks.setHorizontalHeaderLabels(tr("wiz.s2_live_cols").split("|"))
         self.tbl_sim_tracks.verticalHeader().setVisible(False)
-        self.tbl_sim_tracks.verticalHeader().setDefaultSectionSize(32)
+        self.tbl_sim_tracks.verticalHeader().setDefaultSectionSize(36)
         self.tbl_sim_tracks.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.tbl_sim_tracks.setColumnWidth(0, 56)
         self.tbl_sim_tracks.setColumnWidth(1, 165)
@@ -1318,6 +1318,7 @@ class TestWizardTab(QWidget):
 
         btn_del = QPushButton("×")
         btn_del.setObjectName("MiniBtn")
+        btn_del.setFixedHeight(24)
         btn_del.clicked.connect(lambda _=False, w_ref=chk_wrap: self._remove_sim_track_by_widget(w_ref))
         self.tbl_sim_tracks.setCellWidget(row, 4, btn_del)
 

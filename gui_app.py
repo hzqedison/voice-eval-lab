@@ -273,10 +273,10 @@ class ScoringRulesAndWeightsDialog(QDialog):
         bl.setSpacing(6)
         self._dim_bars: dict[str, tuple[QProgressBar, QLabel]] = {}
         bar_colors = {
-            "naturalness": "#1A73E8",
-            "acoustic": "#137333",
-            "intelligibility": "#9334E6",
-            "stability": "#E37400",
+            "naturalness": "#4B6BFB",
+            "acoustic": "#16A34A",
+            "intelligibility": "#6A63FF",
+            "stability": "#D97706",
         }
         for r_i, gkey in enumerate(("naturalness", "acoustic", "intelligibility", "stability")):
             lbl_g = QLabel(f"<b>{tr('grp.' + gkey)}</b>")
@@ -286,7 +286,7 @@ class ScoringRulesAndWeightsDialog(QDialog):
             bar.setFixedHeight(10)
             col_hex = bar_colors[gkey]
             bar.setStyleSheet(
-                f"QProgressBar {{ background:#E8EAED; border:none; border-radius:5px; }}"
+                f"QProgressBar {{ background:#EEF1F9; border:none; border-radius:5px; }}"
                 f"QProgressBar::chunk {{ background:{col_hex}; border-radius:5px; }}"
             )
             lbl_v = QLabel("25%")
@@ -722,6 +722,28 @@ class AppUpdateDialog(QDialog):
             f"hr {{ border: none; border-top: 1px solid {tok['hairline']}; margin: 8px 0; }}"
         )
         lay.addWidget(self.txt_notes, 1)
+
+        # Screenshot-3 style numbered verification steps card
+        step_card = QFrame()
+        step_card.setObjectName("StepListCard")
+        sc_lay = QHBoxLayout(step_card)
+        sc_lay.setContentsMargins(12, 8, 12, 8)
+        sc_lay.setSpacing(14)
+        for st_idx, st_txt in (
+            ("1", tr("upd.btn_check_now")),
+            ("2", "SHA-256"),
+            ("3", tr("upd.btn_update_now")),
+        ):
+            badge = QLabel(st_idx)
+            badge.setObjectName("StepBadgeActive" if st_idx == "1" else "StepBadgeIdle")
+            badge.setFixedSize(22, 22)
+            badge.setAlignment(Qt.AlignCenter)
+            lbl_st = QLabel(st_txt)
+            lbl_st.setObjectName("SubHint")
+            sc_lay.addWidget(badge)
+            sc_lay.addWidget(lbl_st)
+        sc_lay.addStretch(1)
+        lay.addWidget(step_card)
 
         # Progress bar
         self.progress = QProgressBar()
@@ -1397,29 +1419,25 @@ class VCEvalMainWindow(QMainWindow):
         self._pro_nav_btns: list[QPushButton] = []
         self._pro_nav_wrap = QWidget()
         self._pro_nav_wrap.setAttribute(Qt.WA_TranslucentBackground, True)
-        nav_row = QHBoxLayout(self._pro_nav_wrap)
-        nav_row.setContentsMargins(1, 0, 1, 0)
-        nav_row.setSpacing(1)
-        nav_labels = [
-            tr("nav.compare"),
-            tr("nav.batch"),
-            tr("nav.blind"),
-            tr("nav.history"),
-            tr("nav.models"),
-            tr("nav.wizard"),
+        self._pro_nav_specs = [
+            ("waveform", "nav.compare", 0),
+            ("certificate", "nav.batch", 1),
+            ("ab", "nav.blind", 2),
+            ("history", "nav.history", 3),
+            ("models", "nav.models", 4),
+            ("mic", "nav.wizard", 5),
         ]
-        is_compact_lang = get_ui_language() != "zh"
-        for idx, label in enumerate(nav_labels):
-            btn = QPushButton(label)
+        for icon_kind, key, target_idx in self._pro_nav_specs:
+            btn = QPushButton(tr(key))
+            btn.setObjectName("SideNavBtn")
             btn.setProperty("navTab", True)
-            if is_compact_lang:
-                btn.setProperty("compactNav", True)
             btn.setCheckable(True)
-            btn.setFixedHeight(30)
+            btn.setFixedHeight(40)
+            btn.setIconSize(QSize(15, 15))
             btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda _=False, i=idx: self._switch_page(i))
+            btn.clicked.connect(lambda _=False, i=target_idx: self._switch_page(i))
             self._pro_nav_btns.append(btn)
-            nav_row.addWidget(btn)
+        self._pro_nav_wrap.setVisible(False)
         tl.addWidget(self._pro_nav_wrap)
 
         self._guided_chip = QLabel(tr("top.guided_badge"))
@@ -1428,7 +1446,6 @@ class VCEvalMainWindow(QMainWindow):
         self._guided_chip.setAlignment(Qt.AlignCenter)
         tl.addWidget(self._guided_chip)
 
-        self._pro_nav_wrap.setVisible(self._ui_mode == "pro")
         self._guided_chip.setVisible(self._ui_mode == "guided")
 
         tl.addStretch(1)
@@ -1513,7 +1530,7 @@ class VCEvalMainWindow(QMainWindow):
         main_lay.addWidget(topbar)
         self._refresh_update_pill()
 
-        # ===== Body: Collapsible Left Nav Sidebar (Guided Mode) + Workspace =====
+        # ===== Body: Unified Cloud Mist Left Nav Sidebar + Workspace =====
         body_w = QWidget()
         body_lay = QHBoxLayout(body_w)
         body_lay.setContentsMargins(0, 0, 0, 0)
@@ -1522,8 +1539,11 @@ class VCEvalMainWindow(QMainWindow):
         self.nav_sidebar = QFrame()
         self.nav_sidebar.setObjectName("AppNavSidebar")
         sb_lay = QVBoxLayout(self.nav_sidebar)
-        sb_lay.setContentsMargins(6, 10, 6, 10)
-        sb_lay.setSpacing(4)
+        sb_lay.setContentsMargins(8, 12, 8, 10)
+        sb_lay.setSpacing(5)
+
+        for btn in self._pro_nav_btns:
+            sb_lay.addWidget(btn)
 
         self._guided_nav_btns: list[QPushButton] = []
         self._nav_specs = [
@@ -1553,7 +1573,7 @@ class VCEvalMainWindow(QMainWindow):
         self.btn_sidebar_collapse.clicked.connect(self._toggle_app_sidebar)
         sb_lay.addWidget(self.btn_sidebar_collapse)
         self._apply_sidebar_visual_state()
-        self.nav_sidebar.setVisible(self._ui_mode == "guided")
+        self.nav_sidebar.setVisible(True)
         body_lay.addWidget(self.nav_sidebar)
 
         right_col = QWidget()
@@ -2234,10 +2254,11 @@ class VCEvalMainWindow(QMainWindow):
                 self._ui_mode = "pro"
                 self._show_report_bar = False
                 self._wf_entered_from_step1 = False
-                self._pro_nav_wrap.setVisible(True)
+                self._pro_nav_wrap.setVisible(False)
                 self._guided_chip.setVisible(False)
-                self.nav_sidebar.setVisible(False)
+                self.nav_sidebar.setVisible(True)
                 self.nav_btns = self._pro_nav_btns
+                self._apply_sidebar_visual_state()
                 self._sync_mode_buttons()
                 self.tab_compare.set_sidebar_collapsed(False)
                 if 1 in loaded:
@@ -2299,9 +2320,20 @@ class VCEvalMainWindow(QMainWindow):
         w = 52 if self._sidebar_collapsed else 158
         self.nav_sidebar.setFixedWidth(w)
         tok = get_theme_tokens(self._ui_theme)
-        for btn, (icon_kind, key, _slot) in zip(self._guided_nav_btns, self._nav_specs):
+        is_pro = self._ui_mode == "pro"
+        for btn, (icon_kind, key, _idx) in zip(self._pro_nav_btns, self._pro_nav_specs):
+            btn.setVisible(is_pro)
             label = tr(key)
-            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent"] if btn.isChecked() else tok["ink_sub"], size=15))
+            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent_fg"] if btn.isChecked() else tok["ink_sub"], size=15))
+            btn.setText("" if self._sidebar_collapsed else f" {label}")
+            btn.setToolTip(label)
+            btn.setProperty("compact", self._sidebar_collapsed)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        for btn, (icon_kind, key, _slot) in zip(self._guided_nav_btns, self._nav_specs):
+            btn.setVisible(not is_pro)
+            label = tr(key)
+            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent_fg"] if btn.isChecked() else tok["ink_sub"], size=15))
             btn.setText("" if self._sidebar_collapsed else f" {label}")
             btn.setToolTip(label)
             btn.setProperty("compact", self._sidebar_collapsed)
@@ -2525,10 +2557,12 @@ class VCEvalMainWindow(QMainWindow):
         self._ensure_page_loaded(index)
         self.stack.setCurrentIndex(index)
 
+        tok = get_theme_tokens(self._ui_theme)
         if self._ui_mode == "pro":
-            for i, btn in enumerate(self.nav_btns):
+            for i, (btn, (icon_kind, _key, _t)) in enumerate(zip(self.nav_btns, self._pro_nav_specs)):
                 active = i == index
                 btn.setChecked(active)
+                btn.setIcon(make_studio_icon(icon_kind, color=tok["accent_fg"] if active else tok["ink_sub"], size=15))
                 btn.style().unpolish(btn)
                 btn.style().polish(btn)
             self.stepper_bar.setVisible(False)
@@ -2536,12 +2570,11 @@ class VCEvalMainWindow(QMainWindow):
             self._report_wf_bar.setVisible(False)
             return
 
-        tok = get_theme_tokens(self._ui_theme)
         unit = {6: 0, 2: 0, 7: 0, 0: 0, 1: 0, 3: 1, 4: 2, 5: 3}.get(index, 0)
         for i, (btn, (icon_kind, _key, _slot)) in enumerate(zip(self.nav_btns, self._nav_specs)):
             active = i == unit
             btn.setChecked(active)
-            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent"] if active else tok["ink_sub"], size=15))
+            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent_fg"] if active else tok["ink_sub"], size=15))
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 

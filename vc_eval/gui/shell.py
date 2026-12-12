@@ -162,8 +162,8 @@ def make_brand_badge_pixmap(size: int = 24, theme: Optional[str] = None) -> QPix
 
     grad = QLinearGradient(0.0, 0.0, s, s)
     grad.setColorAt(0.0, QColor(tok["accent"]))
-    grad.setColorAt(1.0, QColor(tok["accent_pro"]))
-    p.setPen(QPen(QColor(tok["accent_border"]), 1.5))
+    grad.setColorAt(1.0, QColor(tok.get("accent_end", tok["accent_pro"])))
+    p.setPen(QPen(QColor(tok["accent_border"]), 1.2))
     p.setBrush(grad)
     p.drawRoundedRect(QRectF(1.5, 1.5, s - 3.0, s - 3.0), s * 0.24, s * 0.24)
 
@@ -506,16 +506,16 @@ class AcousticScoreSeal(QWidget):
 
     _GRADE_PALETTE_BY_THEME = {
         "light": {
-            "S": ("#1E6F50", "#ECF6F1", "#BFE0CF"),
-            "A": ("#25578A", "#EBF2F8", "#BDD2E6"),
-            "B": ("#B47B1B", "#FAF6EB", "#E5D3A3"),
-            "C": ("#B53838", "#FBF0F0", "#E7C2C2"),
+            "S": ("#16A34A", "#ECFDF5", "#BBF7D0"),
+            "A": ("#4B6BFB", "#F2F7FF", "#4E93E6"),
+            "B": ("#9A671F", "#FFF7E8", "#F5DFB8"),
+            "C": ("#EF4444", "#FEF2F2", "#FECACA"),
         },
         "dark": {
-            "S": ("#34D399", "#122B22", "#255745"),
-            "A": ("#4EA1F3", "#19283B", "#2E4C70"),
-            "B": ("#EAB308", "#2A2414", "#5C4B1D"),
-            "C": ("#F87171", "#2E1719", "#662C30"),
+            "S": ("#34D399", "#102920", "#245844"),
+            "A": ("#6382FF", "#192342", "#3E5BB8"),
+            "B": ("#FBBF24", "#282112", "#5E4A1C"),
+            "C": ("#F87171", "#2C161B", "#662C34"),
         },
     }
 

@@ -762,11 +762,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.62.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.62.0")
+        # 1. Version 0.63.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.63.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.62.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.62.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.63.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.63.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -6833,7 +6833,7 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertEqual(win._ui_mode, "pro")
                 self.assertEqual(win.stack.currentIndex(), 0)
                 self.assertEqual(len(win.nav_btns), 6)
-                self.assertFalse(win.nav_sidebar.isVisible())
+                self.assertTrue(win.nav_sidebar.isVisible())
                 self.assertFalse(win.stepper_bar.isVisible())
                 self.assertFalse(win.tab_compare._sidebar_collapsed)
                 self.assertTrue(win.btn_mode_pro.isChecked())
@@ -6904,7 +6904,7 @@ class TestVCEvalCore(unittest.TestCase):
                 app.processEvents()
                 self.assertEqual(win._ui_mode, "pro")
                 self.assertEqual(len(win.nav_btns), 6)
-                self.assertFalse(win.nav_sidebar.isVisible())
+                self.assertTrue(win.nav_sidebar.isVisible())
                 self.assertEqual(win.stack.currentIndex(), 0)
                 self.assertEqual(Path(win.tab_compare.source_card.file_path).resolve(), src_wav.resolve())
                 self.assertEqual(len(win.tab_compare.vc_list.get_items()), 1)
@@ -7632,6 +7632,103 @@ class TestVCEvalCore(unittest.TestCase):
             out_sq = sq.evaluate(long_wav)
             self.assertLessEqual(fake_mod.call_count, 6)
             self.assertGreaterEqual(out_sq["squim_pesq"], 3.5)
+
+    def test_v0630_cloud_indigo_theme_unified_sidebar_and_4_components(self) -> None:
+        """v0.63.0: Cloud Indigo Light default + Obsidian Indigo Dark, unified sidebar, 4 SaaS components & Web SPA sync."""
+        import copy
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication, QWidget
+
+        import gui_app as gui_mod
+        from vc_eval.gui.styles import THEME_TOKENS
+        from vc_eval.gui.tab_batch import BatchTab
+
+        # 1. Theme token contract: Cloud Indigo (Light) & Obsidian Indigo (Dark)
+        light = THEME_TOKENS["light"]
+        dark = THEME_TOKENS["dark"]
+        self.assertEqual(light["canvas"], "#FFFFFF")
+        self.assertEqual(light["surface_alt"], "#F7F8FC")
+        self.assertEqual(light["accent"], "#4B6BFB")
+        self.assertEqual(light["accent_end"], "#6A63FF")
+        self.assertEqual(light["accent_soft"], "#F2F7FF")
+        self.assertEqual(light["accent_border"], "#4E93E6")
+        self.assertEqual(light["gold_soft"], "#FFF7E8")
+        self.assertEqual(dark["canvas"], "#0B0E17")
+        self.assertEqual(dark["accent"], "#6382FF")
+        self.assertEqual(dark["accent_end"], "#8178FF")
+
+        # 2. Desktop UI: Unified left sidebar in both Pro & Guided modes + C1/C2/C4 widgets
+        app = QApplication.instance() or QApplication([])
+        cfg_win = copy.deepcopy(self.cfg)
+        cfg_win.setdefault("runtime", {})["ui_language"] = "zh"
+        with (
+            mock.patch.object(gui_mod, "save_user_ui_mode_pref", lambda *a, **kw: None),
+            mock.patch.object(gui_mod, "save_user_theme_pref", lambda *a, **kw: None),
+            mock.patch.object(gui_mod, "save_user_ui_language_pref", lambda *a, **kw: None),
+        ):
+            win = gui_mod.VCEvalMainWindow(cfg_win)
+            try:
+                win.set_ui_theme("light", save_pref=False)
+                win.resize(1280, 720)
+                win.show()
+                app.processEvents()
+
+                # Unified sidebar active in Pro mode AND Guided mode
+                self.assertEqual(win._ui_mode, "pro")
+                self.assertTrue(win.nav_sidebar.isVisible())
+                self.assertFalse(win._pro_nav_wrap.isVisible())
+                win.set_ui_mode("guided", animate=False)
+                app.processEvents()
+                self.assertEqual(win._ui_mode, "guided")
+                self.assertTrue(win.nav_sidebar.isVisible())
+                win.set_ui_mode("pro", animate=False)
+                app.processEvents()
+
+                # C1: LiveEvalStageWidget has TriMetricDeck
+                stage_w = getattr(win.tab_compare, "eval_stage", None)
+                self.assertIsNotNone(stage_w)
+                self.assertIsNotNone(getattr(stage_w, "tri_deck", None))
+                self.assertEqual(stage_w.tri_deck.objectName(), "TriMetricDeck")
+
+                # C2: BatchTab has MergedKpiCard
+                batch_tab = win.findChild(BatchTab)
+                self.assertIsNotNone(batch_tab)
+                self.assertIsNotNone(getattr(batch_tab, "batch_kpi_card", None))
+                self.assertEqual(batch_tab.batch_kpi_card.objectName(), "MergedKpiCard")
+
+                # C4: AppUpdateDialog uses StepListCard
+                dlg = gui_mod.AppUpdateDialog(
+                    parent=win,
+                    release_info={
+                        "current_version": "0.63.0",
+                        "latest_version": "0.63.1",
+                        "notes": "Cloud Indigo verification",
+                    },
+                    auto_check=False,
+                )
+                try:
+                    self.assertIsNotNone(dlg.findChild(QWidget, "StepListCard"))
+                finally:
+                    dlg.close()
+                    dlg.deleteLater()
+            finally:
+                win.close()
+                win.deleteLater()
+                app.processEvents()
+
+        # 3. Web Studio SPA sync assertions
+        web_dir = ROOT / "vc_eval" / "web" / "static"
+        idx_html = (web_dir / "index.html").read_text(encoding="utf-8")
+        css_txt = (web_dir / "styles.css").read_text(encoding="utf-8")
+        js_txt = (web_dir / "app.js").read_text(encoding="utf-8")
+        self.assertIn('data-theme="light"', idx_html)
+        self.assertIn("v0.63.0", idx_html)
+        for cls in ("app-sidebar", "tri-metric-deck", "merged-kpi-card", "step-list-card"):
+            self.assertIn(cls, idx_html)
+        self.assertIn("#4B6BFB", css_txt)
+        self.assertIn("#6A63FF", css_txt)
+        self.assertIn("Cloud Indigo", js_txt)
 
 
 if __name__ == "__main__":

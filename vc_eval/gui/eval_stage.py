@@ -187,8 +187,8 @@ class FluidWaveProgressBar(QWidget):
             grad.setColorAt(1.0, QColor("#DC5A5A" if not is_dark else "#FCA5A5"))
         else:
             grad.setColorAt(0.0, QColor(tok["accent"]))
-            grad.setColorAt(0.55, QColor(tok["accent_guided"]))
-            grad.setColorAt(1.0, QColor("#2E7D7B" if not is_dark else "#38BDF8"))
+            grad.setColorAt(0.55, QColor(tok.get("accent_end", tok["accent_guided"])))
+            grad.setColorAt(1.0, QColor(tok.get("chart_bar", "#3B82F6")))
         p.fillRect(fill_rect, QBrush(grad))
 
         # Flowing aurora specular shimmer sweep while actively running
@@ -224,7 +224,7 @@ class AuroraWaveCanvas(QWidget):
         self._parallel_count = 0
         self._cache_spark = 0.0
 
-        self.setFixedHeight(106)
+        self.setFixedHeight(148)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         self._timer = QTimer(self)
@@ -295,134 +295,133 @@ class AuroraWaveCanvas(QWidget):
         p.save()
         p.setClipPath(card_path)
 
-        # Dual-theme acoustic surface backdrop (Swiss Mist vs Obsidian Mastering)
+        # Cloud Indigo Ambient Dot-Matrix Surface Backdrop
         bg = QLinearGradient(0.0, 0.0, w, h)
         if is_dark:
-            bg.setColorAt(0.0, QColor("#11141B"))
-            bg.setColorAt(0.5, QColor("#151923"))
-            bg.setColorAt(1.0, QColor("#101720"))
+            bg.setColorAt(0.0, QColor("#0E1322"))
+            bg.setColorAt(0.5, QColor("#12182B"))
+            bg.setColorAt(1.0, QColor("#0E1424"))
         else:
-            bg.setColorAt(0.0, QColor("#F5F7FA"))
-            bg.setColorAt(0.5, QColor("#F8F9FB"))
-            bg.setColorAt(1.0, QColor("#F2F7F8"))
+            bg.setColorAt(0.0, QColor("#FAFBFD"))
+            bg.setColorAt(0.5, QColor("#FFFFFF"))
+            bg.setColorAt(1.0, QColor("#F7F9FE"))
         p.fillRect(rect, QBrush(bg))
 
-        # Subtle floating aurora radial glow orbs
-        ac_c = QColor(tok["accent"])
-        em_c = QColor(tok["emerald"])
-        g1_x = w * (0.24 + 0.06 * math.sin(self._phase * 0.28))
-        g1 = QRadialGradient(QPointF(g1_x, h * 0.25), max(w * 0.28, 120.0))
-        g1.setColorAt(0.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 42 if is_dark else 26))
-        g1.setColorAt(1.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 0))
-        p.fillRect(rect, QBrush(g1))
-
-        g2_x = w * (0.76 + 0.06 * math.cos(self._phase * 0.24))
-        g2 = QRadialGradient(QPointF(g2_x, h * 0.72), max(w * 0.26, 110.0))
-        g2.setColorAt(0.0, QColor(em_c.red(), em_c.green(), em_c.blue(), 40 if self._cache_spark <= 0.05 else 78))
-        g2.setColorAt(1.0, QColor(em_c.red(), em_c.green(), em_c.blue(), 0))
-        p.fillRect(rect, QBrush(g2))
-
-        mid_y = h * 0.52
-
-        # Soft baseline hairline
-        p.setPen(QPen(QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 44 if is_dark else 28), 1.0))
-        p.drawLine(QPointF(16.0, mid_y), QPointF(w - 16.0, mid_y))
-
-        # 36 delicate spectrum bars centered on baseline
-        n_bars = 36
-        bar_step = (w - 40.0) / n_bars
-        energy_boost = 1.0 + 0.18 * min(3, self._parallel_count)
-        gd_c = QColor(tok["accent_guided"])
+        # Subtle Soft-SaaS dot lattice reminiscent of Cloud Indigo map/grid
+        dot_col = QColor(tok["ink_muted"])
+        dot_col.setAlpha(28 if is_dark else 26)
         p.setPen(Qt.NoPen)
-        for bi in range(n_bars):
-            u = bi / max(1, n_bars - 1)
-            env = math.sin(u * math.pi) ** 1.15
-            amp = (0.26 + 0.74 * abs(math.sin(self._phase * 1.1 + bi * 0.38))) * env * (h * 0.28) * energy_boost
-            bx = 20.0 + bi * bar_step + bar_step * 0.28
-            bw = max(2.4, min(4.5, bar_step * 0.40))
-            a_bar = 76 if is_dark else 64
-            col = QColor(gd_c.red(), gd_c.green(), gd_c.blue(), a_bar) if bi % 2 == 0 else QColor(ac_c.red(), ac_c.green(), ac_c.blue(), a_bar + 6)
-            p.setBrush(col)
-            p.drawRoundedRect(QRectF(bx, mid_y - amp, bw, amp * 2.0), bw * 0.5, bw * 0.5)
+        p.setBrush(dot_col)
+        step_xy = 16.0
+        for gx in range(int(w // step_xy) + 1):
+            px_g = gx * step_xy + 8.0
+            for gy in range(int(h // step_xy) + 1):
+                py_g = gy * step_xy + 8.0
+                if abs(px_g - w * 0.5) > 58.0 or abs(py_g - h * 0.5) > 58.0:
+                    p.drawEllipse(QPointF(px_g, py_g), 1.15, 1.15)
 
-        # 3 layered smooth acoustic sine waves (with translucent fill under primary wave)
-        waves = [
-            (QColor(em_c.red(), em_c.green(), em_c.blue(), 165 if is_dark else 145), 1.7, 0.85, 2.5, h * 0.22, 0.4, False),
-            (QColor(gd_c.red(), gd_c.green(), gd_c.blue(), 190 if is_dark else 170), 2.1, 1.20, 3.3, h * 0.26, 1.8, False),
-            (QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 240), 2.6, 1.55, 2.8, h * 0.30, 3.1, True),
-        ]
-        n_pts = 72
-        for col, width_px, spd, freq, amp_px, offset, fill_under in waves:
-            path = QPainterPath()
+        ac_c = QColor(tok["accent"])
+        gd_c = QColor(tok.get("accent_end", tok["accent_guided"]))
+        em_c = QColor(tok["emerald"])
+        cx, cy = w * 0.5, h * 0.5
+        ring_r = min(54.0, max(40.0, h * 0.365))
+
+        # Quiet left/right acoustic wave trails behind the centered glowing ring
+        mid_y = cy
+        n_pts = 64
+        for col_w, w_px, amp_px, freq, off in (
+            (QColor(gd_c.red(), gd_c.green(), gd_c.blue(), 75 if is_dark else 65), 1.5, h * 0.16, 2.8, 0.6),
+            (QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 115 if is_dark else 90), 2.0, h * 0.21, 3.2, 2.1),
+        ):
+            wpath = QPainterPath()
             for idx_p in range(n_pts):
                 u = idx_p / (n_pts - 1)
-                x = 12.0 + u * (w - 24.0)
-                env = math.sin(u * math.pi) ** 1.4
-                y = mid_y + math.sin(u * math.pi * freq + self._phase * spd + offset) * amp_px * env
+                x = 18.0 + u * (w - 36.0)
+                env = math.sin(u * math.pi) ** 1.3
+                y = mid_y + math.sin(u * math.pi * freq + self._phase * 1.15 + off) * amp_px * env
                 if idx_p == 0:
-                    path.moveTo(x, y)
+                    wpath.moveTo(x, y)
                 else:
-                    path.lineTo(x, y)
-            if fill_under:
-                area = QPainterPath(path)
-                area.lineTo(w - 12.0, h)
-                area.lineTo(12.0, h)
-                area.closeSubpath()
-                fgrad = QLinearGradient(0.0, mid_y - amp_px, 0.0, h)
-                fgrad.setColorAt(0.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 42 if is_dark else 30))
-                fgrad.setColorAt(1.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 2))
-                p.fillPath(area, QBrush(fgrad))
-            p.setPen(QPen(col, width_px, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                    wpath.lineTo(x, y)
+            p.setPen(QPen(col_w, w_px, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.setBrush(Qt.NoBrush)
-            p.drawPath(path)
+            p.drawPath(wpath)
 
-        # Center translucent frosted KPI pill showing live % & active badge
-        pill_w = min(w - 36.0, 296.0)
-        pill_h = 54.0
-        pill_rect = QRectF((w - pill_w) * 0.5, (h - pill_h) * 0.5, pill_w, pill_h)
-        pill_bg = QColor(tok["surface"])
-        pill_bg.setAlpha(235 if is_dark else 238)
-        pill_bd = QColor(tok["accent_border"])
-        pill_bd.setAlpha(220)
-        p.setPen(QPen(pill_bd, 1.2))
-        p.setBrush(pill_bg)
-        p.drawRoundedRect(pill_rect, 27.0, 27.0)
-
-        # Live pulsing dot on left of pill
-        dot_r = 4.5 + 1.4 * math.sin(self._phase * 2.0)
-        dot_cx = pill_rect.left() + 24.0
-        dot_cy = pill_rect.center().y()
-        dot_col = em_c if self._pct >= 99.5 else ac_c
+        # Screenshot-1 Signature Component: Centered Electric Indigo Luminous Particle Energy Ring
+        halo = QRadialGradient(QPointF(cx, cy), ring_r * 1.65)
+        halo.setColorAt(0.0, QColor(ac_c.red(), ac_c.green(), ac_c.blue(), 52 if is_dark else 38))
+        halo.setColorAt(0.58, QColor(gd_c.red(), gd_c.green(), gd_c.blue(), 68 if is_dark else 52))
+        halo.setColorAt(1.0, QColor(gd_c.red(), gd_c.green(), gd_c.blue(), 0))
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(dot_col.red(), dot_col.green(), dot_col.blue(), 60))
-        p.drawEllipse(QPointF(dot_cx, dot_cy), dot_r + 3.5, dot_r + 3.5)
-        p.setBrush(dot_col)
-        p.drawEllipse(QPointF(dot_cx, dot_cy), dot_r, dot_r)
+        p.setBrush(QBrush(halo))
+        p.drawEllipse(QPointF(cx, cy), ring_r * 1.65, ring_r * 1.65)
 
-        # Crisp Percentage + concise badge text
-        f_pct = QFont("JetBrains Mono", 15)
+        # Frosted white / obsidian inner orb
+        orb_fill = QColor(tok["surface"])
+        orb_fill.setAlpha(236 if is_dark else 244)
+        p.setBrush(orb_fill)
+        p.drawEllipse(QPointF(cx, cy), ring_r - 2.0, ring_r - 2.0)
+
+        # Swirling glowing indigo/violet dotted particle corona around inner perimeter
+        n_particles = 56
+        energy_boost = 1.0 + 0.16 * min(3, self._parallel_count)
+        for pi in range(n_particles):
+            ang = (2.0 * math.pi * pi / n_particles) + self._phase * 0.22 * (1 if pi % 2 == 0 else -0.6)
+            radial_j = ((pi * 37) % 13) / 13.0 * 11.0 * energy_boost
+            pr = ring_r - 3.5 - radial_j
+            px_p = cx + math.cos(ang) * pr
+            py_p = cy + math.sin(ang) * pr
+            dot_c = ac_c if pi % 3 != 0 else gd_c
+            alpha_p = int(115 + 115 * (0.5 + 0.5 * math.sin(self._phase * 1.8 + pi * 0.7)))
+            p.setBrush(QColor(dot_c.red(), dot_c.green(), dot_c.blue(), min(230, alpha_p)))
+            p.drawEllipse(QPointF(px_p, py_p), 1.35 if pi % 2 == 0 else 1.0, 1.35 if pi % 2 == 0 else 1.0)
+
+        # Luminous gradient outer ring stroke + crisp inner shimmer arc
+        ring_grad = QLinearGradient(cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r)
+        ring_grad.setColorAt(0.0, ac_c)
+        ring_grad.setColorAt(1.0, gd_c)
+        p.setPen(QPen(QBrush(ring_grad), 2.8, Qt.SolidLine, Qt.RoundCap))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(cx, cy), ring_r, ring_r)
+
+        if self._active:
+            sweep_start = int((-self._phase * 95.0) * 16) % (360 * 16)
+            p.setPen(QPen(em_c if self._cache_spark > 0.1 else QColor(255, 255, 255, 190 if is_dark else 235), 2.2, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(QRectF(cx - ring_r, cy - ring_r, ring_r * 2.0, ring_r * 2.0), sweep_start, 70 * 16)
+
+        # Inside Orb: Studio Waveform Icon + Live Emerald Pulse Dot + Big Crisp Percentage + Status Text
+        bar_col = ac_c
+        p.setPen(QPen(bar_col, 2.2, Qt.SolidLine, Qt.RoundCap))
+        for dx, bh in ((-9.0, 7.0), (-3.0, 13.0), (3.0, 17.0), (9.0, 9.0)):
+            p.drawLine(QPointF(cx + dx, cy - 21.0 - bh * 0.5), QPointF(cx + dx, cy - 21.0 + bh * 0.5))
+
+        dot_r = 3.6 + (0.9 * math.sin(self._phase * 2.2) if self._active else 0.0)
+        p.setPen(Qt.NoPen)
+        p.setBrush(em_c if self._pct >= 99.5 or self._active else QColor(tok["ink_muted"]))
+        p.drawEllipse(QPointF(cx + 18.0, cy - 21.0), dot_r, dot_r)
+
+        f_pct = QFont("JetBrains Mono", 16)
         f_pct.setStyleHint(QFont.Monospace)
         f_pct.setBold(True)
         p.setFont(f_pct)
-        p.setPen(dot_col)
-        pct_rect = QRectF(pill_rect.left() + 38.0, pill_rect.top() + 5.0, 68.0, pill_h - 10.0)
-        p.drawText(pct_rect, Qt.AlignVCenter | Qt.AlignLeft, f"{int(round(self._pct))}%")
+        p.setPen(QColor(tok["ink"]))
+        p.drawText(QRectF(cx - ring_r + 8.0, cy - 10.0, (ring_r - 8.0) * 2.0, 26.0), Qt.AlignCenter, f"{int(round(self._pct))}%")
 
         f_sub = QFont()
-        f_sub.setPointSize(9)
-        f_sub.setBold(True)
+        f_sub.setPointSize(8)
+        f_sub.setWeight(QFont.DemiBold)
         p.setFont(f_sub)
-        p.setPen(QColor(tok["ink"]))
-        sub_rect = QRectF(pill_rect.left() + 106.0, pill_rect.top() + 6.0, pill_w - 120.0, pill_h - 12.0)
-        elided = p.fontMetrics().elidedText(self._status_badge, Qt.ElideRight, int(sub_rect.width()))
-        p.drawText(sub_rect, Qt.AlignVCenter | Qt.AlignLeft, elided)
+        p.setPen(QColor(tok["ink_sub"]))
+        badge_rect = QRectF(cx - ring_r + 10.0, cy + 16.0, (ring_r - 10.0) * 2.0, 18.0)
+        elided = p.fontMetrics().elidedText(self._status_badge or "Ready", Qt.ElideRight, int(badge_rect.width()))
+        p.drawText(badge_rect, Qt.AlignCenter, elided)
 
         p.restore()
 
-        # Subtle outer rounded border
-        p.setPen(QPen(QColor(tok["hairline_strong"] if is_dark else tok["accent_border"]), 1.0))
+        # Subtle outer rounded hairline border
+        p.setPen(QPen(QColor(tok["hairline_strong"] if is_dark else tok["hairline"]), 1.0))
         p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(rect, 12.0, 12.0)
+        p.drawRoundedRect(rect, 14.0, 14.0)
 
 
 class LiveEvalStageWidget(QWidget):
@@ -492,9 +491,46 @@ class LiveEvalStageWidget(QWidget):
         hdr.addWidget(self.btn_peek_results)
         lay.addLayout(hdr)
 
-        # ---- Hero Aurora Acoustic Wave Visualizer ----
+        # ---- Hero Cloud Indigo Particle Ring Visualizer ----
         self.wave_canvas = AuroraWaveCanvas()
         lay.addWidget(self.wave_canvas)
+
+        # ---- Screenshot-1 Tri-Metric White Deck ----
+        self.tri_deck = QFrame()
+        self.tri_deck.setObjectName("TriMetricDeck")
+        self.tri_deck.setFixedHeight(56)
+        td_lay = QHBoxLayout(self.tri_deck)
+        td_lay.setContentsMargins(12, 6, 12, 6)
+        td_lay.setSpacing(0)
+
+        def _make_tri_cell(lbl_key: str, init_val: str) -> Tuple[QWidget, QLabel, QLabel]:
+            cw = QWidget()
+            cl_v = QVBoxLayout(cw)
+            cl_v.setContentsMargins(8, 2, 8, 2)
+            cl_v.setSpacing(2)
+            lh = QLabel(tr(lbl_key))
+            lh.setAlignment(Qt.AlignCenter)
+            lv = QLabel(init_val)
+            lv.setAlignment(Qt.AlignCenter)
+            cl_v.addWidget(lh)
+            cl_v.addWidget(lv)
+            return cw, lh, lv
+
+        c1_w, self._lbl_tri_h1, self.lbl_tri_status = _make_tri_cell("stage.tri_stage", tr("stage.badge_prep"))
+        d1 = QFrame()
+        d1.setObjectName("TriMetricDivider")
+        d1.setFixedSize(1, 30)
+        c2_w, self._lbl_tri_h2, self.lbl_tri_elapsed = _make_tri_cell("stage.tri_elapsed", "00:00")
+        d2 = QFrame()
+        d2.setObjectName("TriMetricDivider")
+        d2.setFixedSize(1, 30)
+        c3_w, self._lbl_tri_h3, self.lbl_tri_done = _make_tri_cell("stage.tri_engines", "0 / 0")
+        td_lay.addWidget(c1_w, 1)
+        td_lay.addWidget(d1)
+        td_lay.addWidget(c2_w, 1)
+        td_lay.addWidget(d2)
+        td_lay.addWidget(c3_w, 1)
+        lay.addWidget(self.tri_deck)
 
         # ---- Wide Fluid Shimmer Progress Bar + Exact Status Line ----
         self.stage_bar = FluidWaveProgressBar(height=13, show_eq=True)
@@ -575,6 +611,17 @@ class LiveEvalStageWidget(QWidget):
         self.lbl_warmup_hint.setStyleSheet(
             f"font-size: 11.5px; color: {tok['emerald']}; background: {tok['emerald_soft']};"
             f"border: 1px solid {tok['emerald_border']}; border-radius: 6px; padding: 5px 8px; margin-top: 4px;"
+        )
+        for lh in (self._lbl_tri_h1, self._lbl_tri_h2, self._lbl_tri_h3):
+            lh.setStyleSheet(f"font-size: 11px; font-weight: 500; color: {tok['ink_muted']}; background: transparent;")
+        self.lbl_tri_status.setStyleSheet(
+            f"font-size: 15px; font-weight: 700; color: {tok['emerald']}; background: transparent;"
+        )
+        self.lbl_tri_elapsed.setStyleSheet(
+            f"font-size: 16px; font-weight: 700; color: {tok['ink']}; font-family: 'JetBrains Mono','Consolas',monospace; background: transparent;"
+        )
+        self.lbl_tri_done.setStyleSheet(
+            f"font-size: 16px; font-weight: 700; color: {tok['ink']}; font-family: 'JetBrains Mono','Consolas',monospace; background: transparent;"
         )
         for eng_key, lbl_logo in list(self._chip_logo_map.items()):
             lbl_logo.setPixmap(make_engine_logo_pixmap(eng_key, size=18, theme=t_name))
@@ -710,11 +757,17 @@ class LiveEvalStageWidget(QWidget):
         else:
             badge = tr("stage.badge_prep")
         self.wave_canvas.set_metrics(pct, badge_text=badge, active=self._running, parallel_count=n_run)
+        if hasattr(self, "lbl_tri_status"):
+            self.lbl_tri_status.setText(badge)
+        if hasattr(self, "lbl_tri_done"):
+            self.lbl_tri_done.setText(f"{self._completed_engines} / {max(self._total_engines, self._completed_engines)}")
 
     def _tick_clock(self) -> None:
         if not self._running:
             return
         elapsed = max(0.0, time.perf_counter() - self._start_ts)
+        if hasattr(self, "lbl_tri_elapsed"):
+            self.lbl_tri_elapsed.setText(_format_mmss(elapsed))
         rem_cnt = max(0, self._total_engines - self._completed_engines)
         if self._non_cached_done >= 1 and rem_cnt > 0:
             avg_s = self._non_cached_elapsed_sum / max(1, self._non_cached_done)
@@ -745,6 +798,10 @@ class LiveEvalStageWidget(QWidget):
         self.lbl_live_msg.setText(tr("stage.msg_preparing"))
         self.lbl_wall_hdr.setText(tr("stage.wall_hdr", done=0, total=self._total_engines))
         self.lbl_timer.setText(tr("stage.timer_elapsed", elapsed="00:00"))
+        if hasattr(self, "lbl_tri_elapsed"):
+            self.lbl_tri_elapsed.setText("00:00")
+        if hasattr(self, "lbl_tri_done"):
+            self.lbl_tri_done.setText(f"0 / {self._total_engines}")
         self.lbl_warmup_hint.setVisible(False)
         self.btn_peek_results.setText(tr("stage.btn_peek_prev") if has_prev_results else tr("stage.btn_peek"))
 

@@ -690,7 +690,7 @@ class CompareTab(QWidget):
         self.tbl_rank.setHorizontalHeaderLabels(tr("cmp.rank_headers").split("|"))
         _apply_header_tooltips(self.tbl_rank)
         self.tbl_rank.verticalHeader().setVisible(False)
-        self.tbl_rank.verticalHeader().setDefaultSectionSize(34)
+        self.tbl_rank.verticalHeader().setDefaultSectionSize(38)
         self.tbl_rank.setAlternatingRowColors(True)
         self.tbl_rank.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_rank.setSelectionMode(QTableWidget.SingleSelection)
@@ -698,7 +698,7 @@ class CompareTab(QWidget):
         self.tbl_rank.setIconSize(QSize(14, 14))
         self.tbl_rank.setMinimumHeight(102)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for col, w in [(0, 64), (2, 58), (3, 78), (4, 74), (5, 72), (6, 74), (7, 72), (8, 120)]:
+        for col, w in [(0, 78), (2, 58), (3, 78), (4, 74), (5, 72), (6, 74), (7, 72), (8, 120)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
             self.tbl_rank.setColumnWidth(col, w)
         self.tbl_rank.itemSelectionChanged.connect(self._on_rank_row_selected)
@@ -1065,7 +1065,7 @@ class CompareTab(QWidget):
         if hasattr(self, "lbl_fairness_banner"):
             self.lbl_fairness_banner.setStyleSheet(
                 f"background:{tok['gold_soft']}; color:{tok['gold']}; border:1px solid {tok['gold_border']}; "
-                "border-radius:6px; padding:4px 9px; font-size:11.5px; font-weight:600;"
+                "border-radius:14px; padding:6px 12px; font-size:11.5px; font-weight:600;"
             )
         for _k, (lbl, g_lbl, g_desc) in getattr(self, "_weight_desc_labels", {}).items():
             lbl.setText(f"<b style='color:{tok['ink']};'>{g_lbl}</b><br><span style='color:{tok['ink_sub']};font-size:11.5px;'>{g_desc}</span>")
@@ -1559,7 +1559,7 @@ class CompareTab(QWidget):
         self.tbl_rank.setRowCount(len(display_rows))
         vc_color_idx = 0
         sidebar_rank_map = {}
-        dark_pal = ["#4EA1F3", "#34D399", "#FBBF24", "#F87171", "#A5B4FC", "#2DD4BF", "#FB923C", "#94A3B8"]
+        dark_pal = ["#6382FF", "#34D399", "#60A5FA", "#F87171", "#8178FF", "#2DD4BF", "#FBBF24", "#9CA3AF"]
         pal = dark_pal if is_dark else GOOGLE_PALETTE
         for row_idx, r in enumerate(display_rows):
             rank_num = row_idx - len(src_rows) + 1

@@ -62,8 +62,8 @@ def get_audio_filter() -> str:
 def get_video_filter() -> str:
     return tr("drop.filter_video")
 
-# Swiss Acoustic Gallery low-saturation high-contrast palette (8 distinct hues)
-GOOGLE_PALETTE = ["#25578A", "#1E6F50", "#C47F17", "#B53838", "#5B5F8D", "#2E7D7B", "#B85A26", "#475569"]
+# Cloud Indigo Soft-SaaS palette (8 distinct high-contrast hues)
+GOOGLE_PALETTE = ["#4B6BFB", "#16A34A", "#3B82F6", "#EF4444", "#6A63FF", "#0EA5E9", "#D97706", "#5E667A"]
 
 
 def make_rank_badge_icon(color_hex: str, rank_text: str = "") -> QIcon:
@@ -1495,7 +1495,7 @@ class RadarChartWidget(QWidget):
                     chosen_vcs.append((i, r))
                     break
 
-        dark_palette = ["#4EA1F3", "#34D399", "#FBBF24", "#F87171", "#A5B4FC", "#2DD4BF", "#FB923C", "#94A3B8"]
+        dark_palette = ["#6382FF", "#34D399", "#60A5FA", "#F87171", "#8178FF", "#2DD4BF", "#FBBF24", "#9CA3AF"]
         active_pal = dark_palette if is_dark else GOOGLE_PALETTE
 
         plotted_names: List[str] = []

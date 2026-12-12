@@ -114,7 +114,7 @@ def _render_radar_qimage(
         short_n = r.name if len(r.name) <= 11 else (r.name[:10] + "…")
         ax.plot(angles, vals, linestyle="--", linewidth=1.6, color=tok["ink_muted"], label=short_n)
 
-    dark_pal = ["#4EA1F3", "#34D399", "#FBBF24", "#F87171", "#A5B4FC", "#2DD4BF", "#FB923C", "#94A3B8"]
+    dark_pal = ["#6382FF", "#34D399", "#60A5FA", "#F87171", "#8178FF", "#2DD4BF", "#FBBF24", "#9CA3AF"]
     pal = dark_pal if is_dark else GOOGLE_PALETTE
     for vc_idx, r in chosen_vcs:
         vals = [float(r.dim_scores.get(k) or 1.0) for k in keys]
@@ -161,7 +161,7 @@ def render_comparison_card_pixmap(
     t_name = "dark" if str(theme or get_current_theme()).strip().lower() == "dark" else "light"
     tok = get_theme_tokens(t_name)
     is_dark = t_name == "dark"
-    dark_pal = ["#4EA1F3", "#34D399", "#FBBF24", "#F87171", "#A5B4FC", "#2DD4BF", "#FB923C", "#94A3B8"]
+    dark_pal = ["#6382FF", "#34D399", "#60A5FA", "#F87171", "#8178FF", "#2DD4BF", "#FBBF24", "#9CA3AF"]
     pal = dark_pal if is_dark else GOOGLE_PALETTE
 
     src_rows = [r for r in results if r.is_source]

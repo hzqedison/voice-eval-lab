@@ -1,12 +1,12 @@
-/* Voice Eval Lab v0.62.0 — High-Tech Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.63.0 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
   // ========================== 1. I18N CATALOG (zh / en / ja / ko) ==========================
   const I18N = {
     zh: {
-      "header.sub_dark": "Acoustic Obsidian · 21 引擎声学工作站",
-      "header.sub_light": "Swiss Acoustic Gallery · 21 引擎声学工作站",
+      "header.sub_dark": "Obsidian Indigo · 21 引擎声学工作站",
+      "header.sub_light": "Cloud Indigo · 21 引擎声学工作站",
       "nav.eval": "对比评测",
       "nav.blind": "双盲校准",
       "nav.engines": "引擎矩阵",
@@ -14,7 +14,7 @@
       "nav.latency": "延迟测速",
       "mode.server": "本地推理",
       "mode.static": "静态离线",
-      "theme.light": "Gallery",
+      "theme.light": "Cloud Indigo",
       "theme.dark": "Obsidian",
       "audit.header_pill": "对齐",
       "transport.play": "播放",
@@ -70,6 +70,13 @@
       "eval.copy_ai_log": "复制 AI 排障日志",
       "eval.export_cert": "导出鉴定证书 PNG",
       "eval.aurora_kicker": "LIVE NEURAL + DSP PIPELINE",
+      "stage.tri_stage": "当前阶段",
+      "stage.tri_elapsed": "已耗时",
+      "stage.tri_engines": "完成引擎",
+      "batch.kpi_top_score": "榜首加权分",
+      "batch.kpi_systems": "对比样本数",
+      "batch.kpi_top_grade": "声学评级",
+      "batch.kpi_gate_pass": "去原声达标",
       "eval.verdict_kicker": "ACOUSTIC STUDIO VERDICT",
       "eval.sub_overview": "概览与雷达",
       "eval.sub_engines": "引擎明细",
@@ -323,8 +330,8 @@
       "latency.status_browser_dual": "浏览器双路估计（本机 · 无 QPC 硬件校准）",
     },
     en: {
-      "header.sub_dark": "Acoustic Obsidian · 21-Engine VC Studio",
-      "header.sub_light": "Swiss Acoustic Gallery · 21-Engine VC Studio",
+      "header.sub_dark": "Obsidian Indigo · 21-Engine VC Studio",
+      "header.sub_light": "Cloud Indigo · 21-Engine VC Studio",
       "nav.eval": "Compare",
       "nav.blind": "Blind Align",
       "nav.engines": "Engines",
@@ -332,7 +339,7 @@
       "nav.latency": "Latency",
       "mode.server": "Live Server",
       "mode.static": "Static DSP",
-      "theme.light": "Gallery",
+      "theme.light": "Cloud Indigo",
       "theme.dark": "Obsidian",
       "audit.header_pill": "Aligned",
       "transport.play": "Play",
@@ -388,6 +395,13 @@
       "eval.copy_ai_log": "Copy AI Debug Log",
       "eval.export_cert": "Export Certificate PNG",
       "eval.aurora_kicker": "LIVE NEURAL + DSP PIPELINE",
+      "stage.tri_stage": "STAGE",
+      "stage.tri_elapsed": "ELAPSED",
+      "stage.tri_engines": "ENGINES",
+      "batch.kpi_top_score": "Top Weighted",
+      "batch.kpi_systems": "Candidates",
+      "batch.kpi_top_grade": "Lead Grade",
+      "batch.kpi_gate_pass": "De-ID Gate",
       "eval.verdict_kicker": "ACOUSTIC STUDIO VERDICT",
       "eval.sub_overview": "Overview & Radar",
       "eval.sub_engines": "Engine Breakdown",
@@ -641,8 +655,8 @@
       "latency.status_browser_dual": "Browser Dual-Track Est. (Local · No QPC)",
     },
     ja: {
-      "header.sub_dark": "Acoustic Obsidian · 21エンジン音響スタジオ",
-      "header.sub_light": "Swiss Acoustic Gallery · 21エンジン音響スタジオ",
+      "header.sub_dark": "Obsidian Indigo · 21エンジン音響スタジオ",
+      "header.sub_light": "Cloud Indigo · 21エンジン音響スタジオ",
       "nav.eval": "比較評価",
       "nav.blind": "二重盲検",
       "nav.engines": "エンジン",
@@ -650,7 +664,7 @@
       "nav.latency": "遅延測定",
       "mode.server": "ローカル",
       "mode.static": "静的DSP",
-      "theme.light": "Gallery",
+      "theme.light": "Cloud Indigo",
       "theme.dark": "Obsidian",
       "audit.header_pill": "整合",
       "transport.play": "再生",
@@ -706,6 +720,13 @@
       "eval.copy_ai_log": "AI 診断ログをコピー",
       "eval.export_cert": "証明書 PNG を出力",
       "eval.aurora_kicker": "LIVE NEURAL + DSP PIPELINE",
+      "stage.tri_stage": "現在フェーズ",
+      "stage.tri_elapsed": "経過時間",
+      "stage.tri_engines": "完了エンジン",
+      "batch.kpi_top_score": "最高スコア",
+      "batch.kpi_systems": "評価サンプル",
+      "batch.kpi_top_grade": "最高ランク",
+      "batch.kpi_gate_pass": "De-ID 合格",
       "eval.verdict_kicker": "ACOUSTIC STUDIO VERDICT",
       "eval.sub_overview": "概要とレーダー",
       "eval.sub_engines": "エンジン詳細",
@@ -959,8 +980,8 @@
       "latency.status_browser_dual": "ブラウザデュアル推定（ローカル · QPC無校正）",
     },
     ko: {
-      "header.sub_dark": "Acoustic Obsidian · 21엔진 음향 스튜디오",
-      "header.sub_light": "Swiss Acoustic Gallery · 21엔진 음향 스튜디오",
+      "header.sub_dark": "Obsidian Indigo · 21엔진 음향 스튜디오",
+      "header.sub_light": "Cloud Indigo · 21엔진 음향 스튜디오",
       "nav.eval": "비교평가",
       "nav.blind": "블라인드",
       "nav.engines": "엔진행렬",
@@ -968,7 +989,7 @@
       "nav.latency": "지연측정",
       "mode.server": "로컬",
       "mode.static": "정적DSP",
-      "theme.light": "Gallery",
+      "theme.light": "Cloud Indigo",
       "theme.dark": "Obsidian",
       "audit.header_pill": "정렬",
       "transport.play": "재생",
@@ -1024,6 +1045,13 @@
       "eval.copy_ai_log": "AI 진단 로그 복사",
       "eval.export_cert": "인증서 PNG 내보내기",
       "eval.aurora_kicker": "LIVE NEURAL + DSP PIPELINE",
+      "stage.tri_stage": "현재 단계",
+      "stage.tri_elapsed": "경과 시간",
+      "stage.tri_engines": "완료 엔진",
+      "batch.kpi_top_score": "최고 가중 점수",
+      "batch.kpi_systems": "비교 샘플",
+      "batch.kpi_top_grade": "최고 등급",
+      "batch.kpi_gate_pass": "De-ID 통과",
       "eval.verdict_kicker": "ACOUSTIC STUDIO VERDICT",
       "eval.sub_overview": "개요 및 레이더",
       "eval.sub_engines": "엔진 세부 지표",
@@ -1304,19 +1332,19 @@
     ],
   };
 
-  const PALETTE_LIGHT = ["#25578A", "#1E6F50", "#B47B1B", "#B53838", "#5B5F8D", "#2E7D7B"];
-  const PALETTE_DARK = ["#38BDF8", "#34D399", "#FBBF24", "#F87171", "#818CF8", "#2DD4BF"];
+  const PALETTE_LIGHT = ["#4B6BFB", "#16A34A", "#D97706", "#DC2626", "#7C3AED", "#0EA5E9"];
+  const PALETTE_DARK = ["#6382FF", "#34D399", "#FBBF24", "#F87171", "#A78BFA", "#38BDF8"];
 
   const GRADE_COLORS = {
     light: {
-      S: { fg: "#1E6F50", bg: "#ECF6F1", ring: "#BFE0CF" },
-      A: { fg: "#25578A", bg: "#EBF2F8", ring: "#BDD2E6" },
-      B: { fg: "#B47B1B", bg: "#FAF6EB", ring: "#E5D3A3" },
-      C: { fg: "#B53838", bg: "#FBF0F0", ring: "#E7C2C2" },
+      S: { fg: "#16A34A", bg: "#ECFDF3", ring: "#BBF7D0" },
+      A: { fg: "#4B6BFB", bg: "#F2F7FF", ring: "#4E93E6" },
+      B: { fg: "#D97706", bg: "#FFF7E8", ring: "#F5DFB8" },
+      C: { fg: "#DC2626", bg: "#FEF2F2", ring: "#FECACA" },
     },
     dark: {
       S: { fg: "#34D399", bg: "rgba(52, 211, 153, 0.14)", ring: "rgba(52, 211, 153, 0.45)" },
-      A: { fg: "#38BDF8", bg: "rgba(56, 189, 248, 0.14)", ring: "rgba(56, 189, 248, 0.45)" },
+      A: { fg: "#6382FF", bg: "rgba(99, 130, 255, 0.14)", ring: "rgba(99, 130, 255, 0.45)" },
       B: { fg: "#FBBF24", bg: "rgba(251, 191, 36, 0.14)", ring: "rgba(251, 191, 36, 0.45)" },
       C: { fg: "#F87171", bg: "rgba(248, 113, 113, 0.14)", ring: "rgba(248, 113, 113, 0.45)" },
     },
@@ -2201,11 +2229,17 @@
     if (auroraRaf) cancelAnimationFrame(auroraRaf);
     const canvas = document.getElementById("auroraCanvas");
     if (!canvas) return;
+    const particles = Array.from({ length: 48 }, (_, idx) => ({
+      angle: (idx / 48) * Math.PI * 2,
+      radiusJitter: ((idx * 17) % 13) - 6,
+      size: 1.4 + ((idx * 7) % 3) * 0.75,
+      speed: 0.45 + ((idx * 11) % 5) * 0.14,
+    }));
     const drawFrame = () => {
       const card = document.getElementById("evalProgressCard");
       if (!card || card.hidden) { auroraRaf = null; return; }
       const w = Math.max(400, canvas.clientWidth || 720);
-      const h = 170;
+      const h = 238;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
         canvas.width = w * dpr;
@@ -2216,30 +2250,69 @@
       ctx.clearRect(0, 0, w, h);
 
       const styles = getComputedStyle(document.documentElement);
-      const c1 = styles.getPropertyValue("--accent").trim() || "#38BDF8";
-      const c2 = styles.getPropertyValue("--emerald").trim() || "#34D399";
-      const c3 = styles.getPropertyValue("--gold").trim() || "#FBBF24";
+      const c1 = styles.getPropertyValue("--accent").trim() || "#4B6BFB";
+      const c2 = styles.getPropertyValue("--accent-end").trim() || "#6A63FF";
+      const cLive = styles.getPropertyValue("--emerald").trim() || "#16A34A";
+      const isLight = document.documentElement.getAttribute("data-theme") === "light";
 
-      [
-        { color: c1, amp: 26, freq: 0.011, speed: 1.0, alpha: 0.36, yOff: 0.56 },
-        { color: c2, amp: 20, freq: 0.016, speed: 1.45, alpha: 0.30, yOff: 0.64 },
-        { color: c3, amp: 14, freq: 0.022, speed: 0.85, alpha: 0.22, yOff: 0.72 },
-      ].forEach((layer) => {
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        for (let x = 0; x <= w; x += 6) {
-          const y = h * layer.yOff + Math.sin(x * layer.freq + auroraPhase * layer.speed) * layer.amp
-            + Math.cos(x * layer.freq * 0.5 - auroraPhase) * (layer.amp * 0.45);
-          ctx.lineTo(x, y);
+      ctx.fillStyle = isLight ? "rgba(75, 107, 251, 0.08)" : "rgba(129, 120, 255, 0.12)";
+      for (let gx = 16; gx < w; gx += 22) {
+        for (let gy = 14; gy < h; gy += 22) {
+          ctx.beginPath();
+          ctx.arc(gx, gy, 1.1, 0, Math.PI * 2);
+          ctx.fill();
         }
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fillStyle = layer.color;
-        ctx.globalAlpha = layer.alpha;
+      }
+
+      const cx = w * 0.5;
+      const cy = h * 0.44;
+      const baseR = 54;
+
+      const glow = ctx.createRadialGradient(cx, cy, baseR * 0.35, cx, cy, baseR + 28);
+      glow.addColorStop(0, isLight ? "rgba(75, 107, 251, 0.08)" : "rgba(99, 130, 255, 0.14)");
+      glow.addColorStop(0.65, isLight ? "rgba(106, 99, 255, 0.22)" : "rgba(129, 120, 255, 0.28)");
+      glow.addColorStop(1, "rgba(106, 99, 255, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR + 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      const ringGrad = ctx.createLinearGradient(cx - baseR, cy - baseR, cx + baseR, cy + baseR);
+      ringGrad.addColorStop(0, c1);
+      ringGrad.addColorStop(1, c2);
+      ctx.strokeStyle = ringGrad;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.globalAlpha = isLight ? 0.85 : 0.65;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, auroraPhase, auroraPhase + Math.PI * 0.48);
+      ctx.stroke();
+
+      particles.forEach((pt, idx) => {
+        const a = pt.angle + auroraPhase * pt.speed;
+        const r = baseR + pt.radiusJitter + Math.sin(auroraPhase * 1.4 + idx) * 2.5;
+        const px = cx + Math.cos(a) * r;
+        const py = cy + Math.sin(a) * r;
+        ctx.fillStyle = idx % 3 === 0 ? c2 : c1;
+        ctx.globalAlpha = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(auroraPhase * 2 + idx));
+        ctx.beginPath();
+        ctx.arc(px, py, pt.size, 0, Math.PI * 2);
         ctx.fill();
       });
+
       ctx.globalAlpha = 1;
-      auroraPhase += 0.045;
+      ctx.fillStyle = cLive;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 18, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      auroraPhase += 0.04;
       if (!prefersReducedMotion()) auroraRaf = requestAnimationFrame(drawFrame);
     };
     drawFrame();
@@ -3220,6 +3293,7 @@
     if (sideProgTxt) { sideProgTxt.hidden = false; sideProgTxt.textContent = ""; }
     startAuroraAnimation();
 
+    const runStartedAt = Date.now();
     const updateProgress = (pct, stage, sub, engines = []) => {
       const p = Math.max(0, Math.min(100, pct));
       progPct.textContent = `${Math.round(p)}%`;
@@ -3229,6 +3303,18 @@
       if (sub) {
         progSub.textContent = sub;
         if (sideProgTxt) { sideProgTxt.hidden = false; sideProgTxt.textContent = sub; }
+      }
+      const triStageEl = document.getElementById("evalTriStage");
+      const triElapsedEl = document.getElementById("evalTriElapsed");
+      const triEnginesEl = document.getElementById("evalTriEngines");
+      if (triStageEl && stage) triStageEl.textContent = String(stage).slice(0, 18);
+      if (triElapsedEl) {
+        const sec = Math.max(0, Math.floor((Date.now() - runStartedAt) / 1000));
+        triElapsedEl.textContent = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+      }
+      if (triEnginesEl && engines.length) {
+        const doneCnt = engines.filter((e) => (typeof e === "string" || e.status === "done")).length;
+        triEnginesEl.textContent = `${doneCnt} / ${engines.length}`;
       }
       if (engines.length) {
         chipsWrap.innerHTML = engines.map((e) => {
@@ -3409,6 +3495,18 @@
     document.getElementById("evalResultsSub").textContent = summaryStr || `${samples.length} audio tracks analyzed`;
 
     const leadDims = lead?.dim_scores || {};
+    const kpiTopScore = document.getElementById("evalKpiTopScore");
+    const kpiCount = document.getElementById("evalKpiCount");
+    const kpiGrade = document.getElementById("evalKpiGrade");
+    const kpiGate = document.getElementById("evalKpiGatePass");
+    if (kpiTopScore) kpiTopScore.textContent = lead ? fmtNum(lead.total_score, 3) : "0.000";
+    if (kpiCount) kpiCount.textContent = String(vcRanked.length || samples.length);
+    if (kpiGrade) kpiGrade.textContent = lead ? (lead.grade || assignGrade(lead.total_score)) : "—";
+    if (kpiGate) {
+      const vcOnly = vcRanked.length ? vcRanked : samples;
+      const passCnt = vcOnly.filter((s) => String(s.deid_gate || "PASS").toUpperCase() === "PASS").length;
+      kpiGate.textContent = `${passCnt} / ${vcOnly.length}`;
+    }
     document.getElementById("evalHeroDimPills").innerHTML = [
       [t("col.nat"), leadDims.naturalness],
       [t("col.aco"), leadDims.acoustic],
@@ -3804,7 +3902,7 @@
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
     const samples = state.evalResult.samples;
     const lines = [
-      `# Voice Eval Lab v0.62.0 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.63.0 — AI Acoustic Diagnostic Log`,
       `- Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
       `## Ranked Results`,
@@ -3869,7 +3967,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.62.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.63.0  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -3934,7 +4032,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.62.0`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.63.0`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -5332,7 +5430,7 @@
   };
 
   function applyTheme(theme) {
-    state.theme = theme === "light" ? "light" : "dark";
+    state.theme = theme === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", state.theme);
     localStorage.setItem(STORAGE_THEME, state.theme);
 
@@ -7233,7 +7331,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     const defaultLang = I18N[navLang] ? navLang : "zh";
     const savedLang = localStorage.getItem(STORAGE_LANG) || defaultLang;
 
-    state.theme = savedTheme === "light" ? "light" : "dark";
+    state.theme = savedTheme === "dark" ? "dark" : "light";
     state.lang = I18N[savedLang] ? savedLang : "zh";
     document.documentElement.setAttribute("data-theme", state.theme);
 
