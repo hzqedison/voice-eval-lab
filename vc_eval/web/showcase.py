@@ -57,10 +57,22 @@ _COMPACT_DSP_KEYS = (
     "clip_pct",
     "effective_bw98_hz",
     "mid_hnr_db",
+    "mid_hnr_p20_db",
+    "muddy_voiced_pct",
     "cpps_db",
     "wet_smear_pct",
     "wet_smear_sec",
     "band_low_60_300_pct",
+    "band_mid_300_3k_pct",
+    "band_air_7k5_16k_pct",
+    "low_freq_delta_vs_ref_pct",
+    "f0_median_hz",
+    "f1_median_hz",
+    "f2_median_hz",
+    "formant_f0_mismatch",
+    "chest_leak_pct",
+    "hf_glitch_per_10s",
+    "singing_bgm_suspected",
     "metallic_harshness_index",
     "vocoder_buzz_index",
     "chunk_pumping_index",
@@ -68,6 +80,7 @@ _COMPACT_DSP_KEYS = (
     "pitch_glitch_pct",
     "formant_issue",
     "chunk_click_count",
+    "edge_flags",
     "vad_onset_clip_risk",
     "vad_tail_clip_risk",
     "head_lead_sec",
@@ -147,6 +160,12 @@ def _serialize_compact_dsp(dsp: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                 str(dk): (round(float(dv), 4) if isinstance(dv, (int, float)) and not isinstance(dv, bool) else dv)
                 for dk, dv in v.items()
             }
+        elif isinstance(v, (list, tuple)):
+            out[k] = [
+                (round(float(it), 4) if isinstance(it, float) and math.isfinite(it) else it)
+                for it in v
+                if isinstance(it, (str, bool, int, float)) and (not isinstance(it, float) or math.isfinite(it))
+            ]
         elif isinstance(v, bool) or v is None or isinstance(v, str):
             out[k] = v
         elif isinstance(v, (int, float)) and math.isfinite(float(v)):

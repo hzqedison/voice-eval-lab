@@ -2577,10 +2577,61 @@ class TestWebAndRank(unittest.TestCase):
         import gui_app
         from vc_eval.gui.tab_batch import BatchTab
         from vc_eval.gui.tab_env import EnvModelsTab
-        from vc_eval.web.showcase import _COMPACT_DSP_KEYS
+        from vc_eval.web.showcase import _COMPACT_DSP_KEYS, _serialize_compact_dsp
 
-        for key in ("cpps_db", "chunk_pumping_index", "clip_pct", "vad_onset_clip_risk", "vad_tail_clip_risk"):
+        for key in (
+            "cpps_db", "chunk_pumping_index", "clip_pct", "vad_onset_clip_risk", "vad_tail_clip_risk",
+            "f0_median_hz", "low_freq_delta_vs_ref_pct", "hf_glitch_per_10s", "singing_bgm_suspected", "edge_flags",
+        ):
             self.assertIn(key, _COMPACT_DSP_KEYS)
+
+        # Verify _serialize_compact_dsp preserves list/scalar keys needed for zero-drift /api/recompute
+        from vc_eval.scoring import SampleEvalResult, compute_scores
+        full_dsp = {
+            "effective_bw98_hz": 7400.0,
+            "mid_hnr_db": 1.2,
+            "band_low_60_300_pct": 66.0,
+            "f0_median_hz": 210.0,
+            "hf_glitch_per_10s": 24.0,
+            "cpps_db": 11.5,
+            "edge_flags": ["onset_chop"],
+            "vad_onset_clip_risk": True,
+        }
+        compact = _serialize_compact_dsp(full_dsp)
+        self.assertEqual(compact.get("f0_median_hz"), 210.0)
+        self.assertEqual(compact.get("hf_glitch_per_10s"), 24.0)
+        self.assertEqual(compact.get("edge_flags"), ["onset_chop"])
+
+        raw_m = {
+            "utmosv2_mos": 3.85, "utmosv2_p20": 2.10, "utmosv2_min": 1.90,
+            "scoreq_mos": 3.80, "scoreq_p20": 3.55, "scoreq_min": 3.40,
+            "distillmos_mos": 3.82, "distillmos_p20": 3.60, "distillmos_min": 3.45,
+            "nisqa_mos": 4.00, "dns_bak": 4.20, "dns_ovr": 4.10, "dns_sig": 4.10,
+            "dnsmos_pro_mos": 4.05, "squim_pesq": 3.70, "squim_stoi": 0.94, "squim_sisdr": 18.0,
+            "qwen3_asr_err": 0.01, "src_speaker_sim": 0.18, "redimnet2_src_sim": 0.19,
+            "timbre_consistency_mean": 0.90, "prosody_f0_corr": 0.84, "prosody_energy_corr": 0.85,
+        }
+        r_direct = SampleEvalResult(name="BoomGlitch", path="bg.wav", dsp=dict(full_dsp), raw_metrics=dict(raw_m))
+        r_compact = SampleEvalResult(name="BoomGlitch", path="bg.wav", dsp=dict(compact), raw_metrics=dict(raw_m))
+        compute_scores(r_direct, copy.deepcopy(self.cfg))
+        compute_scores(r_compact, copy.deepcopy(self.cfg))
+        self.assertGreater(r_direct.dsp["penalty_breakdown"]["boom_pen"], 0.0)
+        self.assertGreater(r_direct.dsp["penalty_breakdown"]["coincidence_penalty"], 0.0)
+        self.assertEqual(r_direct.total_score, r_compact.total_score)
+        self.assertEqual(r_direct.dim_scores, r_compact.dim_scores)
+
+        # Verify Web CSS guards (no collapsed Latency .compact-input, no Arena clipping, block-safe .veto-trigger)
+        css_text = (ROOT / "vc_eval" / "web" / "static" / "styles.css").read_text(encoding="utf-8")
+        self.assertIn(".sidebar-token-wrap .compact-input", css_text)
+        self.assertIn("display: inline-block;\n  max-width: 100%;", css_text)
+        self.assertIn("minmax(min(260px, 100%), 1fr)", css_text)
+        self.assertIn("grid-template-columns: minmax(0, 1fr);", css_text)
+
+        # Verify Web app.js clientFallbackRecompute mirrors mild_beautify full exemption & bottleneck_drag
+        app_js = (ROOT / "vc_eval" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("_base_deid_gate", app_js)
+        self.assertNotIn('deidMode === "mild_beautify" ? 3.20', app_js)
+        self.assertIn("bVal < 2.45 && bGap >= 0.85", app_js)
 
         # Verify 4-language i18n parity for new telemetry keys & Qt mnemonic-safe && in English buttons/tabs
         import re

@@ -2686,18 +2686,47 @@
 
     const updated = samples.map((s) => {
       const d = s.dim_scores || {};
-      let tot = (Number(d.naturalness || 3.5) * wn) +
-                (Number(d.acoustic || 3.5) * wa) +
-                (Number(d.intelligibility || 3.5) * wi) +
-                (Number(d.stability || 3.5) * ws);
-      const gate = String(s.deid_gate || "");
-      if (!s.is_source && gate.includes("G1") && deidMode === "standard") {
-        tot = Math.min(tot, 3.30);
-      } else if (!s.is_source && gate.includes("G2")) {
-        tot = Math.min(tot, deidMode === "mild_beautify" ? 3.20 : 2.60);
+      const dims = [
+        [wn, d.naturalness],
+        [wa, d.acoustic],
+        [wi, d.intelligibility],
+        [ws, d.stability],
+      ].filter(([, v]) => v != null && Number.isFinite(Number(v)));
+      const activeW = dims.reduce((acc, [w]) => acc + w, 0) || 1;
+      let tot = dims.length
+        ? dims.reduce((acc, [w, v]) => acc + w * Number(v), 0) / activeW
+        : Number(s.total_score || 3.5);
+      tot = Number(tot.toFixed(4));
+
+      // Mirror vc_eval.scoring.compute_scores() non-compensatory bottleneck drag (max 0.28)
+      if (!s.is_source && dims.length >= 2) {
+        const activeVals = dims.filter(([w]) => w > 0).map(([, v]) => Number(v));
+        if (activeVals.length >= 2) {
+          const bVal = Math.min(...activeVals);
+          const bGap = tot - bVal;
+          if (bVal < 2.45 && bGap >= 0.85) {
+            const sevFloor = Math.min(1.0, ((2.45 - bVal) / 1.45) * 1.15);
+            const sevGap = Math.min(1.0, (bGap - 0.55) / 0.95);
+            const bDrag = Number(Math.min(0.28, 0.28 * sevFloor * sevGap).toFixed(4));
+            tot = Number(Math.max(1.0, tot - bDrag).toFixed(4));
+          }
+        }
+      }
+
+      // Preserve standard-mode De-ID gate across toggles; mild_beautify fully exempts (G_EXEMPT)
+      const baseGate = String(s._base_deid_gate || s.deid_gate || "G_NA");
+      let effGate = baseGate;
+      if (!s.is_source) {
+        if (deidMode === "mild_beautify") {
+          effGate = "G_EXEMPT";
+        } else if (baseGate.includes("G2")) {
+          tot = Math.min(tot, 2.60);
+        } else if (baseGate.includes("G1")) {
+          tot = Math.min(tot, 3.30);
+        }
       }
       tot = Number(Math.max(1.0, Math.min(5.0, tot)).toFixed(3));
-      return { ...s, total_score: tot, grade: assignGrade(tot) };
+      return { ...s, _base_deid_gate: baseGate, deid_gate: effGate, total_score: tot, grade: assignGrade(tot) };
     });
     const src = updated.find((s) => s.is_source);
     const vcs = updated.filter((s) => !s.is_source).sort((a, b) => b.total_score - a.total_score);
