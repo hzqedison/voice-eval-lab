@@ -921,8 +921,27 @@ def _resolve_base_weights(cfg: Optional[dict]) -> Tuple[np.ndarray, Dict[str, fl
     return w0, w_norm, is_singing
 
 
-def _compute_record_total(rec: dict, wv: np.ndarray, dim_overrides: Optional[Dict[str, Optional[float]]] = None) -> float:
-    """Compute record total score from DIM_COLS + optional overrides and De-ID gate cap."""
+def _resolve_bottleneck_max(cfg: Optional[dict], rec: Optional[dict] = None) -> float:
+    """Resolve effective non-compensatory bottleneck drag cap matching vc_eval.scoring.compute_scores."""
+    c = cfg if isinstance(cfg, dict) else {}
+    ra_cfg = c.get("rank_alignment", {}) if isinstance(c.get("rank_alignment"), dict) else {}
+    pen_cfg = c.get("penalties", {}) if isinstance(c.get("penalties"), dict) else {}
+    if not bool(ra_cfg.get("enabled", True)) or not bool(pen_cfg.get("enabled", True)):
+        return 0.0
+    if isinstance(rec, dict):
+        pb = rec.get("dsp_penalty_breakdown")
+        if isinstance(pb, dict) and pb.get("enabled") is False:
+            return 0.0
+    return max(0.0, float(ra_cfg.get("bottleneck_pull_max", 0.28)))
+
+
+def _compute_record_total(
+    rec: dict,
+    wv: np.ndarray,
+    dim_overrides: Optional[Dict[str, Optional[float]]] = None,
+    cfg: Optional[dict] = None,
+) -> float:
+    """Compute record total score from DIM_COLS + optional overrides, bottleneck drag & De-ID gate cap."""
     parts: List[Tuple[float, float]] = []
     for idx, (k, col, _) in enumerate(DIM_COLS):
         val = dim_overrides.get(k) if (dim_overrides is not None and k in dim_overrides) else rec.get(col)
@@ -930,6 +949,21 @@ def _compute_record_total(rec: dict, wv: np.ndarray, dim_overrides: Optional[Dic
             parts.append((float(wv[idx]), float(val)))
     w_tot = sum(w for w, _ in parts)
     raw = (sum(w * v for w, v in parts) / w_tot) if w_tot > 0 else float(rec.get("total_score") or 3.0)
+    raw = round(raw, 4)
+
+    # Mirror vc_eval.scoring.compute_scores() non-compensatory bottleneck drag
+    b_max = _resolve_bottleneck_max(cfg, rec)
+    if b_max > 0.0 and not bool(rec.get("is_source", False)) and len(parts) >= 2:
+        active_vals = [v for w, v in parts if w > 0.0]
+        if len(active_vals) >= 2:
+            b_val = min(active_vals)
+            b_gap = raw - b_val
+            if b_val < 2.45 and b_gap >= 0.85:
+                sev_floor = min(1.0, (2.45 - b_val) / 1.45 * 1.15)
+                sev_gap = min(1.0, (b_gap - 0.55) / 0.95)
+                b_drag = round(min(b_max, b_max * sev_floor * sev_gap), 4)
+                raw = round(max(1.0, raw - b_drag), 4)
+
     cap = rec.get("dsp_deid_gate_cap")
     if cap is not None and not pd.isna(cap):
         raw = min(raw, float(cap))
@@ -1008,7 +1042,7 @@ def diagnose_rank_disagreements(
     for nm in sample_names:
         rec = matched_recs[nm]
         ts = rec.get("total_score")
-        machine_scores[nm] = round(float(ts), 4) if (ts is not None and not pd.isna(ts)) else _compute_record_total(rec, w0)
+        machine_scores[nm] = round(float(ts), 4) if (ts is not None and not pd.isna(ts)) else _compute_record_total(rec, w0, cfg=c)
 
     def _pairwise_acc(scores_map: Dict[str, float]) -> float:
         hits = 0
@@ -1034,8 +1068,9 @@ def diagnose_rank_disagreements(
 
     pen_keys_check = (
         "bw_pen", "mud_pen", "wet_pen", "boom_pen", "f0_pen", "bak_pen",
-        "peak_pen", "local_pen", "sing_pen", "metal_pen", "pitch_break_pen",
-        "formant_pen", "click_pen", "coincidence_penalty",
+        "peak_pen", "clip_pen", "pump_pen", "cpps_pen", "edge_pen",
+        "local_pen", "sing_pen", "metal_pen", "pitch_break_pen",
+        "formant_pen", "click_pen", "coincidence_penalty", "bottleneck_drag",
     )
 
     for na, nb, wu in matched_votes:
@@ -1156,13 +1191,13 @@ def diagnose_rank_disagreements(
             base_dim = rec.get(f"dim_{grp}")
             if drop_raw is None:
                 # No remaining engines in this group -> omit group from weighted total
-                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: None})
+                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: None}, cfg=c)
             elif base_dim is not None and not pd.isna(base_dim) and full_raw is not None:
                 scale_f = g3_asr_w if grp == "intelligibility" else 1.0
                 new_dim = float(np.clip(float(base_dim) + scale_f * (drop_raw - full_raw), 1.0, 5.0))
-                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: new_dim})
+                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: new_dim}, cfg=c)
             else:
-                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: drop_raw})
+                loo_scores[nm] = _compute_record_total(rec, w0, dim_overrides={grp: drop_raw}, cfg=c)
 
         loo_acc = _pairwise_acc(loo_scores)
         loo_corr = compute_rank_correlations([loo_scores[nm] for nm in sample_names], human_vec)
@@ -1208,6 +1243,7 @@ def _fit_perceptual_weights_with_rank_loss(
     reg_lambda: float = 0.08,
     pair_indices: Optional[List[Tuple[int, int]]] = None,
     rank_sample_idxs: Optional[List[int]] = None,
+    bottleneck_max_samples: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Optimize 4-group simplex weights with pairwise margin + smooth rank-correlation + L2 shrinkage."""
     non_tie = y != 0
@@ -1255,6 +1291,18 @@ def _fit_perceptual_weights_with_rank_loss(
         num = (D_samples * M_samples) @ w
         den = np.maximum(1e-6, M_samples @ w)
         s = num / den
+        if bottleneck_max_samples is not None and np.any(bottleneck_max_samples > 0.0):
+            active_mask = (M_samples > 0.5) & (w[None, :] > 0.0)
+            active_cnt = np.sum(active_mask, axis=1)
+            masked_d = np.where(active_mask, D_samples, np.inf)
+            b_val = np.min(masked_d, axis=1)
+            b_gap = s - b_val
+            elig = (bottleneck_max_samples > 0.0) & (active_cnt >= 2) & (b_val < 2.45) & (b_gap >= 0.85)
+            if np.any(elig):
+                sev_floor = np.clip((2.45 - b_val) / 1.45 * 1.15, 0.0, 1.0)
+                sev_gap = np.clip((b_gap - 0.55) / 0.95, 0.0, 1.0)
+                drag = np.where(elig, np.minimum(bottleneck_max_samples, bottleneck_max_samples * sev_floor * sev_gap), 0.0)
+                s = np.maximum(1.0, s - drag)
         if caps_samples is not None:
             s = np.minimum(s, caps_samples)
         return s
@@ -1353,6 +1401,7 @@ def optimize_perceptual_rank_profile(
     D_samples = np.zeros((len(sample_names), len(DIM_COLS)), dtype=np.float64)
     M_samples = np.zeros((len(sample_names), len(DIM_COLS)), dtype=np.float64)
     caps_samples = np.full(len(sample_names), 5.0, dtype=np.float64)
+    bmax_samples = np.zeros(len(sample_names), dtype=np.float64)
     for si, nm in enumerate(sample_names):
         rec = matched_recs[nm]
         for di, (_k, col, _lbl) in enumerate(DIM_COLS):
@@ -1363,6 +1412,8 @@ def optimize_perceptual_rank_profile(
         cap = rec.get("dsp_deid_gate_cap")
         if cap is not None and not pd.isna(cap):
             caps_samples[si] = float(cap)
+        if not bool(rec.get("is_source", False)):
+            bmax_samples[si] = _resolve_bottleneck_max(cfg, rec)
 
     sample_idx_map = {nm: si for si, nm in enumerate(sample_names)}
     all_pair_indices = [(sample_idx_map[na], sample_idx_map[nb]) for na, nb, _wu in matched_votes]
@@ -1372,10 +1423,11 @@ def optimize_perceptual_rank_profile(
         D_samples=D_samples, M_samples=M_samples, caps_samples=caps_samples,
         human_elo=human_elo, reg_lambda=float(l2_lambda),
         pair_indices=all_pair_indices,
+        bottleneck_max_samples=bmax_samples,
     )
 
     def _eval_profile(wv: np.ndarray) -> Dict[str, Any]:
-        scores = [_compute_record_total(matched_recs[nm], wv) for nm in sample_names]
+        scores = [_compute_record_total(matched_recs[nm], wv, cfg=cfg) for nm in sample_names]
         s_map = {nm: sc for nm, sc in zip(sample_names, scores)}
         dec_margins = [
             (s_map[na] - s_map[nb]) if wu == "A" else (s_map[nb] - s_map[na])
@@ -1447,6 +1499,7 @@ def optimize_perceptual_rank_profile(
                 human_elo=h_trn, reg_lambda=float(l2_lambda),
                 pair_indices=trn_pair_indices,
                 rank_sample_idxs=rank_idxs_trn,
+                bottleneck_max_samples=bmax_samples,
             )
             for idx in np.flatnonzero(val_m):
                 if y[idx] == 0:
@@ -1454,9 +1507,9 @@ def optimize_perceptual_rank_profile(
                 total_dec += 1
                 na, nb, _wu = matched_votes[idx]
                 ra_v, rb_v = matched_recs[na], matched_recs[nb]
-                # Use full production scoring (with missing-dim renormalization & De-ID gate cap)
-                s0 = _compute_record_total(ra_v, w0) - _compute_record_total(rb_v, w0)
-                s1 = _compute_record_total(ra_v, w_fold) - _compute_record_total(rb_v, w_fold)
+                # Use full production scoring (with missing-dim renormalization, bottleneck drag & De-ID gate cap)
+                s0 = _compute_record_total(ra_v, w0, cfg=cfg) - _compute_record_total(rb_v, w0, cfg=cfg)
+                s1 = _compute_record_total(ra_v, w_fold, cfg=cfg) - _compute_record_total(rb_v, w_fold, cfg=cfg)
                 oof_b.append(s0)
                 oof_a.append(s1)
                 oof_y.append(float(y[idx]))

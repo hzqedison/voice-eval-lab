@@ -8,6 +8,24 @@
 
 ---
 
+## [v0.64.0] - 2026-12-13
+
+### Psychoacoustic Perceptual-Alignment Upgrade & Cloud Indigo UI Micro-Polish
+- **5-Layer Human-Ear Sound Quality Alignment (`vc_eval/scoring.py`, `vc_eval/human_aligner.py`, `vc_eval/engines/p05_scoreq.py`, `vc_eval/web/showcase.py`, `config.yaml`)**:
+  - **Clinical CPPS Periodicity & Breathiness Alignment**: Integrated Praat linear-power `cpps_db` into G3 acoustic clarity (`ac_clarity`) and added source-protected & singing-BGM-exempt `cpps_pen` (`< 9.5 dB` speech / `< 8.5 dB` singing, protecting naturally breathy source speakers and accompanied singing) + consistent actionable R&D guidance.
+  - **Outlier-Safe Cross-Engine Tail Collapse Protection**: Added `scoreq_min < 1.85` catastrophic-window penalty in `SCOREQPlugin.normalize_scores()` (aligned with `UTMOSv2` & `DistillMOS`), upgraded `local_pen` and `Worst-Window Salience & Coincidence Guard` across `UTMOSv2 / SCOREQ / DistillMOS` while explicitly excluding uncorroborated single-engine outliers dampened by Robust Consensus Fusion (`g1_outliers`).
+  - **Direct Audible Defect Penalties (`pump_pen`, `clip_pen`, `edge_pen`)**: Added bounded direct penalties for 8–35 Hz streaming chunk pumping (`chunk_pumping_index >= 28`), digital hard-clipping distortion (`clip_pct > 0.25%`) across both G1 & G2, and abrupt VAD onset/tail syllable chop or loud non-speech edge leaks.
+  - **Non-Compensatory Bottleneck Drag ("短板效应") & HumanAligner Parity**: Added bounded weakest-link drag (`rank_alignment.bottleneck_pull_max: 0.28`) triggering strictly on catastrophic single-dimension collapse (`min_dim < 2.45` with `gap >= 0.85`), mirrored it in `human_aligner._compute_record_total()` and `_fit_perceptual_weights_with_rank_loss()` (zero calibration drift), and expanded `diagnose_rank_disagreements()` to attribute all 5 new `v0.64.0` penalties.
+  - **Web `/api/recompute` DSP Parity, Aligned Grade Thresholds & 17-Guard 4-Language Rules Matrix**: Added `cpps_db`, `chunk_pumping_index`, `clip_pct`, `peak_db`, `wet_smear_*`, `band_low_60_300_pct`, `formant_issue`, and VAD/edge keys to `_COMPACT_DSP_KEYS` so live weight recomputation matches full evaluation identically; derived `RULES_GRADE_THRESHOLDS` directly from `GRADE_BANDS` (`S: 4.30, A: 3.85, B: 3.30, C: 0.0`); expanded `PERCEPTUAL_VETO_RULES` (15 core guards) & Web Studio Veto Matrix (17 guards including `cpps`, `chunk_pumping`, `clipping`, `vad_edge`, `bottleneck_drag`, and cross-engine `tail_dip`) with full `zh/en/ja/ko` i18n parity; and surfaced localized `Coincidence`, `Bottleneck`, `Outlier Dampened`, and `CPPS` telemetry across Desktop and Web Studio.
+- **Cloud Indigo Soft-SaaS UI Micro-Polish (`gui_app.py`, `vc_eval/i18n.py`, `vc_eval/gui/{styles,eval_stage,tab_batch,tab_compare,tab_env,widgets,debug_charts}.py`, `vc_eval/web/static/{styles.css,app.js,index.html}`)**:
+  - Hid the orphaned `TopBarDivider` in Pro mode (shown strictly beside `GuidedModeChip` in Guided mode).
+  - Enlarged `AuroraWaveCanvas` luminous energy orb (`ring_r = 60px`), tightened particles onto the outer rim (`<= 4.5px`), and fitted inner badge text cleanly inside the clear chord across Chinese & English; restyled `lbl_warmup_hint` into Cloud Indigo Warm Apricot.
+  - Upgraded `BatchTab` `#MergedKpiCellActive` to a flush luminous electric indigo (`#4B6BFB` + `#F2F7FF` tint) compartment with vertical `#TriMetricDivider` hairlines, fixed `#Hairline` native sunken bevel, widened `cmb_voip` (`minimumContentsLength=15`), and escaped `&&` across 11 English Qt button/tab i18n labels (`Leaderboard & Perf`, `Significance & Gates`, `3. Eval & Calibrate`, `Finish Blind & Next Step →`, etc.) so Qt no longer strips `&`.
+  - Unified `CompareTab` 2×2 Hero Action Grid (`btn_open_dir` -> `MiniBtn`), prevented EN `#KpiTitle` orphan wrap (`14px`), tightened `SubTabs` horizontal padding (`7px 11px`), rebuilt `Priority R&D` insight cards as unified Qt-native HTML tables (eliminating split-box gaps in Light & Dark modes), upgraded `RadarChartWidget` legend to display-width-aware truncation (full `Candidate v2.4` / `Baseline v2.1` labels), widened `EnvModelsTab` Col 6 (`占用体积` -> `106px`), and replaced hardcoded Light-only anomaly counter colors in `TimelineChartWidget` with semantic theme tokens + `hspace=0.46`.
+  - Fixed Web Studio `#evalKpiGatePass` De-ID pass counting (`G0_PASS`/`G_NA` no longer miscounted as `0 / N`), added `white-space: nowrap` & compact padding to `.subtab-btn` to eliminate mid-word CJK wrapping at `1024px`, added vertical/2×2 responsive hairline dividers & hover polish to `.merged-kpi-cell`, and fixed `.icon-btn.icon-btn-sq` padding cascade and `<= 960px` `.merged-kpi-card .merged-kpi-cell.merged-kpi-cell-active` specificity so the share-link icon and 2×2 active KPI accent bar render crisply in Light & Dark themes.
+
+---
+
 ## [v0.63.0] - 2026-12-13
 
 ### Cloud Indigo Soft-SaaS UI Overhaul (Desktop PySide6 + Web Studio SPA)

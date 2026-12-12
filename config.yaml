@@ -139,4 +139,5 @@ rank_alignment:
   outlier_peer_spread: 0.45
   outlier_weight_scale: 0.35
   coincidence_max_penalty: 0.35
+  bottleneck_pull_max: 0.28
 

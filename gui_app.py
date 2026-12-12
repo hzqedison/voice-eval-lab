@@ -1414,6 +1414,7 @@ class VCEvalMainWindow(QMainWindow):
         top_div = QFrame()
         top_div.setObjectName("TopBarDivider")
         top_div.setFixedSize(1, 18)
+        self._top_div = top_div
         tl.addWidget(top_div)
 
         self._pro_nav_btns: list[QPushButton] = []
@@ -1447,6 +1448,7 @@ class VCEvalMainWindow(QMainWindow):
         tl.addWidget(self._guided_chip)
 
         self._guided_chip.setVisible(self._ui_mode == "guided")
+        self._top_div.setVisible(self._ui_mode == "guided")
 
         tl.addStretch(1)
 
@@ -2232,6 +2234,7 @@ class VCEvalMainWindow(QMainWindow):
                 self._ui_mode = "guided"
                 self._pro_nav_wrap.setVisible(False)
                 self._guided_chip.setVisible(True)
+                self._top_div.setVisible(True)
                 self.nav_sidebar.setVisible(True)
                 self.nav_btns = self._guided_nav_btns
                 self._apply_sidebar_visual_state()
@@ -2256,6 +2259,7 @@ class VCEvalMainWindow(QMainWindow):
                 self._wf_entered_from_step1 = False
                 self._pro_nav_wrap.setVisible(False)
                 self._guided_chip.setVisible(False)
+                self._top_div.setVisible(False)
                 self.nav_sidebar.setVisible(True)
                 self.nav_btns = self._pro_nav_btns
                 self._apply_sidebar_visual_state()

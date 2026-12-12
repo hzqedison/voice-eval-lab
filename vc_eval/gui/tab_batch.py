@@ -268,7 +268,7 @@ class BatchTab(QWidget):
         lbl_vp.setStyleSheet("font-size:12px;")
         self.cmb_voip = QComboBox()
         self.cmb_voip.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_voip.setMinimumContentsLength(10)
+        self.cmb_voip.setMinimumContentsLength(15)
         for v_code, v_key in (
             ("follow_compare", "batch.voip_follow"),
             ("none", "cmp.voip_none"),
@@ -333,7 +333,6 @@ class BatchTab(QWidget):
 
         self._sep_line = QFrame()
         self._sep_line.setObjectName("Hairline")
-        self._sep_line.setFrameShape(QFrame.HLine)
         self._sep_line.setFixedHeight(1)
         self.progress = QProgressBar()
         self.progress.setFixedHeight(3)
@@ -351,16 +350,21 @@ class BatchTab(QWidget):
         self.batch_kpi_card.setObjectName("MergedKpiCard")
         self.batch_kpi_card.setVisible(False)
         bk_lay = QHBoxLayout(self.batch_kpi_card)
-        bk_lay.setContentsMargins(16, 10, 16, 6)
-        bk_lay.setSpacing(12)
+        bk_lay.setContentsMargins(0, 0, 0, 0)
+        bk_lay.setSpacing(0)
         self._bk_cells: List[Tuple[QFrame, QLabel, QLabel]] = []
         for idx_k, key_k in enumerate(
             ("batch.kpi_systems", "batch.kpi_top_score", "batch.kpi_top_grade", "batch.kpi_gate_pass")
         ):
+            if idx_k > 0:
+                div_k = QFrame()
+                div_k.setObjectName("TriMetricDivider")
+                div_k.setFixedSize(1, 36)
+                bk_lay.addWidget(div_k, 0, Qt.AlignVCenter)
             cell = QFrame()
             cell.setObjectName("MergedKpiCellActive" if idx_k == 0 else "MergedKpiCell")
             cl_v = QVBoxLayout(cell)
-            cl_v.setContentsMargins(4, 2, 4, 8)
+            cl_v.setContentsMargins(16, 10, 16, 10)
             cl_v.setSpacing(3)
             lk = QLabel(tr(key_k))
             lv = QLabel("-")

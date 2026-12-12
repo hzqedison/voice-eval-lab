@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.63.0 — Cloud Indigo Soft-SaaS (Light Default) & Obsidian Indigo (Dark) */
+/* Voice Eval Lab v0.64.0 — Cloud Indigo Soft-SaaS (Light Default) & Obsidian Indigo (Dark) */
 
 :root,
 html[data-theme="dark"] {
@@ -324,9 +324,9 @@ body {
   filter: brightness(1.08);
 }
 
-.icon-btn-sq {
-  width: 28px;
-  height: 28px;
+.icon-btn.icon-btn-sq {
+  width: 30px;
+  height: 30px;
   padding: 0;
   justify-content: center;
   font-weight: 700;
@@ -1180,6 +1180,13 @@ button:focus-visible {
   border: 1px solid var(--hairline);
   border-radius: 10px;
   margin-bottom: 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.subtab-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .subtab-btn {
@@ -1188,9 +1195,11 @@ button:focus-visible {
   color: var(--ink-sub);
   font-size: 12px;
   font-weight: 600;
-  padding: 6px 13px;
+  padding: 6px 10px;
   border-radius: 7px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
 }
 
@@ -1292,12 +1301,25 @@ html[data-theme="light"] .aurora-overlay {
 
 .merged-kpi-cell {
   padding: 13px 18px 11px;
+  border-right: 1px solid var(--hairline);
   border-bottom: 2.5px solid transparent;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.merged-kpi-cell:last-child {
+  border-right: none;
+}
+
+.merged-kpi-cell:hover {
+  background: var(--hover-bg);
 }
 
 .merged-kpi-cell-active {
   border-bottom-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.merged-kpi-cell-active:hover {
   background: var(--accent-soft);
 }
 
@@ -2344,7 +2366,7 @@ html[data-theme="light"] .engine-logo-badge.sm {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 13px;
+  padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid var(--hairline-strong);
   background: var(--surface-alt);
@@ -3321,7 +3343,7 @@ html[data-theme="light"] .engine-logo-badge.sm {
 }
 
 .dock-play-btn {
-  padding: 6px 13px;
+  padding: 6px 10px;
   font-size: 12px;
 }
 
@@ -3866,6 +3888,16 @@ html[data-theme="light"] .engine-logo-badge.sm {
   }
   .merged-kpi-card {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .merged-kpi-cell:nth-child(2n) {
+    border-right: none;
+  }
+  .merged-kpi-cell:nth-child(1),
+  .merged-kpi-cell:nth-child(2) {
+    border-bottom: 1px solid var(--hairline);
+  }
+  .merged-kpi-card .merged-kpi-cell.merged-kpi-cell-active {
+    border-bottom: 2.5px solid var(--accent);
   }
   .latency-workbench {
     grid-template-columns: 1fr;

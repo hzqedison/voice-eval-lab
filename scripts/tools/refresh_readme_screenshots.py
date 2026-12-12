@@ -480,6 +480,9 @@ def _capture_language(app: QApplication, cfg_base: dict, audio_paths: Dict[str, 
     app.processEvents()
     _grab("06_aurora_live_stage.png", 260)
     tab.stop_animations()
+    tab.progress.setValue(0)
+    tab.progress.setVisible(False)
+    tab.lbl_status.setText(tr("cmp.status_ready"))
     tab.right_stack.setCurrentIndex(0)
 
     # 7. ITU-R BS.1534 MUSHRA 2D Orthogonal + 7.0kHz Mid-Anchor Calibration

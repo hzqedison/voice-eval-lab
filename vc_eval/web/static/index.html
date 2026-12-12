@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice Eval Lab v0.63.0 — Cloud Indigo Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
+  <title>Voice Eval Lab v0.64.0 — Cloud Indigo Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='8' fill='%234B6BFB'/%3E%3Cpath d='M10 12v8M16 8v16M22 11v10' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -30,7 +30,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <span class="brand-name">Voice Eval Lab</span>
-              <span class="version-pill" id="appVersionBadge">v0.63.0</span>
+              <span class="version-pill" id="appVersionBadge">v0.64.0</span>
             </div>
           </div>
         </div>
@@ -889,7 +889,7 @@
           <div class="engines-hero-top">
             <div>
               <div class="hero-kicker" data-i18n="engines.hero_kicker">SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE</div>
-              <h1 class="engines-hero-title" data-i18n="engines.hero_title">为什么 11+3 顶会神经引擎 + 12 条心理声学否决门控，远胜单一 MOS 打分？</h1>
+              <h1 class="engines-hero-title" data-i18n="engines.hero_title">为什么 11+3 顶会神经引擎 + 17 条心理声学否决门控，远胜单一 MOS 打分？</h1>
               <p class="engines-hero-sub" data-i18n="engines.hero_sub">单一模型极易被高频截断、声码器金属蜂鸣、未变声直通或 1 秒突发爆音欺骗。我们将东京大学、Sony、Microsoft、TU Berlin、Alibaba Qwen 与 ASVspoof 5 顶会感知引擎和心理声学物理护盾耦合，建立 100% 离线确定性的听觉评价壁垒。</p>
               <div class="engines-origin-strip" id="enginesOriginStrip"></div>
             </div>
@@ -903,7 +903,7 @@
             </div>
             <div class="engines-kpi-item">
               <div class="kpi-label" data-i18n="engines.kpi_2_lbl">心理声学否决护盾</div>
-              <div class="engines-kpi-val mono-text" id="engKpiVeto">12</div>
+              <div class="engines-kpi-val mono-text" id="engKpiVeto">17</div>
               <div class="kpi-sub" data-i18n="engines.kpi_2_sub">一票否决刺耳/漏底/咔嗒/共现缺陷</div>
             </div>
             <div class="engines-kpi-item">
@@ -926,7 +926,7 @@
             <div class="pipeline-flow-grid" id="enginesPipelineFlow">
               <div class="pipe-node"><span class="pipe-num mono-text">01</span><b data-i18n="engines.pipe_1_t">标准化 &amp; VoIP 链路</b><span data-i18n="engines.pipe_1_s">16k/24k · -22 dBFS · Opus/丢包</span></div>
               <div class="pipe-node"><span class="pipe-num mono-text">02</span><b data-i18n="engines.pipe_2_t">21 引擎并行推理</b><span data-i18n="engines.pipe_2_s">UTokyo · Sony · MS · Qwen · DAMO</span></div>
-              <div class="pipe-node"><span class="pipe-num mono-text">03</span><b data-i18n="engines.pipe_3_t">12 条心理声学护盾</b><span data-i18n="engines.pipe_3_s">De-ID 封顶 · 金属音 · 咔嗒/削波</span></div>
+              <div class="pipe-node"><span class="pipe-num mono-text">03</span><b data-i18n="engines.pipe_3_t">17 条心理声学护盾</b><span data-i18n="engines.pipe_3_s">De-ID 封顶 · 金属音 · 咔嗒/削波</span></div>
               <div class="pipe-node"><span class="pipe-num mono-text">04</span><b data-i18n="engines.pipe_4_t">鲁棒共识 &amp; Peak-End</b><span data-i18n="engines.pipe_4_s">离群压降 ×0.35 · 最差尾段共现</span></div>
               <div class="pipe-node"><span class="pipe-num mono-text">05</span><b data-i18n="engines.pipe_5_t">四维加权 &amp; S/A/B/C</b><span data-i18n="engines.pipe_5_s">0.0000 漂移 · 12/12 听感零逆序</span></div>
             </div>
@@ -966,7 +966,7 @@
               <h2 class="card-title" data-i18n="engines.veto_title">心理声学「一票否决」与共识护盾矩阵</h2>
               <p class="card-sub" data-i18n="engines.veto_sub">为什么我们的评分不会被“高均值掩盖局部破音”或“单引擎幻觉”带偏？每条护盾均在 scoring.py 中确定性执行。</p>
             </div>
-            <span class="count-pill mono-text" id="vetoCountPill">12 Guards</span>
+            <span class="count-pill mono-text" id="vetoCountPill">17 Guards</span>
           </div>
           <div id="vetoGuardsGrid" class="veto-guards-grid"></div>
         </div>

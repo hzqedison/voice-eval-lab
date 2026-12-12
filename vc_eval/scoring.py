@@ -196,6 +196,30 @@ PERCEPTUAL_VETO_RULES: List[Dict[str, Any]] = [
         "max_penalty": "-0.30 (G2)",
     },
     {
+        "key": "chunk_pumping",
+        "trigger": "8–35 Hz ChunkPump ≥ 28 / 100",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.18 (G1) / -0.24 (G2)",
+    },
+    {
+        "key": "clipping",
+        "trigger": "Digital Clip% > 0.25%",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.21 (G1) / -0.32 (G2)",
+    },
+    {
+        "key": "cpps",
+        "trigger": "CPPS < 9.5 dB (8.5 singing; src-protected)",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.22 (G1) / -0.18 (G2)",
+    },
+    {
+        "key": "vad_edge",
+        "trigger": "VAD Onset/Tail Clip or Edge Noise > -36 dBFS",
+        "groups": ("naturalness", "acoustic"),
+        "max_penalty": "-0.08 (G1) / -0.16 (G2)",
+    },
+    {
         "key": "bandwidth",
         "trigger": "98% Energy BW < 5200 Hz",
         "groups": ("naturalness", "acoustic"),
@@ -215,9 +239,15 @@ PERCEPTUAL_VETO_RULES: List[Dict[str, Any]] = [
     },
     {
         "key": "tail_dip",
-        "trigger": "UTMOSv2 Min Window < 1.50",
+        "trigger": "UTMOSv2 < 1.50 · SCOREQ < 1.75 · DistillMOS < 1.85 (excl. outlier)",
         "groups": ("naturalness", "acoustic"),
         "max_penalty": "-0.15 (G1) / -0.30 (G2)",
+    },
+    {
+        "key": "bottleneck_drag",
+        "trigger": "Min Group < 2.45 & Gap ≥ 0.85 vs Total",
+        "groups": ("total",),
+        "max_penalty": "-0.28 (Total)",
     },
     {
         "key": "deid_gate",
@@ -500,6 +530,36 @@ def compute_scores(
     if not result.is_source and (result.dsp.get("vad_onset_clip_risk") or result.dsp.get("vad_tail_clip_risk")):
         diags.append("存在 VAD 门限切头/截尾突变风险，检查起音与尾音保留窗口")
 
+    sing_bgm_flag = bool(m.get("singing_bgm_suspected") or result.dsp.get("singing_bgm_suspected"))
+    cpps_raw = result.dsp.get("cpps_db")
+    cpps_thr_pre = 8.5 if is_singing else 9.5
+    src_cpps_ref = (
+        (source_ref.dsp or {}).get("cpps_db")
+        if (source_ref is not None and not result.is_source)
+        else None
+    )
+    cpps_inherited = (
+        src_cpps_ref is not None
+        and cpps_raw is not None
+        and math.isfinite(float(src_cpps_ref))
+        and math.isfinite(float(cpps_raw))
+        and float(src_cpps_ref) > 0.0
+        and float(src_cpps_ref) < (cpps_thr_pre + 1.0)
+        and (float(src_cpps_ref) - float(cpps_raw)) <= 1.2
+    )
+    cpps_low_flag = (
+        not result.is_source
+        and not (is_singing and sing_bgm_flag)
+        and cpps_raw is not None
+        and math.isfinite(float(cpps_raw))
+        and 0.0 < float(cpps_raw) < cpps_thr_pre
+        and not cpps_inherited
+    )
+    if cpps_low_flag:
+        diags.append(
+            f"人声谐波周期性偏弱/沙哑气声偏重 (临床 CPPS {float(cpps_raw):.1f} dB < {cpps_thr_pre:.1f} dB，建议排查声码器周期激励与清浊音门控)"
+        )
+
     for plugin in plugins:
         col_vals = plugin.normalize_scores(result, cfg)
         for col in plugin.spec.score_columns:
@@ -566,6 +626,10 @@ def compute_scores(
         dsp_hits_pre.append("clip_peak")
         dsp_sevs_pre.append(min(1.0, max(0.45, max((float(peak_pre or -1.0) + 0.35) / 0.35, float(clip_pre or 0.0) / 2.0))))
 
+    if cpps_low_flag:
+        dsp_hits_pre.append("cpps_hoarse")
+        dsp_sevs_pre.append(min(1.0, max(0.45, (cpps_thr_pre - float(cpps_raw)) / 4.0)))
+
     dsp_corroborated = (not result.is_source) and (
         bool(dsp_hits_pre)
         or (bw98 is not None and 0 < float(bw98) < 5200.0)
@@ -617,7 +681,15 @@ def compute_scores(
     stoi_raw = m.get("squim_stoi")
     stoi_5 = _scale_to_5(float(stoi_raw), 0.55, 1.0) if (stoi_raw is not None and math.isfinite(float(stoi_raw))) else None
     midhnr_5 = _scale_to_5(float(mid_hnr), -3.0, 4.0) if (mid_hnr is not None and math.isfinite(float(mid_hnr))) else None
-    ac_clarity = _weighted_avg([(0.40, sig_5), (0.35, stoi_5), (0.25, midhnr_5)])
+    cpps_5 = (
+        _scale_to_5(float(cpps_raw), 6.5, 14.5)
+        if (cpps_raw is not None and math.isfinite(float(cpps_raw)) and float(cpps_raw) > 0.0)
+        else None
+    )
+    if cpps_5 is not None:
+        ac_clarity = _weighted_avg([(0.35, sig_5), (0.30, stoi_5), (0.20, midhnr_5), (0.15, cpps_5)])
+    else:
+        ac_clarity = _weighted_avg([(0.40, sig_5), (0.35, stoi_5), (0.25, midhnr_5)])
     if asr_g3 is not None and ac_clarity is not None:
         g3_asr_w = 0.35 if is_singing else 0.60
         g3 = _weighted_avg([(g3_asr_w, asr_g3), (1.0 - g3_asr_w, ac_clarity)])
@@ -708,7 +780,6 @@ def compute_scores(
         if (source_ref is not None and not result.is_source)
         else None
     )
-    sing_bgm_flag = bool(m.get("singing_bgm_suspected") or result.dsp.get("singing_bgm_suspected"))
     if not result.is_source and dns_bak is not None:
         dv = float(dns_bak)
         if is_singing and sing_bgm_flag:
@@ -734,12 +805,56 @@ def compute_scores(
         if (not result.is_source and peak_db is not None and float(peak_db) > peak_pen_thr)
         else 0.0
     )
-    u_min = m.get("utmosv2_min")
-    local_pen = (
-        min(0.30, (1.50 - float(u_min)) * 0.40)
-        if (not is_singing and not result.is_source and u_min is not None and float(u_min) < 1.50)
+    # Direct digital hard-clipping distortion penalty (square-wave crackle hurts both G1 & G2)
+    clip_pct_v = result.dsp.get("clip_pct")
+    clip_pen = (
+        min(0.35, (float(clip_pct_v) - 0.25) * 0.14)
+        if (not result.is_source and clip_pct_v is not None and math.isfinite(float(clip_pct_v)) and float(clip_pct_v) > 0.25)
         else 0.0
     )
+    # Direct rhythmic streaming chunk-pumping penalty (8-35 Hz stutter audible even when 4s neural mean stays mid-high)
+    pump_pen = (
+        min(0.28, (float(pump_idx) - 28.0) / 42.0 * 0.28)
+        if (not result.is_source and pump_idx is not None and math.isfinite(float(pump_idx)) and float(pump_idx) >= 28.0)
+        else 0.0
+    )
+    # Clinical CPPS hoarseness / vocoder periodicity collapse penalty (protects naturally breathy source speakers)
+    cpps_pen = (
+        min(0.32, (cpps_thr_pre - float(cpps_raw)) * 0.08)
+        if cpps_low_flag
+        else 0.0
+    )
+    # Abrupt VAD onset/tail syllable truncation & severe edge non-speech leak penalty
+    edge_pen = 0.0
+    if not result.is_source:
+        if result.dsp.get("vad_onset_clip_risk"):
+            edge_pen += 0.07
+        if result.dsp.get("vad_tail_clip_risk"):
+            edge_pen += 0.07
+        head_pk = result.dsp.get("head_noise_peak_db")
+        tail_pk = result.dsp.get("tail_noise_peak_db")
+        if (
+            (float(result.dsp.get("head_lead_sec") or 0.0) >= 0.25 and head_pk is not None and float(head_pk) > -36.0)
+            or (float(result.dsp.get("tail_trail_sec") or 0.0) >= 0.20 and tail_pk is not None and float(tail_pk) > -36.0)
+        ):
+            edge_pen += 0.06
+        edge_pen = min(0.16, edge_pen)
+
+    # Cross-engine worst-window local collapse guard (works across all presets even when UTMOSv2 is off,
+    # while ignoring uncorroborated single-engine outliers already dampened by Robust Consensus Fusion)
+    g1_out_set = set(g1_outliers)
+    u_min = m.get("utmosv2_min")
+    s_min = m.get("scoreq_min")
+    d_min = m.get("distillmos_min")
+    local_pens: List[float] = []
+    if not is_singing and not result.is_source:
+        if "utmos" not in g1_out_set and u_min is not None and math.isfinite(float(u_min)) and float(u_min) < 1.50:
+            local_pens.append(min(0.30, (1.50 - float(u_min)) * 0.40))
+        if "scoreq" not in g1_out_set and s_min is not None and math.isfinite(float(s_min)) and float(s_min) < 1.75:
+            local_pens.append(min(0.28, (1.75 - float(s_min)) * 0.35))
+        if "distillmos" not in g1_out_set and d_min is not None and math.isfinite(float(d_min)) and float(d_min) < 1.85:
+            local_pens.append(min(0.26, (1.85 - float(d_min)) * 0.32))
+    local_pen = max(local_pens, default=0.0)
 
     # Singing-specific intonation & vocal crack guard
     sing_pen = 0.0
@@ -788,16 +903,18 @@ def compute_scores(
     # When BOTH neural tail signals AND DSP artifact detectors flag severe localized defects simultaneously,
     # apply a bounded coincidence penalty so brief ear-grating glitches dominate rankings like Peak-End perception.
     tail_pairs = (
-        [("singmos_mos", ("singmos_min", "singmos_p20"))]
+        [("singmos", "singmos_mos", ("singmos_min", "singmos_p20"))]
         if is_singing
         else [
-            ("utmosv2_mos", ("utmosv2_min", "utmosv2_p20")),
-            ("scoreq_mos", ("scoreq_min", "scoreq_p20")),
-            ("distillmos_mos", ("distillmos_min", "distillmos_p20")),
+            ("utmos", "utmosv2_mos", ("utmosv2_min", "utmosv2_p20")),
+            ("scoreq", "scoreq_mos", ("scoreq_min", "scoreq_p20")),
+            ("distillmos", "distillmos_mos", ("distillmos_min", "distillmos_p20")),
         ]
     )
     tail_drops: List[float] = []
-    for mean_k, tail_ks in tail_pairs:
+    for eng_k, mean_k, tail_ks in tail_pairs:
+        if eng_k in g1_out_set:
+            continue
         mv = m.get(mean_k)
         if mv is None or not math.isfinite(float(mv)):
             continue
@@ -817,14 +934,29 @@ def compute_scores(
     else:
         u_p20 = m.get("utmosv2_p20")
         s_p20 = m.get("scoreq_p20")
-        if u_min is not None and float(u_min) < 2.00:
-            tail_sevs.append(min(1.0, max(0.35, (2.05 - float(u_min)) / 0.85)))
-        if u_p20 is not None and float(u_p20) < 2.15:
-            tail_sevs.append(min(1.0, max(0.35, (2.25 - float(u_p20)) / 0.85)))
-        if s_p20 is not None and float(s_p20) < 2.35:
-            tail_sevs.append(min(1.0, max(0.35, (2.45 - float(s_p20)) / 0.85)))
+        d_p20 = m.get("distillmos_p20")
+        trusted_tails: List[Any] = []
+        if "utmos" not in g1_out_set:
+            trusted_tails.extend((u_min, u_p20))
+            if u_min is not None and math.isfinite(float(u_min)) and float(u_min) < 2.00:
+                tail_sevs.append(min(1.0, max(0.35, (2.05 - float(u_min)) / 0.85)))
+            if u_p20 is not None and math.isfinite(float(u_p20)) and float(u_p20) < 2.15:
+                tail_sevs.append(min(1.0, max(0.35, (2.25 - float(u_p20)) / 0.85)))
+        if "scoreq" not in g1_out_set:
+            trusted_tails.extend((s_min, s_p20))
+            if s_min is not None and math.isfinite(float(s_min)) and float(s_min) < 1.95:
+                tail_sevs.append(min(1.0, max(0.35, (2.00 - float(s_min)) / 0.85)))
+            if s_p20 is not None and math.isfinite(float(s_p20)) and float(s_p20) < 2.35:
+                tail_sevs.append(min(1.0, max(0.35, (2.45 - float(s_p20)) / 0.85)))
+        if "distillmos" not in g1_out_set:
+            trusted_tails.extend((d_min, d_p20))
+            if d_min is not None and math.isfinite(float(d_min)) and float(d_min) < 2.05:
+                tail_sevs.append(min(1.0, max(0.35, (2.10 - float(d_min)) / 0.85)))
+            if d_p20 is not None and math.isfinite(float(d_p20)) and float(d_p20) < 2.25:
+                tail_sevs.append(min(1.0, max(0.35, (2.35 - float(d_p20)) / 0.85)))
         low_tail_present = any(
-            v is not None and float(v) < 2.65 for v in (u_min, u_p20, s_p20)
+            v is not None and math.isfinite(float(v)) and float(v) < 2.65
+            for v in trusted_tails
         )
         if salience_tail_drop >= 0.75 and low_tail_present:
             tail_sevs.append(min(1.0, max(0.40, (salience_tail_drop - 0.55) / 1.25)))
@@ -847,8 +979,36 @@ def compute_scores(
         and float(u_min) < 1.60
     )
     g1_local_eff = (0.50 * local_pen) if (not utmos_already_tail or (u_min is not None and float(u_min) < 1.50)) else 0.0
-    g1_pen_raw = 0.45 * (mud_pen + wet_pen) + 0.30 * bw_pen + f0_pen + g1_local_eff + 0.35 * sing_pen + metal_pen + 0.55 * pitch_break_pen + formant_pen + coincidence_penalty
-    g2_pen_raw = bw_pen + 0.85 * (mud_pen + wet_pen) + boom_pen + bak_pen + peak_pen + local_pen + 0.45 * metal_pen + click_pen + 0.85 * coincidence_penalty
+    g1_pen_raw = (
+        0.45 * (mud_pen + wet_pen)
+        + 0.30 * bw_pen
+        + f0_pen
+        + g1_local_eff
+        + 0.35 * sing_pen
+        + metal_pen
+        + 0.55 * pitch_break_pen
+        + formant_pen
+        + 0.70 * cpps_pen
+        + 0.65 * pump_pen
+        + 0.60 * clip_pen
+        + 0.50 * edge_pen
+        + coincidence_penalty
+    )
+    g2_pen_raw = (
+        bw_pen
+        + 0.85 * (mud_pen + wet_pen)
+        + boom_pen
+        + bak_pen
+        + peak_pen
+        + local_pen
+        + 0.45 * metal_pen
+        + click_pen
+        + 0.55 * cpps_pen
+        + 0.85 * pump_pen
+        + 0.90 * clip_pen
+        + edge_pen
+        + 0.85 * coincidence_penalty
+    )
     g4_pen_raw = sing_pen + 0.70 * pitch_break_pen + 0.80 * formant_pen
 
     if pen_enabled:
@@ -881,6 +1041,10 @@ def compute_scores(
         "f0_pen": round(f0_pen, 4),
         "bak_pen": round(bak_pen, 4),
         "peak_pen": round(peak_pen, 4),
+        "clip_pen": round(clip_pen, 4),
+        "pump_pen": round(pump_pen, 4),
+        "cpps_pen": round(cpps_pen, 4),
+        "edge_pen": round(edge_pen, 4),
         "local_pen": round(local_pen, 4),
         "sing_pen": round(sing_pen, 4),
         "metal_pen": round(metal_pen, 4),
@@ -888,6 +1052,7 @@ def compute_scores(
         "formant_pen": round(formant_pen, 4),
         "click_pen": round(click_pen, 4),
         "coincidence_penalty": round(eff_coincidence_pen, 4),
+        "bottleneck_drag": 0.0,
         "g1_pen_raw": round(g1_pen_raw, 4),
         "g1_pen_capped": round(g1_pen, 4),
         "g1_max_pen": round(g1_max_pen, 4),
@@ -913,13 +1078,38 @@ def compute_scores(
         "stability": g4,
     }
 
-    # 3. Weighted total across active capability groups
+    # 3. Weighted total across active capability groups + Non-Compensatory Bottleneck Drag
     active = [(float(w.get(k, 0.0)), v) for k, v in result.dim_scores.items() if v is not None]
     if active and sum(x[0] for x in active) > 0:
         wsum = sum(x[0] for x in active)
         raw_total = round(sum(x[0] * x[1] for x in active) / wsum, 4)
     else:
         raw_total = 0.0
+
+    # Psychoacoustic weakest-link guard: prevent a catastrophic single-dimension failure (e.g. severe
+    # word swallowing or robotic collapse < 2.45) from being masked by high scores in other groups.
+    bottleneck_max = max(0.0, float(ra_cfg.get("bottleneck_pull_max", 0.28)))
+    bottleneck_drag = 0.0
+    bottleneck_dim: Optional[str] = None
+    if ra_enabled and pen_enabled and (not result.is_source) and bottleneck_max > 0.0 and len(active) >= 2:
+        dim_items = [
+            (k, float(v))
+            for k, v in result.dim_scores.items()
+            if v is not None and float(w.get(k, 0.0)) > 0.0
+        ]
+        if len(dim_items) >= 2:
+            b_dim, b_val = min(dim_items, key=lambda kv: kv[1])
+            b_gap = raw_total - b_val
+            if b_val < 2.45 and b_gap >= 0.85:
+                sev_floor = min(1.0, (2.45 - b_val) / 1.45 * 1.15)
+                sev_gap = min(1.0, (b_gap - 0.55) / 0.95)
+                bottleneck_drag = round(min(bottleneck_max, bottleneck_max * sev_floor * sev_gap), 4)
+                bottleneck_dim = b_dim
+                raw_total = round(max(1.0, raw_total - bottleneck_drag), 4)
+
+    result.raw_metrics["rank_diagnostics"]["bottleneck_drag"] = bottleneck_drag
+    result.raw_metrics["rank_diagnostics"]["bottleneck_dim"] = bottleneck_dim
+    result.dsp["penalty_breakdown"]["bottleneck_drag"] = bottleneck_drag
 
     result.raw_metrics["raw_total_score"] = raw_total
     result.dsp["raw_total_score"] = raw_total
@@ -1721,20 +1911,59 @@ def build_actionable_recommendations(
 
     pg_c = int(dsp.get("pitch_glitch_count") or 0)
     clk_c = int(dsp.get("chunk_click_count") or 0)
-    if not target.is_source and (((not is_singing_rec) and pg_c >= 3) or clk_c >= 3):
+    pump_i = float(dsp.get("chunk_pumping_index") or 0.0)
+    if not target.is_source and (((not is_singing_rec) and pg_c >= 3) or clk_c >= 3 or pump_i >= 28.0):
+        ev_glitch = (
+            f"八度破音 {pg_c} 处 · 分块爆音 {clk_c} 处" + (f" · 分块抽搐 {pump_i:.1f}/100" if pump_i >= 28.0 else "")
+            if is_zh
+            else f"Pitch glitches {pg_c} · Chunk clicks {clk_c}" + (f" · Pumping {pump_i:.1f}/100" if pump_i >= 28.0 else "")
+        )
         recs.append({
             "severity": "high",
             "tag": "高优必改" if is_zh else "HIGH PRIORITY",
-            "title": "修复八度跳频破音与流式分块咔嗒声" if is_zh else "Fix Pitch Octave Jumps & Streaming Chunk Clicks",
-            "evidence": (
-                f"八度破音 {pg_c} 处 · 分块爆音 {clk_c} 处"
-                if is_zh
-                else f"Pitch glitches {pg_c} · Chunk clicks {clk_c}"
-            ),
+            "title": "修复八度跳频破音与流式分块咔嗒/抽搐" if is_zh else "Fix Pitch Octave Jumps & Streaming Chunk Glitches",
+            "evidence": ev_glitch,
             "action": (
-                "对实时 F0 增加 3–5 帧八度跳转抑制/中值平滑，并核查流式 inference chunk 重叠淡入淡出(SOLA/crossfade)。"
+                "对实时 F0 增加 3–5 帧八度跳转抑制/中值平滑，并核查流式 inference chunk 重叠淡入淡出(SOLA/crossfade)与帧移增益平滑。"
                 if is_zh
                 else "Add octave-jump smoothing to real-time F0 extraction and verify streaming SOLA/crossfade overlap buffers."
+            ),
+        })
+
+    # 9d. Clinical CPPS hoarseness / vocoder periodicity collapse R&D action (respects breathy source & singing BGM)
+    cpps_rec = dsp.get("cpps_db")
+    cpps_rec_thr = 8.5 if is_singing_rec else 9.5
+    src_cpps_rec = (source.dsp or {}).get("cpps_db") if (source is not None and not target.is_source) else None
+    cpps_rec_inherited = (
+        src_cpps_rec is not None
+        and cpps_rec is not None
+        and math.isfinite(float(src_cpps_rec))
+        and math.isfinite(float(cpps_rec))
+        and float(src_cpps_rec) > 0.0
+        and float(src_cpps_rec) < (cpps_rec_thr + 1.0)
+        and (float(src_cpps_rec) - float(cpps_rec)) <= 1.2
+    )
+    if (
+        not target.is_source
+        and not (is_singing_rec and rec_bgm_flag)
+        and not cpps_rec_inherited
+        and cpps_rec is not None
+        and math.isfinite(float(cpps_rec))
+        and 0.0 < float(cpps_rec) < cpps_rec_thr
+    ):
+        recs.append({
+            "severity": "high",
+            "tag": "高优必改" if is_zh else "HIGH PRIORITY",
+            "title": "修复人声沙哑气声与声码器谐波周期性崩塌" if is_zh else "Restore Harmonic Periodicity & Reduce Hoarseness",
+            "evidence": (
+                f"临床 CPPS {float(cpps_rec):.1f} dB（健康基准 ≥ {cpps_rec_thr:.1f} dB）"
+                if is_zh
+                else f"Clinical CPPS {float(cpps_rec):.1f} dB (healthy target ≥ {cpps_rec_thr:.1f} dB)"
+            ),
+            "action": (
+                "排查神经声码器谐波激励权重与清浊音门控（UV/V），减少非周期噪底渗入浊音段以恢复通透真人颗粒感。"
+                if is_zh
+                else "Inspect neural vocoder harmonic excitation and UV/V gating to suppress aperiodic noise bleed into voiced segments."
             ),
         })
 

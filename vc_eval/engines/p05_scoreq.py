@@ -69,4 +69,8 @@ class SCOREQPlugin(BaseEnginePlugin):
             return {"scoreq": None}
         v_p20 = m.get("scoreq_p20")
         eff = (0.78 * float(v_mean) + 0.22 * float(v_p20)) if v_p20 is not None else float(v_mean)
+        # Symmetric catastrophic-window tail collapse guard (aligned with UTMOSv2 & DistillMOS)
+        v_min = m.get("scoreq_min")
+        if v_min is not None and float(v_min) < 1.85:
+            eff -= min(0.50, (1.85 - float(v_min)) * 0.50)
         return {"scoreq": round(float(np.clip(eff, 1.0, 5.0)), 4)}

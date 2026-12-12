@@ -20,6 +20,7 @@ from vc_eval import __version__
 from vc_eval.audio_io import AUDIO_EXTS, AudioData, compute_dsp_stats, extract_waveform_envelope, load_audio_multi
 from vc_eval.engines import get_all_plugins, get_engine_tier
 from vc_eval.scoring import (
+    GRADE_BANDS,
     GROUP_META,
     PERCEPTUAL_VETO_RULES,
     SampleEvalResult,
@@ -52,13 +53,27 @@ _SHOWCASE_CACHE: Dict[str, Dict[str, Any]] = {}
 _COMPACT_DSP_KEYS = (
     "duration_sec",
     "active_rms_db",
+    "peak_db",
+    "clip_pct",
     "effective_bw98_hz",
     "mid_hnr_db",
+    "cpps_db",
+    "wet_smear_pct",
+    "wet_smear_sec",
+    "band_low_60_300_pct",
     "metallic_harshness_index",
     "vocoder_buzz_index",
+    "chunk_pumping_index",
     "pitch_glitch_count",
     "pitch_glitch_pct",
+    "formant_issue",
     "chunk_click_count",
+    "vad_onset_clip_risk",
+    "vad_tail_clip_risk",
+    "head_lead_sec",
+    "head_noise_peak_db",
+    "tail_trail_sec",
+    "tail_noise_peak_db",
     "f0_dynamic_std_st",
     "deid_gate_status",
     "deid_gate_cap",
@@ -67,10 +82,7 @@ _COMPACT_DSP_KEYS = (
 )
 
 RULES_GRADE_THRESHOLDS: List[Dict[str, Any]] = [
-    {"grade": "S", "min": 4.30},
-    {"grade": "A", "min": 3.80},
-    {"grade": "B", "min": 3.20},
-    {"grade": "C", "min": 0.0},
+    {"grade": str(letter), "min": float(thresh)} for letter, thresh, _desc, _fg, _bg in GRADE_BANDS
 ]
 
 RULES_PRESETS: Dict[str, Dict[str, float]] = {
@@ -1673,87 +1685,241 @@ _ENGINE_CATALOG_META: Dict[str, Dict[str, Any]] = {
 
 _VETO_RULE_META: Dict[str, Dict[str, Any]] = {
     "deid_gate": {
-        "title": {"zh": "去原声漏底硬封顶门控", "en": "De-ID Leakage Hard-Cap Gate"},
+        "title": {
+            "zh": "去原声漏底硬封顶门控",
+            "en": "De-ID Leakage Hard-Cap Gate",
+            "ja": "原音漏れハードキャップゲート",
+            "ko": "원본 누출 하드 상한 게이트",
+        },
         "pain_point": {
             "zh": "防止“几乎没变声/透传加 EQ”的模型靠高自然度刷出 S 级高分；CAM++ 与 ReDimNet2 双协同防误杀，轻度封顶 3.30、重度封顶 2.60。",
             "en": "Blocks near-passthrough models from gaming S-grade; caps mild leakage at 3.30 and severe leakage at 2.60.",
+            "ja": "ほぼ無変換の音声が高自然度で S 評価を取るのを防ぎ、軽度漏れ 3.30・重度漏れ 2.60 で上限適用します。",
+            "ko": "거의 변조되지 않은 음성이 S등급을 받는 것을 차단하며 경미 누출 3.30, 심각 누출 2.60 상한을 적용합니다.",
         },
     },
     "metallic": {
-        "title": {"zh": "金属刺耳声码器否决", "en": "Metallic Harshness Veto"},
+        "title": {
+            "zh": "金属刺耳声码器否决",
+            "en": "Metallic Harshness Veto",
+            "ja": "金属音・コムフィルタ刺耳ガード",
+            "ko": "금속성 / 콤필터 거침 가드",
+        },
         "pain_point": {
             "zh": "检出 2.4–6.5 kHz 窄带梳状共振与机械金属尖刺，防止“高分但刺耳刮耳”。",
-            "en": "Catches 2.4-6.5 kHz comb ringing and harsh metallic vocoder timbre missed by smooth MOS.",
+            "en": "Catches 2.4–6.5 kHz comb ringing and harsh metallic vocoder timbre missed by smooth MOS.",
+            "ja": "2.4–6.5 kHz のコムフィルタ共振と耳障りな金属音を検出し、平均 MOS の見落としを防ぎます。",
+            "ko": "2.4–6.5 kHz 콤필터 공진과 거친 금속성 보코더 음색을 검출해 과대평가를 방지합니다.",
         },
     },
     "buzz": {
-        "title": {"zh": "电音嗡鸣伪影否决", "en": "Vocoder Buzz Veto"},
+        "title": {
+            "zh": "电音嗡鸣伪影否决",
+            "en": "Vocoder Buzz Veto",
+            "ja": "ボコーダ電子バズ音ガード",
+            "ko": "보코더 기계 윙윙거림 가드",
+        },
         "pain_point": {
             "zh": "抓出声码器周期性电音嗡鸣与帧边界相位震荡（VocoderBuzz ≥ 38 直接扣减 G1/G2）。",
             "en": "Flags periodic vocoder buzz and phase oscillation (VocoderBuzz >= 38 penalizes G1 & G2).",
+            "ja": "ボコーダの周期的バズ音やフレーム位相揺れを検出（VocoderBuzz ≥ 38 で G1/G2 減点）。",
+            "ko": "보코더의 주기적 전자 버즈와 위상 진동을 포착합니다 (VocoderBuzz ≥ 38 시 G1/G2 감점).",
         },
     },
     "pitch_glitch": {
-        "title": {"zh": "基频八度跳变破音守卫", "en": "F0 Octave Glitch Guard"},
+        "title": {
+            "zh": "基频八度跳变破音守卫",
+            "en": "F0 Octave Glitch Guard",
+            "ja": "F0 オクターブ跳躍・音割れガード",
+            "ko": "F0 옥타브 급변 / 찢어짐 가드",
+        },
         "pain_point": {
             "zh": "捕捉实时 F0 追踪失误引发的瞬间上下八度跳变与破音劈叉。",
             "en": "Detects sudden octave jumps and pitch-tracking breaks (>2.5% or >=3 glitches).",
+            "ja": "リアルタイム F0 推定ミスによる急なオクターブ跳躍と音割れを検出します。",
+            "ko": "실시간 F0 추적 오류로 인한 급작스런 옥타브 튐과 갈라짐을 감지합니다.",
         },
     },
     "formant": {
-        "title": {"zh": "跨性别共振峰/胸腔漏底守卫", "en": "Formant & Chest-Leak Guard"},
+        "title": {
+            "zh": "跨性别共振峰/胸腔漏底守卫",
+            "en": "Formant & Chest-Leak Guard",
+            "ja": "フォルマント不整合・低域漏れガード",
+            "ko": "포먼트 불일치 / 저음 잔존 가드",
+        },
         "pain_point": {
             "zh": "识别“只拉基频不移共振峰”导致的掐嗓/花栗鼠感，以及女声下的男声 80–170 Hz 胸腔底噪。",
-            "en": "Catches chipmunk/pinched formant-F0 mismatch and 80-170 Hz male chest-resonance bleed.",
+            "en": "Catches chipmunk/pinched formant-F0 mismatch and 80–170 Hz male chest-resonance bleed.",
+            "ja": "ピッチのみ変換による不自然な声道感と 80–170 Hz の低域胸声残存を検出します。",
+            "ko": "피치만 이동해 생기는 부자연스러운 포먼트 불일치와 80–170 Hz 흉성 저음 잔존을 포착합니다.",
         },
     },
     "clicks": {
-        "title": {"zh": "流式分块咔嗒爆音守卫", "en": "Streaming Chunk Click Guard"},
+        "title": {
+            "zh": "流式分块咔嗒爆音守卫",
+            "en": "Streaming Chunk Click Guard",
+            "ja": "ストリーミング接続クリック音ガード",
+            "ko": "스트리밍 청크 클릭/팝 잡음 가드",
+        },
         "pain_point": {
             "zh": "毫秒级检测 SOLA / overlap-add 分块拼接处的微秒级跳变爆音与咔嗒声。",
             "en": "Detects chunk-boundary discontinuity clicks in real-time streaming inference.",
+            "ja": "SOLA / overlap-add チャンク境界の瞬間的なクリック・ポップ雑音を検出します。",
+            "ko": "실시간 스트리밍 청크 접합 경계의 순간 클릭·팝 잡음을 검출합니다.",
+        },
+    },
+    "chunk_pumping": {
+        "title": {
+            "zh": "流式分块抽搐 / 泵浦守卫",
+            "en": "Streaming Chunk-Pumping Guard",
+            "ja": "ストリーミングチャンク揺らぎガード",
+            "ko": "스트리밍 청크 펌핑 떨림 가드",
+        },
+        "pain_point": {
+            "zh": "检出 8–35 Hz 周期性流式分块音量抽搐与颤抖，防止 4 秒神经均分掩盖节律性卡顿。",
+            "en": "Penalizes rhythmic 8–35 Hz streaming chunk pumping/stutter even when 4s neural mean looks high.",
+            "ja": "8–35 Hz の周期的なチャンク音量揺れ・スタッタを直接減点し、平均スコアの過大評価を防ぎます。",
+            "ko": "4초 평균 점수에 가려지기 쉬운 8–35 Hz 주기적 스트리밍 청크 펌핑 떨림을 직접 감점합니다.",
+        },
+    },
+    "clipping": {
+        "title": {
+            "zh": "数字硬削波爆麦守卫",
+            "en": "Digital Hard-Clipping Guard",
+            "ja": "デジタルハードクリッピングガード",
+            "ko": "디지털 하드 클리핑 왜곡 가드",
+        },
+        "pain_point": {
+            "zh": "对 Clip% > 0.25% 的数字削波方波爆麦双向扣减 G1 与 G2，杜绝“响一点就赢”的失真误导。",
+            "en": "Penalizes G1 & G2 for digital hard-clipping crackle (Clip% > 0.25%) so loud distortion never wins.",
+            "ja": "Clip% > 0.25% のデジタル飽和・音割れを G1/G2 両面で減点し、音圧偏重の誤順位を防ぎます。",
+            "ko": "Clip% > 0.25%의 디지털 클리핑 깨짐을 G1/G2 모두 감점해 음량만 큰 왜곡 음성의 우위를 차단합니다.",
+        },
+    },
+    "cpps": {
+        "title": {
+            "zh": "临床 CPPS 沙哑 / 周期性崩塌守卫",
+            "en": "Clinical CPPS Hoarseness Guard",
+            "ja": "臨床 CPPS 嗄声・周期性低下ガード",
+            "ko": "임상 CPPS 쉰소리 / 주기성 붕괴 가드",
+        },
+        "pain_point": {
+            "zh": "采用 Praat 线性功率 CPPS 量化声码器沙哑与谐波失真（<9.5 dB 说话 / <8.5 dB 歌声），同时保护原声自带气声与伴奏歌声防误杀。",
+            "en": "Flags vocoder hoarseness/periodicity loss via Praat CPPS (<9.5 dB speech / <8.5 dB singing) while protecting breathy sources & BGM.",
+            "ja": "Praat CPPS でボコーダ嗄声・周期性崩れを検出しつつ、原音由来の息声や伴奏付き歌唱の誤減点を防ぎます。",
+            "ko": "Praat CPPS로 보코더 쉰소리·주기성 붕괴를 잡되 원음의 숨소리 특성과 반주 가창은 보호합니다.",
+        },
+    },
+    "vad_edge": {
+        "title": {
+            "zh": "VAD 切头截尾 / 边缘杂音守卫",
+            "en": "VAD Edge-Chop & Leak Guard",
+            "ja": "VAD 語頭/語尾切れ・エッジ雑音ガード",
+            "ko": "VAD 앞뒤 잘림 / 경계 잡음 가드",
+        },
+        "pain_point": {
+            "zh": "识别实时 VAD 门控误切句首起音、截断句尾音节及头尾 > -36 dBFS 残余杂音脉冲。",
+            "en": "Catches abrupt VAD onset/tail syllable clipping and loud non-speech edge noise leaks (> -36 dBFS).",
+            "ja": "VAD ゲートによる語頭・語尾の急激な途切れや -36 dBFS 超の前後エッジ雑音漏れを検出します。",
+            "ko": "VAD 게이트의 어두·어미 음절 잘림과 -36 dBFS 초과 경계 잡음 누출을 포착합니다.",
         },
     },
     "bandwidth": {
-        "title": {"zh": "高频带宽截断发闷否决", "en": "Narrowband Bandwidth Veto"},
+        "title": {
+            "zh": "高频带宽截断发闷否决",
+            "en": "Narrowband Bandwidth Veto",
+            "ja": "高域カットこもりガード",
+            "ko": "고역 대역폭 절단 먹먹함 가드",
+        },
         "pain_point": {
             "zh": "揪出 48 kHz 容器里伪装高清、实际 98% 能量在 5.2 kHz 以下的发闷窄带音频。",
             "en": "Exposes upsampled muffled audio disguised in 48 kHz files when 98% energy ends below 5.2 kHz.",
+            "ja": "48 kHz 容器でも実効 98% 帯域が 5.2 kHz 未満の低域こもり音声を見抜きます。",
+            "ko": "48 kHz 파일이라도 실제 98% 에너지가 5.2 kHz 미만인 먹먹한 협대역 음성을 가려냅니다.",
         },
     },
     "mid_hnr": {
-        "title": {"zh": "中高频人声发糊(MidHNR)守卫", "en": "Mid-Band Clarity (MidHNR) Guard"},
+        "title": {
+            "zh": "中高频人声发糊(MidHNR)守卫",
+            "en": "Mid-Band Clarity (MidHNR) Guard",
+            "ja": "中高域濁り (MidHNR) ガード",
+            "ko": "중고역 선명도 (MidHNR) 가드",
+        },
         "pain_point": {
             "zh": "量化 0.7–3.5 kHz 核心共振峰谐噪比，专抓“带着痰感/湿糊涂抹”的发声不清。",
-            "en": "Measures 0.7-3.5 kHz harmonic-to-noise ratio to catch muddy, phlegmy formant smear.",
+            "en": "Measures 0.7–3.5 kHz harmonic-to-noise ratio to catch muddy, phlegmy formant smear.",
+            "ja": "0.7–3.5 kHz の調波対雑音比を計測し、こもった濁りや滲みを捉えます。",
+            "ko": "0.7–3.5 kHz 핵심 포먼트의 조화 대 잡음비를 측정해 탁하고 뭉개진 발음을 잡아냅니다.",
         },
     },
     "wet_smear": {
-        "title": {"zh": "气声与湿糊涂抹守卫", "en": "Wet-Breath Smear Guard"},
+        "title": {
+            "zh": "气声与湿糊涂抹守卫",
+            "en": "Wet-Breath Smear Guard",
+            "ja": "息漏れ・湿った滲みガード",
+            "ko": "습한 숨소리 / 뭉개짐 가드",
+        },
         "pain_point": {
             "zh": "定位句首、换气处的非周期气声涂抹与清浊音门控拖尾。",
             "en": "Pinpoints breathy/wet articulation smear around onsets and voiced/unvoiced transitions.",
+            "ja": "語頭やブレス付近の非周期な湿り滲みと有声/無声切替の尾引きを検出します。",
+            "ko": "어두와 호흡 구간의 비주기적 습한 뭉개짐 및 유성/무성 전환 잔향을 포착합니다.",
         },
     },
     "tail_dip": {
-        "title": {"zh": "局部自然度塌缩(Tail Dip)否决", "en": "Localized Tail-Dip Veto"},
+        "title": {
+            "zh": "跨引擎局部坏窗塌缩(Tail Dip)否决",
+            "en": "Cross-Engine Tail-Dip Veto",
+            "ja": "複数エンジン局所窓急落 (Tail Dip) ガード",
+            "ko": "교차 엔진 국소 구간 급락 (Tail Dip) 가드",
+        },
         "pain_point": {
-            "zh": "哪怕整句均分不低，只要出现 UTMOSv2 最低窗 < 1.50 的崩坏片断即触发额外扣分。",
-            "en": "Applies extra G1/G2 penalty whenever any UTMOSv2 local window collapses below 1.50.",
+            "zh": "跨 UTMOSv2 (<1.50)、SCOREQ (<1.75) 与 DistillMOS (<1.85) 联动捕捉局部崩坏坏窗，同时自动排除已被鲁棒共识压降的孤立离群引擎。",
+            "en": "Catches severe local collapses across UTMOSv2 (<1.50), SCOREQ (<1.75), and DistillMOS (<1.85) while excluding dampened single-engine outliers.",
+            "ja": "UTMOSv2 (<1.50)・SCOREQ (<1.75)・DistillMOS (<1.85) 横断で局所破綻を検出し、孤立外れ値エンジンは自動除外します。",
+            "ko": "UTMOSv2(<1.50)·SCOREQ(<1.75)·DistillMOS(<1.85) 교차 감지로 국소 붕괴를 잡되 단일 이상치 엔진은 제외합니다.",
+        },
+    },
+    "bottleneck_drag": {
+        "title": {
+            "zh": "非补偿性短板维度拖拽",
+            "en": "Non-Compensatory Bottleneck Drag",
+            "ja": "非補償ボトルネック次元ドラッグ",
+            "ko": "비보상 약점 차원 드래그",
+        },
+        "pain_point": {
+            "zh": "遵循人耳“短板效应”：当任一能力维度跌破 2.45 且落后均分 ≥ 0.85 时对总分施加最高 -0.28 拖拽，防止严重吞字或电音崩坏被高分项掩盖。",
+            "en": "Enforces psychoacoustic weakest-link drag (up to -0.28 total) when any dimension falls below 2.45 with >=0.85 gap vs mean.",
+            "ja": "いずれかの次元が 2.45 未満かつ平均比 0.85 以上低下した場合に総合点へ最大 -0.28 のドラッグを適用し、致命的欠陥の隠蔽を防ぎます。",
+            "ko": "어느 한 차원이 2.45 미만이고 평균 대비 0.85 이상 뒤처질 때 총점에 최대 -0.28 드래그를 적용해 치명적 결함 은폐를 막습니다.",
         },
     },
     "robust_consensus": {
-        "title": {"zh": "鲁棒共识离群引擎压降", "en": "Robust Consensus Outlier Dampening"},
+        "title": {
+            "zh": "鲁棒共识离群引擎压降",
+            "en": "Robust Consensus Outlier Dampening",
+            "ja": "ロバスト合意・外れ値エンジン減衰",
+            "ko": "강건 합의 이상치 엔진 감쇠",
+        },
         "pain_point": {
             "zh": "当 ≥3 个引擎中仅单一模型虚高偏离中位数 > 0.85 时将其权重折算至 0.35×（若确有 DSP 瑕疵佐证，则豁免真实下跌的检测器）。",
             "en": "Dampens uncorroborated single-engine outlier spikes (>0.85 from median) to 0.35x weight while protecting DSP-corroborated drops.",
+            "ja": "3 エンジン以上で単一モデルのみ中央値から >0.85 乖離した場合に重みを 0.35× へ減衰し、DSP 裏付けのある低下は保護します。",
+            "ko": "3개 이상 엔진 중 단일 모델만 중앙값에서 >0.85 벗어날 때 가중치를 0.35×로 낮추되 DSP 근거가 있는 하락은 보호합니다.",
         },
     },
     "peak_end_coincidence": {
-        "title": {"zh": "Peak-End 跨信号共现护盾", "en": "Peak-End Cross-Signal Coincidence Guard"},
+        "title": {
+            "zh": "Peak-End 跨信号共现护盾",
+            "en": "Peak-End Cross-Signal Coincidence Guard",
+            "ja": "Peak-End クロス信号共起ガード",
+            "ko": "Peak-End 교차 신호 동시발생 가드",
+        },
         "pain_point": {
-            "zh": "当神经尾窗下跌与 DSP 金属/嗡鸣/削波检测同时命中时叠加最高 0.35 共现罚分，贴合人耳峰终定律。",
+            "zh": "当神经尾窗下跌与 DSP 金属/嗡鸣/抽搐/沙哑/削波检测同时命中时叠加最高 0.35 共现罚分，贴合人耳峰终定律。",
             "en": "Applies up to 0.35 bounded penalty when neural tail dips coincide with DSP artifacts, matching human Peak-End perception.",
+            "ja": "神経モデルの下位窓低下と DSP 欠陥検出が同時一致した際に最大 0.35 の共起減点を適用し、人間のピークエンド法則に整合させます。",
+            "ko": "신경망 하위 창 하락과 DSP 결함 감지가 동시에 일치하면 최대 0.35 동시발생 감점을 적용해 인간 청감의 피크-엔드 법칙에 맞춥니다.",
         },
     },
 }
@@ -1762,7 +1928,7 @@ _ENGINES_CATALOG_CACHE: Optional[Dict[str, Any]] = None
 
 
 def build_engines_catalog_payload(force_refresh: bool = False) -> Dict[str, Any]:
-    """Build full 21-engine showcase catalog + 12 Perceptual Veto & Consensus Guards."""
+    """Build full 21-engine showcase catalog + 17 Perceptual Veto & Consensus Guards."""
     global _ENGINES_CATALOG_CACHE
     if not force_refresh and _ENGINES_CATALOG_CACHE is not None:
         return copy.deepcopy(_ENGINES_CATALOG_CACHE)

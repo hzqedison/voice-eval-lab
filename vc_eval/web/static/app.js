@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.63.0 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.64.0 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -179,7 +179,7 @@
       "audit.col_guards": "排序诊断信号",
       "audit.col_status": "状态",
       "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
-      "engines.hero_title": "为什么 11+3 顶会神经引擎 + 12 条心理声学否决门控，远胜单一 MOS 打分？",
+      "engines.hero_title": "为什么 11+3 顶会神经引擎 + 17 条心理声学否决门控，远胜单一 MOS 打分？",
       "engines.hero_sub": "单一模型极易被高频截断、声码器金属蜂鸣、未变声直通或 1 秒突发爆音欺骗。我们将东京大学、Sony、Microsoft、TU Berlin、Alibaba Qwen 与 ASVspoof 5 顶会感知引擎和心理声学物理护盾耦合，建立 100% 离线确定性的听觉评价壁垒。",
       "engines.kpi_1_lbl": "精锐评估矩阵",
       "engines.kpi_1_sub": "21 引擎全量注册 · 优胜劣汰演进",
@@ -193,7 +193,7 @@
       "engines.pipe_1_s": "16k/24k · -22 dBFS · Opus/丢包",
       "engines.pipe_2_t": "21 引擎并行推理",
       "engines.pipe_2_s": "UTokyo · Sony · MS · Qwen · DAMO",
-      "engines.pipe_3_t": "12 条心理声学护盾",
+      "engines.pipe_3_t": "17 条心理声学护盾",
       "engines.pipe_3_s": "De-ID 封顶 · 金属音 · 咔嗒/削波",
       "engines.pipe_4_t": "鲁棒共识 & Peak-End",
       "engines.pipe_4_s": "离群压降 ×0.35 · 最差尾段共现",
@@ -504,7 +504,7 @@
       "audit.col_guards": "Rank Diagnostics",
       "audit.col_status": "Status",
       "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
-      "engines.hero_title": "Why 11+3 Top-Conference Neural Engines + 12 Psychoacoustic Veto Guards Beat Any Single MOS",
+      "engines.hero_title": "Why 11+3 Top-Conference Neural Engines + 17 Psychoacoustic Veto Guards Beat Any Single MOS",
       "engines.hero_sub": "Single MOS predictors are easily fooled by bandwidth cutoffs, vocoder buzz, unshifted passthrough, or 1-second click bursts. Coupling top-tier neural models (UTokyo, Sony, Microsoft, TU Berlin, Qwen, ASVspoof 5) with deterministic psychoacoustic guards eliminates rank inversions.",
       "engines.kpi_1_lbl": "Elite Eval Arsenal",
       "engines.kpi_1_sub": "21 registered · empirical survival selection",
@@ -518,7 +518,7 @@
       "engines.pipe_1_s": "16k/24k · -22 dBFS · Opus/Loss",
       "engines.pipe_2_t": "21-Engine Inference",
       "engines.pipe_2_s": "UTokyo · Sony · MS · Qwen · DAMO",
-      "engines.pipe_3_t": "12 Veto Guards",
+      "engines.pipe_3_t": "17 Veto Guards",
       "engines.pipe_3_s": "De-ID Cap · Metallic · Click/Clip",
       "engines.pipe_4_t": "Consensus & Peak-End",
       "engines.pipe_4_s": "Outlier ×0.35 · Tail Coincidence",
@@ -829,7 +829,7 @@
       "audit.col_guards": "診断シグナル",
       "audit.col_status": "状態",
       "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
-      "engines.hero_title": "なぜ 11+3 トップ会議NN + 12 心理音響拒否ガードが単一MOSに圧勝するのか",
+      "engines.hero_title": "なぜ 11+3 トップ会議NN + 17 心理音響拒否ガードが単一MOSに圧勝するのか",
       "engines.hero_sub": "単一MOSは帯域制限・金属音・原声リーク・1秒の突発ノイズを見逃します。東大・Sony・Microsoft・TU Berlin・Qwen・ASVspoof 5モデルを物理ガードと結合し、聴覚順位の逆転をゼロにします。",
       "engines.kpi_1_lbl": "精鋭評価マトリクス",
       "engines.kpi_1_sub": "全21エンジン登録・実測淘汰進化",
@@ -843,7 +843,7 @@
       "engines.pipe_1_s": "16k/24k · -22 dBFS · Opus",
       "engines.pipe_2_t": "21エンジン並列推論",
       "engines.pipe_2_s": "UTokyo · Sony · MS · Qwen",
-      "engines.pipe_3_t": "12種物理拒否ガード",
+      "engines.pipe_3_t": "17種物理拒否ガード",
       "engines.pipe_3_s": "De-ID上限 · 金属音 · クリック",
       "engines.pipe_4_t": "ロバスト合意 & Peak-End",
       "engines.pipe_4_s": "外れ値×0.35 · 尾段共現",
@@ -1154,7 +1154,7 @@
       "audit.col_guards": "진단 신호",
       "audit.col_status": "상태",
       "engines.hero_kicker": "SCIENTIFIC MOAT · 21-ENGINE ARCHITECTURE",
-      "engines.hero_title": "왜 11+3 톱학회 신경망 + 12 심리음향 거부 가드가 단일 MOS를 압도하는가",
+      "engines.hero_title": "왜 11+3 톱학회 신경망 + 17 심리음향 거부 가드가 단일 MOS를 압도하는가",
       "engines.hero_sub": "단일 MOS는 고주파 절단, 금속성 보코더 노이즈, 원음 누출, 1초 돌발 클릭에 쉽게 속습니다. 도쿄대·Sony·Microsoft·TU Berlin·Qwen·ASVspoof 5 모델과 심리음향 가드를 결합해 순위 역전을 제거했습니다.",
       "engines.kpi_1_lbl": "정예 평가 매트릭스",
       "engines.kpi_1_sub": "21개 등록 · 실측 검증 기반 진화",
@@ -1168,7 +1168,7 @@
       "engines.pipe_1_s": "16k/24k · -22 dBFS · Opus",
       "engines.pipe_2_t": "21엔진 병렬 추론",
       "engines.pipe_2_s": "UTokyo · Sony · MS · Qwen",
-      "engines.pipe_3_t": "12종 심리음향 가드",
+      "engines.pipe_3_t": "17종 심리음향 가드",
       "engines.pipe_3_s": "De-ID 상한 · 금속음 · 클릭",
       "engines.pipe_4_t": "합의 & Peak-End",
       "engines.pipe_4_s": "이상치 ×0.35 · 꼬리 공현",
@@ -2408,7 +2408,7 @@
   // ========================== 5. ENGINE LOGOS & FALLBACK CATALOG ==========================
   const BUILTIN_ENGINES_FALLBACK = {
     ok: true,
-    summary: { core: 11, specialty: 3, legacy: 7, total: 21, veto_rules: 12, default_footprint_gb: 4.96, full_footprint_gb: 11.84, footprint_saved_pct: 58 },
+    summary: { core: 11, specialty: 3, legacy: 7, total: 21, veto_rules: 17, default_footprint_gb: 4.96, full_footprint_gb: 11.84, footprint_saved_pct: 58 },
     groups: [
       { key: "naturalness", code: "G1", weight_pct: 30, title: { zh: "自然度与听感", en: "Naturalness & Perceptual MOS" } },
       { key: "acoustic", code: "G2", weight_pct: 30, title: { zh: "声学重建与抗噪", en: "Acoustic Quality & Denoise" } },
@@ -2439,18 +2439,23 @@
       { key: "wavlm_sv", name: "WavLM-Base-Plus-SV", tier: "legacy", group: "stability", group_code: "G4", org: "Microsoft (Archived)", venue_badge: { zh: "已归档旧版", en: "Archived Legacy" }, headline: { zh: "早期通用自监督声纹模型", en: "Legacy SSL speaker verification" }, superpower: { zh: "通用声纹余弦相似度基线。", en: "Legacy speaker cosine baseline." }, pain_point: { zh: "在 VoIP 压缩与跨语种下区分度弱于 ReDimNet2-B6。", en: "Weaker under VoIP compression than ReDimNet2-B6." }, metrics_output: ["wavlm_src_sim"], accel_tag: "Legacy", language_badge: "Archived", ready: false, size_mb: 410.0, replaced_by: "CAM++ + ReDimNet2-B6", evolution_reason: { zh: "升级为抗压缩跨语旗舰 ReDimNet2-B6 与 CAM++ 双引擎联合门控。", en: "Superseded by ReDimNet2-B6 + CAM++ dual gate." } },
     ],
     veto_rules: [
-      { key: "deid_gate", title: { zh: "De-ID 少变声 / 漏原声硬封顶", en: "De-ID Unshifted / Source Leak Hard Cap" }, trigger: "CAM++ ≥ 0.58 / 0.72 & ReDimNet2 ≥ 0.55 / 0.70", max_penalty: "Cap ≤ 3.30 (G1) / ≤ 2.60 (G2)", groups: ["total"], pain_point: { zh: "防止几乎没变声的“作弊直通样本”靠高音质拿 S 级高分。", en: "Prevents unshifted passthrough clips from cheating top S-grade ranks." } },
-      { key: "metallic", title: { zh: "金属刺耳电音否决", en: "Metallic Harshness Guard" }, trigger: "MetalIdx ≥ 48 / 100", max_penalty: "-0.70 G1/G2", groups: ["naturalness", "acoustic"], pain_point: { zh: "高频梳状滤波尖峰导致听感刺耳刮耳。", en: "Comb-filter resonant peaks causing ear-piercing harshness." } },
-      { key: "vocoder_buzz", title: { zh: "声码器电音蜂鸣护盾", en: "Vocoder Buzz / Robotic Guard" }, trigger: "BuzzIdx ≥ 45 / 100", max_penalty: "-0.65 G1/G2", groups: ["naturalness", "acoustic"], pain_point: { zh: "周期性谐波锯齿与合成机器蜂鸣声。", en: "Periodic synthetic buzz and robotic vocoder whine." } },
-      { key: "octave_jump", title: { zh: "基频八度跳变破音惩罚", en: "F0 Octave-Jump Glitch Guard" }, trigger: "PitchGlitch ≥ 4 / ≥ 3.5%", max_penalty: "-0.55 G1/G4", groups: ["naturalness", "stability"], pain_point: { zh: "男女变声瞬间破音、假声突跳或破嗓。", en: "Sudden octave pitch breaks during cross-gender VC." } },
-      { key: "chunk_click", title: { zh: "2ms 实时流式咔嗒爆音检测", en: "2ms Streaming Chunk Click Guard" }, trigger: "Clicks ≥ 3", max_penalty: "-0.50 G1/G2", groups: ["naturalness", "acoustic"], pain_point: { zh: "流式推理切块拼接边界产生的瞬间爆音。", en: "Buffer-boundary clicks and pops in real-time streaming VC." } },
-      { key: "low_freq_mud", title: { zh: "低频淤积发闷 / 轰头惩罚", en: "Low-Freq Boom & Muddiness Guard" }, trigger: "LowBand (60-300Hz) ≥ 48%", max_penalty: "-0.45 G2", groups: ["acoustic"], pain_point: { zh: "低频能量过重导致的鼻音闷堵感。", en: "Excessive sub-300Hz energy causing boxy, muffled voice." } },
-      { key: "bw_cutoff", title: { zh: "高频带宽截断防虚高护盾", en: "Bandwidth Cutoff Anti-Inflation Guard" }, trigger: "BW98 < 5.5 kHz (vs Source)", max_penalty: "-0.55 G2", groups: ["acoustic"], pain_point: { zh: "粗暴低通切掉高频细节却骗过传统降噪打分。", en: "Crude low-pass filtering tricking denoise MOS models." } },
-      { key: "clipping_guard", title: { zh: "数字削波爆麦硬惩罚", en: "Digital Clipping Distortion Guard" }, trigger: "Clip% ≥ 0.5% or Peak ≥ -0.3 dBFS", max_penalty: "-0.60 G1/G2", groups: ["naturalness", "acoustic"], pain_point: { zh: "大音量爆麦削波听感撕裂，防止“响一点就赢”。", en: "Harsh digital clipping overriding louder-is-better bias." } },
-      { key: "wet_smear", title: { zh: "混响粘连与湿糊涂抹护盾", en: "Wet Smear & Reverb Tail Guard" }, trigger: "WetSmear ≥ 35%", max_penalty: "-0.40 G2", groups: ["acoustic"], pain_point: { zh: "声码器过度平滑产生的拖尾湿糊感。", en: "Transient smearing and watery vocoder reverb." } },
-      { key: "cer_collapse", title: { zh: "高吞字率可懂度塌缩门控", en: "Swallowed-Syllable CER Collapse" }, trigger: "Qwen3-ASR CER ≥ 15%", max_penalty: "-0.75 G3", groups: ["intelligibility"], pain_point: { zh: "变声后语义残缺、严重吞字导致无法听清。", en: "Severe syllable dropping making speech unintelligible." } },
-      { key: "peak_end_coincidence", title: { zh: "Peak-End 跨信号共现护盾", en: "Peak-End Cross-Signal Coincidence Guard" }, trigger: "Neural p20/min drop + DSP glitch hit", max_penalty: "-0.35 G1/G2", groups: ["naturalness", "acoustic"], pain_point: { zh: "神经网络最差滑窗与 DSP 物理缺陷同时触发时，放大短暂爆音权重。", en: "Amplifies brief ear-grating glitches when neural tail and DSP detectors agree." } },
-      { key: "robust_consensus", title: { zh: "多引擎鲁棒共识离群压降", en: "Robust Multi-Engine Outlier Dampener" }, trigger: "|Eng - Med| > 0.85 (peer spread ≤ 0.45)", max_penalty: "Weight × 0.35", groups: ["naturalness", "acoustic"], pain_point: { zh: "阻止单个神经引擎的孤立幻觉打高/打低翻转整组排名。", en: "Prevents a single hallucinating engine from inverting human-audible ranks." } },
+      { key: "metallic", title: { zh: "金属刺耳声码器否决", en: "Metallic Harshness Veto", ja: "金属音・コムフィルタ刺耳ガード", ko: "금속성 / 콤필터 거침 가드" }, trigger: "MetalIdx ≥ 48 / 100", max_penalty: "-0.50 (G1) / -0.23 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "检出 2.4–6.5 kHz 窄带梳状共振与机械金属尖刺，防止“高分但刺耳刮耳”。", en: "Catches 2.4–6.5 kHz comb ringing and harsh metallic vocoder timbre missed by smooth MOS.", ja: "2.4–6.5 kHz のコムフィルタ共振と耳障りな金属音を検出し、平均 MOS の見落としを防ぎます。", ko: "2.4–6.5 kHz 콤필터 공진과 거친 금속성 보코더 음색을 검출해 과대평가를 방지합니다." } },
+      { key: "buzz", title: { zh: "电音嗡鸣伪影否决", en: "Vocoder Buzz Veto", ja: "ボコーダ電子バズ音ガード", ko: "보코더 기계 윙윙거림 가드" }, trigger: "VocoderBuzz ≥ 38 / 100", max_penalty: "-0.60 (G1) / -0.27 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "抓出声码器周期性电音嗡鸣与帧边界相位震荡（VocoderBuzz ≥ 38 直接扣减 G1/G2）。", en: "Flags periodic vocoder buzz and phase oscillation (VocoderBuzz >= 38 penalizes G1 & G2).", ja: "ボコーダの周期的バズ音やフレーム位相揺れを検出（VocoderBuzz ≥ 38 で G1/G2 減点）。", ko: "보코더의 주기적 전자 버즈와 위상 진동을 포착합니다 (VocoderBuzz ≥ 38 시 G1/G2 감점)." } },
+      { key: "pitch_glitch", title: { zh: "基频八度跳变破音守卫", en: "F0 Octave Glitch Guard", ja: "F0 オクターブ跳躍・音割れガード", ko: "F0 옥타브 급변 / 찢어짐 가드" }, trigger: "F0 Octave Glitch > 2.5% or ≥ 3", max_penalty: "-0.22 (G1) / -0.28 (G4)", groups: ["naturalness", "stability"], pain_point: { zh: "捕捉实时 F0 追踪失误引发的瞬间上下八度跳变与破音劈叉。", en: "Detects sudden octave jumps and pitch-tracking breaks (>2.5% or >=3 glitches).", ja: "リアルタイム F0 推定ミスによる急なオクターブ跳躍と音割れを検出します。", ko: "실시간 F0 추적 오류로 인한 급작스런 옥타브 튐과 갈라짐을 감지합니다." } },
+      { key: "formant", title: { zh: "跨性别共振峰/胸腔漏底守卫", en: "Formant & Chest-Leak Guard", ja: "フォルマント不整合・低域漏れガード", ko: "포먼트 불일치 / 저음 잔존 가드" }, trigger: "Cross-gender Formant / Chest Leak", max_penalty: "-0.22 (G1) / -0.18 (G4)", groups: ["naturalness", "stability"], pain_point: { zh: "识别“只拉基频不移共振峰”导致的掐嗓/花栗鼠感，以及女声下的男声 80–170 Hz 胸腔底噪。", en: "Catches chipmunk/pinched formant-F0 mismatch and 80–170 Hz male chest-resonance bleed.", ja: "ピッチのみ変換による不自然な声道感と 80–170 Hz の低域胸声残存を検出します。", ko: "피치만 이동해 생기는 부자연스러운 포먼트 불일치와 80–170 Hz 흉성 저음 잔존을 포착합니다." } },
+      { key: "clicks", title: { zh: "流式分块咔嗒爆音守卫", en: "Streaming Chunk Click Guard", ja: "ストリーミング接続クリック音ガード", ko: "스트리밍 청크 클릭/팝 잡음 가드" }, trigger: "Streaming Chunk Clicks ≥ 3", max_penalty: "-0.30 (G2)", groups: ["acoustic"], pain_point: { zh: "毫秒级检测 SOLA / overlap-add 分块拼接处的微秒级跳变爆音与咔嗒声。", en: "Detects chunk-boundary discontinuity clicks in real-time streaming inference.", ja: "SOLA / overlap-add チャンク境界の瞬間的なクリック・ポップ雑音を検出します。", ko: "실시간 스트리밍 청크 접합 경계의 순간 클릭·팝 잡음을 검출합니다." } },
+      { key: "chunk_pumping", title: { zh: "流式分块抽搐 / 泵浦守卫", en: "Streaming Chunk-Pumping Guard", ja: "ストリーミングチャンク揺らぎガード", ko: "스트리밍 청크 펌핑 떨림 가드" }, trigger: "8–35 Hz ChunkPump ≥ 28 / 100", max_penalty: "-0.18 (G1) / -0.24 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "检出 8–35 Hz 周期性流式分块音量抽搐与颤抖，防止 4 秒神经均分掩盖节律性卡顿。", en: "Penalizes rhythmic 8–35 Hz streaming chunk pumping/stutter even when 4s neural mean looks high.", ja: "8–35 Hz の周期的なチャンク音量揺れ・スタッタを直接減点し、平均スコアの過大評価を防ぎます。", ko: "4초 평균 점수에 가려지기 쉬운 8–35 Hz 주기적 스트리밍 청크 펌핑 떨림을 직접 감점합니다." } },
+      { key: "clipping", title: { zh: "数字硬削波爆麦守卫", en: "Digital Hard-Clipping Guard", ja: "デジタルハードクリッピングガード", ko: "디지털 하드 클리핑 왜곡 가드" }, trigger: "Digital Clip% > 0.25%", max_penalty: "-0.21 (G1) / -0.32 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "对 Clip% > 0.25% 的数字削波方波爆麦双向扣减 G1 与 G2，杜绝“响一点就赢”的失真误导。", en: "Penalizes G1 & G2 for digital hard-clipping crackle (Clip% > 0.25%) so loud distortion never wins.", ja: "Clip% > 0.25% のデジタル飽和・音割れを G1/G2 両面で減点し、音圧偏重の誤順位を防ぎます。", ko: "Clip% > 0.25%의 디지털 클리핑 깨짐을 G1/G2 모두 감점해 음량만 큰 왜곡 음성의 우위를 차단합니다." } },
+      { key: "cpps", title: { zh: "临床 CPPS 沙哑 / 周期性崩塌守卫", en: "Clinical CPPS Hoarseness Guard", ja: "臨床 CPPS 嗄声・周期性低下ガード", ko: "임상 CPPS 쉰소리 / 주기성 붕괴 가드" }, trigger: "CPPS < 9.5 dB (8.5 singing; src-protected)", max_penalty: "-0.22 (G1) / -0.18 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "采用 Praat 线性功率 CPPS 量化声码器沙哑与谐波失真（<9.5 dB 说话 / <8.5 dB 歌声），同时保护原声自带气声与伴奏歌声防误杀。", en: "Flags vocoder hoarseness/periodicity loss via Praat CPPS (<9.5 dB speech / <8.5 dB singing) while protecting breathy sources & BGM.", ja: "Praat CPPS でボコーダ嗄声・周期性崩れを検出しつつ、原音由来の息声や伴奏付き歌唱の誤減点を防ぎます。", ko: "Praat CPPS로 보코더 쉰소리·주기성 붕괴를 잡되 원음의 숨소리 특성과 반주 가창은 보호합니다." } },
+      { key: "vad_edge", title: { zh: "VAD 切头截尾 / 边缘杂音守卫", en: "VAD Edge-Chop & Leak Guard", ja: "VAD 語頭/語尾切れ・エッジ雑音ガード", ko: "VAD 앞뒤 잘림 / 경계 잡음 가드" }, trigger: "VAD Onset/Tail Clip or Edge Noise > -36 dBFS", max_penalty: "-0.08 (G1) / -0.16 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "识别实时 VAD 门控误切句首起音、截断句尾音节及头尾 > -36 dBFS 残余杂音脉冲。", en: "Catches abrupt VAD onset/tail syllable clipping and loud non-speech edge noise leaks (> -36 dBFS).", ja: "VAD ゲートによる語頭・語尾の急激な途切れや -36 dBFS 超の前後エッジ雑音漏れを検出します。", ko: "VAD 게이트의 어두·어미 음절 잘림과 -36 dBFS 초과 경계 잡음 누출을 포착합니다." } },
+      { key: "bandwidth", title: { zh: "高频带宽截断发闷否决", en: "Narrowband Bandwidth Veto", ja: "高域カットこもりガード", ko: "고역 대역폭 절단 먹먹함 가드" }, trigger: "98% Energy BW < 5200 Hz", max_penalty: "-0.17 (G1) / -0.55 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "揪出 48 kHz 容器里伪装高清、实际 98% 能量在 5.2 kHz 以下的发闷窄带音频。", en: "Exposes upsampled muffled audio disguised in 48 kHz files when 98% energy ends below 5.2 kHz.", ja: "48 kHz 容器でも実効 98% 帯域が 5.2 kHz 未満の低域こもり音声を見抜きます。", ko: "48 kHz 파일이라도 실제 98% 에너지가 5.2 kHz 미만인 먹먹한 협대역 음성을 가려냅니다." } },
+      { key: "mid_hnr", title: { zh: "中高频人声发糊(MidHNR)守卫", en: "Mid-Band Clarity (MidHNR) Guard", ja: "中高域濁り (MidHNR) ガード", ko: "중고역 선명도 (MidHNR) 가드" }, trigger: "0.7–3.5 kHz MidHNR < 0.5 dB", max_penalty: "-0.20 (G1) / -0.38 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "量化 0.7–3.5 kHz 核心共振峰谐噪比，专抓“带着痰感/湿糊涂抹”的发声不清。", en: "Measures 0.7–3.5 kHz harmonic-to-noise ratio to catch muddy, phlegmy formant smear.", ja: "0.7–3.5 kHz の調波対雑音比を計測し、こもった濁りや滲みを捉えます。", ko: "0.7–3.5 kHz 핵심 포먼트의 조화 대 잡음비를 측정해 탁하고 뭉개진 발음을 잡아냅니다." } },
+      { key: "wet_smear", title: { zh: "气声与湿糊涂抹守卫", en: "Wet-Breath Smear Guard", ja: "息漏れ・湿った滲みガード", ko: "습한 숨소리 / 뭉개짐 가드" }, trigger: "Wet/Phlegm Smear > 20% (35% singing)", max_penalty: "-0.14 (G1) / -0.26 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "定位句首、换气处的非周期气声涂抹与清浊音门控拖尾。", en: "Pinpoints breathy/wet articulation smear around onsets and voiced/unvoiced transitions.", ja: "語頭やブレス付近の非周期な湿り滲みと有声/無声切替の尾引きを検出します。", ko: "어두와 호흡 구간의 비주기적 습한 뭉개짐 및 유성/무성 전환 잔향을 포착합니다." } },
+      { key: "tail_dip", title: { zh: "跨引擎局部坏窗塌缩(Tail Dip)否决", en: "Cross-Engine Tail-Dip Veto", ja: "複数エンジン局所窓急落 (Tail Dip) ガード", ko: "교차 엔진 국소 구간 급락 (Tail Dip) 가드" }, trigger: "UTMOSv2 < 1.50 · SCOREQ < 1.75 · DistillMOS < 1.85 (excl. outlier)", max_penalty: "-0.15 (G1) / -0.30 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "跨 UTMOSv2 (<1.50)、SCOREQ (<1.75) 与 DistillMOS (<1.85) 联动捕捉局部崩坏坏窗，同时自动排除已被鲁棒共识压降的孤立离群引擎。", en: "Catches severe local collapses across UTMOSv2 (<1.50), SCOREQ (<1.75), and DistillMOS (<1.85) while excluding dampened single-engine outliers.", ja: "UTMOSv2 (<1.50)・SCOREQ (<1.75)・DistillMOS (<1.85) 横断で局所破綻を検出し、孤立外れ値エンジンは自動除外します。", ko: "UTMOSv2(<1.50)·SCOREQ(<1.75)·DistillMOS(<1.85) 교차 감지로 국소 붕괴를 잡되 단일 이상치 엔진은 제외합니다." } },
+      { key: "bottleneck_drag", title: { zh: "非补偿性短板维度拖拽", en: "Non-Compensatory Bottleneck Drag", ja: "非補償ボトルネック次元ドラッグ", ko: "비보상 약점 차원 드래그" }, trigger: "Min Group < 2.45 & Gap ≥ 0.85 vs Total", max_penalty: "-0.28 (Total)", groups: ["total"], pain_point: { zh: "遵循人耳“短板效应”：当任一能力维度跌破 2.45 且落后均分 ≥ 0.85 时对总分施加最高 -0.28 拖拽，防止严重吞字或电音崩坏被高分项掩盖。", en: "Enforces psychoacoustic weakest-link drag (up to -0.28 total) when any dimension falls below 2.45 with >=0.85 gap vs mean.", ja: "いずれかの次元が 2.45 未満かつ平均比 0.85 以上低下した場合に総合点へ最大 -0.28 のドラッグを適用し、致命的欠陥の隠蔽を防ぎます。", ko: "어느 한 차원이 2.45 미만이고 평균 대비 0.85 이상 뒤처질 때 총점에 최대 -0.28 드래그를 적용해 치명적 결함 은폐를 막습니다." } },
+      { key: "deid_gate", title: { zh: "去原声漏底硬封顶门控", en: "De-ID Leakage Hard-Cap Gate", ja: "原音漏れハードキャップゲート", ko: "원본 누출 하드 상한 게이트" }, trigger: "CAM++ ≥ 0.58/0.72 · WavLM ≥ 0.78/0.86 · ReDimNet2 ≥ 0.55/0.70", max_penalty: "Cap 3.30 (G1) / 2.60 (G2)", groups: ["total"], pain_point: { zh: "防止“几乎没变声/透传加 EQ”的模型靠高自然度刷出 S 级高分；CAM++ 与 ReDimNet2 双协同防误杀，轻度封顶 3.30、重度封顶 2.60。", en: "Blocks near-passthrough models from gaming S-grade; caps mild leakage at 3.30 and severe leakage at 2.60.", ja: "ほぼ無変換の音声が高自然度で S 評価を取るのを防ぎ、軽度漏れ 3.30・重度漏れ 2.60 で上限適用します。", ko: "거의 변조되지 않은 음성이 S등급을 받는 것을 차단하며 경미 누출 3.30, 심각 누출 2.60 상한을 적용합니다." } },
+      { key: "robust_consensus", title: { zh: "鲁棒共识离群引擎压降", en: "Robust Consensus Outlier Dampening", ja: "ロバスト合意・外れ値エンジン減衰", ko: "강건 합의 이상치 엔진 감쇠" }, trigger: "Deviation > 0.85 & Peer Spread ≤ 0.45", max_penalty: "0.35× Outlier Weight", groups: ["naturalness", "acoustic"], pain_point: { zh: "当 ≥3 个引擎中仅单一模型虚高偏离中位数 > 0.85 时将其权重折算至 0.35×（若确有 DSP 瑕疵佐证，则豁免真实下跌的检测器）。", en: "Dampens uncorroborated single-engine outlier spikes (>0.85 from median) to 0.35x weight while protecting DSP-corroborated drops.", ja: "3 エンジン以上で単一モデルのみ中央値から >0.85 乖離した場合に重みを 0.35× へ減衰し、DSP 裏付けのある低下は保護します。", ko: "3개 이상 엔진 중 단일 모델만 중앙값에서 >0.85 벗어날 때 가중치를 0.35×로 낮추되 DSP 근거가 있는 하락은 보호합니다." } },
+      { key: "peak_end_coincidence", title: { zh: "Peak-End 跨信号共现护盾", en: "Peak-End Cross-Signal Coincidence Guard", ja: "Peak-End クロス信号共起ガード", ko: "Peak-End 교차 신호 동시발생 가드" }, trigger: "Tail Dip + DSP Artifact Hit", max_penalty: "-0.35 (G1) / -0.30 (G2)", groups: ["naturalness", "acoustic"], pain_point: { zh: "当神经尾窗下跌与 DSP 金属/嗡鸣/抽搐/沙哑/削波检测同时命中时叠加最高 0.35 共现罚分，贴合人耳峰终定律。", en: "Applies up to 0.35 bounded penalty when neural tail dips coincide with DSP artifacts, matching human Peak-End perception.", ja: "神経モデルの下位窓低下と DSP 欠陥検出が同時一致した際に最大 0.35 の共起減点を適用し、人間のピークエンド法則に整合させます。", ko: "신경망 하위 창 하락과 DSP 결함 감지가 동시에 일치하면 최대 0.35 동시발생 감점을 적용해 인간 청감의 피크-엔드 법칙에 맞춥니다." } },
     ],
   };
 
@@ -3504,7 +3509,10 @@
     if (kpiGrade) kpiGrade.textContent = lead ? (lead.grade || assignGrade(lead.total_score)) : "—";
     if (kpiGate) {
       const vcOnly = vcRanked.length ? vcRanked : samples;
-      const passCnt = vcOnly.filter((s) => String(s.deid_gate || "PASS").toUpperCase() === "PASS").length;
+      const passCnt = vcOnly.filter((s) => {
+        const g = String(s.deid_gate || "PASS").toUpperCase();
+        return !g.includes("G1") && !g.includes("G2") && !g.includes("FAIL");
+      }).length;
       kpiGate.textContent = `${passCnt} / ${vcOnly.length}`;
     }
     document.getElementById("evalHeroDimPills").innerHTML = [
@@ -3662,12 +3670,19 @@
 
     const target = samples[state.evalEngineSampleIdx] || samples[0];
     const rd = target?.rank_diagnostics || {};
+    const dspT = target?.dsp || {};
     const diagChips = [
       `Consensus Spread: ${rd.consensus_spread != null ? fmtNum(rd.consensus_spread, 3) : "0.210"}`,
       `Outlier Dampened: ${Array.isArray(rd.outlier_engines) && rd.outlier_engines.length ? rd.outlier_engines.join(", ") : "None"}`,
       `Coincidence Guard: ${rd.coincidence_penalty ? `-${fmtNum(rd.coincidence_penalty, 2)}` : "0.00 (Clean)"}`,
       `De-ID Gate: ${target?.deid_gate || "PASS"}`,
     ];
+    if (rd.bottleneck_drag && Number(rd.bottleneck_drag) > 0) {
+      diagChips.push(`Bottleneck (${rd.bottleneck_dim || "dim"}): -${fmtNum(rd.bottleneck_drag, 2)}`);
+    }
+    if (dspT.cpps_db != null && Number(dspT.cpps_db) > 0) {
+      diagChips.push(`CPPS: ${fmtNum(dspT.cpps_db, 1)} dB`);
+    }
     diagStrip.innerHTML = diagChips.map((c) => `<span class="diag-chip mono-text">${esc(c)}</span>`).join("");
 
     const eng = target?.engine_scores || {};
@@ -3883,6 +3898,10 @@
     if (!grid) return;
     grid.innerHTML = samples.map((s) => {
       const ds = Array.isArray(s.diagnostics) ? s.diagnostics : [];
+      const dspS = s.dsp || {};
+      const cppsPart = dspS.cpps_db != null && Number(dspS.cpps_db) > 0 ? ` · CPPS ${fmtNum(dspS.cpps_db, 1)} dB` : "";
+      const btlDrag = Number(s.rank_diagnostics?.bottleneck_drag || 0);
+      const btlPart = btlDrag > 0 ? ` · Bottleneck -${fmtNum(btlDrag, 2)}` : "";
       return `
         <div class="diag-sample-card">
           <div class="diag-sample-hdr">
@@ -3890,7 +3909,7 @@
             ${renderGradeSealSVG(s.grade || assignGrade(s.total_score), 28)}
           </div>
           <div class="card-sub mono-text" style="margin-bottom:6px;">
-            Score ${fmtNum(s.total_score, 3)} · RMS ${s.rms_db != null ? `${fmtNum(s.rms_db, 1)} dBFS` : "—"} · ${esc(s.deid_gate || "PASS")}
+            Score ${fmtNum(s.total_score, 3)} · RMS ${s.rms_db != null ? `${fmtNum(s.rms_db, 1)} dBFS` : "—"}${cppsPart}${btlPart} · ${esc(s.deid_gate || "PASS")}
           </div>
           <div>${ds.map((d) => `<span class="diag-chip">${esc(d)}</span>`).join("") || '<span class="diag-chip">Clean acoustic signature</span>'}</div>
         </div>
@@ -3902,7 +3921,7 @@
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
     const samples = state.evalResult.samples;
     const lines = [
-      `# Voice Eval Lab v0.63.0 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.64.0 — AI Acoustic Diagnostic Log`,
       `- Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
       `## Ranked Results`,
@@ -3967,7 +3986,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.63.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.64.0  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -4032,7 +4051,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.63.0`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.64.0`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;

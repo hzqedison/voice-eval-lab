@@ -762,11 +762,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.63.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.63.0")
+        # 1. Version 0.64.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.64.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.63.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.63.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.64.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.64.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -3705,7 +3705,18 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.scoring import PERCEPTUAL_VETO_RULES, compute_effective_weight_breakdown
 
         # 1. Exact effective weight math across default 14 engines, Fast 5, and Singing domain
-        self.assertEqual(len(PERCEPTUAL_VETO_RULES), 10)
+        self.assertEqual(len(PERCEPTUAL_VETO_RULES), 15)
+        vr_by_key = {vr["key"]: vr for vr in PERCEPTUAL_VETO_RULES}
+        for req_k in ("cpps", "chunk_pumping", "clipping", "vad_edge", "bottleneck_drag", "tail_dip", "deid_gate"):
+            self.assertIn(req_k, vr_by_key)
+        self.assertIn("SCOREQ", vr_by_key["tail_dip"]["trigger"])
+        self.assertIn("DistillMOS", vr_by_key["tail_dip"]["trigger"])
+        from vc_eval.i18n import TRANSLATIONS as _I18N_STRINGS
+        for lang_k in ("zh", "en", "ja", "ko"):
+            for vr in PERCEPTUAL_VETO_RULES:
+                tk = f"guide.veto_{vr['key']}"
+                self.assertIn(tk, _I18N_STRINGS[lang_k], f"Missing {tk} in {lang_k}")
+                self.assertTrue(_I18N_STRINGS[lang_k][tk].strip())
         for preset, ctype in [("all", "speech"), ("fast", "speech"), ("singing", "singing")]:
             sel = get_default_engines_for_language("zh", preset=preset, content_type=ctype)
             bd = compute_effective_weight_breakdown(self.cfg, selected_engines=sel, content_type=ctype)
@@ -7723,7 +7734,8 @@ class TestVCEvalCore(unittest.TestCase):
         css_txt = (web_dir / "styles.css").read_text(encoding="utf-8")
         js_txt = (web_dir / "app.js").read_text(encoding="utf-8")
         self.assertIn('data-theme="light"', idx_html)
-        self.assertIn("v0.63.0", idx_html)
+        import vc_eval as _vc_ver
+        self.assertIn(f"v{_vc_ver.__version__}", idx_html)
         for cls in ("app-sidebar", "tri-metric-deck", "merged-kpi-card", "step-list-card"):
             self.assertIn(cls, idx_html)
         self.assertIn("#4B6BFB", css_txt)

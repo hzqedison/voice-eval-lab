@@ -952,8 +952,25 @@ class TestWebAndRank(unittest.TestCase):
                 self.assertTrue(r_def["ok"])
                 self.assertIn("group_weights", r_def)
                 self.assertIn("effective_group_weights", r_def)
-                self.assertEqual(len(r_def["veto_rules"]), 12)
+                self.assertEqual(len(r_def["veto_rules"]), 17)
+                vr_map = {vr["key"]: vr for vr in r_def["veto_rules"]}
+                for req_k in (
+                    "cpps", "chunk_pumping", "clipping", "vad_edge",
+                    "bottleneck_drag", "tail_dip", "robust_consensus", "peak_end_coincidence", "deid_gate",
+                ):
+                    self.assertIn(req_k, vr_map, f"Missing veto rule {req_k} in /api/rules")
+                self.assertIn("SCOREQ", vr_map["tail_dip"]["trigger"])
+                self.assertIn("DistillMOS", vr_map["tail_dip"]["trigger"])
+                for vr in r_def["veto_rules"]:
+                    for lang_k in ("zh", "en", "ja", "ko"):
+                        self.assertTrue(vr["title"].get(lang_k), f"Missing {lang_k} title on {vr['key']}")
+                        self.assertTrue(vr["pain_point"].get(lang_k), f"Missing {lang_k} pain_point on {vr['key']}")
                 self.assertEqual(len(r_def["grades"]), 4)
+                from vc_eval.scoring import GRADE_BANDS
+                self.assertEqual(
+                    [(g["grade"], float(g["min"])) for g in r_def["grades"]],
+                    [(letter, float(thresh)) for letter, thresh, _, _, _ in GRADE_BANDS],
+                )
                 self.assertIn("balanced", r_def["presets"])
                 eff_sum = sum(float(v) for v in r_def["effective_group_weights"].values())
                 self.assertAlmostEqual(eff_sum, 1.0, places=3)
@@ -2376,6 +2393,243 @@ class TestWebAndRank(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_v0640_psychoacoustic_cpps_pumping_clipping_tail_and_bottleneck(self) -> None:
+        """v0.64.0: CPPS hoarseness (with source protection), chunk pumping, clipping, VAD edge, cross-engine tail & bottleneck drag."""
+        from vc_eval.rank_audit import _make_base_sample
+        from vc_eval.scoring import build_actionable_recommendations, compute_scores
+
+        cfg = copy.deepcopy(self.cfg)
+        src_clean = _make_base_sample("SrcClean", is_source=True, dsp_overrides={"cpps_db": 15.2})
+        compute_scores(src_clean, cfg)
+
+        # 1. CPPS hoarseness penalty + source breathiness protection
+        vc_clear = _make_base_sample("ClearHarmonic", dsp_overrides={"cpps_db": 15.0})
+        vc_hoarse = _make_base_sample("HoarseCollapsed", dsp_overrides={"cpps_db": 6.6})
+        compute_scores(vc_clear, cfg, source_ref=src_clean)
+        compute_scores(vc_hoarse, cfg, source_ref=src_clean)
+        self.assertEqual(vc_clear.dsp["penalty_breakdown"]["cpps_pen"], 0.0)
+        self.assertGreater(vc_hoarse.dsp["penalty_breakdown"]["cpps_pen"], 0.18)
+        self.assertGreater(vc_clear.total_score, vc_hoarse.total_score + 0.12)
+        recs_hoarse = build_actionable_recommendations(vc_hoarse, source=src_clean)
+        self.assertTrue(any("CPPS" in (r.get("evidence") or "") for r in recs_hoarse))
+
+        src_breathy = _make_base_sample("SrcBreathy", is_source=True, dsp_overrides={"cpps_db": 8.4})
+        vc_breathy_ok = _make_base_sample("BreathyInherited", dsp_overrides={"cpps_db": 8.0})
+        compute_scores(src_breathy, cfg)
+        compute_scores(vc_breathy_ok, cfg, source_ref=src_breathy)
+        self.assertEqual(vc_breathy_ok.dsp["penalty_breakdown"]["cpps_pen"], 0.0)
+
+        # 2. Direct rhythmic streaming chunk-pumping penalty even without neural tail < 2.0
+        vc_steady = _make_base_sample("SteadyVC", dsp_overrides={"chunk_pumping_index": 8.0})
+        vc_pumping = _make_base_sample("PumpingVC", dsp_overrides={"chunk_pumping_index": 58.0})
+        compute_scores(vc_steady, cfg, source_ref=src_clean)
+        compute_scores(vc_pumping, cfg, source_ref=src_clean)
+        self.assertEqual(vc_steady.dsp["penalty_breakdown"]["pump_pen"], 0.0)
+        self.assertGreater(vc_pumping.dsp["penalty_breakdown"]["pump_pen"], 0.15)
+        self.assertGreater(vc_steady.total_score, vc_pumping.total_score + 0.08)
+
+        # 3. Direct digital hard-clipping distortion penalty on both G1 & G2
+        vc_clipped = _make_base_sample("ClippedVC", dsp_overrides={"clip_pct": 2.4, "peak_db": -0.02})
+        compute_scores(vc_clipped, cfg, source_ref=src_clean)
+        self.assertGreater(vc_clipped.dsp["penalty_breakdown"]["clip_pen"], 0.25)
+        self.assertGreater(vc_steady.total_score, vc_clipped.total_score + 0.15)
+
+        # 4. VAD onset/tail syllable truncation & severe edge leak penalty
+        vc_edged = _make_base_sample(
+            "VadChoppedVC",
+            dsp_overrides={
+                "vad_onset_clip_risk": True,
+                "vad_tail_clip_risk": True,
+                "head_lead_sec": 0.4,
+                "head_noise_peak_db": -28.0,
+            },
+        )
+        compute_scores(vc_edged, cfg, source_ref=src_clean)
+        self.assertGreaterEqual(vc_edged.dsp["penalty_breakdown"]["edge_pen"], 0.14)
+        self.assertGreater(vc_steady.total_score, vc_edged.total_score + 0.05)
+
+        # 5. Cross-engine SCOREQ / DistillMOS tail collapse works even when UTMOSv2 is absent (e.g. Fast preset)
+        vc_fast_ok = _make_base_sample(
+            "FastClean",
+            raw_overrides={"utmosv2_mos": None, "utmosv2_p20": None, "utmosv2_min": None},
+        )
+        vc_fast_dip = _make_base_sample(
+            "FastGlitch",
+            dsp_overrides={"chunk_click_count": 4},
+            raw_overrides={
+                "utmosv2_mos": None, "utmosv2_p20": None, "utmosv2_min": None,
+                "scoreq_mos": 4.05, "scoreq_p20": 3.55, "scoreq_min": 1.20,
+                "distillmos_mos": 4.05, "distillmos_p20": 3.50, "distillmos_min": 1.30,
+            },
+        )
+        compute_scores(vc_fast_ok, cfg, source_ref=src_clean)
+        compute_scores(vc_fast_dip, cfg, source_ref=src_clean)
+        self.assertGreater(vc_fast_dip.dsp["penalty_breakdown"]["local_pen"], 0.15)
+        self.assertGreater(vc_fast_dip.raw_metrics["rank_diagnostics"]["coincidence_penalty"], 0.15)
+        self.assertGreater(vc_fast_ok.total_score, vc_fast_dip.total_score + 0.35)
+
+        # 6. Non-compensatory bottleneck drag prevents catastrophic single-dimension failure from beating balanced voice
+        vc_balanced = _make_base_sample(
+            "BalancedVoice",
+            raw_overrides={
+                "utmosv2_mos": 3.90, "utmosv2_p20": 3.85, "utmosv2_min": 3.70,
+                "scoreq_mos": 3.90, "scoreq_p20": 3.85, "scoreq_min": 3.70,
+                "distillmos_mos": 3.90, "distillmos_p20": 3.85, "distillmos_min": 3.70,
+                "nisqa_col": 3.90, "nisqa_dis": 3.90, "nisqa_noi": 3.90, "nisqa_mos": 3.90,
+                "dns_sig": 3.90, "dns_bak": 4.15, "dns_ovr": 3.85,
+                "dnsmos_pro_mos": 3.90, "squim_pesq": 3.60, "squim_stoi": 0.96, "squim_sisdr": 20.0,
+                "qwen3_asr_err": 0.02, "asr_cer": 0.02,
+            },
+        )
+        vc_swallow = _make_base_sample(
+            "LopsidedSwallow",
+            raw_overrides={
+                "utmosv2_mos": 4.35, "utmosv2_p20": 4.25, "utmosv2_min": 4.10,
+                "scoreq_mos": 4.35, "scoreq_p20": 4.25, "scoreq_min": 4.10,
+                "distillmos_mos": 4.35, "distillmos_p20": 4.25, "distillmos_min": 4.10,
+                "nisqa_col": 4.45, "nisqa_dis": 4.55, "nisqa_noi": 4.45, "nisqa_mos": 4.45,
+                "dns_sig": 4.10, "dns_bak": 4.35, "dns_ovr": 4.05,
+                "dnsmos_pro_mos": 4.30, "squim_pesq": 3.85, "squim_stoi": 0.97, "squim_sisdr": 23.0,
+                "qwen3_asr_err": 0.52, "asr_cer": 0.52,
+            },
+        )
+        compute_scores(vc_balanced, cfg, source_ref=src_clean)
+        compute_scores(vc_swallow, cfg, source_ref=src_clean)
+        self.assertEqual(vc_balanced.raw_metrics["rank_diagnostics"]["bottleneck_drag"], 0.0)
+        self.assertGreater(vc_swallow.raw_metrics["rank_diagnostics"]["bottleneck_drag"], 0.10)
+        self.assertEqual(vc_swallow.raw_metrics["rank_diagnostics"]["bottleneck_dim"], "intelligibility")
+        self.assertGreater(vc_balanced.total_score, vc_swallow.total_score)
+
+        # 7. Breathy source protection must also suppress CPPS R&D recommendation & singing BGM must exempt CPPS
+        recs_breathy_ok = build_actionable_recommendations(vc_breathy_ok, source=src_breathy)
+        self.assertFalse(any("CPPS" in (r.get("evidence") or "") for r in recs_breathy_ok))
+
+        cfg_sing_bgm = copy.deepcopy(cfg)
+        cfg_sing_bgm.setdefault("runtime", {})["content_type"] = "singing"
+        vc_sing_bgm = _make_base_sample(
+            "SingWithBGM",
+            dsp_overrides={"cpps_db": 7.6, "singing_bgm_suspected": True},
+            raw_overrides={"singing_bgm_suspected": True},
+        )
+        compute_scores(vc_sing_bgm, cfg_sing_bgm)
+        self.assertEqual(vc_sing_bgm.dsp["penalty_breakdown"]["cpps_pen"], 0.0)
+        recs_sing_bgm = build_actionable_recommendations(vc_sing_bgm)
+        self.assertFalse(any("CPPS" in (r.get("evidence") or "") for r in recs_sing_bgm))
+
+        # 8. Single-engine outlier hallucination (e.g. SCOREQ=1.25/min=1.15 when UTMOSv2=4.40 & DistillMOS=4.35, clean DSP)
+        #    must NOT trigger local_pen or flip ranking against a mediocre 3.72 clip
+        vc_sq_outlier = _make_base_sample(
+            "ScoreqOutlier",
+            raw_overrides={
+                "utmosv2_mos": 4.40, "utmosv2_p20": 4.25, "utmosv2_min": 4.10,
+                "distillmos_mos": 4.35, "distillmos_p20": 4.20, "distillmos_min": 4.05,
+                "scoreq_mos": 1.25, "scoreq_p20": 1.20, "scoreq_min": 1.15,
+            },
+        )
+        vc_mid_all = _make_base_sample(
+            "MediocreAll",
+            raw_overrides={
+                "utmosv2_mos": 3.72, "utmosv2_p20": 3.58, "utmosv2_min": 3.45,
+                "distillmos_mos": 3.68, "distillmos_p20": 3.55, "distillmos_min": 3.40,
+                "scoreq_mos": 3.74, "scoreq_p20": 3.60, "scoreq_min": 3.48,
+            },
+        )
+        compute_scores(vc_sq_outlier, cfg, source_ref=src_clean)
+        compute_scores(vc_mid_all, cfg, source_ref=src_clean)
+        self.assertIn("scoreq", vc_sq_outlier.raw_metrics["rank_diagnostics"]["outlier_engines"])
+        self.assertEqual(vc_sq_outlier.dsp["penalty_breakdown"]["local_pen"], 0.0)
+        self.assertGreater(vc_sq_outlier.total_score, vc_mid_all.total_score)
+
+        # 9. HumanAligner parity: _compute_record_total mirrors bottleneck_drag (0 drift) & diagnose attributes v0.64.0 penalties
+        from vc_eval.human_aligner import (
+            _compute_record_total,
+            _normalize_eval_record,
+            _resolve_base_weights,
+            diagnose_rank_disagreements,
+        )
+
+        w0, _, _ = _resolve_base_weights(cfg)
+        rec_swallow = _normalize_eval_record(vc_swallow)
+        ha_total = _compute_record_total(rec_swallow, w0, cfg=cfg)
+        self.assertAlmostEqual(ha_total, vc_swallow.total_score, places=4)
+        diag_inv = diagnose_rank_disagreements(
+            votes=[("LopsidedSwallow", "BalancedVoice", "A")],
+            eval_records=[vc_swallow, vc_balanced],
+            cfg=cfg,
+        )
+        self.assertIn("bottleneck_drag", diag_inv["penalty_attribution_summary"])
+
+        # 10. Disabling penalties cleanly disables all new penalties & bottleneck drag
+        cfg_nopen = copy.deepcopy(cfg)
+        cfg_nopen["penalties"]["enabled"] = False
+        compute_scores(vc_swallow, cfg_nopen, source_ref=src_clean)
+        self.assertEqual(vc_swallow.raw_metrics["rank_diagnostics"]["bottleneck_drag"], 0.0)
+        self.assertAlmostEqual(
+            _compute_record_total(_normalize_eval_record(vc_swallow), w0, cfg=cfg_nopen),
+            vc_swallow.total_score,
+            places=4,
+        )
+
+    def test_v0640_ui_polish_topdiv_env_col_width_aurora_and_batch_kpi(self) -> None:
+        """v0.64.0: Verify Pro-mode TopBarDivider hidden, EnvModelsTab size col >= 104px, CompareTab 2x2 symmetry & Web DSP keys."""
+        from PySide6.QtWidgets import QApplication
+        import gui_app
+        from vc_eval.gui.tab_batch import BatchTab
+        from vc_eval.gui.tab_env import EnvModelsTab
+        from vc_eval.web.showcase import _COMPACT_DSP_KEYS
+
+        for key in ("cpps_db", "chunk_pumping_index", "clip_pct", "vad_onset_clip_risk", "vad_tail_clip_risk"):
+            self.assertIn(key, _COMPACT_DSP_KEYS)
+
+        # Verify 4-language i18n parity for new telemetry keys & Qt mnemonic-safe && in English buttons/tabs
+        import re
+        from vc_eval.i18n import TRANSLATIONS
+
+        for lang_code in ("en", "zh", "ja", "ko"):
+            for k_diag in ("diag.meta_coincidence", "diag.meta_bottleneck", "diag.meta_outlier"):
+                self.assertIn(k_diag, TRANSLATIONS[lang_code])
+        for en_qt_key in (
+            "batch.tab_leader", "batch.tab_sig", "wf.step3", "wf.btn_to_eval",
+            "wf.btn_to_report", "wf.btn_back_eval", "wf.btn_run_all",
+            "wf.btn_reveal_calib", "blind.mushra_finish_next", "blind.btn_save_evolve", "env.btn_pull",
+        ):
+            val_en = TRANSLATIONS["en"][en_qt_key]
+            self.assertIsNone(
+                re.search(r"(?<!&)&(?!&)", val_en),
+                f"Unescaped single '&' in Qt button/tab i18n key {en_qt_key}: {val_en!r}",
+            )
+
+        app = QApplication.instance() or QApplication([])
+        win = gui_app.VCEvalMainWindow(copy.deepcopy(self.cfg))
+        try:
+            win.resize(1280, 720)
+            win.show()
+            app.processEvents()
+
+            win.set_ui_mode("pro", animate=False)
+            app.processEvents()
+            self.assertFalse(win._top_div.isVisible())
+            self.assertEqual(win.tab_compare.btn_open_dir.objectName(), "MiniBtn")
+
+            win.set_ui_mode("guided", animate=False)
+            app.processEvents()
+            self.assertTrue(win._top_div.isVisible())
+
+            win.set_ui_mode("pro", animate=False)
+            win._switch_page(1)
+            win._switch_page(4)
+            app.processEvents()
+            batch_tab = win._loaded_tabs[1]
+            env_tab = win._loaded_tabs[4]
+            self.assertIsInstance(batch_tab, BatchTab)
+            self.assertIsInstance(env_tab, EnvModelsTab)
+            self.assertGreaterEqual(env_tab.table.columnWidth(6), 104)
+            self.assertGreaterEqual(batch_tab.cmb_voip.minimumContentsLength(), 14)
+        finally:
+            win.close()
+            win.deleteLater()
+            app.processEvents()
 
 
 if __name__ == "__main__":

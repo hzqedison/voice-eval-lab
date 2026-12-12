@@ -588,9 +588,9 @@ class CompareTab(QWidget):
         self.btn_export.clicked.connect(self.export_current)
 
         self.btn_open_dir = QPushButton(tr("cmp.btn_open_dir"))
-        self.btn_open_dir.setObjectName("TextBtn")
+        self.btn_open_dir.setObjectName("MiniBtn")
         self.btn_open_dir.setFixedHeight(26)
-        self.btn_open_dir.setStyleSheet("padding: 2px 6px; font-size: 11.5px;")
+        self.btn_open_dir.setStyleSheet("padding: 2px 8px; font-size: 11.5px;")
         self.btn_open_dir.clicked.connect(self._open_results_dir)
 
         kpi_actions.addWidget(self.btn_global_sidebar, 0, 0)
@@ -1751,6 +1751,19 @@ class CompareTab(QWidget):
                 meta_items.append(tr("diag.meta_pumping", v=float(dsp["chunk_pumping_index"])))
             if dsp.get("cpps_db") is not None and float(dsp["cpps_db"]) > 0:
                 meta_items.append(tr("diag.meta_cpps", v=float(dsp["cpps_db"])))
+            rd = m.get("rank_diagnostics") or {}
+            if isinstance(rd, dict):
+                if float(rd.get("coincidence_penalty") or 0.0) > 0.0:
+                    meta_items.append(tr("diag.meta_coincidence", v=float(rd["coincidence_penalty"])))
+                if float(rd.get("bottleneck_drag") or 0.0) > 0.0:
+                    bdim_key = str(rd.get("bottleneck_dim") or "")
+                    bdim_lbl = tr(f"grp.{bdim_key}") if bdim_key in ("naturalness", "acoustic", "intelligibility", "stability") else bdim_key
+                    meta_items.append(
+                        tr("diag.meta_bottleneck", dim=html_lib.escape(bdim_lbl), v=float(rd["bottleneck_drag"]))
+                    )
+                if rd.get("outlier_engines"):
+                    out_s = html_lib.escape(", ".join(str(x) for x in rd["outlier_engines"]))
+                    meta_items.append(tr("diag.meta_outlier", eng=out_s))
             if dsp.get("source_is_video"):
                 meta_items.append(
                     tr(
@@ -2039,19 +2052,22 @@ class CompareTab(QWidget):
             "strength": (tok["emerald_soft"], tok["emerald"], tok["emerald_border"]),
         }
         cards_html: List[str] = []
+        card_bg = tok["inset"] if get_current_theme() == "dark" else tok["surface_alt"]
         for idx_r, rec in enumerate(recs, start=1):
             bg, fg, bd = sev_style.get(rec.get("severity", "medium"), (tok["surface_alt"], tok["ink_sub"], tok["hairline"]))
             cards_html.append(
-                f"<div style='margin-bottom:7px;padding:7px 11px;border-left:2.5px solid {fg};"
-                f"background:{tok['surface_alt']};border-top:1px solid {tok['hairline']};border-right:1px solid {tok['hairline']};"
-                f"border-bottom:1px solid {tok['hairline']};border-radius:6px;line-height:1.42;'>"
-                f"<span style='font-family:Consolas,monospace;color:{tok['ink_muted']};font-size:11px;font-weight:700;'>{idx_r:02d}</span>&nbsp; "
+                f"<table width='100%' cellspacing='0' cellpadding='0' "
+                f"style='margin-bottom:7px;background:{card_bg};border:1px solid {tok['hairline']};'>"
+                f"<tr>"
+                f"<td width='3' style='background:{fg};'></td>"
+                f"<td style='padding:7px 10px;line-height:1.42;'>"
+                f"<span style='font-family:Consolas,monospace;color:{tok['ink_muted']};font-size:10.5px;font-weight:700;'>{idx_r:02d}</span>&nbsp; "
                 f"<span style='background:{bg};color:{fg};border:1px solid {bd};padding:1px 6px;"
-                f"border-radius:5px;font-size:10.5px;font-weight:600;'>{html_lib.escape(str(rec.get('tag', '')))}</span>"
-                f"&nbsp; <b style='color:{tok['ink']};'>{html_lib.escape(str(rec.get('title', '')))}</b>"
+                f"font-size:10.5px;font-weight:600;'>{html_lib.escape(str(rec.get('tag', '')))}</span>"
+                f"&nbsp; <b style='color:{tok['ink']};font-size:12px;'>{html_lib.escape(str(rec.get('title', '')))}</b>"
                 f" &nbsp;<span style='color:{tok['ink_sub']};font-size:11px;'>({html_lib.escape(str(rec.get('evidence', '')))})</span>"
-                f"<div style='color:{tok['ink_sub']};margin-top:3px;font-size:11.5px;'>→ {html_lib.escape(str(rec.get('action', '')))}</div>"
-                f"</div>"
+                f"<br/><span style='color:{tok['ink_sub']};font-size:11.5px;'>→ {html_lib.escape(str(rec.get('action', '')))}</span>"
+                f"</td></tr></table>"
             )
         self.txt_insights.setHtml("".join(cards_html))
 

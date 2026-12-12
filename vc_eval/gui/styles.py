@@ -189,7 +189,8 @@ QTabWidget#SubTabs::pane {
 }
 
 QTabWidget#SubTabs QTabBar::tab {
-    padding: 7px 14px;
+    padding: 7px 11px;
+    margin-right: 2px;
     font-size: 12.5px;
 }
 
@@ -441,6 +442,12 @@ QFrame#TriMetricDivider {
     border: none;
 }
 
+QFrame#Hairline {
+    background-color: {{hairline}};
+    border: none;
+    max-height: 1px;
+}
+
 QFrame#MergedKpiCard {
     background-color: {{surface}};
     border: 1px solid {{hairline}};
@@ -450,13 +457,15 @@ QFrame#MergedKpiCard {
 QFrame#MergedKpiCell {
     background: transparent;
     border: none;
-    border-bottom: 2px solid transparent;
+    border-bottom: 2.5px solid transparent;
 }
 
 QFrame#MergedKpiCellActive {
-    background: transparent;
+    background-color: {{accent_soft}};
     border: none;
-    border-bottom: 2.5px solid {{ink}};
+    border-bottom: 2.5px solid {{accent}};
+    border-top-left-radius: 11px;
+    border-bottom-left-radius: 11px;
 }
 
 QFrame#ApricotNotice, QLabel#ApricotNotice {
@@ -666,7 +675,7 @@ QLabel#SubHint {
 }
 
 QLabel#KpiTitle {
-    font-size: 15.5px;
+    font-size: 14px;
     font-weight: 700;
     color: {{ink}};
 }

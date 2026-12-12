@@ -927,7 +927,7 @@ class TimelineChartWidget(QWidget):
         ax_wav.axhline(0.0, color=tok["hairline_strong"], linewidth=0.8, zorder=1)
         ax_wav.set_facecolor(tok["surface_alt"])
 
-        self.fig.subplots_adjust(left=0.072, right=0.985, top=0.945, bottom=0.115)
+        self.fig.subplots_adjust(left=0.072, right=0.985, top=0.945, bottom=0.115, hspace=0.46)
 
     def _get_waveform_envelope(self, path: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
         res = str(Path(path).resolve()) if path else ""
@@ -1035,15 +1035,16 @@ class TimelineChartWidget(QWidget):
         if self._anom_lay.count() > 0:
             self._anom_lay.takeAt(self._anom_lay.count() - 1)
 
+        tok = get_theme_tokens(get_current_theme())
         if not anoms:
             self._active_anom_idx = -1
             self.lbl_anom_count.setText(tr("tl.anom_count_zero"))
             self.lbl_anom_count.setStyleSheet(
-                "background:#F1F3F4;color:#5F6368;border:1px solid #DADCE0;"
+                f"background:{tok['inset']};color:{tok['ink_sub']};border:1px solid {tok['hairline_strong']};"
                 "border-radius:11px;padding:0px 8px;font-size:11px;font-weight:600;"
             )
             lbl = QLabel(tr("tl.no_anom"))
-            lbl.setStyleSheet("color:#80868B;font-size:11px;")
+            lbl.setStyleSheet(f"color:{tok['ink_muted']};font-size:11px;")
             self._anom_lay.addWidget(lbl)
             self._anom_lay.addStretch(1)
             self.btn_prev_anom.setEnabled(False)
@@ -1071,9 +1072,10 @@ class TimelineChartWidget(QWidget):
     def _update_anom_chip_styles(self) -> None:
         total = len(self._anom_buttons)
         if total == 0:
+            tok = get_theme_tokens(get_current_theme())
             self.lbl_anom_count.setText(tr("tl.anom_count_zero"))
             self.lbl_anom_count.setStyleSheet(
-                "background:#F1F3F4;color:#5F6368;border:1px solid #DADCE0;"
+                f"background:{tok['inset']};color:{tok['ink_sub']};border:1px solid {tok['hairline_strong']};"
                 "border-radius:11px;padding:0px 8px;font-size:11px;font-weight:600;"
             )
             return

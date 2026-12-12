@@ -1453,7 +1453,7 @@ class RadarChartWidget(QWidget):
         self.fig.clear()
         self.fig.patch.set_alpha(0.0)
         # Expanded polar radar embedded seamlessly on ceramic/obsidian card surface with safe left/right margins
-        ax = self.fig.add_axes([0.16, 0.16, 0.41, 0.66], polar=True)
+        ax = self.fig.add_axes([0.17, 0.18, 0.37, 0.64], polar=True)
         ax.patch.set_alpha(0.0)
         ax.spines["polar"].set_color(tok["hairline_strong"])
         ax.spines["polar"].set_linewidth(0.9)
@@ -1481,9 +1481,17 @@ class RadarChartWidget(QWidget):
         ax.set_yticklabels(["2", "3", "4", "5"], fontsize=7.0, color=tok["ink_muted"])
         ax.grid(color=tok["hairline"], linestyle="-", linewidth=0.75)
 
-        def _short_lbl(name: str, limit: int = 11) -> str:
+        def _short_lbl(name: str, max_units: float = 16.0) -> str:
             s = str(name or "")
-            return s if len(s) <= limit else (s[: limit - 1] + "…")
+            units = 0.0
+            out_chars: List[str] = []
+            for ch in s:
+                cu = 1.75 if ord(ch) > 127 else 1.0
+                if units + cu > max_units:
+                    return "".join(out_chars).rstrip() + "…"
+                units += cu
+                out_chars.append(ch)
+            return s
 
         src_rows = [r for r in results if r.is_source]
         vc_rows = [r for r in results if not r.is_source]
@@ -1530,13 +1538,13 @@ class RadarChartWidget(QWidget):
             handles,
             leg_labels,
             loc="center left",
-            bbox_to_anchor=(0.68, 0.50),
+            bbox_to_anchor=(0.695, 0.50),
             ncol=1,
             frameon=False,
-            fontsize=7.3,
-            handlelength=1.25,
-            handletextpad=0.40,
-            labelspacing=0.58,
+            fontsize=6.9,
+            handlelength=1.10,
+            handletextpad=0.35,
+            labelspacing=0.55,
         )
         if leg is not None:
             for txt in leg.get_texts():

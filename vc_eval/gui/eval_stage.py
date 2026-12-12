@@ -224,7 +224,7 @@ class AuroraWaveCanvas(QWidget):
         self._parallel_count = 0
         self._cache_spark = 0.0
 
-        self.setFixedHeight(148)
+        self.setFixedHeight(158)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         self._timer = QTimer(self)
@@ -324,7 +324,7 @@ class AuroraWaveCanvas(QWidget):
         gd_c = QColor(tok.get("accent_end", tok["accent_guided"]))
         em_c = QColor(tok["emerald"])
         cx, cy = w * 0.5, h * 0.5
-        ring_r = min(54.0, max(40.0, h * 0.365))
+        ring_r = min(60.0, max(46.0, h * 0.39))
 
         # Quiet left/right acoustic wave trails behind the centered glowing ring
         mid_y = cy
@@ -362,13 +362,13 @@ class AuroraWaveCanvas(QWidget):
         p.setBrush(orb_fill)
         p.drawEllipse(QPointF(cx, cy), ring_r - 2.0, ring_r - 2.0)
 
-        # Swirling glowing indigo/violet dotted particle corona around inner perimeter
+        # Swirling glowing indigo/violet dotted particle corona around inner perimeter (kept outside text core)
         n_particles = 56
-        energy_boost = 1.0 + 0.16 * min(3, self._parallel_count)
+        energy_boost = 1.0 + 0.14 * min(3, self._parallel_count)
         for pi in range(n_particles):
             ang = (2.0 * math.pi * pi / n_particles) + self._phase * 0.22 * (1 if pi % 2 == 0 else -0.6)
-            radial_j = ((pi * 37) % 13) / 13.0 * 11.0 * energy_boost
-            pr = ring_r - 3.5 - radial_j
+            radial_j = ((pi * 37) % 13) / 13.0 * 4.5 * energy_boost
+            pr = ring_r - 2.6 - radial_j
             px_p = cx + math.cos(ang) * pr
             py_p = cy + math.sin(ang) * pr
             dot_c = ac_c if pi % 3 != 0 else gd_c
@@ -405,14 +405,15 @@ class AuroraWaveCanvas(QWidget):
         f_pct.setBold(True)
         p.setFont(f_pct)
         p.setPen(QColor(tok["ink"]))
-        p.drawText(QRectF(cx - ring_r + 8.0, cy - 10.0, (ring_r - 8.0) * 2.0, 26.0), Qt.AlignCenter, f"{int(round(self._pct))}%")
+        p.drawText(QRectF(cx - ring_r + 12.0, cy - 11.0, (ring_r - 12.0) * 2.0, 26.0), Qt.AlignCenter, f"{int(round(self._pct))}%")
 
         f_sub = QFont()
-        f_sub.setPointSize(8)
+        f_sub.setPointSize(7)
         f_sub.setWeight(QFont.DemiBold)
         p.setFont(f_sub)
         p.setPen(QColor(tok["ink_sub"]))
-        badge_rect = QRectF(cx - ring_r + 10.0, cy + 16.0, (ring_r - 10.0) * 2.0, 18.0)
+        inner_chord_half = max(28.0, ring_r - 12.0)
+        badge_rect = QRectF(cx - inner_chord_half, cy + 16.0, inner_chord_half * 2.0, 17.0)
         elided = p.fontMetrics().elidedText(self._status_badge or "Ready", Qt.ElideRight, int(badge_rect.width()))
         p.drawText(badge_rect, Qt.AlignCenter, elided)
 
@@ -609,8 +610,8 @@ class LiveEvalStageWidget(QWidget):
         self.lbl_listen_hdr.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {tok['ink_sub']};")
         self.lbl_listen_body.setStyleSheet(f"font-size: 12.5px; color: {tok['ink']};")
         self.lbl_warmup_hint.setStyleSheet(
-            f"font-size: 11.5px; color: {tok['emerald']}; background: {tok['emerald_soft']};"
-            f"border: 1px solid {tok['emerald_border']}; border-radius: 6px; padding: 5px 8px; margin-top: 4px;"
+            f"font-size: 11.5px; color: {tok['gold']}; background: {tok['gold_soft']};"
+            f"border: 1px solid {tok['gold_border']}; border-radius: 10px; padding: 6px 10px; margin-top: 4px;"
         )
         for lh in (self._lbl_tri_h1, self._lbl_tri_h2, self._lbl_tri_h3):
             lh.setStyleSheet(f"font-size: 11px; font-weight: 500; color: {tok['ink_muted']}; background: transparent;")
