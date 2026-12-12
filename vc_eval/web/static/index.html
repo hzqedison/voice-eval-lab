@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice Eval Lab v0.59.0 — Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
+  <title>Voice Eval Lab v0.60.0 — Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%2325578A'/%3E%3Cpath d='M10 12v8M16 8v16M22 11v10' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -30,7 +30,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <span class="brand-name">Voice Eval Lab</span>
-              <span class="version-pill" id="appVersionBadge">v0.59.0</span>
+              <span class="version-pill" id="appVersionBadge">v0.60.0</span>
               <span class="topbar-divider" aria-hidden="true"></span>
               <span class="brand-sub" id="modeStatusLine">Acoustic Obsidian · 21-Engine VC Studio</span>
             </div>
@@ -1055,13 +1055,34 @@
               </div>
 
               <div class="latency-form-stack">
-                <div class="field-group">
-                  <label for="latencyInputDev" data-i18n="latency.input_dev">物理麦克风 (Input)</label>
-                  <select id="latencyInputDev" class="compact-select"></select>
+                <!-- Mode C: Remote HTTP LAN Guard Card -->
+                <div class="insight-card sev-warn latency-remote-card" id="latencyRemoteHttpCard" hidden>
+                  <span class="insight-num">!</span>
+                  <div class="insight-body">
+                    <div data-i18n="latency.remote_http_desc">已隔离服务器宿主机声卡（仅在本机 127.0.0.1 可用）；浏览器安全策略仅允许在 HTTPS 下调用您自己电脑的麦克风。</div>
+                    <div class="latency-remote-cta-row">
+                      <a href="https://hzqedison.github.io/voice-eval-lab/#latency" target="_blank" rel="noopener" class="btn-primary btn-xs" id="latencyOpenHttpsBtn" data-i18n="latency.open_https_btn">去公网 HTTPS 版直接开麦测速 ↗</a>
+                      <button type="button" class="btn-secondary btn-xs" id="latencyGuideDualWavBtn" data-i18n="latency.guide_dual_btn">上传双轨 WAV / 导入 ZIP 测速</button>
+                    </div>
+                  </div>
                 </div>
-                <div class="field-group">
-                  <label for="latencyOutputDev" data-i18n="latency.output_dev">虚拟变声麦 (Output)</label>
-                  <select id="latencyOutputDev" class="compact-select"></select>
+
+                <!-- Mode B: Browser Local Dual-Mic Banner -->
+                <div class="latency-browser-banner" id="latencyBrowserMicBanner" hidden>
+                  <div class="card-sub" data-i18n="latency.browser_subnote">仅采集并分析您自己电脑的麦克风，不占用服务器算力</div>
+                  <button type="button" class="btn-secondary btn-xs" id="latencyScanBrowserMicBtn" data-i18n="latency.scan_browser_mic">授权并扫描本机麦克风</button>
+                </div>
+
+                <!-- Audio Endpoints (Hidden/Disabled in Remote HTTP mode) -->
+                <div class="latency-endpoints-wrap" id="latencyWasapiControlsWrap">
+                  <div class="field-group">
+                    <label for="latencyInputDev" data-i18n="latency.input_dev">物理麦克风 (Input)</label>
+                    <select id="latencyInputDev" class="compact-select"></select>
+                  </div>
+                  <div class="field-group">
+                    <label for="latencyOutputDev" data-i18n="latency.output_dev">虚拟变声麦 (Output)</label>
+                    <select id="latencyOutputDev" class="compact-select"></select>
+                  </div>
                 </div>
 
                 <div class="latency-cond-grid">

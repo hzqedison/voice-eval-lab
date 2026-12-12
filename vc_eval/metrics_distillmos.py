@@ -62,20 +62,25 @@ class DistillMOSMetric:
         scores: List[float] = []
         timeline: List[Dict[str, float]] = []
 
-        # Batch equal-length windows together in one GPU/MPS forward pass
+        # Cap mini-batch size (4 windows) so Apple Silicon / CPU never allocates a huge activation tensor
         same_len = len(wins) > 1 and len({len(c) for _, _, c in wins}) == 1
+        max_bs = 4
         with torch.no_grad(), amp_autocast(self.device, self.precision_mode):
             if same_len:
                 try:
-                    batch = torch.from_numpy(
-                        np.stack([np.asarray(c, dtype=np.float32) for _, _, c in wins], axis=0)
-                    ).to(self.device)
-                    vals = self.model(batch).detach().float().cpu().numpy().reshape(-1)
-                    if len(vals) == len(wins):
-                        for (st, ed, _), raw_v in zip(wins, vals):
+                    for st_i in range(0, len(wins), max_bs):
+                        sub_w = wins[st_i : st_i + max_bs]
+                        batch = torch.from_numpy(
+                            np.stack([np.asarray(c, dtype=np.float32) for _, _, c in sub_w], axis=0)
+                        ).to(self.device)
+                        vals = self.model(batch).detach().float().cpu().numpy().reshape(-1)
+                        if len(vals) != len(sub_w):
+                            raise RuntimeError("DistillMOS batch shape mismatch")
+                        for (st, ed, _), raw_v in zip(sub_w, vals):
                             val = float(np.clip(float(raw_v), 1.0, 5.0))
                             scores.append(val)
                             timeline.append({"start": st, "end": ed, "score": round(val, 4)})
+                        del batch, vals
                 except Exception:
                     scores.clear()
                     timeline.clear()
@@ -86,6 +91,7 @@ class DistillMOSMetric:
                     val = float(np.clip(val, 1.0, 5.0))
                     scores.append(val)
                     timeline.append({"start": st, "end": ed, "score": round(val, 4)})
+                    del x
 
         arr = np.asarray(scores, dtype=np.float64)
         k_tail = max(1, int(np.ceil(0.20 * len(arr))))

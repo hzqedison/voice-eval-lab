@@ -86,9 +86,11 @@ def unsafe_torch_load_guard() -> Iterator[None]:
 
 
 def configure_macos_mps_env() -> None:
-    """Enable safe CPU fallback for any rare unimplemented op on Apple Silicon MPS."""
+    """Enable safe CPU fallback and bounded MPS memory watermarks on Apple Silicon."""
     if sys.platform == "darwin":
         os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+        os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.7")
+        os.environ.setdefault("PYTORCH_MPS_LOW_WATERMARK_RATIO", "0.5")
 
 
 configure_macos_mps_env()
@@ -286,6 +288,7 @@ def get_onnx_providers(
     prefer_accelerator: bool = True,
     precision_mode: str = PRECISION_FAST,
     device_id: Optional[int] = None,
+    allow_coreml: bool = True,
 ) -> List[Any]:
     """Return ordered ONNX Runtime Execution Providers with guaranteed CPU fallback."""
     pm = normalize_precision_mode(precision_mode)
@@ -296,7 +299,7 @@ def get_onnx_providers(
     avail = set(info.get("ort_providers") or [])
     providers: List[Any] = []
 
-    if "CoreMLExecutionProvider" in avail and sys.platform == "darwin":
+    if allow_coreml and "CoreMLExecutionProvider" in avail and sys.platform == "darwin":
         providers.append(("CoreMLExecutionProvider", {"MLComputeUnits": "ALL"}))
     if "OpenVINOExecutionProvider" in avail:
         ov_devs = info.get("ov_devices") or []
@@ -325,6 +328,7 @@ def create_onnx_session(
     intra_threads: Optional[int] = None,
     probe_input: Optional[Dict[str, Any]] = None,
     graph_opt: Optional[str] = None,
+    allow_coreml: bool = True,
 ) -> Tuple[Any, str]:
     """Create an optimized ONNX Runtime session with hardware acceleration and safe CPU fallback.
 
@@ -344,20 +348,26 @@ def create_onnx_session(
     }
     accel_opt = opt_map.get(str(graph_opt or "all").strip().lower(), ort.GraphOptimizationLevel.ORT_ENABLE_ALL)
 
+    providers = get_onnx_providers(
+        prefer_accelerator=prefer_accelerator,
+        precision_mode=precision_mode,
+        allow_coreml=allow_coreml,
+    )
+    has_dml = any((p[0] if isinstance(p, tuple) else p) == "DmlExecutionProvider" for p in providers)
+
     def _build_opts(use_accel: bool) -> ort.SessionOptions:
         opts = ort.SessionOptions()
         opts.graph_optimization_level = accel_opt if use_accel else ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         opts.intra_op_num_threads = threads
         opts.inter_op_num_threads = 1
-        if use_accel:
-            # DirectML requires sequential execution & no mem pattern for full stability
+        if use_accel and has_dml:
+            # Only Windows DirectML requires disabling mem pattern + sequential mode;
+            # keeping mem pattern enabled on macOS/OpenVINO/CPU prevents huge activation growth.
             opts.enable_mem_pattern = False
             opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         return opts
 
-    providers = get_onnx_providers(prefer_accelerator=prefer_accelerator, precision_mode=precision_mode)
     use_accel = len(providers) > 1
-    has_dml = any((p[0] if isinstance(p, tuple) else p) == "DmlExecutionProvider" for p in providers)
     if use_accel:
         try:
             with (_DML_EXEC_LOCK if has_dml else contextlib.nullcontext()):

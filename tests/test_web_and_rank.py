@@ -1577,6 +1577,139 @@ class TestWebAndRank(unittest.TestCase):
                 finally:
                     srv_c.server_close()
 
+    def test_v0591_host_mic_isolation_and_browser_analyzer(self):
+        import http.client
+        import math
+        import wave
+        import numpy as np
+
+        from vc_eval.web.server import create_web_server
+        from vc_eval.web.showcase import export_static_web_arena
+
+        def _make_wav_bytes(samples: np.ndarray, sr: int = 48000) -> bytes:
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+                tmp_p = Path(tf.name)
+            try:
+                pcm = np.clip(np.round(samples * 32767.0), -32767, 32767).astype("<i2")
+                with wave.open(str(tmp_p), "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr)
+                    wf.writeframes(pcm.tobytes())
+                return tmp_p.read_bytes()
+            finally:
+                tmp_p.unlink(missing_ok=True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            srv = create_web_server(
+                host="127.0.0.1",
+                port=0,
+                media_dir=td / "media",
+                votes_path=td / "votes.jsonl",
+                jobs_dir=td / "jobs",
+                latency_dir=td / "latency_store",
+            )
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+
+            def _req(method: str, path: str, body=None, headers=None):
+                conn.request(method, path, body=body, headers=headers or {})
+                resp = conn.getresponse()
+                raw = resp.read()
+                return resp.status, json.loads(raw.decode("utf-8"))
+
+            try:
+                # 1. Direct localhost loopback visitor -> is_local_client True
+                st, loc_state = _req("GET", "/api/latency/state")
+                self.assertEqual(st, 200)
+                self.assertTrue(loc_state["is_local_client"])
+                self.assertIn("host_wasapi_available", loc_state)
+
+                st, loc_devs = _req("GET", "/api/latency/devices")
+                self.assertEqual(st, 200)
+                self.assertTrue(loc_devs["is_local_client"])
+
+                # 2. Proxy-spoofed headers -> treated strictly as remote visitor
+                for sh in (
+                    {"X-Forwarded-For": "172.30.9.99, 127.0.0.1"},
+                    {"X-Real-IP": "203.0.113.5"},
+                    {"CF-Connecting-IP": "198.51.100.2"},
+                ):
+                    st, rem_state = _req("GET", "/api/latency/state", headers=sh)
+                    self.assertEqual(st, 200)
+                    self.assertFalse(rem_state["is_local_client"], f"Spoof failed on {sh}")
+                    self.assertFalse(rem_state["capture_supported"], f"WASAPI leaked on {sh}")
+                    for secret_key in ("computer", "input_device", "output_device"):
+                        self.assertEqual(rem_state.get("settings", {}).get(secret_key, ""), "")
+
+                    st, rem_devs = _req("GET", "/api/latency/devices", headers=sh)
+                    self.assertEqual(st, 200)
+                    self.assertFalse(rem_devs["is_local_client"])
+                    self.assertFalse(rem_devs["capture_supported"])
+                    self.assertEqual(rem_devs["devices"], [])
+                    self.assertIsNone(rem_devs["suggested_input"])
+                    self.assertIsNone(rem_devs["suggested_output"])
+
+                    for ep in ("/api/latency/start", "/api/latency/stop", "/api/latency/reset"):
+                        st, err_obj = _req("POST", ep, body=b"{}", headers={**sh, "Content-Type": "application/json"})
+                        self.assertEqual(st, 403, f"Expected 403 for remote POST {ep} with {sh}")
+                        self.assertFalse(err_obj["ok"])
+
+                # 3. Remote client can still import Dual-WAV, view history, and re-analyze cleanly
+                sr = 48000
+                t = np.arange(sr * 18, dtype=np.float64) / sr
+                sig_in = 0.00025 * np.sin(2.0 * math.pi * 130.0 * t)
+                carrier = 0.7 * np.sin(2.0 * math.pi * 220.0 * t) + 0.3 * np.sin(2.0 * math.pi * 440.0 * t)
+                for idx_b, b_start in enumerate((3.1, 5.2, 7.3, 9.4, 11.5, 13.6, 15.7)):
+                    cur = b_start
+                    for dur, amp in ((0.10 + 0.01 * (idx_b % 3), 0.35), (0.14, 0.22), (0.11, 0.30)):
+                        i0, i1 = int(cur * sr), min(len(t), int((cur + dur) * sr))
+                        sig_in[i0:i1] += amp * np.sin(math.pi * np.linspace(0.05, 0.95, i1 - i0)) * carrier[i0:i1]
+                        cur += dur + 0.06
+                shift = int(0.095 * sr)
+                sig_out = np.concatenate([0.00025 * np.sin(2.0 * math.pi * 130.0 * (np.arange(shift) / sr)), sig_in[:-shift]])
+
+                mbody, ctype = _encode_multipart(
+                    {"condition": json.dumps({"computer": "Remote-Node", "batch": "remote-opt-a"})},
+                    [
+                        ("input_wav", "in.wav", _make_wav_bytes(sig_in, sr)),
+                        ("output_wav", "out.wav", _make_wav_bytes(sig_out, sr)),
+                    ],
+                )
+                rem_hdr = {"X-Forwarded-For": "172.30.9.99", "Content-Type": ctype, "Content-Length": str(len(mbody))}
+                st, imp_obj = _req("POST", "/api/latency/import", body=mbody, headers=rem_hdr)
+                self.assertEqual(st, 200, imp_obj)
+                self.assertEqual(imp_obj["latency"]["status"], "approximate")
+
+                st, hist_obj = _req("GET", "/api/latency/history", headers={"X-Forwarded-For": "172.30.9.99"})
+                self.assertEqual(st, 200)
+                self.assertEqual(len(hist_obj["sessions"]), 1)
+
+                st, re_obj = _req(
+                    "POST",
+                    "/api/latency/analyze",
+                    body=json.dumps({"session": imp_obj["id"]}).encode("utf-8"),
+                    headers={"X-Forwarded-For": "172.30.9.99", "Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                self.assertEqual(re_obj["id"], imp_obj["id"])
+
+                # 4. Static export contains Hash Router + Option A client-local UI hooks cleanly
+                exp_dir = td / "static_opt_a"
+                export_static_web_arena(exp_dir)
+                idx_txt = (exp_dir / "index.html").read_text(encoding="utf-8")
+                app_txt = (exp_dir / "app.js").read_text(encoding="utf-8")
+                for token in ("shareRouteBtn", "latencyCopyLinkBtn", "latencyRemoteHttpCard", "latencyBrowserMicBanner", "latencyScanBrowserMicBtn"):
+                    self.assertIn(token, idx_txt)
+                for fn in ("parseHashRoute", "applyHashRoute", "resolveLatencyOpMode", "analyzeBrowserDualPcm"):
+                    self.assertIn(fn, app_txt)
+            finally:
+                conn.close()
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

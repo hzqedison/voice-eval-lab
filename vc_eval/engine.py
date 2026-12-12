@@ -7,7 +7,9 @@ CUDA/MPS device memory after every stage so 8GB GPUs and Apple Silicon Macs neve
 from __future__ import annotations
 
 import gc
+import logging
 import random
+import sys
 import tempfile
 import threading
 import time
@@ -84,13 +86,40 @@ def resolve_device(pref: str) -> str:
     return pref
 
 
+_LOG = logging.getLogger("vc_eval.engine")
+
+
+def _current_process_rss_mb() -> Optional[float]:
+    """Return current process resident memory (RSS) in MB safely across macOS/Windows/Linux."""
+    try:
+        import psutil  # type: ignore
+
+        return round(float(psutil.Process().memory_info().rss) / (1024.0 * 1024.0), 1)
+    except Exception:
+        pass
+    try:
+        import resource  # type: ignore
+
+        ru = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+        if ru > 0:
+            # macOS reports bytes; Linux reports KiB
+            mb = ru / (1024.0 * 1024.0) if sys.platform == "darwin" else ru / 1024.0
+            return round(mb, 1)
+    except Exception:
+        pass
+    return None
+
+
 def _release_device_memory() -> None:
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
-    if hasattr(torch, "mps") and hasattr(torch.mps, "empty_cache"):
+    if hasattr(torch, "mps"):
         try:
-            torch.mps.empty_cache()
+            if hasattr(torch.mps, "synchronize"):
+                torch.mps.synchronize()
+            if hasattr(torch.mps, "empty_cache"):
+                torch.mps.empty_cache()
         except Exception:
             pass
 
@@ -221,8 +250,10 @@ class SerialMultiEngineEvaluator:
 
         active_plugins = [p for p in get_all_plugins() if self.engines.get(p.spec.key, False)]
         total_steps = max(1, len(active_plugins) + 2)
-        is_gpu_primary = str(self.device).startswith("cuda") or str(self.device) == "mps"
-        use_parallel = self.parallel_cpu_gpu and is_gpu_primary and len(active_plugins) > 1
+        # Apple Silicon shares one unified RAM/GPU pool; running 3 heavy engines concurrently
+        # thrash-allocates swap. Keep CUDA+CPU overlap on discrete VRAM while serializing MPS safely.
+        is_cuda_primary = str(self.device).startswith("cuda")
+        use_parallel = self.parallel_cpu_gpu and is_cuda_primary and len(active_plugins) > 1
         _emit_event(
             {
                 "type": "run_start",
@@ -386,6 +417,7 @@ class SerialMultiEngineEvaluator:
             results_lock = threading.Lock()
             stage_timings: Dict[str, float] = {}
             stage_cache_hits: Dict[str, int] = {}
+            stage_rss_mb: Dict[str, Dict[str, float]] = {}
             completed_count = 0
             emit_lock = threading.Lock()
             total_active = len(active_plugins)
@@ -513,6 +545,7 @@ class SerialMultiEngineEvaluator:
                     emit=lambda m: _emit(int(completed_count / total_steps * 95), m),
                 )
                 t0 = time.perf_counter()
+                rss_before = _current_process_rss_mb()
                 is_cached = bool(self._status_map.get(pkey, False))
                 # Avoid flipping global HF_HUB_OFFLINE when parallel threads may simultaneously download uncached weights
                 use_offline_guard = bool(is_cached and not (use_parallel and any_uncached))
@@ -602,6 +635,22 @@ class SerialMultiEngineEvaluator:
                             pass
 
                     stage_timings[pkey] = round(time.perf_counter() - t0, 2)
+                    rss_after = _current_process_rss_mb()
+                    if rss_after is not None:
+                        rss_b = float(rss_before if rss_before is not None else rss_after)
+                        stage_rss_mb[pkey] = {
+                            "before_mb": rss_b,
+                            "after_mb": float(rss_after),
+                            "delta_mb": round(float(rss_after) - rss_b, 1),
+                        }
+                        _LOG.info(
+                            "stage=%s elapsed=%.2fs rss_before=%.1fMB rss_after=%.1fMB delta=%+.1fMB",
+                            pkey,
+                            stage_timings[pkey],
+                            rss_b,
+                            rss_after,
+                            stage_rss_mb[pkey]["delta_mb"],
+                        )
                     with emit_lock:
                         completed_count += 1
                         pct_done = int(completed_count / total_steps * 95)
@@ -614,6 +663,8 @@ class SerialMultiEngineEvaluator:
                                 "name": plugin.spec.name,
                                 "status": "done",
                                 "elapsed_sec": stage_timings[pkey],
+                                "rss_mb": rss_after,
+                                "rss_delta_mb": (stage_rss_mb.get(pkey) or {}).get("delta_mb"),
                                 "cache_hits": hits,
                                 "sample_count": len(eval_items),
                                 "completed": completed_count,
@@ -645,7 +696,10 @@ class SerialMultiEngineEvaluator:
                             }
                         )
                 finally:
-                    if not use_shadow and self.vram_safe and self.model_cache_mode == "off":
+                    if not use_shadow and (
+                        str(self.device) == "mps"
+                        or (self.vram_safe and self.model_cache_mode == "off")
+                    ):
                         _release_device_memory()
 
             if use_parallel:
@@ -691,6 +745,8 @@ class SerialMultiEngineEvaluator:
             for r in results:
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
                 r.dsp["eval_cache_hits"] = dict(stage_cache_hits)
+                if stage_rss_mb:
+                    r.dsp["eval_stage_rss_mb"] = dict(stage_rss_mb)
                 r.dsp["accelerator_summary"] = str(self.accel_info.get("summary_badge") or self.device)
                 r.dsp["precision_mode"] = self.precision_mode
                 compute_scores(r, self.cfg, source_ref=src_ref)

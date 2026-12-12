@@ -58,6 +58,11 @@ def _clear_torch_cache() -> None:
     except Exception:
         pass
     try:
+        if hasattr(torch, "mps") and hasattr(torch.mps, "synchronize"):
+            torch.mps.synchronize()
+    except Exception:
+        pass
+    try:
         if hasattr(torch, "mps") and hasattr(torch.mps, "empty_cache"):
             torch.mps.empty_cache()
     except Exception:
@@ -167,32 +172,46 @@ def get_resident_budget(
         }
 
     # Apple Silicon MPS Unified Memory tier (active when no discrete CUDA VRAM is present)
+    # Offloading MPS -> Host RAM saves zero unified memory on macOS, so keep max_ram_offload_mb=0
+    # and cap resident pools tightly so 16GB/24GB Macs never bloat into disk swap.
     is_mps = (
         bool(mps_available)
         if mps_available is not None
         else (vram_gb is None and hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
     )
     if is_mps:
+        if host_ram >= 24.0:
+            return {
+                "mode": "auto",
+                "vram_gb": round(host_ram, 1),
+                "unified_mps": True,
+                "max_gpu_mb": 2400,
+                "max_gpu_models": 2,
+                "max_cpu_mb": 900,
+                "max_cpu_models": 2,
+                "max_ram_offload_mb": 0,
+                "max_ram_offload_models": 0,
+            }
         if host_ram >= 15.0:
             return {
                 "mode": "auto",
                 "vram_gb": round(host_ram, 1),
                 "unified_mps": True,
-                "max_gpu_mb": 4500,
-                "max_gpu_models": 6,
-                "max_cpu_mb": 1400,
-                "max_cpu_models": 6,
-                "max_ram_offload_mb": ram_offload_mb,
-                "max_ram_offload_models": ram_offload_cnt,
+                "max_gpu_mb": 1800,
+                "max_gpu_models": 2,
+                "max_cpu_mb": 800,
+                "max_cpu_models": 2,
+                "max_ram_offload_mb": 0,
+                "max_ram_offload_models": 0,
             }
         return {
             "mode": "auto",
             "vram_gb": round(host_ram, 1),
             "unified_mps": True,
-            "max_gpu_mb": 2200,
-            "max_gpu_models": 3,
-            "max_cpu_mb": 1600,
-            "max_cpu_models": 5,
+            "max_gpu_mb": 1200,
+            "max_gpu_models": 1,
+            "max_cpu_mb": 600,
+            "max_cpu_models": 2,
             "max_ram_offload_mb": 0,
             "max_ram_offload_models": 0,
         }

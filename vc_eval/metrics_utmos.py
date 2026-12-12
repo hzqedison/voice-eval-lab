@@ -140,7 +140,12 @@ class UTMOSv2Metric:
         self.seed = int(seed)
         self.precision_mode = precision_mode
         prof_bs = int(get_optimal_inference_profile(self.device).get("utmos_batch_size", 8))
-        self.batch_size = max(16, prof_bs) if self.device.startswith("cuda") else max(8, prof_bs)
+        if self.device.startswith("cuda"):
+            self.batch_size = max(16, prof_bs)
+        elif self.device == "mps":
+            self.batch_size = min(4, max(2, prof_bs))
+        else:
+            self.batch_size = max(4, prof_bs)
         try:
             ckpt_path = hf_hub_download(
                 repo_id="sarulab-speech/UTMOSv2",
@@ -197,16 +202,15 @@ class UTMOSv2Metric:
 
                 n = len(idxs)
                 n_workers = min(n, max(1, min(8, os.cpu_count() or 4)))
-                if n_workers > 1:
-                    with ThreadPoolExecutor(max_workers=n_workers) as pool:
-                        items = list(pool.map(ds.__getitem__, range(n)))
-                else:
-                    items = [ds[i] for i in range(n)]
-
                 grp_preds: List[float] = []
                 with torch.no_grad():
                     for i in range(0, n, bs):
-                        chunk_items = items[i : i + bs]
+                        end_i = min(n, i + bs)
+                        if n_workers > 1 and (end_i - i) > 1:
+                            with ThreadPoolExecutor(max_workers=min(n_workers, end_i - i)) as pool:
+                                chunk_items = list(pool.map(ds.__getitem__, range(i, end_i)))
+                        else:
+                            chunk_items = [ds[j] for j in range(i, end_i)]
                         n_inputs = len(chunk_items[0]) - 1
                         batch_tensors = [
                             torch.stack([it[k] for it in chunk_items], dim=0).to(self.device, non_blocking=True)
@@ -215,6 +219,9 @@ class UTMOSv2Metric:
                         with amp_autocast(self.device, self.precision_mode):
                             out = inner(*batch_tensors).squeeze(1)
                         grp_preds.extend(float(v) for v in out.detach().float().cpu().numpy().reshape(-1))
+                        del chunk_items, batch_tensors, out
+                        if self.device == "mps" and hasattr(torch, "mps") and hasattr(torch.mps, "empty_cache"):
+                            torch.mps.empty_cache()
                 for orig_i, val in zip(idxs, grp_preds):
                     preds_out[orig_i] = val
         finally:

@@ -8,7 +8,7 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | **Português** | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.59.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.60.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-evolução-dos-21-motores-e-arquitetura-em-3-camadas-1184-gb--496-gb)
@@ -30,7 +30,7 @@
 
 ## 1. Destaques Principais
 
-- **🌐 Web Studio Zero-Install (5 Abas, Paridade Total)**: servidor [scripts/web_app.py](../../scripts/web_app.py) (cache único `results/web_cache/`, fila GPU LAN) e [Demo Online](https://hzqedison.github.io/voice-eval-lab/) com **Laboratório de Latência WASAPI QPC + Dual-WAV (teleprompter 60s, ZIP `BM-MIC-60-v1`)**, **links diretos por âncora (`#latency`)**, **calibração MUSHRA 2D (3,5 kHz + Elo)**, **linha do tempo DAW** e **logos dos 21 motores**.
+- **🌐 Web Studio Zero-Install (5 Abas, Paridade Total)**: servidor [scripts/web_app.py](../../scripts/web_app.py) (cache único `results/web_cache/`, fila GPU LAN) e [Demo Online](https://hzqedison.github.io/voice-eval-lab/) com **Laboratório de Latência WASAPI QPC isolado + captura Dual-Mic pura no navegador em HTTPS**, **proteção anti-OOM para macOS Apple Silicon**, **links diretos (`#latency`)**, **calibração MUSHRA 2D** e **linha do tempo DAW**.
 - **🎨 Tema Duplo Light / Obsidian Dark & Deck de Onda 96-bin**: alterne instantaneamente entre **Swiss Acoustic Gallery ↔ Acoustic Obsidian**, use a barra **96-bin + botão `A/B`** e exporte o **Certificado Acústico de Laboratório**.
 - **🔀 Modo Duplo Sem Perdas (Pro ↔ Guided)**: alterne com transição suave (`340ms`) entre a bancada completa de 6 abas (**⚡ Pro**) e o fluxo guiado em 4 etapas (**🧭 Guided**: Importar → Teste Cego → Avaliar/Calibrar → Relatório Final).
 - **🎯 11 Motores Core Elite (~4,96 GB)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, `Qwen3-ASR 0.6B` unificado para 30+ idiomas, `ReDimNet2-B6` e `emotion2vec+` (**-58%** de disco), mais 3 especializados e 7 legados arquivados.

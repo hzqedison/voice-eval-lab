@@ -726,11 +726,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.59.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.59.0")
+        # 1. Version 0.60.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.60.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.59.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.59.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.60.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.60.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -4446,8 +4446,9 @@ class TestVCEvalCore(unittest.TestCase):
 
         mac_budget = get_resident_budget("auto", vram_gb=0.0, mps_available=True, ram_gb=16.0)
         self.assertTrue(mac_budget.get("unified_mps"))
-        self.assertEqual(mac_budget["max_gpu_models"], 6)
-        self.assertGreaterEqual(mac_budget["max_gpu_mb"], 4000)
+        self.assertEqual(mac_budget["max_gpu_models"], 2)
+        self.assertEqual(mac_budget["max_ram_offload_mb"], 0)
+        self.assertGreaterEqual(mac_budget["max_gpu_mb"], 1800)
 
         # 3. Two-Tier GPU VRAM -> Host RAM Standby offload & fast restore without disk reload
         class _DummyGPUModel:
@@ -7464,6 +7465,121 @@ class TestVCEvalCore(unittest.TestCase):
                     win.close()
         finally:
             set_ui_language(prev_ui)
+
+    def test_v0600_macos_unified_memory_and_onnx_guard(self) -> None:
+        """Verify macOS Apple Silicon Unified Memory guards: CoreML opt-out on dynamic shapes, serialized MPS stages & RSS logging."""
+        import copy
+        from unittest import mock
+
+        from vc_eval.accelerator import PRECISION_FAST, create_onnx_session, get_onnx_providers
+        from vc_eval.engine import SerialMultiEngineEvaluator
+        from vc_eval.net_env import get_optimal_inference_profile
+        from vc_eval.runtime_cache import get_resident_budget
+
+        # 1. allow_coreml=False skips CoreMLExecutionProvider for heavy dynamic-shape ONNX models on darwin
+        with mock.patch(
+            "vc_eval.accelerator.detect_accelerators",
+            return_value={
+                "ort_providers": ["CoreMLExecutionProvider", "CPUExecutionProvider"],
+                "ov_devices": [],
+                "cuda_available": False,
+            },
+        ), mock.patch("vc_eval.accelerator.sys.platform", "darwin"):
+            p_default = get_onnx_providers(prefer_accelerator=True, precision_mode=PRECISION_FAST)
+            self.assertEqual(p_default[0][0], "CoreMLExecutionProvider")
+            p_no_coreml = get_onnx_providers(prefer_accelerator=True, precision_mode=PRECISION_FAST, allow_coreml=False)
+            self.assertEqual(p_no_coreml, ["CPUExecutionProvider"])
+
+            # create_onnx_session must NOT disable enable_mem_pattern on macOS/CPU (only DirectML needs it)
+            captured_opts = []
+
+            class _FakeSess:
+                def get_providers(self):
+                    return ["CPUExecutionProvider"]
+
+            def _fake_ort_sess(mpath, sess_options=None, providers=None):
+                captured_opts.append(sess_options)
+                return _FakeSess()
+
+            with mock.patch("onnxruntime.InferenceSession", side_effect=_fake_ort_sess):
+                create_onnx_session("dummy.onnx", prefer_accelerator=True, precision_mode=PRECISION_FAST, allow_coreml=True)
+            self.assertEqual(len(captured_opts), 1)
+            self.assertTrue(captured_opts[0].enable_mem_pattern)
+
+        # 2. DirectML still disables enable_mem_pattern safely
+        with mock.patch(
+            "vc_eval.accelerator.detect_accelerators",
+            return_value={
+                "ort_providers": ["DmlExecutionProvider", "CPUExecutionProvider"],
+                "ov_devices": [],
+                "cuda_available": False,
+            },
+        ), mock.patch("vc_eval.accelerator.sys.platform", "win32"):
+            dml_opts = []
+
+            class _FakeDmlSess:
+                def get_providers(self):
+                    return ["DmlExecutionProvider"]
+
+            with mock.patch("onnxruntime.InferenceSession", side_effect=lambda m, sess_options=None, providers=None: dml_opts.append(sess_options) or _FakeDmlSess()):
+                create_onnx_session("dummy.onnx", prefer_accelerator=True, precision_mode=PRECISION_FAST)
+            self.assertEqual(len(dml_opts), 1)
+            self.assertFalse(dml_opts[0].enable_mem_pattern)
+
+        # 3. 24GB macOS Unified Memory budget prevents host-RAM standby hoarding & caps resident models
+        b24 = get_resident_budget("auto", vram_gb=0.0, mps_available=True, ram_gb=24.0)
+        self.assertTrue(b24.get("unified_mps"))
+        self.assertEqual(b24["max_ram_offload_mb"], 0)
+        self.assertEqual(b24["max_ram_offload_models"], 0)
+        self.assertEqual(b24["max_gpu_models"], 2)
+        self.assertEqual(b24["max_gpu_mb"], 2400)
+        prof_mps = get_optimal_inference_profile("mps")
+        self.assertLessEqual(prof_mps["utmos_batch_size"], 4)
+        self.assertLessEqual(prof_mps["hf_batch_size"], 4)
+
+        # 4. SerialMultiEngineEvaluator serializes MPS plugins (parallel=False) & records stage RSS telemetry
+        with tempfile.TemporaryDirectory() as td:
+            wav_p = Path(td) / "clip.wav"
+            t_arr = np.linspace(0, 2.0, 32000, dtype=np.float32)
+            sf.write(str(wav_p), 0.15 * np.sin(2.0 * np.pi * 220.0 * t_arr), 16000)
+
+            cfg_m = copy.deepcopy(self.cfg)
+            cfg_m.setdefault("runtime", {})["device"] = "mps"
+            cfg_m["runtime"]["parallel_cpu_gpu"] = True
+            cfg_m["runtime"]["enable_eval_cache"] = False
+            from vc_eval.engines import get_engine_catalog
+
+            ev = SerialMultiEngineEvaluator(
+                cfg_m,
+                selected_engines={row[0]: (row[0] == "sing_pitch") for row in get_engine_catalog()},
+                language="zh",
+            )
+            events = []
+            with mock.patch("vc_eval.engine._release_device_memory") as rel_mock:
+                res = ev.evaluate_items(
+                    [{"path": str(wav_p), "name": "clip", "group": "clip", "ref_text": None, "hotwords": None, "source_path": None, "target_path": None, "is_source": False}],
+                    event_cb=events.append,
+                )
+            run_start_ev = next((e for e in events if e.get("type") == "run_start"), {})
+            self.assertFalse(run_start_ev.get("parallel", True))
+            self.assertGreaterEqual(rel_mock.call_count, 1)
+            self.assertIn("eval_stage_rss_mb", res[0].dsp)
+            self.assertIn("sing_pitch", res[0].dsp["eval_stage_rss_mb"])
+
+        # 5. SQUIM long-audio window cap keeps <=6 chunks deterministically
+        import torch
+        from vc_eval.metrics_squim import SQUIMMetric
+
+        with mock.patch("torchaudio.pipelines.SQUIM_OBJECTIVE.get_model") as mock_get_m:
+            fake_mod = mock.MagicMock()
+            fake_mod.eval.return_value = fake_mod
+            fake_mod.side_effect = lambda tensor: (torch.tensor([0.92]), torch.tensor([3.85]), torch.tensor([18.4]))
+            mock_get_m.return_value = fake_mod
+            sq = SQUIMMetric(device="cpu")
+            long_wav = 0.12 * np.sin(2.0 * np.pi * 240.0 * np.arange(45 * 16000, dtype=np.float32) / 16000.0)
+            out_sq = sq.evaluate(long_wav)
+            self.assertLessEqual(fake_mod.call_count, 6)
+            self.assertGreaterEqual(out_sq["squim_pesq"], 3.5)
 
 
 if __name__ == "__main__":

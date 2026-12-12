@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.59.0 — High-Tech Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.60.0 — High-Tech Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -309,6 +309,18 @@
       "latency.copy_link": "复制分享链接",
       "nav.share_title": "复制当前页面直达链接",
       "toast.share_copied": "已复制直达链接：{hash}",
+      "latency.mode_wasapi_local": "WASAPI QPC 本机硬件模式",
+      "latency.mode_browser_dual": "浏览器本机双路模式",
+      "latency.mode_remote_http": "远端 HTTP · 双轨/公网测速",
+      "latency.remote_http_desc": "已隔离服务器宿主机声卡（仅在本机 127.0.0.1 可用）；浏览器安全策略仅允许在 HTTPS 下调用您自己电脑的麦克风。",
+      "latency.open_https_btn": "去公网 HTTPS 版直接开麦测速 ↗",
+      "latency.guide_dual_btn": "上传双轨 WAV / 导入 ZIP 测速",
+      "latency.browser_subnote": "仅采集并分析您自己电脑的麦克风，不占用服务器算力",
+      "latency.scan_browser_mic": "授权并扫描本机麦克风",
+      "latency.browser_mic_granted": "已扫描本机 {n} 个音频输入设备",
+      "latency.browser_need_2_mics": "仅检测到 1 个输入设备，建议安装/启用虚拟变声麦后再测双路延迟",
+      "latency.browser_need_scan": "请先点击「授权并扫描本机麦克风」",
+      "latency.status_browser_dual": "浏览器双路估计（本机 · 无 QPC 硬件校准）",
     },
     en: {
       "header.sub_dark": "Acoustic Obsidian · 21-Engine VC Studio",
@@ -615,6 +627,18 @@
       "latency.copy_link": "Share Link",
       "nav.share_title": "Copy Direct Share Link",
       "toast.share_copied": "Share link copied: {hash}",
+      "latency.mode_wasapi_local": "WASAPI QPC Local Host",
+      "latency.mode_browser_dual": "Browser Local Dual-Mic",
+      "latency.mode_remote_http": "Remote HTTP · Dual-WAV / HTTPS",
+      "latency.remote_http_desc": "Host audio hardware is isolated to 127.0.0.1. Browsers require HTTPS to access your own local microphones.",
+      "latency.open_https_btn": "Open HTTPS Edition for Live Mic ↗",
+      "latency.guide_dual_btn": "Upload Dual-WAV / Import ZIP",
+      "latency.browser_subnote": "Captures & analyzes ONLY your own local microphones; zero server compute used.",
+      "latency.scan_browser_mic": "Authorize & Scan Local Mics",
+      "latency.browser_mic_granted": "Found {n} local audio input devices",
+      "latency.browser_need_2_mics": "Only 1 input device found; enable a virtual VC mic to test dual endpoints.",
+      "latency.browser_need_scan": "Click 'Authorize & Scan Local Mics' first.",
+      "latency.status_browser_dual": "Browser Dual-Track Est. (Local · No QPC)",
     },
     ja: {
       "header.sub_dark": "Acoustic Obsidian · 21エンジン音響スタジオ",
@@ -921,6 +945,18 @@
       "latency.copy_link": "共有リンク",
       "nav.share_title": "この画面の直リンクをコピー",
       "toast.share_copied": "リンクをコピーしました: {hash}",
+      "latency.mode_wasapi_local": "WASAPI QPC ローカル機",
+      "latency.mode_browser_dual": "ブラウザ単体デュアル録音",
+      "latency.mode_remote_http": "リモート HTTP · 2ch/HTTPS",
+      "latency.remote_http_desc": "ホスト機オーディオは 127.0.0.1 のみに隔離されています。ご自身のマイク利用には HTTPS が必要です。",
+      "latency.open_https_btn": "HTTPS 版で直接マイク測定 ↗",
+      "latency.guide_dual_btn": "2ch WAV / ZIP をアップロード",
+      "latency.browser_subnote": "ご自身のPCのマイクのみをローカル収録・解析し、サーバー負荷ゼロ。",
+      "latency.scan_browser_mic": "マイク権限を許可して検出",
+      "latency.browser_mic_granted": "ローカル入力デバイス {n} 台を検出しました",
+      "latency.browser_need_2_mics": "入力デバイスが1つのみです。仮想ボイスチェンジャーマイクを有効にしてください。",
+      "latency.browser_need_scan": "先に「マイク権限を許可して検出」をクリックしてください。",
+      "latency.status_browser_dual": "ブラウザデュアル推定（ローカル · QPC無校正）",
     },
     ko: {
       "header.sub_dark": "Acoustic Obsidian · 21엔진 음향 스튜디오",
@@ -1227,6 +1263,18 @@
       "latency.copy_link": "링크 복사",
       "nav.share_title": "현재 화면 직접 링크 복사",
       "toast.share_copied": "공유 링크 복사됨: {hash}",
+      "latency.mode_wasapi_local": "WASAPI QPC 로컬 호스트",
+      "latency.mode_browser_dual": "브라우저 로컬 듀얼 마이크",
+      "latency.mode_remote_http": "원격 HTTP · 듀얼WAV/HTTPS",
+      "latency.remote_http_desc": "서버 호스트 사운드카드는 127.0.0.1로 격리되었습니다. 내 PC 마이크를 쓰려면 HTTPS가 필요합니다.",
+      "latency.open_https_btn": "HTTPS 버전에서 바로 측정 ↗",
+      "latency.guide_dual_btn": "듀얼 WAV / ZIP 업로드",
+      "latency.browser_subnote": "내 컴퓨터의 마이크만 로컬에서 녹음·분석하며 서버 자원을 쓰지 않습니다.",
+      "latency.scan_browser_mic": "권한 허용 및 내 마이크 스캔",
+      "latency.browser_mic_granted": "로컬 오디오 입력 장치 {n}개 감지됨",
+      "latency.browser_need_2_mics": "입력 장치가 1개뿐입니다. 가상 음성변조 마이크를 활성화해 주세요.",
+      "latency.browser_need_scan": "먼저 '권한 허용 및 내 마이크 스캔'을 클릭하세요.",
+      "latency.status_browser_dual": "브라우저 듀얼 추정 (로컬 · QPC 없음)",
     },
   };
 
@@ -1335,7 +1383,13 @@
     pendingLatencySession: "",
     latency: {
       initialized: false,
+      isLocalClient: true,
+      hostWasapiAvailable: false,
       captureSupported: false,
+      browserMicGranted: false,
+      browserDevices: [],
+      browserSessions: [],
+      browserActiveRec: null,
       status: "idle",
       inputDb: -100,
       outputDb: -100,
@@ -3750,7 +3804,7 @@
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
     const samples = state.evalResult.samples;
     const lines = [
-      `# Voice Eval Lab v0.59.0 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.60.0 — AI Acoustic Diagnostic Log`,
       `- Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
       `## Ranked Results`,
@@ -3815,7 +3869,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.59.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.60.0  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -3880,7 +3934,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.59.0`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.60.0`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -5703,22 +5757,429 @@
     setIfEmptyOrServer("latencyBatch", settings.batch);
   }
 
+  function resolveLatencyOpMode() {
+    const isWasapiLocal = state.mode === "server" && Boolean(state.latency.isLocalClient) && Boolean(state.latency.captureSupported);
+    if (isWasapiLocal) return "wasapi_local";
+    const canBrowserMedia = Boolean(
+      window.isSecureContext &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === "function"
+    );
+    if (canBrowserMedia) return "browser_dual";
+    return "remote_http_guide";
+  }
+
+  function latencyRmsDb(samples) {
+    if (!samples || !samples.length) return -100.0;
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
+    const rms = Math.sqrt(sumSq / samples.length);
+    return Math.max(-100.0, 20.0 * Math.log10(Math.max(rms, 1e-6)));
+  }
+
+  function mergeFloatChunks(chunks) {
+    let total = 0;
+    for (const c of chunks) total += c.length;
+    const out = new Float32Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      out.set(c, off);
+      off += c.length;
+    }
+    return out;
+  }
+
+  function buildWaveform96FromFloat(samples) {
+    const bins = 96;
+    const out = [];
+    if (!samples || !samples.length) return new Array(bins).fill(0.1);
+    const step = Math.max(1, Math.floor(samples.length / bins));
+    let peakAll = 1e-5;
+    const raw = [];
+    for (let b = 0; b < bins; b++) {
+      const start = b * step;
+      const end = Math.min(samples.length, start + step);
+      let ssq = 0;
+      for (let i = start; i < end; i++) ssq += samples[i] * samples[i];
+      const v = Math.sqrt(ssq / Math.max(1, end - start));
+      raw.push(v);
+      if (v > peakAll) peakAll = v;
+    }
+    for (const v of raw) out.push(Number((v / peakAll).toFixed(4)));
+    return out;
+  }
+
+  function latPercentile(vals, pct) {
+    if (!vals || !vals.length) return 0;
+    const sorted = [...vals].sort((a, b) => a - b);
+    if (sorted.length === 1) return sorted[0];
+    const k = (sorted.length - 1) * (pct / 100);
+    const lo = Math.floor(k);
+    const hi = Math.min(sorted.length - 1, lo + 1);
+    return sorted[lo] + (k - lo) * (sorted[hi] - sorted[lo]);
+  }
+
+  function latMedian(vals) {
+    if (!vals || !vals.length) return 0;
+    const sorted = [...vals].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  function latDetectOnsets(pts, offsetDb) {
+    const levels = pts.map((p) => p.db);
+    const noise = latPercentile(levels, 15);
+    const peak = latPercentile(levels, 99);
+    if (peak < -65 || peak - noise < 22) return [];
+    const threshold = Math.max(noise + offsetDb, peak - (55 - offsetDb));
+    const times = [];
+    let quietSince = null;
+    let candidate = null;
+    let active = false;
+    let prevT = null;
+    for (const { t, db } of pts) {
+      if (prevT !== null && t - prevT > 0.015) {
+        quietSince = candidate = null;
+        active = false;
+      }
+      prevT = t;
+      if (db < threshold - 6) {
+        if (quietSince === null) quietSince = t;
+        candidate = null;
+        active = false;
+      } else if (db >= threshold) {
+        if (candidate === null && !active) {
+          if (quietSince !== null && t - quietSince >= 0.30) candidate = t;
+          else active = true;
+          quietSince = null;
+        }
+        if (candidate !== null && t - candidate >= 0.020) {
+          times.push(candidate);
+          candidate = null;
+          quietSince = null;
+          active = true;
+        }
+      } else if (candidate !== null) {
+        candidate = null;
+        active = true;
+      }
+    }
+    return times;
+  }
+
+  function latMatchOnsets(inputs, outputs) {
+    const MAX_DELAY = 2.0;
+    const CLUSTER = 0.080;
+    const candidates = [];
+    for (const a of inputs) {
+      for (const b of outputs) {
+        const d = b - a;
+        if (d >= 0 && d <= MAX_DELAY) candidates.push(d);
+      }
+    }
+    if (!candidates.length) return null;
+    candidates.sort((x, y) => x - y);
+    const centers = [];
+    for (const c of candidates) {
+      if (!centers.length || c - centers[centers.length - 1] > 0.025) centers.push(c);
+    }
+    const ranked = [];
+    for (const center of centers) {
+      const possible = [];
+      for (let i = 0; i < inputs.length; i++) {
+        for (let j = 0; j < outputs.length; j++) {
+          const d = outputs[j] - inputs[i];
+          if (d >= 0 && d <= MAX_DELAY && Math.abs(d - center) <= CLUSTER) {
+            possible.push({ diff: Math.abs(d - center), i, j, d });
+          }
+        }
+      }
+      possible.sort((a, b) => a.diff - b.diff);
+      const pairs = [];
+      const usedI = new Set();
+      const usedJ = new Set();
+      for (const p of possible) {
+        if (!usedI.has(p.i) && !usedJ.has(p.j)) {
+          pairs.push(p);
+          usedI.add(p.i);
+          usedJ.add(p.j);
+        }
+      }
+      if (pairs.length) {
+        const dels = pairs.map((p) => p.d);
+        const med = latMedian(dels);
+        const mad = latMedian(dels.map((x) => Math.abs(x - med)));
+        ranked.push({ count: pairs.length, negMad: -mad, med, pairs });
+      }
+    }
+    if (!ranked.length) return null;
+    ranked.sort((a, b) => (b.count - a.count) || (b.negMad - a.negMad));
+    const best = ranked[0];
+    const ambiguous = ranked.slice(1).some((o) => o.count >= best.count * 0.8 && Math.abs(o.med - best.med) > 0.150);
+    const delaysMs = best.pairs.map((p) => p.d * 1000.0);
+    const cov = delaysMs.length / Math.max(inputs.length, outputs.length, 1);
+    return {
+      median_ms: Number(latMedian(delaysMs).toFixed(1)),
+      p95_ms: Number(latPercentile(delaysMs, 95).toFixed(1)),
+      min_ms: Number(Math.min(...delaysMs).toFixed(1)),
+      max_ms: Number(Math.max(...delaysMs).toFixed(1)),
+      matched_events: delaysMs.length,
+      coverage: Number(cov.toFixed(3)),
+      ambiguous,
+      events: best.pairs.map((p, idx) => ({
+        index: idx + 1,
+        input_qpc_seconds: Number(inputs[p.i].toFixed(3)),
+        output_qpc_seconds: Number(outputs[p.j].toFixed(3)),
+        delay_ms: Number((p.d * 1000.0).toFixed(1)),
+        lag_ms: Number((p.d * 1000.0).toFixed(1)),
+      })),
+    };
+  }
+
+  function analyzeBrowserDualPcm(inArr, outArr, sr = 48000, meta = {}) {
+    const rate = Math.max(8000, Number(sr) || 48000);
+    const nMin = Math.min(inArr?.length || 0, outArr?.length || 0);
+    const dur = nMin / rate;
+    const baseOut = {
+      version: 2,
+      analyzer_version: "2.0.2-browser",
+      status: "insufficient",
+      method: "browser_dual_wav_xcorr",
+      latency_ms: null,
+      limitations: "浏览器本机双路 WebAudio 采集与 5ms 包络互相关估计（无 Windows QPC 硬件时间戳校准，假定双路输入流启动同步且无驱动掉帧漂移）。",
+      test_context: { condition: meta.condition || {}, protocol_id: meta.protocol_id || "VEL-MIC-60-v1" },
+    };
+    if (!nMin || dur < 4.0) {
+      return { ...baseOut, message: "两路有效音频时长不足 4 秒，无法进行包络互相关测速。" };
+    }
+
+    const win = Math.max(1, Math.round(rate * 0.005));
+    const inPts = [];
+    const outPts = [];
+    for (let j = 0; j + Math.floor(win / 2) <= nMin; j += win) {
+      const cnt = Math.min(win, nMin - j);
+      let sIn = 0;
+      let sOut = 0;
+      for (let k = 0; k < cnt; k++) {
+        const vi = inArr[j + k];
+        const vo = outArr[j + k];
+        if (!Number.isFinite(vi) || !Number.isFinite(vo)) {
+          return { ...baseOut, message: "音频包含非有限浮点样本，无法分析。" };
+        }
+        sIn += vi * vi;
+        sOut += vo * vo;
+      }
+      const tSec = j / rate;
+      inPts.push({ t: tSec, db: Math.max(-120.0, 20.0 * Math.log10(Math.max(Math.sqrt(sIn / cnt), 1e-6))) });
+      outPts.push({ t: tSec, db: Math.max(-120.0, 20.0 * Math.log10(Math.max(Math.sqrt(sOut / cnt), 1e-6))) });
+    }
+    const nBins = inPts.length;
+    if (nBins < 400) {
+      return { ...baseOut, message: "可用 5ms 帧数不足，无法可靠估计。" };
+    }
+
+    const corrLag = (segIdx = -1, floorDb = -65.0, minBins = 300) => {
+      const x = inPts.map((p) => Math.max(floorDb, Math.min(-10.0, p.db)));
+      const y = outPts.map((p) => Math.max(floorDb, Math.min(-10.0, p.db)));
+      const segStart = segIdx >= 0 ? Math.floor((segIdx * nBins) / 3) : 0;
+      const segEnd = segIdx >= 0 ? Math.floor(((segIdx + 1) * nBins) / 3) : nBins;
+      const scores = new Array(801).fill(-1.0);
+      let bestIdx = 400;
+      let peak = -1.0;
+
+      for (let lag = -400; lag <= 400; lag++) {
+        const iStart = Math.max(segStart, lag < 0 ? -lag : 0);
+        const iEnd = Math.min(segEnd, lag >= 0 ? nBins - lag : nBins);
+        const cnt = iEnd - iStart;
+        if (cnt < minBins) continue;
+        let sx = 0, sy = 0;
+        for (let i = iStart; i < iEnd; i++) {
+          sx += x[i];
+          sy += y[i + lag];
+        }
+        const mx = sx / cnt;
+        const my = sy / cnt;
+        let num = 0, vx = 0, vy = 0;
+        for (let i = iStart; i < iEnd; i++) {
+          const dx = x[i] - mx;
+          const dy = y[i + lag] - my;
+          num += dx * dy;
+          vx += dx * dx;
+          vy += dy * dy;
+        }
+        const sxStd = Math.sqrt(vx / cnt);
+        const syStd = Math.sqrt(vy / cnt);
+        if (sxStd < 2.0 || syStd < 2.0 || vx <= 0 || vy <= 0) continue;
+        const r = num / Math.sqrt(vx * vy);
+        const idx = lag + 400;
+        scores[idx] = r;
+        if (r > peak) {
+          peak = r;
+          bestIdx = idx;
+        }
+      }
+      const ambiguous = peak > 0 && scores.some((s, i) => Math.abs(i - bestIdx) > 30 && s >= peak * 0.95);
+      return { lag_ms: (bestIdx - 400) * 5, correlation: Number(peak.toFixed(4)), ambiguous };
+    };
+
+    const minWhole = Math.max(250, Math.floor(nBins * 0.25));
+    const minSeg = Math.max(120, Math.floor(nBins * 0.12));
+    const whole = corrLag(-1, -65.0, minWhole);
+    const segments = [0, 1, 2].map((s) => corrLag(s, -65.0, minSeg));
+    const variants = [-75.0, -60.0, -50.0].map((fl) => corrLag(-1, fl, minWhole));
+
+    const segsOk = segments.filter((s) => s.correlation >= 0.55 && !s.ambiguous && Math.abs(s.lag_ms - whole.lag_ms) <= 120).length >= 2;
+    const envelopeOk = (
+      whole.lag_ms >= 0 && whole.lag_ms < 2000 &&
+      whole.correlation >= 0.72 && !whole.ambiguous &&
+      segsOk &&
+      variants.every((v) => v.correlation >= 0.65 && !v.ambiguous && Math.abs(v.lag_ms - whole.lag_ms) <= 30)
+    );
+    if (!envelopeOk) {
+      return {
+        ...baseOut,
+        envelope: whole,
+        segments,
+        message: "浏览器双路包络互相关不足、静音过多或存在多峰歧义，本次不输出延迟结论。",
+      };
+    }
+
+    const minOnsetsReq = dur < 25.0 ? 3 : 5;
+    const matches = {};
+    for (const thr of [15, 20, 25]) {
+      matches[thr] = latMatchOnsets(latDetectOnsets(inPts, thr), latDetectOnsets(outPts, thr));
+    }
+    const supporting = Object.values(matches).filter((m) => m && m.matched_events >= minOnsetsReq && !m.ambiguous && Math.abs(m.median_ms - whole.lag_ms) <= 45);
+    const bestMatch = supporting.sort((a, b) => b.matched_events - a.matched_events)[0] || matches[20] || null;
+    const highConfEnv = whole.correlation >= 0.85 && segments.every((s) => Math.abs(s.lag_ms - whole.lag_ms) <= 20);
+
+    if (!supporting.length && !highConfEnv) {
+      return {
+        ...baseOut,
+        envelope: whole,
+        segments,
+        message: "语音起音数量不足或与包络延迟偏差过大，建议按提示每句停顿 2 秒重测。",
+      };
+    }
+
+    return {
+      ...baseOut,
+      status: "approximate",
+      metric_kind: "envelope_correlation_peak",
+      latency_ms: whole.lag_ms,
+      median_ms: whole.lag_ms,
+      p95_ms: bestMatch?.p95_ms ?? null,
+      min_ms: bestMatch?.min_ms ?? null,
+      max_ms: bestMatch?.max_ms ?? null,
+      matched_events: bestMatch?.matched_events ?? 0,
+      coverage: bestMatch?.coverage ?? 0,
+      envelope: whole,
+      segments,
+      events: bestMatch?.events ?? [],
+      protocol_check: {
+        eligible: dur >= 58.0,
+        execution_verified: false,
+        message: dur >= 58.0 ? "60s 本机双路录制完整（浏览器端采集）" : `浏览器短测 (${dur.toFixed(1)}s)`,
+      },
+      message: `浏览器双路互相关估计约 ${whole.lag_ms} ms（r=${whole.correlation.toFixed(3)}，仅本机采集）。`,
+    };
+  }
+
+  window.__VC_EVAL_LATENCY_ANALYZER__ = { analyzeBrowserDualPcm };
+
+  async function scanBrowserMics(requestPermission = true) {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== "function") return;
+    const note = document.getElementById("latencyStatusNote");
+    try {
+      if (requestPermission && typeof navigator.mediaDevices.getUserMedia === "function") {
+        const tmpStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        tmpStream.getTracks().forEach((tr) => tr.stop());
+        state.latency.browserMicGranted = true;
+      }
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const audioIns = all.filter((d) => d.kind === "audioinput");
+      state.latency.browserDevices = audioIns.map((d, idx) => ({
+        id: d.deviceId || `mic_${idx}`,
+        name: d.label || `Audio Input #${idx + 1}`,
+      }));
+
+      const inSel = document.getElementById("latencyInputDev");
+      const outSel = document.getElementById("latencyOutputDev");
+      const devs = state.latency.browserDevices;
+      const populate = (sel, isOutput) => {
+        if (!sel) return;
+        if (!devs.length) {
+          sel.innerHTML = `<option value="">${esc(t("latency.browser_need_scan"))}</option>`;
+          return;
+        }
+        const prev = sel.value;
+        sel.innerHTML = devs.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("");
+        if (prev && devs.some((d) => d.id === prev)) {
+          sel.value = prev;
+        } else if (isOutput && devs.length > 1) {
+          const virt = devs.find((d) => /virtual|cable|voicemeeter|blackhole|soundflower|loopback|voice|morph/i.test(d.name));
+          sel.value = virt && virt.id !== inSel?.value ? virt.id : devs[1].id;
+        }
+      };
+      populate(inSel, false);
+      populate(outSel, true);
+      if (requestPermission) {
+        if (devs.length === 1) {
+          if (note) note.textContent = t("latency.browser_need_2_mics");
+          showToast(t("latency.browser_need_2_mics"));
+        } else {
+          const msg = t("latency.browser_mic_granted").replace("{n}", String(devs.length));
+          if (note) note.textContent = msg;
+          showToast(msg);
+        }
+      }
+      renderLatencyModeAndControls();
+    } catch (err) {
+      if (note) note.textContent = `Mic access error: ${err?.message || err}`;
+    }
+  }
+
+  function _buildBrowserReportHtml(data) {
+    const sess = data.session || {};
+    const lat = data.latency || {};
+    const cond = sess.test_context?.condition || lat.test_context?.condition || {};
+    return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Voice Eval Lab · Browser Latency Report</title>
+<style>body{max-width:860px;margin:32px auto;padding:0 20px;font:14px/1.6 system-ui,sans-serif;color:#18181b;background:#f8f7f4}
+.card{background:#fff;border:1px solid #e4e4e7;border-radius:10px;padding:16px 20px;margin-bottom:14px}
+h1{font-size:20px;margin:0 0 6px}.big{font-size:32px;font-weight:800;color:#25578a}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid #e4e4e7;text-align:left}
+@media print{button{display:none}}</style></head><body>
+<div class="card"><h1>Voice Eval Lab · End-to-End Voice Latency Report</h1>
+<button onclick="window.print()">Print / Save PDF</button>
+<p class="big">${lat.latency_ms != null ? `~${Number(lat.latency_ms).toFixed(1)} ms` : "Insufficient"}</p>
+<p><b>Status:</b> ${esc(data.result_label || lat.status)} · <b>Method:</b> ${esc(lat.method)}</p>
+<p><b>Conditions:</b> Host=${esc(cond.computer)} · Software=${esc(cond.software_version)} · Voice=${esc(cond.voice_settings)} · Batch=${esc(cond.batch)}</p>
+<p>${esc(lat.message)} — ${esc(lat.limitations)}</p></div></body></html>`;
+  }
+
   function hydrateLatencyFromStaticDemo() {
     const demo = window.__VC_EVAL_STATIC_DATA__?.latency_demo;
     if (!demo || typeof demo !== "object") return;
+    state.latency.isLocalClient = false;
     state.latency.captureSupported = false;
     if (demo.protocol) state.latency.protocol = demo.protocol;
     if (demo.protocol_text) state.latency.protocolText = demo.protocol_text;
     if (demo.state?.settings) applyLatencyConditionsFromServer(demo.state.settings);
-    const list = Array.isArray(demo.sessions) ? demo.sessions : (Array.isArray(demo.history) ? demo.history : []);
+    const demoList = Array.isArray(demo.sessions) ? demo.sessions : (Array.isArray(demo.history) ? demo.history : []);
+    const list = [...state.latency.browserSessions, ...demoList];
     state.latency.history = list;
     if (Array.isArray(demo.batch_summary)) state.latency.batchSummary = demo.batch_summary;
 
     const targetId = state.pendingLatencySession || state.latency.activeSessionName;
+    const matchedBrowser = targetId ? state.latency.browserSessions.find((b) => b.id === targetId) : null;
     const matchedItem = targetId ? list.find((it) => (it.id || it.name) === targetId) : null;
-    if (matchedItem) {
+    if (matchedBrowser && matchedBrowser._sessionPayload) {
+      state.latency.activeSessionName = matchedBrowser.id;
+      state.latency.activeSessionData = matchedBrowser._sessionPayload;
+      state.pendingLatencySession = "";
+    } else if (matchedItem) {
       state.latency.activeSessionName = matchedItem.id || matchedItem.name;
-      state.latency.activeSessionData = {
+      state.latency.activeSessionData = matchedItem._sessionPayload || {
         id: state.latency.activeSessionName,
         session: matchedItem,
         latency: matchedItem.analysis || matchedItem.latency,
@@ -5743,6 +6204,9 @@
     loadLocalLatencyConditions();
     if (state.mode === "static") {
       hydrateLatencyFromStaticDemo();
+      if (resolveLatencyOpMode() === "browser_dual" && !state.latency.browserDevices.length) {
+        await scanBrowserMics(false);
+      }
       renderLatencyAll();
       return;
     }
@@ -5771,7 +6235,7 @@
       renderLatencyAll();
     }
     if (state.latency.status === "recording" || state.latency.status === "analyzing") {
-      startLatencyPolling();
+      if (resolveLatencyOpMode() === "wasapi_local") startLatencyPolling();
     }
   }
 
@@ -5782,7 +6246,10 @@
       if (!resp.ok) return;
       const d = await resp.json();
       const prevStatus = state.latency.status;
+      state.latency.isLocalClient = d.is_local_client !== undefined ? Boolean(d.is_local_client) : true;
+      state.latency.hostWasapiAvailable = d.host_wasapi_available !== undefined ? Boolean(d.host_wasapi_available) : Boolean(d.capture_supported);
       state.latency.captureSupported = Boolean(d.capture_supported);
+      if (state.latency.browserActiveRec) return;
       state.latency.status = String(d.status || "idle");
       state.latency.inputDb = Number(d.input_db ?? -100);
       state.latency.outputDb = Number(d.output_db ?? -100);
@@ -5831,9 +6298,14 @@
   async function refreshLatencyDevices() {
     const inSel = document.getElementById("latencyInputDev");
     const outSel = document.getElementById("latencyOutputDev");
-    if (state.mode !== "server") {
-      if (inSel) inSel.innerHTML = `<option value="">(Static Showcase)</option>`;
-      if (outSel) outSel.innerHTML = `<option value="">(Static Showcase)</option>`;
+    const opMode = resolveLatencyOpMode();
+    if (opMode === "browser_dual") {
+      await scanBrowserMics(false);
+      return;
+    }
+    if (opMode === "remote_http_guide" || state.mode !== "server") {
+      if (inSel) inSel.innerHTML = `<option value="">(Isolated)</option>`;
+      if (outSel) outSel.innerHTML = `<option value="">(Isolated)</option>`;
       return;
     }
     try {
@@ -5883,9 +6355,10 @@
       const resp = await fetch("/api/latency/history?limit=200");
       if (!resp.ok) return;
       const d = await resp.json();
-      state.latency.history = Array.isArray(d.sessions)
+      const serverSessions = Array.isArray(d.sessions)
         ? d.sessions
         : (Array.isArray(d.items) ? d.items : (Array.isArray(d.history) ? d.history : []));
+      state.latency.history = [...state.latency.browserSessions, ...serverSessions];
       state.latency.batchSummary = Array.isArray(d.batch_summary) ? d.batch_summary : [];
       renderLatencyHistory();
     } catch (err) {
@@ -5895,12 +6368,22 @@
 
   async function loadLatencySession(name) {
     if (!name) return;
+    const browserMatched = state.latency.browserSessions.find((b) => b.id === name);
+    if (browserMatched && browserMatched._sessionPayload) {
+      state.latency.activeSessionName = browserMatched.id;
+      state.latency.activeSessionData = browserMatched._sessionPayload;
+      renderLatencyHero();
+      renderLatencyBreakdown();
+      renderLatencyHistory();
+      if (state.activeTab === "latency") syncHashRoute(false);
+      return;
+    }
     if (state.mode !== "server") {
       const list = Array.isArray(state.latency.history) ? state.latency.history : [];
       const matched = list.find((it) => (it.id || it.name) === name);
       if (matched) {
         state.latency.activeSessionName = matched.id || matched.name;
-        state.latency.activeSessionData = {
+        state.latency.activeSessionData = matched._sessionPayload || {
           id: state.latency.activeSessionName,
           session: matched,
           latency: matched.analysis || matched.latency,
@@ -5945,6 +6428,7 @@
     const m = String(lat?.method || "");
     if (st === "estimated") return state.lang === "en" ? "QPC Onset Est." : "QPC 起音估计";
     if (st === "approximate") {
+      if (m === "browser_dual_wav_xcorr") return t("latency.status_browser_dual");
       if (m.startsWith("corrected_qpc_")) return state.lang === "en" ? "Approx (Clock Corrected)" : "端点时钟校正";
       if (m.includes("dual_wav")) return state.lang === "en" ? "Dual-Track Env Est." : "双轨包络估计";
       return state.lang === "en" ? "Approx (Observer Aligned)" : "采集时刻对齐";
@@ -5956,16 +6440,36 @@
   }
 
   function renderLatencyModeAndControls() {
-    const capOk = state.mode === "server" && state.latency.captureSupported;
+    const opMode = resolveLatencyOpMode();
     const modeBadge = document.getElementById("latencyModeBadge");
     if (modeBadge) {
-      modeBadge.className = `mode-badge ${capOk ? "" : "static-dsp"}`;
-      modeBadge.textContent = capOk ? t("latency.mode_wasapi") : t("latency.mode_zip_dual");
+      if (opMode === "wasapi_local") {
+        modeBadge.className = "mode-badge";
+        modeBadge.textContent = t("latency.mode_wasapi_local");
+      } else if (opMode === "browser_dual") {
+        modeBadge.className = "mode-badge";
+        modeBadge.textContent = t("latency.mode_browser_dual");
+      } else {
+        modeBadge.className = "mode-badge static-dsp";
+        modeBadge.textContent = t("latency.mode_remote_http");
+      }
     }
 
+    const remoteCard = document.getElementById("latencyRemoteHttpCard");
+    const browserBanner = document.getElementById("latencyBrowserMicBanner");
+    const endpointsWrap = document.getElementById("latencyWasapiControlsWrap");
     const hint = document.getElementById("latencyCaptureHint");
-    if (hint) hint.hidden = capOk;
+    const refreshBtn = document.getElementById("latencyRefreshDevBtn");
+    const actionRow = document.querySelector(".latency-action-row");
 
+    if (remoteCard) remoteCard.hidden = opMode !== "remote_http_guide";
+    if (browserBanner) browserBanner.hidden = opMode !== "browser_dual";
+    if (endpointsWrap) endpointsWrap.hidden = opMode === "remote_http_guide";
+    if (hint) hint.hidden = opMode !== "remote_http_guide" ? true : true;
+    if (refreshBtn) refreshBtn.hidden = opMode === "remote_http_guide";
+    if (actionRow) actionRow.hidden = opMode === "remote_http_guide";
+
+    const canCaptureNow = opMode === "wasapi_local" || (opMode === "browser_dual" && state.latency.browserDevices.length >= 2);
     const btn = document.getElementById("latencyRecordBtn");
     const lbl = document.getElementById("latencyRecordBtnLabel");
     const timerEl = document.getElementById("latencyTimerReadout");
@@ -5982,7 +6486,7 @@
         btn.classList.remove("recording");
         lbl.textContent = t("latency.analyzing");
       } else {
-        btn.disabled = !capOk;
+        btn.disabled = !canCaptureNow;
         btn.classList.remove("recording");
         lbl.textContent = t("latency.start_rec");
       }
@@ -6133,11 +6637,12 @@
     const rean = document.getElementById("latencyReanalyzeBtn");
     const repBtn = document.getElementById("latencyReportHtmlBtn");
     const zipBtn = document.getElementById("latencyExportZipBtn");
-    const hasServerSess = state.mode === "server" && Boolean(state.latency.activeSessionName);
+    const hasServerSess = state.mode === "server" && Boolean(state.latency.activeSessionName) && !data.isBrowserSession;
+    const hasReport = hasServerSess || Boolean(data.isBrowserSession);
     if (playIn) playIn.disabled = !(data.input_audio_url || data.input_waveform);
     if (playOut) playOut.disabled = !(data.output_audio_url || data.output_waveform);
     if (rean) rean.disabled = !hasServerSess;
-    if (repBtn) repBtn.disabled = !hasServerSess;
+    if (repBtn) repBtn.disabled = !hasReport;
     if (zipBtn) zipBtn.disabled = !hasServerSess;
   }
 
@@ -6329,8 +6834,172 @@
     renderLatencyHistory();
   }
 
+  async function stopBrowserDualCapture() {
+    const rec = state.latency.browserActiveRec;
+    if (!rec) return;
+    state.latency.browserActiveRec = null;
+    if (rec.timer) clearInterval(rec.timer);
+    state.latency.status = "analyzing";
+    renderLatencyModeAndControls();
+
+    try { rec.inProc?.disconnect(); } catch (_) {}
+    try { rec.outProc?.disconnect(); } catch (_) {}
+    try { rec.inSrc?.disconnect(); } catch (_) {}
+    try { rec.outSrc?.disconnect(); } catch (_) {}
+    try { rec.silentGain?.disconnect(); } catch (_) {}
+    try { rec.inStream?.getTracks().forEach((tr) => tr.stop()); } catch (_) {}
+    try { rec.outStream?.getTracks().forEach((tr) => tr.stop()); } catch (_) {}
+    try { await rec.ctx?.close(); } catch (_) {}
+
+    const inArr = mergeFloatChunks(rec.inChunks);
+    const outArr = mergeFloatChunks(rec.outChunks);
+    const sr = rec.sampleRate || 48000;
+    const analysis = analyzeBrowserDualPcm(inArr, outArr, sr, {
+      condition: rec.condition,
+      protocol_id: state.latency.protocol?.id || "VEL-MIC-60-v1",
+    });
+
+    const inBlob = encodeWavPcm16(inArr, sr);
+    const outBlob = encodeWavPcm16(outArr, sr);
+    const inUrl = URL.createObjectURL(inBlob);
+    const outUrl = URL.createObjectURL(outBlob);
+    const sId = `browser_${Date.now()}`;
+    const createdStr = new Date().toISOString().replace("T", " ").slice(0, 19);
+    const resLabel = formatLatencyStatusLabel(analysis);
+
+    const sessObj = {
+      id: sId,
+      created: createdStr,
+      seconds: Number((Math.min(inArr.length, outArr.length) / sr).toFixed(1)),
+      status: "complete",
+      mode: "browser_dual_wav",
+      test_context: { condition: rec.condition, protocol_id: state.latency.protocol?.id || "VEL-MIC-60-v1" },
+      result_label: resLabel,
+      analysis,
+    };
+    const detailPayload = {
+      ok: true,
+      id: sId,
+      isBrowserSession: true,
+      session: sessObj,
+      latency: analysis,
+      result_label: resLabel,
+      input_audio_url: inUrl,
+      output_audio_url: outUrl,
+      input_waveform: buildWaveform96FromFloat(inArr),
+      output_waveform: buildWaveform96FromFloat(outArr),
+      duration_sec: sessObj.seconds,
+    };
+    sessObj._sessionPayload = detailPayload;
+
+    state.latency.browserSessions.unshift(sessObj);
+    state.latency.history = [sessObj, ...state.latency.history.filter((x) => x.id !== sId)];
+    state.latency.activeSessionName = sId;
+    state.latency.activeSessionData = detailPayload;
+    state.latency.status = "idle";
+    state.latency.inputDb = -100;
+    state.latency.outputDb = -100;
+    state.latency.activePhraseIdx = -1;
+    renderLatencyAll();
+    syncHashRoute(false);
+  }
+
+  async function startBrowserDualCapture() {
+    const inputId = document.getElementById("latencyInputDev")?.value || "";
+    const outputId = document.getElementById("latencyOutputDev")?.value || "";
+    const note = document.getElementById("latencyStatusNote");
+    if (!inputId || !outputId || inputId === outputId) {
+      if (note) note.textContent = t("latency.device_guard");
+      return;
+    }
+    const cond = saveLocalLatencyConditions();
+    const dur = Number(document.getElementById("latencyDurationSelect")?.value || 60);
+
+    const openMic = async (devId) => {
+      const baseAudio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: { ...baseAudio, deviceId: { exact: devId } } });
+      } catch (_) {
+        return await navigator.mediaDevices.getUserMedia({ audio: { ...baseAudio, deviceId: devId } });
+      }
+    };
+
+    try {
+      const [inStream, outStream] = await Promise.all([openMic(inputId), openMic(outputId)]);
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const sr = ctx.sampleRate || 48000;
+      const inSrc = ctx.createMediaStreamSource(inStream);
+      const outSrc = ctx.createMediaStreamSource(outStream);
+      const inProc = ctx.createScriptProcessor(2048, 1, 1);
+      const outProc = ctx.createScriptProcessor(2048, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0.0;
+
+      const inChunks = [];
+      const outChunks = [];
+      inProc.onaudioprocess = (ev) => {
+        const ch = ev.inputBuffer.getChannelData(0);
+        inChunks.push(new Float32Array(ch));
+        state.latency.inputDb = latencyRmsDb(ch);
+      };
+      outProc.onaudioprocess = (ev) => {
+        const ch = ev.inputBuffer.getChannelData(0);
+        outChunks.push(new Float32Array(ch));
+        state.latency.outputDb = latencyRmsDb(ch);
+      };
+
+      inSrc.connect(inProc);
+      outSrc.connect(outProc);
+      inProc.connect(silentGain);
+      outProc.connect(silentGain);
+      silentGain.connect(ctx.destination);
+
+      const startedMs = performance.now();
+      const phrases = (state.latency.protocol || DEFAULT_LATENCY_PROTOCOL).phrases || DEFAULT_LATENCY_PROTOCOL.phrases;
+      const timer = setInterval(() => {
+        const elapsed = (performance.now() - startedMs) / 1000.0;
+        state.latency.elapsedSec = elapsed;
+        let activeIdx = -1;
+        for (let i = 0; i < phrases.length; i++) {
+          if (elapsed >= Number(phrases[i].at || 0) && elapsed <= Number(phrases[i].at || 0) + 3.2) {
+            activeIdx = i;
+          }
+        }
+        state.latency.activePhraseIdx = activeIdx;
+        renderLatencyModeAndControls();
+        renderLatencyMeters();
+        renderLatencyPrompter();
+        if (elapsed >= dur) {
+          stopBrowserDualCapture();
+        }
+      }, 200);
+
+      state.latency.browserActiveRec = {
+        ctx, sampleRate: sr, inStream, outStream, inSrc, outSrc, inProc, outProc, silentGain,
+        inChunks, outChunks, timer, condition: cond,
+      };
+      state.latency.status = "recording";
+      state.latency.durationSec = dur;
+      state.latency.elapsedSec = 0;
+      state.latency.lastError = "";
+      renderLatencyAll();
+    } catch (err) {
+      if (note) note.textContent = `Browser mic error: ${err?.message || err}`;
+    }
+  }
+
   async function toggleLatencyCapture() {
-    if (state.mode !== "server" || !state.latency.captureSupported) return;
+    const opMode = resolveLatencyOpMode();
+    if (opMode === "browser_dual") {
+      if (state.latency.status === "recording") {
+        await stopBrowserDualCapture();
+      } else {
+        await startBrowserDualCapture();
+      }
+      return;
+    }
+    if (opMode !== "wasapi_local") return;
     if (state.latency.status === "recording") {
       try {
         const resp = await fetch("/api/latency/stop", { method: "POST", headers: latencyAuthHeaders() });
@@ -6525,7 +7194,7 @@
   }
 
   function exportLatencySummaryCsv() {
-    if (state.mode === "server") {
+    if (state.mode === "server" && !state.latency.browserSessions.length) {
       window.open("/api/latency/summary.csv", "_blank", "noopener");
       return;
     }
@@ -6879,6 +7548,14 @@
     document.getElementById("latencyCopyLinkBtn").addEventListener("click", copyShareRouteLink);
     document.getElementById("latencyCopyPromptBtn").addEventListener("click", copyLatencyProtocolText);
     document.getElementById("latencyRefreshDevBtn").addEventListener("click", refreshLatencyDevices);
+    document.getElementById("latencyScanBrowserMicBtn").addEventListener("click", () => scanBrowserMics(true));
+    document.getElementById("latencyGuideDualWavBtn").addEventListener("click", () => {
+      const dr = document.getElementById("latencyDualWavDrawer");
+      if (dr) {
+        dr.hidden = false;
+        dr.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
     document.getElementById("latencyRecordBtn").addEventListener("click", toggleLatencyCapture);
     document.getElementById("latencyDurationSelect").addEventListener("change", renderLatencyModeAndControls);
     ["latencyComputer", "latencySoftwareVer", "latencyVoiceSettings", "latencyBatch"].forEach((id) => {
@@ -6888,7 +7565,12 @@
     document.getElementById("latencyPlayOutBtn").addEventListener("click", () => playLatencyTrack("out"));
     document.getElementById("latencyReanalyzeBtn").addEventListener("click", reanalyzeLatencySession);
     document.getElementById("latencyReportHtmlBtn").addEventListener("click", () => {
-      if (state.mode === "server" && state.latency.activeSessionName) {
+      const d = state.latency.activeSessionData;
+      if (d?.isBrowserSession) {
+        const htmlTxt = _buildBrowserReportHtml(d);
+        const blob = new Blob([htmlTxt], { type: "text/html;charset=utf-8" });
+        window.open(URL.createObjectURL(blob), "_blank", "noopener");
+      } else if (state.mode === "server" && state.latency.activeSessionName) {
         window.open(`/api/latency/session/${encodeURIComponent(state.latency.activeSessionName)}/report.html`, "_blank", "noopener");
       }
     });

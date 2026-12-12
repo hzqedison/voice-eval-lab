@@ -41,6 +41,7 @@ class SCOREQMetric:
             model_path,
             prefer_accelerator=prefer_accelerator,
             precision_mode=precision_mode,
+            allow_coreml=False,
         )
         self.input_name = self.session.get_inputs()[0].name
         # Verify accelerated EP handles this graph cleanly; fall back to CPU if not
@@ -73,12 +74,13 @@ class SCOREQMetric:
         return float(np.asarray(out[0]).reshape(-1)[0])
 
     def _score_chunks_batched(self, chunks: List[np.ndarray], max_batch: int = 8) -> List[float]:
-        """Group equal-length chunks into batched GPU/NPU ONNX calls (~5x faster on DirectML/CoreML)."""
+        """Group equal-length chunks into batched GPU/NPU ONNX calls (~5x faster on DirectML)."""
         if not chunks:
             return []
         if len(chunks) == 1:
             return [self._score_chunk(chunks[0])]
 
+        eff_batch = min(max_batch, 2) if self.active_provider == "CPUExecutionProvider" else max_batch
         padded = [self._pad_chunk(c) for c in chunks]
         results = [0.0] * len(padded)
         # Group by exact length (typically all full 10s chunks share identical 160000 length)
@@ -87,8 +89,8 @@ class SCOREQMetric:
             by_len.setdefault(arr.size, []).append(i)
 
         for _ln, idxs in by_len.items():
-            for st in range(0, len(idxs), max_batch):
-                sub = idxs[st : st + max_batch]
+            for st in range(0, len(idxs), eff_batch):
+                sub = idxs[st : st + eff_batch]
                 if len(sub) == 1:
                     results[sub[0]] = self._score_chunk(padded[sub[0]])
                     continue
@@ -100,6 +102,8 @@ class SCOREQMetric:
                 except Exception:
                     for i in sub:
                         results[i] = self._score_chunk(padded[i])
+                finally:
+                    del batch
         return results
 
     def evaluate(self, waveform_16k: np.ndarray, sr: int = 16000) -> Dict[str, Any]:

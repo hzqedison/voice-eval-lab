@@ -623,6 +623,9 @@ class WebEvalServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+_LOOPBACK_IPS = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
+
+
 class WebEvalRequestHandler(BaseHTTPRequestHandler):
     """HTTP/1.1 + SSE request handler for Voice Eval Lab Web UI & API."""
 
@@ -654,6 +657,20 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
     def _send_json(self, status: int, payload: Any) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self._send_bytes(status, "application/json; charset=utf-8", raw)
+
+    def _is_loopback_client(self) -> bool:
+        peer = ""
+        if isinstance(self.client_address, (tuple, list)) and self.client_address:
+            peer = str(self.client_address[0] or "").strip().strip("[]").lower()
+        if peer not in _LOOPBACK_IPS:
+            return False
+        for hdr in ("X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"):
+            raw = self.headers.get(hdr)
+            if raw:
+                first_ip = str(raw).split(",", 1)[0].strip().strip("[]").lower()
+                if first_ip not in _LOOPBACK_IPS:
+                    return False
+        return True
 
     def _check_access_token(self) -> bool:
         expected = getattr(self.server, "access_token", "")
@@ -1839,10 +1856,38 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             return
 
         if sub == "state":
-            self._send_json(HTTPStatus.OK, self.server.latency.get_state())
+            is_local = self._is_loopback_client()
+            raw = dict(self.server.latency.get_state())
+            host_avail = bool(raw.get("capture_supported"))
+            raw["is_local_client"] = is_local
+            raw["host_wasapi_available"] = host_avail
+            if not is_local:
+                raw["capture_supported"] = False
+                settings = dict(raw.get("settings") or {})
+                for key in ("computer", "input_device", "output_device"):
+                    settings[key] = ""
+                raw["settings"] = settings
+            self._send_json(HTTPStatus.OK, raw)
             return
         if sub == "devices":
-            self._send_json(HTTPStatus.OK, self.server.latency.list_devices())
+            if not self._is_loopback_client():
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "is_local_client": False,
+                        "capture_supported": False,
+                        "devices": [],
+                        "suggested_input": None,
+                        "suggested_output": None,
+                        "suggested_input_id": None,
+                        "suggested_output_id": None,
+                    },
+                )
+                return
+            devs = dict(self.server.latency.list_devices())
+            devs["is_local_client"] = True
+            self._send_json(HTTPStatus.OK, devs)
             return
         if sub == "history":
             qs = parse_qs(query_str)
@@ -1916,6 +1961,19 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             return
 
         sub = raw_path[len("/api/latency/") :]
+        if sub in ("start", "stop", "reset") and not self._is_loopback_client():
+            self._drain_small_body()
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {
+                    "ok": False,
+                    "error": (
+                        "Host WASAPI capture is restricted to localhost (127.0.0.1). "
+                        "Remote visitors should use Browser Dual-Mic mode over HTTPS or upload Dual-WAV / ZIP."
+                    ),
+                },
+            )
+            return
         try:
             if sub == "start":
                 obj, err = self._read_json_body(max_bytes=128 * 1024)

@@ -97,6 +97,7 @@ class SpectraAASIST3Metric:
             prefer_accelerator=prefer_accelerator,
             precision_mode=precision_mode,
             graph_opt="basic",
+            allow_coreml=False,
         )
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self._pick_logits_output_name()

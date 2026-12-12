@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | **한국어** | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.59.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.60.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21개-엔진-세대-교체-및-3계층-슬림-구성-1184-gb--496-gb)
@@ -31,7 +31,7 @@
 
 ## 1. 핵심 강점
 
-- **🌐 무설치 5탭 Web 스튜디오 (데스크톱 완전 통합)**: [scripts/web_app.py](../../scripts/web_app.py)(LAN GPU 대기열·단일 캐시 `results/web_cache/`) 및 [라이브 데모](https://hzqedison.github.io/voice-eval-lab/) 에서 **WASAPI QPC + 듀얼 WAV 지연 측정 랩(60초 프롬프터·`BM-MIC-60-v1` ZIP 호환)**, **URL 해시 딥링크(`#latency` 등)**, **ITU MUSHRA 2D 맹검 보정(3.5kHz 앵커 + Bradley-Terry Elo)**, **DAW 이상 타임라인**, **21개 기관 SVG 로고**를 제공합니다.
+- **🌐 무설치 5탭 Web 스튜디오 (데스크톱 완전 통합)**: [scripts/web_app.py](../../scripts/web_app.py)(LAN GPU 대기열·단일 캐시 `results/web_cache/`) 및 [라이브 데모](https://hzqedison.github.io/voice-eval-lab/) 에서 **호스트 마이크 격리 WASAPI QPC + HTTPS 순수 브라우저 듀얼 마이크 지연 측정(`BM-MIC-60-v1` 호환)**, **macOS 통합 메모리 OOM 방지**, **URL 해시 딥링크(`#latency` 등)**, **ITU MUSHRA 2D 맹검 보정**, **DAW 이상 타임라인**을 제공합니다.
 - **🎨 라이트·옵시디언 다크 & 96-bin 파형 트랜스포트**: 우측 상단 버튼으로 **Swiss Acoustic Gallery(라이트) ↔ Acoustic Obsidian(다크)** 를 즉시 전환하고, **96-bin 실시간 파형 스크럽 + 원클릭 `A/B` 비교** 및 **음향 연구소 인증서(Certificate)** PNG를 내보냅니다.
 - **🔀 프로 ↔ 가이드(4단계) 무손실 듀얼 모드**: 6개 탭 자유 워크플로의 **⚡ Pro** 와 접이식 4유닛 사이드바＋①자료 등록→②블라인드 청취→③평가·보정→④결론 **🧭 Guided** 모드를 `340ms` 프로스트 전환 애니메이션으로 오갑니다.
 - **🎯 핵심 11개 정예 엔진 (~4.96 GB)**: `UTMOSv2`·`DistillMOS`·`SCOREQ`·`DNSMOS Pro`·30+ 언어 통합 `Qwen3-ASR 0.6B`·`ReDimNet2-B6`·`emotion2vec+` 등 중복 없이 정선(기본 용량 **-58%**).

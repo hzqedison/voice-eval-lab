@@ -69,7 +69,7 @@ def get_optimal_inference_profile(device: str = "cpu") -> Dict[str, int]:
             else:
                 utmos_bs, hf_bs = 12, 16
         elif dev == "mps":
-            utmos_bs, hf_bs = 6, 8
+            utmos_bs, hf_bs = 4, 4
     except Exception:
         pass
 

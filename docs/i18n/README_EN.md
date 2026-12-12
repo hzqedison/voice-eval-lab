@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.59.0-1A73E8?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.60.0-1A73E8?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
@@ -35,14 +35,14 @@
 | Capability | What It Solves |
 | :--- | :--- |
 | **🌐 Zero-Install Web Studio & Desktop Parity** | Browser-native 5-tab workstation ([scripts/web_app.py](../../scripts/web_app.py) · [Live Demo](https://hzqedison.github.io/voice-eval-lab/)) unified with Desktop: **Blind A/B + ITU MUSHRA 2D calibration loop (3.5 kHz anchor + Bradley-Terry Elo)**, clickable DAW anomaly timeline, live global Rules/Weights modal & zero-recompute tuning, **URL hash deep-linking (`#latency`, `#blind/mushra`)**, **unified `results/web_cache/` (`--cache-dir`)**, **LAN GPU queue + token**, and **GitHub Pages CI ([pages.yml](../../.github/workflows/pages.yml))**. |
-| **⏱️ End-to-End Voice Latency Lab (WASAPI QPC + Dual-WAV)** | Built-in Web Tab 5 **Latency Lab ([vc_eval/latency/](../../vc_eval/latency/__init__.py))**: pure-Python Windows `ctypes` WASAPI dual-endpoint QPC capture, 5 ms RMS envelope & `qpc_wraps` correction, multi-threshold onset matching with anti-false-positive rejection, **60s 10-phrase prompter (`VEL-MIC-60-v1`, legacy `BM-MIC-60-v1` ZIP compatible)**, plus cross-platform **Dual-WAV envelope cross-correlation**, dual audition, CSV/HTML/ZIP export & 1-click `#latency` link sharing. |
+| **⏱️ End-to-End Voice Latency Lab (WASAPI QPC + Browser Dual-Mic)** | Built-in Web Tab 5 **Latency Lab ([vc_eval/latency/](../../vc_eval/latency/__init__.py))**: loopback-isolated Windows `ctypes` WASAPI dual-endpoint QPC capture locally (with automatic remote host-mic blocking), **pure-browser Web Audio dual-mic capture & zero-host-load JS correlation on HTTPS / GitHub Pages**, **60s 10-phrase prompter (`VEL-MIC-60-v1` / legacy `BM-MIC-60-v1` ZIP)**, Dual-WAV upload & `#latency` link sharing. |
 | **📏 12/12 Perceptual Rank Alignment (`τ = 1.0`)** | Robust consensus outlier dampening + Peak-End × DSP coincidence guard eliminates single-engine rank inversions, passing our 12-archetype benchmark **12/12 (`Kendall τ = 1.0`, `0.0000` drift)** with human-vs-machine inversion diagnosis. |
 | **🎨 Light Gallery ↔ Obsidian Dark + Waveform Deck** | Instant Light (**Swiss Acoustic Gallery**) ↔ Dark (**Acoustic Obsidian**) theme switch in the TopBar, paired with a **96-bin amplitude waveform transport deck + 1-click `A/B` toggle** and dual-theme **Laboratory Acoustic Certificate** exports. |
 | **🔀 Seamless Pro ↔ Guided Dual Mode** | Switch losslessly anytime between **⚡ Pro Mode (classic 6-tab workstation, default)** and **🧭 Guided Mode (collapsible 4-unit sidebar + 4-step quality pipeline)** via the prominent TopBar pill with a `340ms` frosted transition veil — loaded clips and scores carry straight across. |
 | **🎯 11 Core Elite Engines (~4.96 GB)** | Zero-overlap SOTA lineup (`UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, unified `Qwen3-ASR 0.6B` across 30+ languages & 22 Chinese dialects, `ReDimNet2-B6`, `emotion2vec+`) — **58% smaller** default footprint, plus 3 on-demand Specialty & 7 archived Legacy models. |
 | **🛡️ 10 Perceptual Veto Guards & De-ID Cap** | Blocks real-world VC score gaming: **De-ID source-leakage hard cap (`G1 3.30 / G2 2.60`, with live Mild Beautify toggle)**, input bitrate/sample-rate fairness pre-check, metallic comb-filter harshness, vocoder buzz, F0 octave-jump glitches, cross-gender formant mismatch, 2ms chunk clicks, muddiness & `p20` tail drops; dedicated **🗣️ Speech / 🎤 Singing** routing. |
 | **🧠 2D Orthogonal Blind Test & ITU MUSHRA** | Native desktop & serverless H5 **ITU-R BS.1534 MUSHRA** (with **Naturalness vs Target Timbre Fit 2D decoupling**, **5-level quick rating / 0–100 sliders** & **7.0 kHz mid-anchor**), powered by **Davidson Bradley-Terry Elo, ordinal Gwet's AC2 & Group-CV promotion gate**. |
-| **⚡ GPU / NPU / Apple Silicon (6–9× Faster)** | Auto-routes **CUDA FP16 + DirectML / OpenVINO / Qualcomm QNN NPU** on Windows and **PyTorch MPS GPU + CoreML ANE NPU** on macOS Apple Silicon, backed by **VRAM+RAM hot pool, SHA-256 `0.0s` cache hits & `Fast 5 (~4s)` screening**. |
+| **⚡ GPU / NPU / Apple Silicon Anti-OOM Acceleration** | Auto-routes **CUDA FP16 + DirectML / OpenVINO / Qualcomm QNN NPU** on Windows and **macOS Unified Memory–safe MPS serialization + CoreML dynamic-shape guard** on Apple Silicon, backed by **hot pools, SHA-256 `0.0s` cache hits & `Fast 5 (~4s)` screening**. |
 | **🎛️ DAW Diagnostics · Checkpoint · Real VoIP** | 4-track coaxial timeline + **0–16 kHz `A−B` residual Mel heatmap (click-to-seek)**, **4-step Wizard (hardware wire calibration & S1–S8 stress corpus)**, **PyAV `libopus` 5%/10% burst packet-loss simulation**, **batch checkpoint/resume + 5-sheet Excel workbooks**, Holm-Bonferroni stats & CI gates. |
 
 ---
@@ -170,5 +170,5 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Dual-mode workstation, repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
-| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.59.0` |
+| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.60.0` |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |

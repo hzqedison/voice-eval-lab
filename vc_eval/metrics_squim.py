@@ -26,8 +26,9 @@ class SQUIMMetric:
         if wav.size == 0 or float(np.sqrt(np.mean(wav ** 2))) < 1e-6:
             return {"squim_stoi": None, "squim_pesq": None, "squim_sisdr": None}
         sr = 16000
-        # Use deterministic 10s sliding windows (5s hop) to stay well within 8GB VRAM for long audio
-        win = 10 * sr
+        # Deterministic 6s sliding windows (5s hop, max 6 active windows) keep CPU DPRNN/TasNet
+        # memory & macOS wall-clock time tightly bounded on 40s+ clips with zero drift.
+        win = 6 * sr
         hop = 5 * sr
         chunks: List[np.ndarray] = []
         if len(wav) <= win:
@@ -36,8 +37,8 @@ class SQUIMMetric:
             starts = list(range(0, len(wav) - win + 1, hop))
             if starts[-1] + win < len(wav):
                 starts.append(len(wav) - win)
-            if len(starts) > 10:
-                idxs = np.linspace(0, len(starts) - 1, 10, dtype=int)
+            if len(starts) > 6:
+                idxs = np.linspace(0, len(starts) - 1, 6, dtype=int)
                 starts = [starts[i] for i in idxs]
             for st in starts:
                 c = wav[st : st + win]
@@ -55,6 +56,7 @@ class SQUIMMetric:
                 t = torch.from_numpy(c).unsqueeze(0).to(self.device)
                 stoi_t, pesq_t, sisdr_t = self.model(t)
                 sv, pv, dv = float(stoi_t.item()), float(pesq_t.item()), float(sisdr_t.item())
+                del t, stoi_t, pesq_t, sisdr_t
                 if math.isfinite(sv):
                     stois.append(float(np.clip(sv, 0.0, 1.0)))
                 if math.isfinite(pv):

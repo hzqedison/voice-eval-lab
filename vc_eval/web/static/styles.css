@@ -3266,6 +3266,46 @@ html[data-theme="light"] .engine-logo-badge.sm {
   gap: 10px;
 }
 
+.latency-endpoints-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.latency-endpoints-wrap[hidden] {
+  display: none;
+}
+
+.latency-remote-cta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.latency-remote-cta-row a {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.latency-browser-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+}
+
+.latency-browser-banner[hidden] {
+  display: none;
+}
+
 .latency-cond-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

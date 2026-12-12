@@ -8,6 +8,19 @@
 
 ---
 
+## [v0.60.0] - 2026-12-12
+
+### macOS Apple Silicon Unified Memory Anti-OOM Overhaul & Browser-Local Dual-Mic Latency Isolation
+- **macOS Apple Silicon Unified Memory Anti-OOM & CoreML Guard (`vc_eval/{accelerator,engine,runtime_cache,net_env}.py`, `vc_eval/metrics_{scoreq,redimnet2,aasist3,utmos,distillmos,squim}.py`)**:
+  - Opted dynamic-shape ONNX models (`SCOREQ`, `ReDimNet2`, `Spectra-AASIST3`) out of `CoreMLExecutionProvider` (`allow_coreml=False`) to prevent ANE/CoreML dynamic-shape graph recompilation spikes (`54+ GB` RSS blowups), and restricted `opts.enable_mem_pattern = False` strictly to Windows DirectML (`DmlExecutionProvider`).
+  - Configured safe default macOS MPS watermarks (`PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7`, `LOW=0.5`), serialized `device == "mps"` execution stages to prevent 3-engine parallel thrashing on Apple Unified Memory (preserving CUDA+CPU overlap), enforced `torch.mps.synchronize()` + `empty_cache()` after every MPS stage, and added per-stage RSS memory telemetry (`eval_stage_rss_mb`) in `engine.py`.
+  - Tuned Unified Memory cache budgets in `runtime_cache.py` (`max_ram_offload_mb = 0`, `max_gpu_models = 2`, `max_gpu_mb = 2400` on 24 GB / `1800` on 16 GB) and bounded mini-batch / window chunking peaks in `net_env.py` (`utmos_bs=4, hf_bs=4`), `metrics_utmos.py`, `metrics_distillmos.py`, and `metrics_squim.py`.
+- **Host Mic Loopback Isolation & Browser-Local Dual-Mic Latency Lab (`vc_eval/web/server.py`, `vc_eval/web/static/{index.html,styles.css,app.js}`)**:
+  - Enforced strict `_is_loopback_client()` checking peer address AND proxy forwarding headers (`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`): remote LAN/reverse-proxy visitors receive `is_local_client: false`, `capture_supported: false`, `devices: []`, redacted host filesystem paths, and `HTTP 403` on `POST /api/latency/{start,stop,reset}` (while `history`, `import`, `analyze`, and `summary.csv` stay available).
+  - Implemented 3 automatic frontend Latency Lab modes: `wasapi_local` (host loopback), `browser_dual` (HTTPS / GitHub Pages pure Web Audio stereo/dual-mic capture + JS `analyzeBrowserDualPcm` zero-host-load evaluation), and `remote_http_guide` (plain-HTTP LAN warning banner with 1-click link to `https://hzqedison.github.io/voice-eval-lab/#latency` and Dual-WAV/ZIP upload).
+
+---
+
 ## [v0.59.0] - 2026-12-12
 
 ### End-to-End Voice Latency Lab (WASAPI QPC + Dual-WAV), URL Hash Deep-Linking & Unified Web Cache
