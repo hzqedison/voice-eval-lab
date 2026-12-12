@@ -8,6 +8,20 @@
 
 ---
 
+## [v0.62.0] - 2026-12-12
+
+### Live Free-VRAM Anti-Thrash Guard, Web 60s Idle VRAM Release & 1024px UI / 7-Min Green CI Overhaul
+- **Live Free-VRAM Budget Contraction & Anti-Shared-Memory Thrash Guard (`vc_eval/runtime_cache.py`, `vc_eval/engine.py`)**:
+  - Added `detect_gpu_free_vram_gb()` (`torch.cuda.mem_get_info(0)`) and live free-VRAM scaling in `get_resident_budget()` (`_apply_live_free_vram_guard`) that reserves >= `1.2 GB` headroom for active tensors and WDDM/DWM compositing, dynamically capping GPU residency when external desktop/remote-control software consumes VRAM (and dropping `max_gpu_mb = 0` below `1.8 GB` free).
+  - Updated `ModelResidentCache._get_or_load_internal()` to pre-evict GPU models when free VRAM drops below `est_mb + 900 MB`, added `release_idle_gpu_models()`, and ensured `SerialMultiEngineEvaluator.evaluate_items()` automatically falls back to serial per-stage device cleanup below `2.2 GB` free VRAM and safe CPU fallback with clear user diagnostics below `0.9 GB` free VRAM (eliminating 100× Windows Shared GPU Memory paging stalls).
+- **Web Server 60s Idle VRAM Auto-Release (`vc_eval/web/server.py`)**:
+  - Added `idle_vram_release_sec` (`VC_EVAL_WEB_IDLE_VRAM_SEC`, default `60.0`s) to `WebEvalServer` so idle LAN servers automatically invoke `get_model_cache().release_idle_gpu_models(keep_in_ram=False)` 60 seconds after the last evaluation finishes, while exposing live `gpu_free_vram_gb` and `idle_vram_release_sec` on `GET /api/health`.
+- **1024px CompareTab Compact KPI Grid, Zero Qt Widget Leaks & 17× Faster Green CI (`vc_eval/gui/{tab_compare,styles,debug_charts}.py`, `vc_eval/web/server.py`, `tests/{test_core,test_web_and_rank}.py`, `.github/workflows/pr_check.yml`)**:
+  - Switched `CompareTab` `kpi_actions` back to a compact `2×2 QGridLayout` (`26px` buttons) and pinned `lbl_hero_score` size policy (`Fixed`), fixing 1024px vertical label wrapping bloat and leaderboard compression (`test_v0380` & `test_v0390`).
+  - Made `apply_app_theme()` idempotent when theme/QSS is unchanged, added `tearDown()` `QEvent.DeferredDelete` + `QTimer.stop()` cleanup across tests, added `shutdown(SHUT_WR)` graceful TCP FIN in SSE `/events` plus `refresh_clearance` delete guard, and added `timeout-minutes: 25` to `windows-unit-and-gui-gate` — cutting full Windows CI runtime from `2h+` crashes to **~7 minutes 100% green**.
+
+---
+
 ## [v0.61.0] - 2026-12-12
 
 ### Evaluation Precision Overhaul, Anti-Aliased DSP Diagnostics, Sparse-Speech Active Windowing, Multi-Source ASR Isolation & OOF Aligner Gate

@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.60.0 — High-Tech Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.62.0 — High-Tech Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -3804,7 +3804,7 @@
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
     const samples = state.evalResult.samples;
     const lines = [
-      `# Voice Eval Lab v0.60.0 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.62.0 — AI Acoustic Diagnostic Log`,
       `- Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
       `## Ranked Results`,
@@ -3869,7 +3869,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.60.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.62.0  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -3934,7 +3934,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.60.0`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.62.0`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;

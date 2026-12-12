@@ -5,4 +5,4 @@ Versioning policy (starting from v0.8.0):
 - Major digit increments only upon explicit product owner confirmation.
 """
 
-__version__ = "0.61.0"
+__version__ = "0.62.0"
