@@ -11,7 +11,7 @@
 [![Version](https://img.shields.io/badge/Version-v0.64.0-4B6BFB?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-evolução-dos-21-motores-e-arquitetura-em-3-camadas-1184-gb--496-gb)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#3-evolução-dos-21-motores-e-arquitetura-em-3-camadas-1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
 <br />
@@ -22,7 +22,7 @@
 
 <img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Visão Geral Voice Eval Lab" />
 
-<sub>▲ **Modo Pro (Padrão)**: alternador **⚡ Pro ↔ 🧭 Guided** sem perda de estado, painel global de pesos e regras, 11/11 modelos prontos, Δ vs original, radar de 4 eixos e audição `-22 dBFS`</sub>
+<sub>▲ **Modo Pro (Padrão · Cloud Indigo)**: barra lateral Cloud Mist com pílulas gradiente Indigo, alternador **⚡ Pro ↔ 🧭 Guided** sem perda de estado, painel global de pesos e regras, 11/11 modelos prontos, Δ vs original, radar de 4 eixos e audição `-22 dBFS`</sub>
 
 </div>
 
@@ -31,8 +31,8 @@
 ## 1. Destaques Principais
 
 - **🌐 Web Studio Zero-Install (5 Abas, Paridade Total)**: servidor [scripts/web_app.py](../../scripts/web_app.py) (cache único `results/web_cache/`, fila GPU LAN) e [Demo Online](https://hzqedison.github.io/voice-eval-lab/) com **Laboratório de Latência WASAPI QPC isolado + captura Dual-Mic pura no navegador em HTTPS**, **proteção anti-OOM para macOS Apple Silicon**, **links diretos (`#latency`)**, **calibração MUSHRA 2D** e **linha do tempo DAW**.
-- **🎨 Tema Duplo Light / Obsidian Dark & Deck de Onda 96-bin**: alterne instantaneamente entre **Swiss Acoustic Gallery ↔ Acoustic Obsidian**, use a barra **96-bin + botão `A/B`** e exporte o **Certificado Acústico de Laboratório**.
-- **🔀 Modo Duplo Sem Perdas (Pro ↔ Guided)**: alterne com transição suave (`340ms`) entre a bancada completa de 6 abas (**⚡ Pro**) e o fluxo guiado em 4 etapas (**🧭 Guided**: Importar → Teste Cego → Avaliar/Calibrar → Relatório Final).
+- **🎨 Tema Duplo Cloud Indigo / Obsidian Indigo & Deck de Onda 96-bin**: alterne instantaneamente entre **Cloud Indigo (padrão) ↔ Obsidian Indigo**, use a barra **96-bin + botão `A/B`** e exporte o **Certificado Acústico de Laboratório**.
+- **🔀 Barra Lateral Unificada (Pro ↔ Guided)**: alterne com transição suave (`340ms`) entre a bancada de 6 abas (**⚡ Pro**) e o fluxo guiado em 4 etapas (**🧭 Guided**) compartilhando a barra lateral Cloud Mist unificada.
 - **🎯 11 Motores Core Elite (~4,96 GB)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, `Qwen3-ASR 0.6B` unificado para 30+ idiomas, `ReDimNet2-B6` e `emotion2vec+` (**-58%** de disco), mais 3 especializados e 7 legados arquivados.
 - **🛡️ 10 Guardas Psicoacústicos + Trava De-ID**: bloqueia áudio quase sem conversão (`G1 3.30 / G2 2.60`), alerta desequilíbrio de bitrate/taxa de amostragem e separa avaliação de **Fala vs Canto**.
 - **🧠 MUSHRA Ortogonal 2D e Auto-Evolução**: testes cegos desktop e H5 sem servidor (**Naturalidade vs Fidelidade de Timbre** + **âncora 7,0 kHz**) calibrados por **Davidson Bradley-Terry Elo, Gwet's AC2 e Group-CV**.
@@ -44,7 +44,7 @@
 
 <img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Acoustic Obsidian Dark Mode" />
 
-<sub>▲ **Acoustic Obsidian Dark + Barra de Onda 96-bin e Certificado de Laboratório**</sub>
+<sub>▲ **Obsidian Indigo Dark + Barra de Onda 96-bin e Certificado de Laboratório**</sub>
 
 <img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
 
@@ -52,20 +52,20 @@
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
 
-<sub>▲ **🧭 Modo Guiado · Pipeline de 4 Etapas**: barra lateral recolhível de 4 módulos + barra de progresso guiada para fluxos sem erro</sub>
+<sub>▲ **🧭 Modo Guiado · Pipeline de 4 Etapas**: barra lateral Cloud Mist unificada com pílula Indigo + barra de progresso guiada para fluxos sem erro</sub>
 
 <br />
 
-<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
+<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Particle Energy Ring Live Eval Stage" />
 
-<sub>▲ **Palco Acústico AI Aurora**: ondas senoidais em 30fps e chips dos motores em execução paralela (`⚡ 0.0s` cache hit)</sub>
+<sub>▲ **Palco Acústico AI Particle Ring**: anel luminoso de partículas Indigo, deck branco tri-métrico e chips dos motores em execução paralela (`⚡ 0.0s` cache hit)</sub>
 
 <details>
 <summary><b>📸 Ver Mais 6 Telas (Significância em Lote / MUSHRA 2D / Mel 0–16 kHz / Linha do Tempo DAW / Cache / Diagnóstico ASR)</b></summary>
 
 <br />
 
-**1. Benchmark Multi-Produto: Significância Holm-Bonferroni · Trava De-ID / S8 · Excel 5 Abas**
+**1. Benchmark Multi-Produto: Card KPI Integrado · Tabela Sem Bordas Verticais · Significância Holm-Bonferroni · Trava De-ID / S8 · Excel 5 Abas**
 <img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Significance & Gates" />
 
 **2. ITU-R BS.1534 MUSHRA Ortogonal 2D (Naturalidade vs Timbre) + Âncora 7,0 kHz**

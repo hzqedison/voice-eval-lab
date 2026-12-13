@@ -1027,6 +1027,7 @@ class SingleAudioDropCard(QFrame):
         self.lbl_file = QLabel(tr(self._hint_key))
         self.lbl_file.setObjectName("SubHint")
         self.lbl_file.setWordWrap(True)
+        self.lbl_file.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
         lay.addLayout(top)
         lay.addWidget(self.lbl_file)
@@ -1157,6 +1158,7 @@ class MultiAudioDropList(QFrame):
         self.lbl_empty = QLabel(tr("drop.multi_hint"))
         self.lbl_empty.setObjectName("SubHint")
         self.lbl_empty.setWordWrap(True)
+        self.lbl_empty.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.lbl_empty.setAlignment(Qt.AlignCenter)
         self.lbl_empty.setStyleSheet("padding: 8px 6px;")
 

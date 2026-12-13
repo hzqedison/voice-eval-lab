@@ -12,7 +12,7 @@
 [![Version](https://img.shields.io/badge/Version-v0.64.0-4B6BFB?style=flat-square)](docs/CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#三21-引擎演进路线与三层瘦身架构1184-gb--496-gb)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#三21-引擎演进路线与三层瘦身架构1184-gb--496-gb)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#一核心亮点为什么选-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](LICENSE)
 
@@ -24,7 +24,7 @@
 
 <img src="docs/images/zh/01_compare_overview.png" width="100%" alt="Voice Eval Lab 对比评测主界面（专业模式）" />
 
-<sub>▲ **专业模式（默认）对比评测总台**：顶栏常驻 **⚡ 专业模式 ↔ 🧭 引导模式** 无损切换胶囊、**权重与规则透明入口**、**11/11 核心模型就绪**、**软件更新提示**与 4 语种切换；同屏对比原声基准 Δ、四维能力雷达、AI 调优诊断、高清全榜对比长图一键复制与 `-22 dBFS` 等响度试听</sub>
+<sub>▲ **专业模式（默认）对比评测总台（Cloud Indigo 主题）**：统一左侧 **云雾灰导航栏 + 电光蓝紫渐变胶囊**，顶栏常驻 **⚡ 专业模式 ↔ 🧭 引导模式** 无损切换胶囊、**权重与规则透明入口**、**11/11 核心模型就绪**、**软件更新提示**与 4 语种切换；同屏对比原声基准 Δ、四维能力雷达、AI 调优诊断、高清全榜对比长图一键复制与 `-22 dBFS` 等响度试听</sub>
 
 </div>
 
@@ -37,8 +37,8 @@
 | **🌐 免下载 Web 工作台 & 21 引擎品牌墙** | 零外部依赖 5 页签网页端（[Web Studio](scripts/web_app.py) · [在线演示](https://hzqedison.github.io/voice-eval-lab/)）与桌面端全量统一：**双盲 A/B + ITU MUSHRA 二维校准闭环（3.5kHz 锚点 + Bradley-Terry Elo）**、DAW 秒级排障曲线、顶栏全局权重/规则弹窗与实时调参重算、**URL 锚点直达（`#latency` / `#blind/mushra` 等）**；**统一单目录 `results/web_cache/`**（支持 `--cache-dir`），支持**局域网 GPU 排队共享（`--host 0.0.0.0` + 口令）**与 **GitHub Pages 自动部署（[.github/workflows/pages.yml](.github/workflows/pages.yml)）**。 |
 | **⏱️ 端到端变声延迟测速台（WASAPI QPC + 浏览器双麦 + 双轨 WAV）** | 内置网页第 5 页签 **延迟测速台（[vc_eval/latency/](vc_eval/latency/__init__.py)）**：本机访问提供 Windows `ctypes` WASAPI 物理麦 ↔ 虚拟变声麦双路 QPC 硬件采集（远端局域网默认安全隔离宿主机声卡）；**HTTPS / GitHub Pages 直接支持纯浏览器 Web Audio 双路采集与零占用 JS 互相关测速**；全平台支持 **60 秒 10 句提词器（`VEL-MIC-60-v1` / 兼容 `BM-MIC-60-v1`）**、双轨 WAV 上传与一键分享 `#latency` 锚点链接。 |
 | **📏 12/12 听感排序对齐 (`τ = 1.0`)** | 新增鲁棒共识离群抑制 + Peak-End 最坏窗与 DSP 共现护盾，彻底消解单模型误判与听感倒挂，12 类真实失效原型测试确定性通过 **12/12（`Kendall τ = 1.0000`、`0.0000` 漂移）**。 |
-| **🎨 Swiss Light ↔ Obsidian Dark 双主题与硬件走带** | 右上角一键瞬切 **Swiss Acoustic Gallery（瑞士陶瓷亮色）↔ Acoustic Obsidian（黑曜石暗黑母带室）**；底部升级为 `52px` **96-bin 实时波形拖拽走带栏 + `A/B` 瞬切试听**，并支持一键导出双主题 **声学实验室鉴定证书（Laboratory Acoustic Certificate）**。 |
-| **🔀 专业 ↔ 引导双模式无损切换** | **⚡ 专业模式（默认 6 页自由工作台）** 与 **🧭 引导模式（可折叠 4 单元侧栏 + ①导入→②盲测→③机器评测→④结论 4 步流水线）** 右上角随时无损互切，`340ms` 毛玻璃缓冲过渡，导入样本与结果自动同步，小白与资深工程师各取所需。 |
+| **🎨 Cloud Indigo ↔ Obsidian Indigo 双主题与硬件走带** | 右上角一键瞬切 **Cloud Indigo（云雾晴蓝亮色，默认）↔ Obsidian Indigo（黑曜靛暗色母带室）**；底部升级为 `52px` **96-bin 实时波形拖拽走带栏 + `A/B` 瞬切试听**，并支持一键导出双主题 **声学实验室鉴定证书（Laboratory Acoustic Certificate）**。 |
+| **🔀 专业 ↔ 引导统一侧栏无损切换** | **⚡ 专业模式（默认 6 页工作台）** 与 **🧭 引导模式（①导入→②盲测→③机器评测→④结论 4 步流水线）** 共用左侧 **云雾导航栏（Cloud Mist Sidebar）+ 电光蓝紫渐变胶囊**，右上角随时无损互切，`340ms` 毛玻璃缓冲过渡，导入样本与结果自动同步，小白与资深工程师各取所需。 |
 | **🎯 11 核心精锐引擎（~4.96 GB）** | 精选 11 项零重叠 SOTA 引擎（含 `UTMOSv2`、`DistillMOS`、`SCOREQ`、`DNSMOS Pro`、`Qwen3-ASR 0.6B` 一统 30+ 语种与 22 方言、`ReDimNet2-B6`、`emotion2vec+`），默认体积较 21 全量直降 **58%**，并保留 3 项专项与 7 项归档旧版按需启用。 |
 | **🛡️ 10 条心理声学否决 + 去原声硬门控** | 专治实时变声顽疾：**少变声/原声透传硬封顶（`G1 3.30 / G2 2.60`，支持同声线微美化切换）**、输入码率/采样率不对等公平性告警、金属刺耳、声码器电音蜂鸣、八度跳变破音、跨性别共振峰失配、2ms 流式咔嗒、发闷/发糊/湿糊气声与最差 20% 尾部骤降；支持 **🗣️ 说话 / 🎤 唱歌** 双领域路由。 |
 | **🧠 正交二维盲测 + ITU MUSHRA 自进化** | 内置桌面端与零后端网页版 **ITU-R BS.1534 MUSHRA**（支持**自然度/纯净度 vs 目标音色贴合度正交二维解耦** + **5 档快捷 / 0–100 精评 / 7.0 kHz 中锚点**），通过 **Davidson Bradley-Terry Elo + 有序 Gwet's AC2 + Group-CV 门禁** 持续对齐真实人耳。 |
@@ -51,7 +51,7 @@
 
 <img src="docs/images/zh/10_dark_obsidian.png" width="100%" alt="Voice Eval Lab 黑曜石暗黑母带室主题" />
 
-<sub>▲ **Acoustic Obsidian（黑曜石暗黑主题）**：全界面、4 维雷达、DAW 曲线与诊断卡均按暗室母带工作流重新调校，配合底部 **96-bin 波形走带栏 + `A/B` 瞬切**；右上角日/夜胶囊零闪烁瞬切，导出 **声学实验室鉴定证书**：</sub>
+<sub>▲ **Obsidian Indigo（黑曜靛暗黑主题）**：全界面、4 维雷达、DAW 曲线与诊断卡均按暗室母带工作流重新调校，配合底部 **96-bin 波形走带栏 + `A/B` 瞬切**；右上角日/夜胶囊零闪烁瞬切，导出 **声学实验室鉴定证书**：</sub>
 
 <img src="docs/images/zh/11_lab_certificate.png" width="100%" alt="声学实验室评测鉴定证书" />
 
@@ -59,20 +59,20 @@
 
 <img src="docs/images/zh/08_guided_workflow.png" width="100%" alt="Voice Eval Lab 引导模式 4 步流水线" />
 
-<sub>▲ **🧭 引导模式 · 4 步质量流水线**：左侧 4 单元深蓝高亮侧栏 + 顶部 4 步状态栏，一次导入音频或批量目录即可串行完成盲测、权重校准与最终结论，右上角胶囊随时与经典 **⚡ 专业模式** 互切</sub>
+<sub>▲ **🧭 引导模式 · 4 步质量流水线**：统一左侧云雾导航栏（电光蓝紫渐变激活态）+ 顶部 4 步状态栏，一次导入音频或批量目录即可串行完成盲测、权重校准与最终结论，右上角胶囊随时与经典 **⚡ 专业模式** 互切</sub>
 
 <br />
 
-<img src="docs/images/zh/06_aurora_live_stage.png" width="100%" alt="AI 极光声波实时评测控制台" />
+<img src="docs/images/zh/06_aurora_live_stage.png" width="100%" alt="AI 发光粒子能量环实时评测控制台" />
 
-<sub>▲ **AI 极光声波实时评测舞台**：30fps 多层流动声波 + 引擎流水线芯片墙（`⚡ 0.0s` 缓存秒过 / `✓` 完成 / `◉` 并行推理）与当前检查项实时解说</sub>
+<sub>▲ **AI 发光粒子能量圆环实时评测舞台**：电光蓝紫旋转粒子能量环 + 三列白色指标甲板 + 引擎流水线芯片墙（`⚡ 0.0s` 缓存秒过 / `✓` 完成 / `◉` 并行推理）与当前检查项实时解说</sub>
 
 <details>
 <summary><b>📸 展开查看全部 6 大深度页面（批量显著性与门控 / 二维正交 MUSHRA / 0–16 kHz 残差频谱 / DAW 排障 / 模型缓存 / 吞字诊断）</b></summary>
 
 <br />
 
-**1. 批量多竞品对标：Holm-Bonferroni 统计显著性 · De-ID / S8 纯噪鬼畜门控 · 5-Sheet Excel · 断点续评**
+**1. 批量多竞品对标：一体式顶部合并 KPI 卡 · 去竖线宽松表格 · Holm-Bonferroni 统计显著性 · De-ID / S8 门控 · 5-Sheet Excel**
 <img src="docs/images/zh/09_batch_significance.png" width="100%" alt="批量对标与统计显著性门控" />
 
 **2. ITU-R BS.1534 MUSHRA 正交二维解耦（自然度 vs 音色贴合度）+ 7.0 kHz 中锚点与人耳自进化**
@@ -123,7 +123,7 @@ flowchart LR
     L4 -->|"新一代 ASVspoof 5"| N4
 
     classDef legacy fill:#F1F3F4,stroke:#9AA0A6,stroke-dasharray: 4 3,color:#5F6368
-    classDef core fill:#E8F0FE,stroke:#1A73E8,stroke-width:1.5px,color:#174EA6
+    classDef core fill:#F2F7FF,stroke:#4B6BFB,stroke-width:1.5px,color:#3B5BDB
     classDef spec fill:#E6F4EA,stroke:#137333,stroke-width:1.5px,color:#137333
     class L1,L2,L3,L4 legacy
     class N1,N2,N3,N5 core

@@ -12,7 +12,7 @@
 [![Version](https://img.shields.io/badge/Version-v0.64.0-4B6BFB?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
 [![Human Alignment](https://img.shields.io/badge/Alignment-ITU%20MUSHRA%20%2B%20Self--Evolving-6366F1?style=flat-square)](#1-why-voice-eval-lab)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
@@ -24,7 +24,7 @@
 
 <img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab Pro Compare Overview" />
 
-<sub>▲ **Pro Mode (Default) Workstation**: Persistent top-right **⚡ Pro ↔ 🧭 Guided** zero-jump mode pill, Global Weights & Rules Pill, 11/11 Core Ready badge, auto-update alert, live 4-language UI switcher, Source vs VC Δ, 4-axis radar, 1-click HD Battle Card PNG export, and `-22 dBFS` Equal-Loudness audition</sub>
+<sub>▲ **Pro Mode (Default · Cloud Indigo)**: Unified **Cloud Mist Left Sidebar + Electric Indigo Gradient Pills**, persistent top-right **⚡ Pro ↔ 🧭 Guided** zero-jump mode pill, Global Weights & Rules Pill, 11/11 Core Ready badge, auto-update alert, live 4-language UI switcher, Source vs VC Δ, 4-axis radar, 1-click HD Battle Card PNG export, and `-22 dBFS` Equal-Loudness audition</sub>
 
 </div>
 
@@ -37,8 +37,8 @@
 | **🌐 Zero-Install Web Studio & Desktop Parity** | Browser-native 5-tab workstation ([scripts/web_app.py](../../scripts/web_app.py) · [Live Demo](https://hzqedison.github.io/voice-eval-lab/)) unified with Desktop: **Blind A/B + ITU MUSHRA 2D calibration loop (3.5 kHz anchor + Bradley-Terry Elo)**, clickable DAW anomaly timeline, live global Rules/Weights modal & zero-recompute tuning, **URL hash deep-linking (`#latency`, `#blind/mushra`)**, **unified `results/web_cache/` (`--cache-dir`)**, **LAN GPU queue + token**, and **GitHub Pages CI ([pages.yml](../../.github/workflows/pages.yml))**. |
 | **⏱️ End-to-End Voice Latency Lab (WASAPI QPC + Browser Dual-Mic)** | Built-in Web Tab 5 **Latency Lab ([vc_eval/latency/](../../vc_eval/latency/__init__.py))**: loopback-isolated Windows `ctypes` WASAPI dual-endpoint QPC capture locally (with automatic remote host-mic blocking), **pure-browser Web Audio dual-mic capture & zero-host-load JS correlation on HTTPS / GitHub Pages**, **60s 10-phrase prompter (`VEL-MIC-60-v1` / legacy `BM-MIC-60-v1` ZIP)**, Dual-WAV upload & `#latency` link sharing. |
 | **📏 12/12 Perceptual Rank Alignment (`τ = 1.0`)** | Robust consensus outlier dampening + Peak-End × DSP coincidence guard eliminates single-engine rank inversions, passing our 12-archetype benchmark **12/12 (`Kendall τ = 1.0`, `0.0000` drift)** with human-vs-machine inversion diagnosis. |
-| **🎨 Light Gallery ↔ Obsidian Dark + Waveform Deck** | Instant Light (**Swiss Acoustic Gallery**) ↔ Dark (**Acoustic Obsidian**) theme switch in the TopBar, paired with a **96-bin amplitude waveform transport deck + 1-click `A/B` toggle** and dual-theme **Laboratory Acoustic Certificate** exports. |
-| **🔀 Seamless Pro ↔ Guided Dual Mode** | Switch losslessly anytime between **⚡ Pro Mode (classic 6-tab workstation, default)** and **🧭 Guided Mode (collapsible 4-unit sidebar + 4-step quality pipeline)** via the prominent TopBar pill with a `340ms` frosted transition veil — loaded clips and scores carry straight across. |
+| **🎨 Cloud Indigo ↔ Obsidian Indigo + Waveform Deck** | Instant Light (**Cloud Indigo**, default) ↔ Dark (**Obsidian Indigo**) theme switch in the TopBar, paired with a **96-bin amplitude waveform transport deck + 1-click `A/B` toggle** and dual-theme **Laboratory Acoustic Certificate** exports. |
+| **🔀 Unified Left Sidebar (Pro ↔ Guided)** | Both **⚡ Pro Mode (6-tab workstation, default)** and **🧭 Guided Mode (4-step quality pipeline)** share the unified **Cloud Mist Left Sidebar** with electric indigo gradient pills and switch losslessly via a `340ms` frosted transition veil. |
 | **🎯 11 Core Elite Engines (~4.96 GB)** | Zero-overlap SOTA lineup (`UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, unified `Qwen3-ASR 0.6B` across 30+ languages & 22 Chinese dialects, `ReDimNet2-B6`, `emotion2vec+`) — **58% smaller** default footprint, plus 3 on-demand Specialty & 7 archived Legacy models. |
 | **🛡️ 10 Perceptual Veto Guards & De-ID Cap** | Blocks real-world VC score gaming: **De-ID source-leakage hard cap (`G1 3.30 / G2 2.60`, with live Mild Beautify toggle)**, input bitrate/sample-rate fairness pre-check, metallic comb-filter harshness, vocoder buzz, F0 octave-jump glitches, cross-gender formant mismatch, 2ms chunk clicks, muddiness & `p20` tail drops; dedicated **🗣️ Speech / 🎤 Singing** routing. |
 | **🧠 2D Orthogonal Blind Test & ITU MUSHRA** | Native desktop & serverless H5 **ITU-R BS.1534 MUSHRA** (with **Naturalness vs Target Timbre Fit 2D decoupling**, **5-level quick rating / 0–100 sliders** & **7.0 kHz mid-anchor**), powered by **Davidson Bradley-Terry Elo, ordinal Gwet's AC2 & Group-CV promotion gate**. |
@@ -51,7 +51,7 @@
 
 <img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Voice Eval Lab Acoustic Obsidian Dark Mode" />
 
-<sub>▲ **Acoustic Obsidian Dark Mode + 96-Bin Transport Deck**: Purpose-built mastering-room dark palette across all tabs, radar, timelines & HTML diagnostics, paired with **96-bin live waveform scrub + `A/B` audition toggle** and dual-theme **Laboratory Acoustic Certificates**:</sub>
+<sub>▲ **Obsidian Indigo Dark Mode + 96-Bin Transport Deck**: Purpose-built mastering-room indigo dark palette across all tabs, radar, timelines & HTML diagnostics, paired with **96-bin live waveform scrub + `A/B` audition toggle** and dual-theme **Laboratory Acoustic Certificates**:</sub>
 
 <img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
 
@@ -59,20 +59,20 @@
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Voice Eval Lab Guided 4-Step Pipeline" />
 
-<sub>▲ **🧭 Guided Mode · 4-Step Quality Pipeline**: Collapsible 4-unit sidebar + top 4-step progress strip (`Import → Blind Listening → Eval & Calibrate → Final Report`) for zero-guesswork evaluations, switchable back to **⚡ Pro** in one click</sub>
+<sub>▲ **🧭 Guided Mode · 4-Step Quality Pipeline**: Unified Cloud Mist left sidebar with electric indigo active pill + top 4-step progress strip (`Import → Blind Listening → Eval & Calibrate → Final Report`), switchable back to **⚡ Pro** in one click</sub>
 
 <br />
 
-<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
+<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Particle Energy Ring Live Eval Stage" />
 
-<sub>▲ **AI Aurora Acoustic-Wave Console**: 30fps multi-layer sine waves, real-time engine chip pipeline (`⚡ 0.0s` cache hit / `✓` done / `◉` parallel running) & plain-language stage commentary</sub>
+<sub>▲ **AI Particle Energy Ring Console**: Luminous swirling indigo particle energy ring, tri-metric white summary deck, real-time engine chip pipeline (`⚡ 0.0s` cache hit / `✓` done / `◉` parallel running) & stage commentary</sub>
 
 <details>
 <summary><b>📸 Expand All 6 Deep-Dive Views (Batch Significance & Gates / 2D Orthogonal MUSHRA / 0–16 kHz Residual Mel / DAW Timeline / Model Cache / ASR Diff)</b></summary>
 
 <br />
 
-**1. Multi-Product Batch Benchmark: Holm-Bonferroni Significance · De-ID / S8 Noise Gates · 5-Sheet Excel · Resume**
+**1. Multi-Product Batch Benchmark: Merged Top KPI Deck · Borderless-Vertical Table · Holm-Bonferroni Significance · De-ID / S8 Gates · 5-Sheet Excel**
 <img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Benchmark Significance & Gates" />
 
 **2. ITU-R BS.1534 MUSHRA 2D Orthogonal Rating (Naturalness vs Timbre Fit) + 7.0 kHz Mid-Anchor**
@@ -123,7 +123,7 @@ flowchart LR
     L4 -->|"ASVspoof 5 Upgrade"| N4
 
     classDef legacy fill:#F1F3F4,stroke:#9AA0A6,stroke-dasharray: 4 3,color:#5F6368
-    classDef core fill:#E8F0FE,stroke:#1A73E8,stroke-width:1.5px,color:#174EA6
+    classDef core fill:#F2F7FF,stroke:#4B6BFB,stroke-width:1.5px,color:#3B5BDB
     classDef spec fill:#E6F4EA,stroke:#137333,stroke-width:1.5px,color:#137333
     class L1,L2,L3,L4 legacy
     class N1,N2,N3,N5 core

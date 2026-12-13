@@ -12,7 +12,7 @@
 [![Version](https://img.shields.io/badge/Version-v0.64.0-4B6BFB?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21개-엔진-세대-교체-및-3계층-슬림-구성-1184-gb--496-gb)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#3-21개-엔진-세대-교체-및-3계층-슬림-구성-1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
 <br />
@@ -23,7 +23,7 @@
 
 <img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab 메인 비교 화면" />
 
-<sub>▲ **프로 모드(기본값) 워크벤치**: 우측 상단 **⚡ Pro ↔ 🧭 Guided** 무손실 전환 배지, 글로벌 가중치·규칙 대시보드, 11/11 핵심 모델 준비 배지, 4개 언어 전환, 원본 대비 Δ, 4축 레이더, 동일 음량 청취 탑재</sub>
+<sub>▲ **프로 모드(기본값 · Cloud Indigo) 워크벤치**: 통합 클라우드 미스트 좌측 사이드바 & 인디고 그라데이션 필, 우측 상단 **⚡ Pro ↔ 🧭 Guided** 무손실 전환 배지, 글로벌 가중치·규칙 대시보드, 11/11 핵심 모델 준비 배지, 4개 언어 전환, 원본 대비 Δ, 4축 레이더 탑재</sub>
 
 </div>
 
@@ -32,8 +32,8 @@
 ## 1. 핵심 강점
 
 - **🌐 무설치 5탭 Web 스튜디오 (데스크톱 완전 통합)**: [scripts/web_app.py](../../scripts/web_app.py)(LAN GPU 대기열·단일 캐시 `results/web_cache/`) 및 [라이브 데모](https://hzqedison.github.io/voice-eval-lab/) 에서 **호스트 마이크 격리 WASAPI QPC + HTTPS 순수 브라우저 듀얼 마이크 지연 측정(`BM-MIC-60-v1` 호환)**, **macOS 통합 메모리 OOM 방지**, **URL 해시 딥링크(`#latency` 등)**, **ITU MUSHRA 2D 맹검 보정**, **DAW 이상 타임라인**을 제공합니다.
-- **🎨 라이트·옵시디언 다크 & 96-bin 파형 트랜스포트**: 우측 상단 버튼으로 **Swiss Acoustic Gallery(라이트) ↔ Acoustic Obsidian(다크)** 를 즉시 전환하고, **96-bin 실시간 파형 스크럽 + 원클릭 `A/B` 비교** 및 **음향 연구소 인증서(Certificate)** PNG를 내보냅니다.
-- **🔀 프로 ↔ 가이드(4단계) 무손실 듀얼 모드**: 6개 탭 자유 워크플로의 **⚡ Pro** 와 접이식 4유닛 사이드바＋①자료 등록→②블라인드 청취→③평가·보정→④결론 **🧭 Guided** 모드를 `340ms` 프로스트 전환 애니메이션으로 오갑니다.
+- **🎨 Cloud Indigo ↔ Obsidian Indigo & 96-bin 파형 트랜스포트**: 우측 상단 버튼으로 **Cloud Indigo(라이트·기본) ↔ Obsidian Indigo(다크)** 를 즉시 전환하고, **96-bin 실시간 파형 스크럽 + 원클릭 `A/B` 비교** 및 **음향 연구소 인증서(Certificate)** PNG를 내보냅니다.
+- **🔀 통합 좌측 사이드바 기반 프로 ↔ 가이드 무손실 전환**: 6개 탭 **⚡ Pro** 와 4단계 **🧭 Guided** 모드가 통합 좌측 클라우드 미스트 사이드바를 공유하며 `340ms` 프로스트 전환 애니메이션으로 오갑니다.
 - **🎯 핵심 11개 정예 엔진 (~4.96 GB)**: `UTMOSv2`·`DistillMOS`·`SCOREQ`·`DNSMOS Pro`·30+ 언어 통합 `Qwen3-ASR 0.6B`·`ReDimNet2-B6`·`emotion2vec+` 등 중복 없이 정선(기본 용량 **-58%**).
 - **🛡️ 10가지 심리음향 거부권 & 원음 누설 하드 캡**: 변조 없이 높은 점수를 노리는 꼼수를 `G1 3.30 / G2 2.60` 으로 차단(미세 보정 모드 전환 지원). 입력 비트레이트 공정성 경고 및 말하기/가창 전용 도메인 라우팅 제공.
 - **🧠 2D 직교 MUSHRA & 자기 진화 보정**: 데스크톱 및 서버리스 H5 맹검(**자연스러움 vs 타깃 음색 적합도 2D 분리** + **5단계 / 7.0 kHz 중간 앵커**)으로 **Davidson Bradley-Terry Elo · Gwet's AC2 · Group-CV** 기반 자동 가중치 진화.
@@ -45,7 +45,7 @@
 
 <img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Acoustic Obsidian Dark Mode" />
 
-<sub>▲ **Acoustic Obsidian 다크 테마 · 96-bin 파형 트랜스포트 및 연구소 인증서 출력**</sub>
+<sub>▲ **Obsidian Indigo 다크 테마 · 96-bin 파형 트랜스포트 및 연구소 인증서 출력**</sub>
 
 <img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
 
@@ -53,20 +53,20 @@
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
 
-<sub>▲ **🧭 가이드 모드 · 4단계 품질 파이프라인**: 4유닛 사이드바와 상단 4단계 진행 바를 통해 초보자도 실수 없이 전체 평가와 보정을 완주합니다</sub>
+<sub>▲ **🧭 가이드 모드 · 4단계 품질 파이프라인**: 통합 클라우드 미스트 사이드바와 상단 4단계 진행 바를 통해 초보자도 실수 없이 전체 평가와 보정을 완주합니다</sub>
 
 <br />
 
-<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
+<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Particle Ring Live Eval Stage" />
 
-<sub>▲ **AI 오로라 음향 파형 실시간 스테이지**: 30fps 다층 파형과 병렬 엔진 파이프라인(`⚡ 0.0s` 캐시 즉시 완료)</sub>
+<sub>▲ **AI 발광 입자 에너지 링 실시간 스테이지**: 회전하는 인디고 발광 입자 링, 3열 화이트 지표 데크 및 병렬 엔진 파이프라인(`⚡ 0.0s` 캐시 즉시 완료)</sub>
 
 <details>
 <summary><b>📸 나머지 6개 심층 화면 펼치기 (배치 유의성·게이트 / 2D 직교 MUSHRA / 0–16 kHz 잔차 멜 / DAW 타임라인 / 모델 캐시 / ASR 진단)</b></summary>
 
 <br />
 
-**1. 멀티 제품 배치 벤치마크: Holm-Bonferroni 통계 유의성 · De-ID / S8 게이트 · 5시트 Excel**
+**1. 멀티 제품 배치 벤치마크: 통합형 상단 KPI 카드 · 세로선 없는 여유 행간 테이블 · Holm-Bonferroni 통계 유의성 · De-ID / S8 게이트 · 5시트 Excel**
 <img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Significance & Gates" />
 
 **2. ITU-R BS.1534 MUSHRA 2D 직교 평가 (자연스러움 vs 타깃 음색) + 7.0 kHz 중간 앵커**

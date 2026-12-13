@@ -12,7 +12,7 @@
 [![Version](https://img.shields.io/badge/Version-v0.64.0-4B6BFB?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-21-エンジンの世代交代と-3-階層スリム構成1184-gb--496-gb)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#3-21-エンジンの世代交代と-3-階層スリム構成1184-gb--496-gb)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
 <br />
@@ -23,7 +23,7 @@
 
 <img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Voice Eval Lab 比較ワークスペース" />
 
-<sub>▲ **プロモード（既定）ワークベンチ**：右上の **⚡ Pro ↔ 🧭 Guided** ワンクリック無損失切替、重み・ルール一覧、11/11 コア精鋭準備バッジ、自動更新通知、4 言語 UI、原音基準 Δ、4 軸レーダー、等ラウドネス試聴を搭載</sub>
+<sub>▲ **プロモード（既定 · Cloud Indigo）ワークベンチ**：統一された左クラウドミスト・サイドバー＋インディゴグラデーションピル、右上の **⚡ Pro ↔ 🧭 Guided** ワンクリック無損失切替、重み・ルール一覧、11/11 コア精鋭準備バッジ、4 言語 UI、原音基準 Δ、4 軸レーダーを搭載</sub>
 
 </div>
 
@@ -32,8 +32,8 @@
 ## 1. 主な特長
 
 - **🌐 インストール不要 5 タブ Web スタジオ（デスクトップ完全同期）**：[scripts/web_app.py](../../scripts/web_app.py)（LAN GPU キュー＋単一キャッシュ `results/web_cache/`）＆ [公開デモ](https://hzqedison.github.io/voice-eval-lab/) にて **ホスト分離付き WASAPI QPC ＋ HTTPS ブラウザ純 JS デュアルマイク遅延測定（`BM-MIC-60-v1` ZIP 互換）**・**macOS Apple Silicon 統合メモリ OOM 対策**・**URL ハッシュ直リンク（`#latency` 等）**・**ITU MUSHRA 2D 盲聴較正**・**DAW 異常タイムライン**を統合提供。
-- **🎨 Swiss Light ↔ Obsidian Dark & 96-bin 波形トランスポート**：右上ピルで **Swiss Acoustic Gallery（明）↔ Acoustic Obsidian（暗）** を瞬時切替。下部 **96-bin ライブ波形シーク + ワンクリック `A/B` 切替** と **音響ラボ鑑定書（Certificate）** 出力を搭載。
-- **🔀 プロ ↔ ガイド（4 ステップ）無損失デュアルモード**：6 タブ自由操作の **⚡ Pro** と、4 ユニット折りたたみサイドバー＋①素材投入→②盲聴→③評価・較正→④結論の **🧭 Guided** を `340ms` フロスト遷移で瞬時に切替可能。
+- **🎨 Cloud Indigo ↔ Obsidian Indigo & 96-bin 波形トランスポート**：右上ピルで **Cloud Indigo（明·既定）↔ Obsidian Indigo（暗）** を瞬時切替。下部 **96-bin ライブ波形シーク + ワンクリック `A/B` 切替** と **音響ラボ鑑定書（Certificate）** 出力を搭載。
+- **🔀 統一左サイドバーでプロ ↔ ガイド無損失切替**：6 タブ操作の **⚡ Pro** と ①素材投入→②盲聴→③評価・較正→④結論の **🧭 Guided** が左サイドバーを共有し、`340ms` フロスト遷移で瞬時に切替可能。
 - **🎯 11 コア精鋭エンジン（約 4.96 GB）**：`UTMOSv2`・`DistillMOS`・`SCOREQ`・`DNSMOS Pro`・30+ 言語対応 `Qwen3-ASR 0.6B`・`ReDimNet2-B6`・`emotion2vec+` 等を重複ゼロで厳選（既定容量 **-58%**）。特化 3 種と旧版 7 種は任意選択。
 - **🛡️ 10 の心理音響ガード & 原音漏れハード門控**：無変換/原音透通による高スコア詐欺を `G1 3.30 / G2 2.60` で厳格封頂（同声線微補正モード切替可）。入力ビットレート不公平警告、金属音・ボコーダ歪み・オクターブ跳躍・歌唱自動移調評価に対応。
 - **🧠 2D 直交 MUSHRA & 自己進化重み**：デスクトップ & サーバーレス H5 盲聴（**自然度 vs 目標音色フィットの 2D 分離** + **5 段階 / 7.0 kHz 中間アンカー**）から **Davidson Bradley-Terry Elo / Gwet's AC2 / Group-CV** で人間聴感へ自動学習。
@@ -45,7 +45,7 @@
 
 <img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Acoustic Obsidian Dark Mode" />
 
-<sub>▲ **Acoustic Obsidian ダークテーマ + 96-bin 波形シーク & 鑑定書出力**</sub>
+<sub>▲ **Obsidian Indigo ダークテーマ + 96-bin 波形シーク & 鑑定書出力**</sub>
 
 <img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
 
@@ -53,20 +53,20 @@
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
 
-<sub>▲ **🧭 ガイドモード · 4 ステップ評価パイプライン**：4 ユニット・サイドバー＋上部 4 段階プログレスバーで迷わず完結、右上ピルからいつでもプロモードへ復帰</sub>
+<sub>▲ **🧭 ガイドモード · 4 ステップ評価パイプライン**：統一クラウドミスト左サイドバー＋上部 4 段階プログレスバーで迷わず完結、右上ピルからいつでもプロモードへ復帰</sub>
 
 <br />
 
-<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
+<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Particle Energy Ring Live Eval Stage" />
 
-<sub>▲ **AI オーロラ音響波形リアルタイムステージ**：30fps 多層波形アニメーションと並列エンジン進捗ウォール（`⚡ 0.0s` キャッシュ即時完了）</sub>
+<sub>▲ **AI 発光粒子エネルギーリング・リアルタイムステージ**：インディゴ発光粒子リング＋ 3 列ホワイトメトリックデッキ＋並列エンジン進捗ウォール（`⚡ 0.0s` キャッシュ即時完了）</sub>
 
 <details>
 <summary><b>📸 さらに 6 画面を展開（バッチ統計・門控 / 2D 直交 MUSHRA / 0–16 kHz 残差メル / DAW 曲線 / モデルキャッシュ / 発音診断）</b></summary>
 
 <br />
 
-**1. マルチ製品バッチ評価：Holm-Bonferroni 有意差検定 · De-ID / S8 誤発話門控 · 5 シート Excel**
+**1. マルチ製品バッチ評価：統合 KPI カード · 縦罫線レス見開き表 · Holm-Bonferroni 有意差検定 · De-ID / S8 門控 · 5 シート Excel**
 <img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Significance & Gates" />
 
 **2. ITU-R BS.1534 MUSHRA 2D 直交評価（自然度 vs 目標音色）+ 7.0 kHz 中間アンカー**

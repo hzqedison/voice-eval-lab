@@ -11,7 +11,7 @@
 [![Version](https://img.shields.io/badge/Version-v0.64.0-4B6BFB?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
-[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-1A73E8?style=flat-square)](#3-эволюция-21-движка-и-трёхуровневая-архитектура-1184-гб--496-гб)
+[![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#3-эволюция-21-движка-и-трёхуровневая-архитектура-1184-гб--496-гб)
 [![License](https://img.shields.io/badge/License-MIT-5F6368?style=flat-square)](../../LICENSE)
 
 <br />
@@ -22,7 +22,7 @@
 
 <img src="../../docs/images/en/01_compare_overview.png" width="100%" alt="Обзор интерфейса Voice Eval Lab" />
 
-<sub>▲ **Режим Pro (по умолчанию)**: переключатель **⚡ Pro ↔ 🧭 Guided**, панель весов и правил, 11/11 готовых моделей, сравнение с оригиналом Δ, 4-осевой радар и равная громкость `-22 dBFS`</sub>
+<sub>▲ **Режим Pro (по умолчанию · Cloud Indigo)**: единая левая панель Cloud Mist с градиентными капсулами Indigo, переключатель **⚡ Pro ↔ 🧭 Guided**, панель весов и правил, 11/11 готовых моделей, сравнение с оригиналом Δ, 4-осевой радар и равная громкость `-22 dBFS`</sub>
 
 </div>
 
@@ -31,8 +31,8 @@
 ## 1. Ключевые возможности
 
 - **🌐 5-вкладочная Веб-студия без установки**: сервер [scripts/web_app.py](../../scripts/web_app.py) (единый кэш `results/web_cache/`, LAN GPU-очередь) и [Live Demo](https://hzqedison.github.io/voice-eval-lab/) с **изолированным хост-микрофоном WASAPI QPC + браузерным Dual-Mic замером задержки на HTTPS**, **защитой от OOM на macOS Apple Silicon**, **URL-хэш ссылками (`#latency`)**, **ITU MUSHRA 2D калибровкой** и **DAW-таймлайном**.
-- **🎨 Две темы (Light / Obsidian Dark) и 96-биновая волна**: мгновенное переключение **Swiss Acoustic Gallery ↔ Acoustic Obsidian**, **96-биновая полоса прокрутки формы волны + `A/B` тумблер** и экспорт **Лабораторного сертификата**.
-- **🔀 Два режима без потери данных (Pro ↔ Guided)**: мгновенное переключение с `340ms` матовым переходом между классическим 6-вкладочным режимом **⚡ Pro** и 4-шаговым мастером **🧭 Guided** (сворачиваемый сайдбар + пошаговый конвейер).
+- **🎨 Две темы (Cloud Indigo / Obsidian Indigo) и 96-биновая волна**: мгновенное переключение **Cloud Indigo (по умолчанию) ↔ Obsidian Indigo**, **96-биновая полоса прокрутки формы волны + `A/B` тумблер** и экспорт **Лабораторного сертификата**.
+- **🔀 Единая боковая панель (Pro ↔ Guided)**: мгновенное переключение с `340ms` матовым переходом между 6-вкладочным режимом **⚡ Pro** и 4-шаговым мастером **🧭 Guided** с общей навигацией Cloud Mist.
 - **🎯 11 базовых элитных движков (~4.96 ГБ)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, единый мультиязычный `Qwen3-ASR 0.6B` (30+ языков), `ReDimNet2-B6`, `emotion2vec+` (**-58%** объёма по умолчанию), плюс 3 спецмодели и 7 архивных.
 - **🛡️ 10 психоакустических правил вето и жёсткий порог De-ID**: защита от накрутки «без преобразования» (`G1 3.30 / G2 2.60`), проверка честности битрейта/частоты, детекция звона/щелчков/срыва F0, режимы **Речь / Вокал**.
 - **🧠 2D-ортогональный MUSHRA и самообучение**: десктопные и H5-слепые тесты (**Естественность vs Похожесть тембра** + **7.0 kHz якорный эталон**) с калибровкой через **Davidson Bradley-Terry Elo, Gwet's AC2 и Group-CV**.
@@ -44,7 +44,7 @@
 
 <img src="../../docs/images/en/10_dark_obsidian.png" width="100%" alt="Acoustic Obsidian Dark Mode" />
 
-<sub>▲ **Acoustic Obsidian Dark + 96-биновый транспорт и Лабораторный сертификат**</sub>
+<sub>▲ **Obsidian Indigo Dark + 96-биновый транспорт и Лабораторный сертификат**</sub>
 
 <img src="../../docs/images/en/11_lab_certificate.png" width="100%" alt="Laboratory Acoustic Certificate" />
 
@@ -52,20 +52,20 @@
 
 <img src="../../docs/images/en/08_guided_workflow.png" width="100%" alt="Guided Mode 4-Step Pipeline" />
 
-<sub>▲ **🧭 Guided Mode · 4-шаговый конвейер**: 4-секционный сайдбар и единый процесс Импорт → Слепой тест → Оценка и калибровка → Итоговый отчёт</sub>
+<sub>▲ **🧭 Guided Mode · 4-шаговый конвейер**: единая левая панель Cloud Mist с подсветкой Indigo и сквозной процесс Импорт → Слепой тест → Оценка и калибровка → Итоговый отчёт</sub>
 
 <br />
 
-<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Aurora Live Eval Stage" />
+<img src="../../docs/images/en/06_aurora_live_stage.png" width="100%" alt="AI Particle Energy Ring Live Eval Stage" />
 
-<sub>▲ **Акустическая консоль AI Aurora**: живая 30fps волна и статусы движков в реальном времени (`⚡ 0.0s` попадание в кэш)</sub>
+<sub>▲ **Акустическая консоль AI Particle Ring**: светящееся кольцо частиц Indigo, трёхколоночная панель метрик и статусы движков (`⚡ 0.0s` попадание в кэш)</sub>
 
 <details>
 <summary><b>📸 Развернуть ещё 6 экранов (Значимость и пороги / 2D MUSHRA / 0–16 кГц Mel / DAW-таймлайн / Кэш моделей / ASR-разбор)</b></summary>
 
 <br />
 
-**1. Пакетное сравнение продуктов: Holm-Bonferroni, De-ID / S8 и 5-листовой Excel**
+**1. Пакетное сравнение продуктов: Объединённая KPI-панель · Таблица без вертикальных границ · Holm-Bonferroni · De-ID / S8 · 5-листовой Excel**
 <img src="../../docs/images/en/09_batch_significance.png" width="100%" alt="Batch Significance & Gates" />
 
 **2. 2D-ортогональный тест ITU-R BS.1534 MUSHRA + средний якорь 7.0 kHz**

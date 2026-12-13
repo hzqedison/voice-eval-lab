@@ -169,8 +169,8 @@ class CompareTab(QWidget):
         ctrl_box = QWidget()
         ctrl_box.setObjectName("SidebarInner")
         ctrl_lay = QVBoxLayout(ctrl_box)
-        ctrl_lay.setContentsMargins(14, 14, 14, 12)
-        ctrl_lay.setSpacing(10)
+        ctrl_lay.setContentsMargins(10, 12, 10, 10)
+        ctrl_lay.setSpacing(8)
 
         # 1. Material 3 Segmented Pill Mode Toggle
         seg_wrap = QFrame()
@@ -183,10 +183,14 @@ class CompareTab(QWidget):
         self.btn_mode1 = QPushButton(tr("cmp.mode1"))
         self.btn_mode1.setObjectName("ModeBtn")
         self.btn_mode1.setFixedHeight(28)
+        self.btn_mode1.setMinimumWidth(0)
+        self.btn_mode1.setStyleSheet("padding: 2px 6px;")
         self.btn_mode1.setCheckable(True)
         self.btn_mode2 = QPushButton(tr("cmp.mode2"))
         self.btn_mode2.setObjectName("ModeBtn")
         self.btn_mode2.setFixedHeight(28)
+        self.btn_mode2.setMinimumWidth(0)
+        self.btn_mode2.setStyleSheet("padding: 2px 6px;")
         self.btn_mode2.setCheckable(True)
         self.mode_group = QButtonGroup(self)
         self.mode_group.addButton(self.btn_mode1, 1)
@@ -205,7 +209,7 @@ class CompareTab(QWidget):
         self._lbl_lang = lbl_lang
         self.cmb_lang = QComboBox()
         self.cmb_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_lang.setMinimumContentsLength(6)
+        self.cmb_lang.setMinimumContentsLength(4)
         for code, label, tip in LANGUAGE_PROFILES:
             loc_label = tr(f"lang.{code}") if tr(f"lang.{code}") != f"lang.{code}" else label
             self.cmb_lang.addItem(loc_label, code)
@@ -219,7 +223,7 @@ class CompareTab(QWidget):
 
         self.cmb_content_type = QComboBox()
         self.cmb_content_type.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_content_type.setMinimumContentsLength(6)
+        self.cmb_content_type.setMinimumContentsLength(4)
         self.cmb_content_type.addItem(tr("cmp.content_speech"), "speech")
         self.cmb_content_type.addItem(tr("cmp.content_singing"), "singing")
         init_ctype = str(self.cfg.get("runtime", {}).get("content_type", "speech")).lower()
@@ -532,7 +536,7 @@ class CompareTab(QWidget):
         kpi_bar.setObjectName("HeroKpiCard")
         self._kpi_bar = kpi_bar
         kl = QHBoxLayout(kpi_bar)
-        kl.setContentsMargins(16, 6, 16, 6)
+        kl.setContentsMargins(14, 4, 14, 4)
         kl.setSpacing(10)
 
         self.hero_seal = AcousticScoreSeal(size=44)
@@ -632,8 +636,8 @@ class CompareTab(QWidget):
         # --- Sub-tab 1: Empty Stage Card (Idle) <-> Resizable Vertical Splitter (Results) ---
         tab_ov = QWidget()
         ov_root = QVBoxLayout(tab_ov)
-        ov_root.setContentsMargins(14, 6, 14, 6)
-        ov_root.setSpacing(6)
+        ov_root.setContentsMargins(14, 4, 14, 4)
+        ov_root.setSpacing(4)
 
         self._rank_expanded = False
         self._saved_ov_splitter_sizes: Optional[List[int]] = None
@@ -682,8 +686,8 @@ class CompareTab(QWidget):
         self.ov_top_wrap = QFrame()
         self.ov_top_wrap.setObjectName("Card")
         ov_top_lay = QVBoxLayout(self.ov_top_wrap)
-        ov_top_lay.setContentsMargins(0, 0, 0, 4)
-        ov_top_lay.setSpacing(2)
+        ov_top_lay.setContentsMargins(0, 0, 0, 2)
+        ov_top_lay.setSpacing(1)
 
         self.tbl_rank = QTableWidget(0, 9)
         self.tbl_rank.setProperty("frameless", True)
@@ -705,27 +709,27 @@ class CompareTab(QWidget):
         self.tbl_rank.cellDoubleClicked.connect(self._on_rank_row_double_clicked)
 
         rank_bar = QHBoxLayout()
-        rank_bar.setContentsMargins(12, 2, 10, 0)
+        rank_bar.setContentsMargins(12, 1, 10, 0)
         rank_bar.setSpacing(8)
 
         lbl_rank_hint = QLabel(tr("cmp.rank_table_hint"))
         lbl_rank_hint.setObjectName("SubHint")
         lbl_rank_hint.setWordWrap(False)
         lbl_rank_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        lbl_rank_hint.setMinimumHeight(22)
+        lbl_rank_hint.setMinimumHeight(20)
         lbl_rank_hint.setToolTip(tr("cmp.rank_table_hint"))
         lbl_rank_hint.setStyleSheet("font-size: 11px;")
 
         self.btn_expand_rank = QPushButton(tr("cmp.btn_expand_rank"))
         self.btn_expand_rank.setObjectName("MiniBtn")
         self.btn_expand_rank.setCheckable(True)
-        self.btn_expand_rank.setMinimumHeight(24)
+        self.btn_expand_rank.setFixedHeight(22)
         self.btn_expand_rank.clicked.connect(lambda checked: self.toggle_expand_rank(checked))
 
         self.btn_copy_card = QPushButton(tr("cmp.btn_copy_card"))
         self.btn_copy_card.setObjectName("TonalBtn")
-        self.btn_copy_card.setMinimumHeight(24)
-        self.btn_copy_card.setStyleSheet("padding: 2px 10px; font-size: 11.5px;")
+        self.btn_copy_card.setFixedHeight(22)
+        self.btn_copy_card.setStyleSheet("padding: 1px 10px; font-size: 11.5px;")
         self.btn_copy_card.setEnabled(False)
         self.btn_copy_card.clicked.connect(lambda: self.copy_comparison_card(save_file=True))
 
@@ -1517,16 +1521,17 @@ class CompareTab(QWidget):
         summary = generate_plain_summary(self.results, run_cfg)
         self.lbl_headline.setText(summary["headline"])
         self.lbl_headline.setToolTip(summary["headline"])
-        bullets_clean = [b.rstrip("。.") for b in summary.get("bullets", [])[:2] if b]
+        bullets_all = [b.rstrip("。.") for b in summary.get("bullets", [])[:2] if b]
+        bullets_clean = bullets_all[:1]
         end_punc = "。" if get_ui_language() == "zh" else "."
-        bullets_str = ("  ·  ".join(bullets_clean) + end_punc) if bullets_clean else ""
+        bullets_str = (bullets_clean[0] + end_punc) if bullets_clean else ""
         self.lbl_bullets.setText(bullets_str)
-        self.lbl_bullets.setToolTip(bullets_str)
+        self.lbl_bullets.setToolTip(("  ·  ".join(bullets_all) + end_punc) if bullets_all else "")
 
         fair_warns = [fw for fw in summary.get("fairness_warnings", []) if fw.get("severity") == "warning"]
         if fair_warns:
             extra_n = f" (+{len(fair_warns) - 1})" if len(fair_warns) > 1 else ""
-            self.lbl_fairness_banner.setText(f"! {fair_warns[0]['message']}{extra_n} · {fair_warns[0]['advice']}")
+            self.lbl_fairness_banner.setText(f"! {fair_warns[0]['message']}{extra_n}")
             self.lbl_fairness_banner.setToolTip("\n".join(fw["message"] for fw in fair_warns) + "\n→ " + fair_warns[0]["advice"])
             self.lbl_fairness_banner.setVisible(True)
         else:
@@ -2113,11 +2118,11 @@ class CompareTab(QWidget):
         ideal_top = hdr_h + max(2, row_count) * row_h + 36
         handle_w = self.ov_splitter.handleWidth()
         if row_count >= 6:
-            max_top = max(236, min(int(avail_h * 0.56), avail_h - 202 - handle_w))
+            max_top = max(248, min(int(avail_h * 0.60), avail_h - 200 - handle_w))
         else:
             max_top = max(210, min(int(avail_h * 0.50), avail_h - 216))
         top_h = max(142, min(ideal_top, max_top))
-        bot_h = max(202, avail_h - top_h - handle_w)
+        bot_h = max(200, avail_h - top_h - handle_w)
         self.ov_splitter.setSizes([top_h, bot_h])
 
     def toggle_expand_rank(self, expanded: Optional[bool] = None) -> None:
