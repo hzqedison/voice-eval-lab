@@ -8,6 +8,19 @@
 
 ---
 
+## [v0.65.0] - 2026-12-15
+
+### MVC2 Local Evaluation Workbench, Anonymous AI Blind Listening & Windows CI Hardening
+- **MVC2 Persistent Local Workbench (`vc_eval/workbench/`, `scripts/local_run.py`, `docs/mvc2-evaluation/`)**:
+  - Added local-only SQLite workbench (`http://127.0.0.1:8769`) with 6 hash routes (`#home`, `#dry`, `#library`, `#runs`, `#queue`, `#reports`), folder picker dialog, CPPS-weight cache isolation, Voxcore dry-voice audition rendering (`vc_eval/workbench/rendering.py`), failure recovery, and Windows 8.3 short-path normalization (`expected_assets.resolve()`).
+- **Anonymous ACP AI Blind Judging & Offline Risk Screening (`vc_eval/ai_judge/`, `scripts/ai_listen.py`, `vc_eval/web/static/listening.html`)**:
+  - Added randomized blind evaluation with explicit upload opt-in (`--allow-upload`), resumable batch scheduling, pure-local dual-track anomaly screening (`--local-risk-only`), tamper-locked offline `blind.html` / `reveal.html` packs with strict `default-src 'none'` CSP & WAV RIFF/WAVE validation, plus Desktop (`vc_eval/gui/tab_blind.py`) and Web Studio (`blind.ai_pack`) entry points.
+- **Cloud Indigo Soft-SaaS UI Sync & Core Memory Optimization (`vc_eval/metrics_dnsmos.py`, `vc_eval/gui/{shell,styles,tab_blind,tab_compare}.py`)**:
+  - Unified `listening.html`, the MVC2 local workbench UI, and Desktop `btn_ai_pack` (`MiniBtn`) onto the Cloud Indigo visual system (`#F7F8FC`, `#4B6BFB -> #6A63FF`, `16px` card radius) with 4-language `blind.ai_pack` parity.
+  - Optimized `DNSMOSMetric` (`max_batch_size = 32` lazy chunk stacking) to lower peak memory on long audio, prevented long English header subtitles from clipping action pills (`StudioPageHeader` `QSizePolicy.Ignored`), reclaimed ~20px vertical margin on Windows 96 DPI `CompareTab` (`test_v0390`), and bound `btn_copy_card` reset `QTimer` to `self`.
+
+---
+
 ## [v0.64.0] - 2026-12-13
 
 ### Psychoacoustic Perceptual-Alignment Upgrade & Cloud Indigo UI Micro-Polish

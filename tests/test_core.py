@@ -762,11 +762,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.64.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.64.0")
+        # 1. Version 0.65.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.65.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.64.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.64.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.65.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.65.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
