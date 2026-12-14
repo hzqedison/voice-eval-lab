@@ -25,6 +25,8 @@ _P_BAK = np.poly1d([-0.13166888, 1.60915514, -0.39604546])
 
 
 class DNSMOSMetric:
+    max_batch_size = 32
+
     def __init__(
         self,
         onnx_path: str,
@@ -80,11 +82,12 @@ class DNSMOSMetric:
         if not segs:
             segs.append(audio[:INPUT_SAMPLES])
 
-        batch_arr = np.stack(segs, axis=0).astype(np.float32)
         raw_preds: List[np.ndarray] = []
-        max_bs = 32
-        for st in range(0, len(batch_arr), max_bs):
-            sub = batch_arr[st : st + max_bs]
+        max_bs = self.max_batch_size
+        for st in range(0, len(segs), max_bs):
+            # Window slices share the waveform. Materialize only this inference batch.
+            batch = segs[st : st + max_bs]
+            sub = batch[0][None, :] if len(batch) == 1 else np.stack(batch, axis=0)
             try:
                 out = np.asarray(self.sess.run(None, {self.input_name: sub})[0])
                 raw_preds.append(out)

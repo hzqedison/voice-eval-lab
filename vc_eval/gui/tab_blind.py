@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -167,6 +168,10 @@ class BlindCalibrationTab(QWidget):
 
         self.page_header = StudioPageHeader(tr("blind.title"), tr("blind.page_sub"))
         self.btn_guide = HoverGuideButton("blind")
+        self.btn_ai_pack = QPushButton(tr("blind.ai_pack"))
+        self.btn_ai_pack.setFixedHeight(30)
+        self.btn_ai_pack.clicked.connect(self._open_ai_pack)
+        self.page_header.add_action(self.btn_ai_pack)
         self.page_header.add_action(self.btn_guide)
         outer.addWidget(self.page_header)
 
@@ -457,6 +462,11 @@ class BlindCalibrationTab(QWidget):
         bot.addWidget(cal_card, 1)
         lay.addLayout(bot, 1)
         self._page_scroll.setWidget(page_host)
+
+    def _open_ai_pack(self) -> None:
+        from ..ai_judge.listening import TEMPLATE
+        if not TEMPLATE.exists() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(TEMPLATE))):
+            QMessageBox.warning(self, "Voice Eval Lab", str(TEMPLATE))
 
     def _load_active_disputed_pairs(self) -> None:
         if len(self.eval_cache) < 2:

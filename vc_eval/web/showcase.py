@@ -2370,7 +2370,7 @@ def export_static_web_arena(out_dir: str | Path, showcase_cfg: Optional[Dict[str
     (dest / "static_data.js").write_text(static_js, encoding="utf-8")
 
     copied_files: List[str] = ["static_data.js"]
-    for asset_name in ("index.html", "styles.css", "app.js"):
+    for asset_name in ("index.html", "styles.css", "app.js", "listening.html"):
         src_asset = STATIC_DIR / asset_name
         if src_asset.is_file():
             shutil.copy2(src_asset, dest / asset_name)

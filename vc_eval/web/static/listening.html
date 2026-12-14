@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src data:; base-uri 'none'; form-action 'none'">
+<title>Voice Eval Lab · 听音对照</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0; background:#f3f6fa; color:#14293f; font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main {max-width:900px;margin:4vh auto;padding:0 20px 64px}
+h1 {letter-spacing:-.03em; font-size:30px;margin:8px 0}
+small {color:#14675e;font-weight:700;letter-spacing:.08em}
+section,footer {border:1px solid #d8e1e8; border-radius:16px;background:white;padding:22px;margin:18px 0}
+h2 {font-size:18px;margin:0 0 14px;overflow-wrap:anywhere}
+p {margin:8px 0;color:#40566b;overflow-wrap:anywhere}
+button,input {font:inherit;cursor:pointer}
+button {border:1px solid #b2c3d0;border-radius:10px;background:#fff;color:#193854;padding:9px 16px;margin:4px 8px 4px 0}
+button:hover {background:#e4f5f3}
+button[aria-pressed=true],#save {background:#09695f;color:white;border-color:#09695f}
+button:disabled {opacity:.48;cursor:default}
+audio {width:100%;height:42px}
+.grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin-bottom:14px}
+footer {position:sticky;bottom:10px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 4px 22px #1c394c12;padding:10px 20px}
+</style>
+<main>
+<small>VOICE EVAL LAB &nbsp; / &nbsp; LISTENING</small>
+<h1 id="heading">打开本地试听包</h1>
+<p id="intro">选择本工具生成的 blind.html 或 reveal.html。文件只在本机读取。</p>
+<input id="pick" type="file" accept=".html">
+<div id="content"></div>
+<footer hidden id="foot"><span role="status" id="status"></span><button id="save">导出我的选择</button></footer>
+</main>
+<script type="application/json" id="pack">null</script>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const make = (box,tag,txt='') => {
+  const node=document.createElement(tag);
+  node.textContent=txt;
+  box.append(node);
+  return node;
+};
+get('foot').style.display='none';
+const data=JSON.parse(get('pack').textContent);
+const axes=['自然度','质感','韵律','咬字','呼吸','起止音','异常控制','舒适度'];
+function render(pack){
+  if(typeof pack.batch!=='string'||!pack.batch||new Set(pack.items.map(i=>i.id)).size!==pack.items.length||
+     pack.items.some(i=>typeof i.id!=='string'||!i.id))throw Error();
+  if(!Array.isArray(pack.items)||!pack.items.length||!pack.items.every(x=>Array.isArray(x.audio)&&x.audio.length))throw Error();
+  const blind=pack.items.every(x=>!x.record);
+  if(blind&&pack.items.some(x=>x.audio.length!==2))throw Error();
+  if(pack.items.some(x=>x.audio.some(v=>{
+    if(typeof v!=='string'||!v.startsWith('UklGR')||v.length<=60)return true;
+    const bytes=atob(v);
+    const header=new DataView(Uint8Array.from(bytes.slice(0,44),c=>c.charCodeAt(0)).buffer);
+    return bytes.slice(8,12)!=='WAVE'||bytes.slice(36,40)!=='data'||
+      header.getUint32(40,true)!==bytes.length-44;
+  })))throw Error();
+  get('heading').textContent=blind?'哪一段更像真人自然说话？':'解盲复听';
+  get('intro').textContent=blind?'建议戴耳机，在相同音量下听完 A 和 B。差别很小时可以选无差异。':'位置为模型估计。点击缺陷从前半秒开始复听，未定位时从头播放。';
+  get('pick').hidden=true;
+  const votes=Object.create(null);
+  const refresh=()=>{
+    const n=Object.keys(votes).length;
+    get('status').textContent='已选 '+n+' / '+pack.items.length;
+    get('save').disabled=n!==pack.items.length;
+  };
+  pack.items.forEach((item,i)=>{
+    const r=item.record, res=r?.result;
+    const box=make(get('content'),'section');
+    make(box,'h2',blind?'第 '+(i+1)+' 组':r.group+' · '+r.kind+' · '+r.labels.join(' / '));
+    const grid=make(box,'div');
+    grid.className='grid';
+    const players=item.audio.map((wav,j)=>{
+      const col=make(grid,'div');
+      const ref=['source','target'].includes(r?.kind);
+      const role=ref?(j?'候选':r.kind==='source'?'干声':'目标音色'):['A','B'][j];
+      make(col,'strong',role);
+      const player=make(col,'audio');
+      player.controls=true;
+      player.setAttribute('aria-label',role);
+      player.src='data:audio/wav;base64,'+wav;
+      player.onplay=()=>document.querySelectorAll('audio').forEach(other=>{if(other!==player) other.pause()});
+      return player;
+    });
+    if(blind){
+      for(const [key,label] of Object.entries({A:'A 更自然',B:'B 更自然',tie:'无明显差异',unknown:'无法判断'})){
+        const button=make(box,'button',label);
+        button.setAttribute('aria-pressed','false');
+        button.onclick=()=>{
+          votes[item.id]=key;
+          box.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+          refresh();
+        };
+      }
+    } else {
+      make(box,'p',r.error||res.choice||Object.entries(res.scores).map(([k,v])=>
+        (axes[Number(k.slice(1))-1]&&k.startsWith('D')?axes[Number(k.slice(1))-1]:k)+' '+(v??'—')).join(' · '));
+      if(r.kind==='single')make(box,'p','综合 '+(item.score??'—')+' · 有效权重 '+item.coverage+'%');
+      make(box,'p',res?.reason||'未取得有效结论');
+      for(const defect of res?.defects||[]){
+        const text=defect.start_sec==null?'未定位':defect.start_sec+'–'+defect.end_sec+'s';
+        make(box,'button',text+' · '+defect.severity+' · '+defect.description).onclick=()=>{
+          const player=players[players.length-1];
+          player.currentTime=Math.max(0,(defect.start_sec||0)-.5);
+          player.play();
+        };
+      }
+    }
+  });
+  if(blind && pack.items.length){
+    get('foot').style.display='flex';
+    refresh();
+    get('save').onclick=()=>{
+      const a=document.createElement('a');
+      a.download='votes-'+pack.batch+'.json';
+      a.href=URL.createObjectURL(new Blob([JSON.stringify({batch:pack.batch,votes})],{type:'application/json'}));
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    };
+  }
+}
+if(data)render(data);
+get('pick').onchange=async ev=>{
+  const file=ev.target.files[0];
+  if(!file)return;
+  try {
+    if(file.size>100*1024*1024)throw Error();
+    const text=await file.text();
+    const payload=text.split('id="pack">')[1].split('<'+'/script>')[0];
+    render(JSON.parse(payload));
+  } catch {
+    get('content').replaceChildren();
+    get('foot').style.display='none';
+    get('heading').textContent='打开本地试听包';
+    get('pick').hidden=false;
+    get('pick').value='';
+    get('intro').textContent='无法读取，请选择本工具生成的有效试听包。';
+  }
+};
+</script></html>

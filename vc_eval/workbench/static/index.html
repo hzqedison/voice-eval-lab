@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Voice Eval Lab · 本地评测</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/dry.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <strong
+          ><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" fill="#08776b" />
+            <path
+              d="M6 15v3m5-8v13m5-17v20m5-14v9m5-7v4"
+              stroke="white"
+              stroke-width="2.4"
+              stroke-linecap="round"
+            /></svg
+          >Voice Eval Lab</strong
+        >
+        <nav>
+          <a href="#home">工作台</a><a href="#dry">干声评测</a><a href="#library">素材库</a><a href="#runs">实验</a
+          ><a href="#queue">任务</a><a href="#reports">报告</a>
+        </nav>
+        <small>● 仅本机运行</small>
+      </div>
+    </header>
+    <div role="alert" hidden></div>
+    <main class="wrap"></main>
+    <dialog>
+      <div class="bar">
+        <h2>选择素材目录</h2>
+        <button data-act="close">关闭</button>
+      </div>
+      <section></section>
+    </dialog>
+  </body>
+</html>
