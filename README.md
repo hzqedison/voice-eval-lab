@@ -40,9 +40,10 @@
 | **🎨 Cloud Indigo ↔ Obsidian Indigo 双主题与硬件走带** | 右上角一键瞬切 **Cloud Indigo（云雾晴蓝亮色，默认）↔ Obsidian Indigo（黑曜靛暗色母带室）**；底部升级为 `52px` **96-bin 实时波形拖拽走带栏 + `A/B` 瞬切试听**，并支持一键导出双主题 **声学实验室鉴定证书（Laboratory Acoustic Certificate）**。 |
 | **🔀 专业 ↔ 引导统一侧栏无损切换** | **⚡ 专业模式（默认 6 页工作台）** 与 **🧭 引导模式（①导入→②盲测→③机器评测→④结论 4 步流水线）** 共用左侧 **云雾导航栏（Cloud Mist Sidebar）+ 电光蓝紫渐变胶囊**，右上角随时无损互切，`340ms` 毛玻璃缓冲过渡，导入样本与结果自动同步，小白与资深工程师各取所需。 |
 | **🎯 11 核心精锐引擎（~4.96 GB）** | 精选 11 项零重叠 SOTA 引擎（含 `UTMOSv2`、`DistillMOS`、`SCOREQ`、`DNSMOS Pro`、`Qwen3-ASR 0.6B` 一统 30+ 语种与 22 方言、`ReDimNet2-B6`、`emotion2vec+`），默认体积较 21 全量直降 **58%**，并保留 3 项专项与 7 项归档旧版按需启用。 |
-| **🛡️ 10 条心理声学否决 + 去原声硬门控** | 专治实时变声顽疾：**少变声/原声透传硬封顶（`G1 3.30 / G2 2.60`，支持同声线微美化切换）**、输入码率/采样率不对等公平性告警、金属刺耳、声码器电音蜂鸣、八度跳变破音、跨性别共振峰失配、2ms 流式咔嗒、发闷/发糊/湿糊气声与最差 20% 尾部骤降；支持 **🗣️ 说话 / 🎤 唱歌** 双领域路由。 |
+| **🛡️ 15 条心理声学否决（Web 17 项护盾）+ 短板拖拽 + 去原声硬门控** | 专治实时变声顽疾：**少变声/原声透传硬封顶（`G1 3.30 / G2 2.60`，支持同声线微美化切换）**、**Praat 线性 `CPPS` 沙哑气声（含原声保护/歌声 BGM 豁免）**、**`8–35 Hz` 块泵浦**、**数字削波**、**片头尾 VAD 切音**、**三引擎交叉尾部崩塌**、**非补偿性短板拖拽（`bottleneck_drag`）**、输入码率/采样率不对等公平性告警、金属刺耳、声码器电音蜂鸣、八度跳变破音与 2ms 咔嗒；支持 **🗣️ 说话 / 🎤 唱歌** 双领域路由。 |
 | **🧠 正交二维盲测 + ITU MUSHRA 自进化** | 内置桌面端与零后端网页版 **ITU-R BS.1534 MUSHRA**（支持**自然度/纯净度 vs 目标音色贴合度正交二维解耦** + **5 档快捷 / 0–100 精评 / 7.0 kHz 中锚点**），通过 **Davidson Bradley-Terry Elo + 有序 Gwet's AC2 + Group-CV 门禁** 持续对齐真实人耳。 |
-| **⚡ GPU / NPU / Apple Silicon 统一内存抗 OOM 提速** | Windows 自动协同 **CUDA FP16 + DirectML / Intel OpenVINO / 骁龙 QNN NPU**；macOS Apple Silicon 优化 **MPS 水位线串行调度 + CoreML 动态形状隔离防爆内存**，叠加 **VRAM+RAM 双级热池 + SHA-256 缓存秒过（`0.0s`）+ `Fast 5 (~4s)` 快筛**。 |
+| **⚡ GPU / NPU / Apple Silicon 抗爆显存与内存提速** | Windows 自动协同 **CUDA FP16 + DirectML / Intel OpenVINO / 骁龙 QNN NPU**，搭载**实时空闲显存防换页护盾 + Web 60 秒空闲显存自动回收**；macOS Apple Silicon 优化 **MPS 水位线串行调度 + CoreML 动态形状隔离防 OOM**，叠加 **VRAM+RAM 双级热池 + SHA-256 缓存秒过（`0.0s`）+ `Fast 5 (~4s)` 快筛**。 |
+| **🧪 MVC2 本地工作台 & 匿名 ACP AI 盲听** | 新增持久化 SQLite 本地工作台（[scripts/local_run.py](scripts/local_run.py) · 6 路由 + Voxcore 干声试听渲染 + 断点失败恢复）、匿名 ACP AI 盲听与纯本地双轨风险筛查（[scripts/ai_listen.py](scripts/ai_listen.py)），以及严格 `CSP` 防剧透离线听评包（[listening.html](vc_eval/web/static/listening.html)），支持桌面端与 Web 一键导出/导入。 |
 | **🎛️ DAW 毫秒排障 · 断点续评 · 真实 VoIP** | 4 轨同轴排障时间轴 + **0–16 kHz `A−B` 残差频谱点击试听**、**4 步测试向导（硬件线损基线校准与 S1–S8 全场景压测生成）**、**PyAV `libopus` 5%/10% 突发丢包仿真**、**大批量断点续评 + 5-Sheet Excel 汇报包**、Holm-Bonferroni 显著性检验与 CI 门禁。 |
 
 ---

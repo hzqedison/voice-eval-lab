@@ -34,9 +34,9 @@
 - **🎨 Tema Dual Cloud Indigo / Obsidian Indigo y Transporte de Onda 96-bin**: alterna al instante entre **Cloud Indigo ↔ Obsidian Indigo**, usa la barra **96-bin + conmutador `A/B`** y exporta el **Certificado Acústico de Laboratorio**.
 - **🔀 Barra Lateral Unificada (Pro ↔ Guided)**: cambia con transición suave (`340ms`) entre la estación de 6 pestañas (**⚡ Pro**) y el flujo guiado de 4 pasos (**🧭 Guided**) compartiendo la barra lateral unificada Cloud Mist.
 - **🎯 11 Motores Core Elite (~4.96 GB)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, `Qwen3-ASR 0.6B` unificado para 30+ idiomas, `ReDimNet2-B6` y `emotion2vec+` (**-58%** en disco), más 3 especializados y 7 legados archivados.
-- **🛡️ 10 Guardas Psicoacústicos + Límite De-ID**: evita falsas puntuaciones altas en passthrough (`G1 3.30 / G2 2.60`), alerta desigualdad de bitrate/frecuencia y separa evaluación de **Habla vs Canto**.
-- **🧠 MUSHRA Ortogonal 2D y Autoevolución**: pruebas ciegas de escritorio y H5 sin servidor (**Naturalidad vs Ajuste de Timbre** + **ancla de 7.0 kHz**) calibradas con **Davidson Bradley-Terry Elo, Gwet's AC2 y Group-CV**.
-- **⚡ Aceleración GPU / NPU / Apple Silicon (6–9×) y Lotes/VoIP**: CUDA + DirectML/NPU en Windows, MPS + CoreML ANE en macOS, caché SHA-256 (`0.0s`), espectrograma Mel `0–16 kHz` con residuo `A−B`, simulación VoIP `libopus` (5%/10% pérdida), reanudación por checkpoint, Excel de 5 hojas y contraste Holm-Bonferroni.
+- **🛡️ 15 Guardas Psicoacústicos (17 en Web) + Cuello de Botella + Límite De-ID**: evita falsas notas altas en passthrough (`G1 3.30 / G2 2.60`), **Praat `CPPS` (protege voz base y canto con música BGM)**, **bombeo 8–35 Hz**, **clipping digital**, **recortes VAD**, **penalización por cuello de botella (`bottleneck_drag`)**, alerta de bitrate y separación **Habla vs Canto**.
+- **🧠 MUSHRA 2D, Estación Local MVC2 y Prueba Ciega Anónima con IA**: pruebas ciegas desktop/H5 (**Bradley-Terry Elo, Gwet's AC2, Group-CV**) junto a estación SQLite persistente ([scripts/local_run.py](../../scripts/local_run.py)), evaluación anónima ACP ([scripts/ai_listen.py](../../scripts/ai_listen.py)) y paquetes offline con CSP estricto ([listening.html](../../vc_eval/web/static/listening.html)).
+- **⚡ Aceleración GPU / NPU / Apple Silicon y Guardia de VRAM**: CUDA + DirectML/NPU en Windows (**control de VRAM libre en vivo y liberación tras 60s en Web**), MPS + CoreML ANE en macOS, caché SHA-256 (`0.0s`), espectrograma `0–16 kHz A−B`, VoIP `libopus` (5%/10% pérdida), reanudación por checkpoint, Excel de 5 hojas y Holm-Bonferroni.
 
 ---
 

@@ -35,9 +35,9 @@
 - **🎨 Cloud Indigo ↔ Obsidian Indigo & 96-bin 波形トランスポート**：右上ピルで **Cloud Indigo（明·既定）↔ Obsidian Indigo（暗）** を瞬時切替。下部 **96-bin ライブ波形シーク + ワンクリック `A/B` 切替** と **音響ラボ鑑定書（Certificate）** 出力を搭載。
 - **🔀 統一左サイドバーでプロ ↔ ガイド無損失切替**：6 タブ操作の **⚡ Pro** と ①素材投入→②盲聴→③評価・較正→④結論の **🧭 Guided** が左サイドバーを共有し、`340ms` フロスト遷移で瞬時に切替可能。
 - **🎯 11 コア精鋭エンジン（約 4.96 GB）**：`UTMOSv2`・`DistillMOS`・`SCOREQ`・`DNSMOS Pro`・30+ 言語対応 `Qwen3-ASR 0.6B`・`ReDimNet2-B6`・`emotion2vec+` 等を重複ゼロで厳選（既定容量 **-58%**）。特化 3 種と旧版 7 種は任意選択。
-- **🛡️ 10 の心理音響ガード & 原音漏れハード門控**：無変換/原音透通による高スコア詐欺を `G1 3.30 / G2 2.60` で厳格封頂（同声線微補正モード切替可）。入力ビットレート不公平警告、金属音・ボコーダ歪み・オクターブ跳躍・歌唱自動移調評価に対応。
-- **🧠 2D 直交 MUSHRA & 自己進化重み**：デスクトップ & サーバーレス H5 盲聴（**自然度 vs 目標音色フィットの 2D 分離** + **5 段階 / 7.0 kHz 中間アンカー**）から **Davidson Bradley-Terry Elo / Gwet's AC2 / Group-CV** で人間聴感へ自動学習。
-- **⚡ GPU / NPU / Apple Silicon 6–9 倍高速化 & バッチ/VoIP 実測**：Windows CUDA + DirectML/NPU、macOS MPS + CoreML ANE、SHA-256 `0.0s` キャッシュ、`0–16 kHz A−B` 残差メルスペクトログラム、PyAV `libopus` 5%/10% 損失 VoIP、大規模バッチ再開（Checkpoint）＋ 5 シート Excel・Holm-Bonferroni 検定に対応。
+- **🛡️ 15 の心理音響ガード（Web 17 項目）& 短所ドラッグ & 原音漏れ門控**：無変換/原音透通を `G1 3.30 / G2 2.60` で厳格封頂（同声線微補正モード可）。**Praat `CPPS` 嗄声/気息（原声保護・伴奏BGM免除）**・**`8–35 Hz` ブロックポンピング**・**デジタルクリッピング**・**VAD 語頭/語尾切れ**・**非補償的ボトルネック減点（短所ドラッグ）**・入力ビットレート不公平警告・金属音・ボコーダ歪み・歌唱自動移調に対応。
+- **🧠 2D 直交 MUSHRA & 自己進化重み & 匿名 AI 盲聴 / MVC2 ワークベンチ**：デスクトップ & サーバーレス H5 盲聴（**自然度 vs 目標音色フィット** + **7.0 kHz 中間アンカー**）と **Davidson Bradley-Terry Elo / Gwet's AC2 / Group-CV** に加え、SQLite ローカルワークベンチ（[scripts/local_run.py](../../scripts/local_run.py)）・匿名 ACP AI 盲聴（[scripts/ai_listen.py](../../scripts/ai_listen.py)）・厳格 CSP オフライン試聴パック（[listening.html](../../vc_eval/web/static/listening.html)）を統合。
+- **⚡ GPU / NPU / Apple Silicon 高速化 & リアルタイム VRAM 保護**：Windows CUDA + DirectML/NPU（**リアルタイム空き VRAM 監視 & Web 60 秒アイドル自動解放**）、macOS MPS + CoreML ANE、`0–16 kHz A−B` 残差メル、PyAV `libopus` 5%/10% 損失 VoIP、バッチ再開（Checkpoint）＋ 5 シート Excel・Holm-Bonferroni 検定に対応。
 
 ---
 

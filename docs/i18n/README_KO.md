@@ -35,9 +35,9 @@
 - **🎨 Cloud Indigo ↔ Obsidian Indigo & 96-bin 파형 트랜스포트**: 우측 상단 버튼으로 **Cloud Indigo(라이트·기본) ↔ Obsidian Indigo(다크)** 를 즉시 전환하고, **96-bin 실시간 파형 스크럽 + 원클릭 `A/B` 비교** 및 **음향 연구소 인증서(Certificate)** PNG를 내보냅니다.
 - **🔀 통합 좌측 사이드바 기반 프로 ↔ 가이드 무손실 전환**: 6개 탭 **⚡ Pro** 와 4단계 **🧭 Guided** 모드가 통합 좌측 클라우드 미스트 사이드바를 공유하며 `340ms` 프로스트 전환 애니메이션으로 오갑니다.
 - **🎯 핵심 11개 정예 엔진 (~4.96 GB)**: `UTMOSv2`·`DistillMOS`·`SCOREQ`·`DNSMOS Pro`·30+ 언어 통합 `Qwen3-ASR 0.6B`·`ReDimNet2-B6`·`emotion2vec+` 등 중복 없이 정선(기본 용량 **-58%**).
-- **🛡️ 10가지 심리음향 거부권 & 원음 누설 하드 캡**: 변조 없이 높은 점수를 노리는 꼼수를 `G1 3.30 / G2 2.60` 으로 차단(미세 보정 모드 전환 지원). 입력 비트레이트 공정성 경고 및 말하기/가창 전용 도메인 라우팅 제공.
-- **🧠 2D 직교 MUSHRA & 자기 진화 보정**: 데스크톱 및 서버리스 H5 맹검(**자연스러움 vs 타깃 음색 적합도 2D 분리** + **5단계 / 7.0 kHz 중간 앵커**)으로 **Davidson Bradley-Terry Elo · Gwet's AC2 · Group-CV** 기반 자동 가중치 진화.
-- **⚡ GPU / NPU / Apple Silicon 6–9배 가속 & 배치·VoIP**: Windows CUDA + DirectML/NPU, macOS MPS + CoreML ANE, SHA-256 `0.0s` 캐시, `0–16 kHz A−B` 잔차 멜 스펙트로그램, PyAV `libopus` 5%/10% 손실 VoIP, 체크포인트 이어하기 + 5시트 Excel · Holm-Bonferroni 유의성 검정 지원.
+- **🛡️ 15가지 심리음향 거부권(Web 17항목) · 약점 드래그 · 원음 누설 하드 캡**: 변조 없는 점수 악용을 `G1 3.30 / G2 2.60` 으로 차단(미세 보정 모드 지원). **Praat `CPPS` 쉰소리/기식음(원음 보호·BGM 면제)**, **8–35 Hz 펌핑**, **디지털 클리핑**, **VAD 앞/뒤 절단**, **비보상성 병목 감점(Bottleneck Drag)**, 입력 비트레이트 공정성 경고 및 말하기/가창 전용 라우팅 제공.
+- **🧠 2D 직교 MUSHRA · 자기 진화 보정 · 익명 AI 맹검 / MVC2 워크벤치**: 데스크톱 및 H5 맹검(**자연스러움 vs 타깃 음색 2D 분리** + **7.0 kHz 앵커**)과 **Bradley-Terry Elo · Gwet's AC2 · Group-CV** 는 물론, 영속 SQLite 로컬 워크벤치([scripts/local_run.py](../../scripts/local_run.py)), 익명 ACP AI 맹검([scripts/ai_listen.py](../../scripts/ai_listen.py)), 엄격한 CSP 오프라인 청취 팩([listening.html](../../vc_eval/web/static/listening.html))까지 통합 제공합니다.
+- **⚡ GPU / NPU / Apple Silicon 가속 & 실시간 VRAM 보호**: Windows CUDA + DirectML/NPU(**실시간 가용 VRAM 방어 & Web 60초 유휴 자동 해제**), macOS MPS + CoreML ANE, `0–16 kHz A−B` 잔차 멜, PyAV `libopus` VoIP, 체크포인트 이어하기 + 5시트 Excel · Holm-Bonferroni 검정 지원.
 
 ---
 

@@ -34,9 +34,9 @@
 - **🎨 Tema Duplo Cloud Indigo / Obsidian Indigo & Deck de Onda 96-bin**: alterne instantaneamente entre **Cloud Indigo (padrão) ↔ Obsidian Indigo**, use a barra **96-bin + botão `A/B`** e exporte o **Certificado Acústico de Laboratório**.
 - **🔀 Barra Lateral Unificada (Pro ↔ Guided)**: alterne com transição suave (`340ms`) entre a bancada de 6 abas (**⚡ Pro**) e o fluxo guiado em 4 etapas (**🧭 Guided**) compartilhando a barra lateral Cloud Mist unificada.
 - **🎯 11 Motores Core Elite (~4,96 GB)**: `UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, `Qwen3-ASR 0.6B` unificado para 30+ idiomas, `ReDimNet2-B6` e `emotion2vec+` (**-58%** de disco), mais 3 especializados e 7 legados arquivados.
-- **🛡️ 10 Guardas Psicoacústicos + Trava De-ID**: bloqueia áudio quase sem conversão (`G1 3.30 / G2 2.60`), alerta desequilíbrio de bitrate/taxa de amostragem e separa avaliação de **Fala vs Canto**.
-- **🧠 MUSHRA Ortogonal 2D e Auto-Evolução**: testes cegos desktop e H5 sem servidor (**Naturalidade vs Fidelidade de Timbre** + **âncora 7,0 kHz**) calibrados por **Davidson Bradley-Terry Elo, Gwet's AC2 e Group-CV**.
-- **⚡ Aceleração GPU / NPU / Apple Silicon (6–9×) & Lote/VoIP**: CUDA + DirectML/NPU no Windows, MPS + CoreML ANE no macOS, cache SHA-256 (`0.0s`), espectrograma Mel `0–16 kHz` com resíduo `A−B`, simulação VoIP `libopus` (5%/10% perda), retomada por checkpoint, Excel de 5 abas e teste Holm-Bonferroni.
+- **🛡️ 15 Guardas Psicoacústicos (17 no Web) + Gargalo & Trava De-ID**: bloqueia áudio quase sem conversão (`G1 3.30 / G2 2.60`), **Praat `CPPS` (proteção da voz original e isenção BGM)**, **bombeamento 8–35 Hz**, **clipping digital**, **corte VAD**, **arrasto de gargalo (`bottleneck_drag`)**, alerta de bitrate e roteamento **Fala vs Canto**.
+- **🧠 MUSHRA 2D, Bancada Local MVC2 e Teste Cego Anônimo com IA**: testes cegos desktop/H5 (**Bradley-Terry Elo, Gwet's AC2, Group-CV**) somados à bancada SQLite persistente ([scripts/local_run.py](../../scripts/local_run.py)), julgamento anônimo via ACP ([scripts/ai_listen.py](../../scripts/ai_listen.py)) e pacotes offline com CSP estrito ([listening.html](../../vc_eval/web/static/listening.html)).
+- **⚡ Aceleração GPU / NPU / Apple Silicon & Proteção de VRAM**: CUDA + DirectML/NPU no Windows (**monitoramento ao vivo de VRAM livre & liberação em 60s no Web**), MPS + CoreML ANE no macOS, cache SHA-256 (`0.0s`), espectrograma `0–16 kHz A−B`, VoIP `libopus` (5%/10% perda), retomada por checkpoint, Excel de 5 abas e Holm-Bonferroni.
 
 ---
 
