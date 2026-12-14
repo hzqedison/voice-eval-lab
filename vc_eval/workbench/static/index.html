@@ -13,7 +13,13 @@
       <div class="wrap bar">
         <strong
           ><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="9" fill="#08776b" />
+            <defs>
+              <linearGradient id="velBrandGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#4B6BFB" />
+                <stop offset="100%" stop-color="#6A63FF" />
+              </linearGradient>
+            </defs>
+            <rect width="32" height="32" rx="9" fill="url(#velBrandGrad)" />
             <path
               d="M6 15v3m5-8v13m5-17v20m5-14v9m5-7v4"
               stroke="white"

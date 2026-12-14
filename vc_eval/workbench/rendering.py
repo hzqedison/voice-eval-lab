@@ -123,7 +123,8 @@ class Renderer:
         if any(k in obj for k in ("meanvc", "neural")):
             raise ValueError("预设必须只启用 MVC2")
         assets = inside(self.base, m["assets_dir"])
-        if assets != path.parent / "assets" or assets.is_symlink():
+        expected_assets = path.parent / "assets"
+        if assets != expected_assets.resolve() or expected_assets.is_symlink() or assets.is_symlink():
             raise ValueError("预设与音色资产不匹配")
         m.update(mode="sing" if scene == "singing" else "speech",
                  dit="models/common_models/mvc2/dit_base.enc", dit_vanilla=False)

@@ -19,6 +19,7 @@ voice-eval-lab/
 │   ├── ARCHITECTURE_AND_CLI.md
 │   ├── AUDIO_ACQUISITION_SOP_ZH.md
 │   ├── CHANGELOG.md
+│   ├── mvc2-evaluation/      # MVC2 local workbench, AI blind listening & risk screening specs
 │   └── THIRD_PARTY_LICENSES.md
 ├── scripts/
 │   ├── launcher/             # Windows native .exe launcher C# source & csc.exe builder
@@ -26,6 +27,8 @@ voice-eval-lab/
 │   ├── tools/                # Corpus builder, blind H5 exporter, loopback capture & screenshot tool
 │   ├── eval_vc.py            # Main headless CLI (compare / batch / ci-gate)
 │   ├── calibrate.py          # Human blind A/B & MUSHRA self-evolution CLI
+│   ├── ai_listen.py          # Anonymous ACP AI blind judging, risk screening & offline listening packs
+│   ├── local_run.py          # Persistent SQLite MVC2 local workbench & dry-voice runner
 │   ├── run_easy.py           # Zero-arg folder inbox quick runner
 │   ├── setup.ps1             # Windows one-click environment + launcher setup
 │   └── setup_mac.sh          # macOS (Apple Silicon & Intel) one-click setup

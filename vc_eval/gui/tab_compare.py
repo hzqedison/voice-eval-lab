@@ -536,10 +536,10 @@ class CompareTab(QWidget):
         kpi_bar.setObjectName("HeroKpiCard")
         self._kpi_bar = kpi_bar
         kl = QHBoxLayout(kpi_bar)
-        kl.setContentsMargins(14, 4, 14, 4)
+        kl.setContentsMargins(14, 3, 14, 3)
         kl.setSpacing(10)
 
-        self.hero_seal = AcousticScoreSeal(size=44)
+        self.hero_seal = AcousticScoreSeal(size=40)
         self.hero_seal.setVisible(False)
         kl.addWidget(self.hero_seal, 0, Qt.AlignVCenter)
 
@@ -636,7 +636,7 @@ class CompareTab(QWidget):
         # --- Sub-tab 1: Empty Stage Card (Idle) <-> Resizable Vertical Splitter (Results) ---
         tab_ov = QWidget()
         ov_root = QVBoxLayout(tab_ov)
-        ov_root.setContentsMargins(14, 4, 14, 4)
+        ov_root.setContentsMargins(14, 2, 14, 2)
         ov_root.setSpacing(4)
 
         self._rank_expanded = False
@@ -1069,7 +1069,7 @@ class CompareTab(QWidget):
         if hasattr(self, "lbl_fairness_banner"):
             self.lbl_fairness_banner.setStyleSheet(
                 f"background:{tok['gold_soft']}; color:{tok['gold']}; border:1px solid {tok['gold_border']}; "
-                "border-radius:14px; padding:6px 12px; font-size:11.5px; font-weight:600;"
+                "border-radius:10px; padding:3px 10px; font-size:11px; font-weight:600;"
             )
         for _k, (lbl, g_lbl, g_desc) in getattr(self, "_weight_desc_labels", {}).items():
             lbl.setText(f"<b style='color:{tok['ink']};'>{g_lbl}</b><br><span style='color:{tok['ink_sub']};font-size:11.5px;'>{g_desc}</span>")
@@ -2206,7 +2206,7 @@ class CompareTab(QWidget):
             tr("cmp.card_copied_status", n=n_rows, path=saved_path.name if saved_path else "clipboard")
         )
         self.btn_copy_card.setText(tr("cmp.btn_card_copied"))
-        QTimer.singleShot(2200, lambda: self.btn_copy_card.setText(tr("cmp.btn_copy_card")))
+        QTimer.singleShot(2200, self, lambda: self.btn_copy_card.setText(tr("cmp.btn_copy_card")))
         return pix, saved_path
 
     def _on_rank_row_double_clicked(self, row: int, _col: int) -> None:

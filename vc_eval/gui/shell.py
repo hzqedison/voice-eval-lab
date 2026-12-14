@@ -477,11 +477,14 @@ class StudioPageHeader(QFrame):
         self.lbl_title = QLabel(title)
         self.lbl_title.setObjectName("PageHeaderTitle")
         self.lbl_title.setWordWrap(False)
+        self.lbl_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         text_col.addWidget(self.lbl_title)
 
         self.lbl_sub = QLabel(subtitle)
         self.lbl_sub.setObjectName("SubHint")
         self.lbl_sub.setWordWrap(False)
+        self.lbl_sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_sub.setToolTip(subtitle)
         self.lbl_sub.setVisible(bool(subtitle))
         text_col.addWidget(self.lbl_sub)
 
@@ -495,9 +498,11 @@ class StudioPageHeader(QFrame):
     def set_title_and_subtitle(self, title: str, subtitle: str = "") -> None:
         self.lbl_title.setText(title)
         self.lbl_sub.setText(subtitle)
+        self.lbl_sub.setToolTip(subtitle)
         self.lbl_sub.setVisible(bool(subtitle))
 
     def add_action(self, widget: QWidget) -> None:
+        widget.setSizePolicy(QSizePolicy.Fixed, widget.sizePolicy().verticalPolicy())
         self.actions_lay.addWidget(widget)
 
 

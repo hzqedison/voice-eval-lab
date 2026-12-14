@@ -169,6 +169,7 @@ class BlindCalibrationTab(QWidget):
         self.page_header = StudioPageHeader(tr("blind.title"), tr("blind.page_sub"))
         self.btn_guide = HoverGuideButton("blind")
         self.btn_ai_pack = QPushButton(tr("blind.ai_pack"))
+        self.btn_ai_pack.setObjectName("MiniBtn")
         self.btn_ai_pack.setFixedHeight(30)
         self.btn_ai_pack.clicked.connect(self._open_ai_pack)
         self.page_header.add_action(self.btn_ai_pack)

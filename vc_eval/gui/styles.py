@@ -189,7 +189,7 @@ QTabWidget#SubTabs::pane {
 }
 
 QTabWidget#SubTabs QTabBar::tab {
-    padding: 7px 11px;
+    padding: 5px 11px;
     margin-right: 2px;
     font-size: 12.5px;
 }

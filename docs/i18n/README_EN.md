@@ -171,4 +171,5 @@ bash scripts/setup_mac.sh
 | **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Dual-mode workstation, repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
 | **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.64.0` |
+| **[MVC2 Local Workbench & AI Blind Listening](../mvc2-evaluation/README.md)** | SQLite local workbench ([scripts/local_run.py](../../scripts/local_run.py)), anonymous ACP AI judging ([scripts/ai_listen.py](../../scripts/ai_listen.py)) & offline [listening.html](../../vc_eval/web/static/listening.html) pack |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |
