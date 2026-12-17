@@ -461,6 +461,7 @@ def compute_pitch_and_formant_profile(
 def compute_streaming_glitch_profile(
     wav_16k: np.ndarray,
     sr: int = 16000,
+    *, click_ratio: float = 9.5,
 ) -> Tuple[Dict[str, Any], List[Dict[str, float]]]:
     """Detect streaming chunk-boundary clicks/pops and abrupt VAD onset/tail truncation."""
     y = np.nan_to_num(np.asarray(wav_16k, dtype=np.float32).reshape(-1), nan=0.0, posinf=1.0, neginf=-1.0)
@@ -491,7 +492,7 @@ def compute_streaming_glitch_profile(
 
         active_rms_hp = float(np.percentile(rms2, 80)) if len(rms2) else 0.01
         abs_floor = max(0.015, min(0.085, active_rms_hp * 2.2))
-        spike_mask = rms2 > np.maximum(med_local * 9.5, abs_floor)
+        spike_mask = rms2 > np.maximum(med_local * click_ratio, abs_floor)
         # Keep only narrow impulsive discontinuities (<= 3 bins = 6ms); sustained typing bursts or fricatives are filtered out
         idx = 0
         while idx < n_f:

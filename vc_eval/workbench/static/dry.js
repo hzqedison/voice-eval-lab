@@ -28,7 +28,7 @@ function drySummary(r) {
     active(r) ? badge("渲染队列", "quiet") : r.failed ? badge("需关注", "warn") : state(r),
     `<progress value="${r.finished}" max="${r.total}"></progress> ${r.finished} / ${r.total}`,
     r.failed ? badge(r.failed + " 项", "warn") : "—",
-    `<a href="${href}">进度、试听与报告 →</a>`,
+    `<a href="${href}">进度、试听与报告 →</a> ${r.finished > 0 ? `<a href="#independent/${r.id}">独立评价</a>` : ""}`,
   ];
 }
 function dryCleanup() {
@@ -250,8 +250,14 @@ async function dryPage(id, current) {
   dryCount();
 }
 
+function listenable(j) {
+  return ["done", "partial"].includes(j.state) && j.result?.dry_sha && j.result?.output_sha;
+}
+
 function dryUpdate(run, current) {
   if (current !== generation) return;
+  if (dryReport?.id !== run.id || dryReport.jobs.filter(listenable).length !== run.jobs.filter(listenable).length)
+    api("listening/review", {run:run.id,op:"report"}).catch(() => {});
   dryReport = run;
   const counts = run.jobs.filter((j) => ["done", "failed", "partial"].includes(j.state));
   const failed = counts.filter(retryable).length;
@@ -261,7 +267,8 @@ function dryUpdate(run, current) {
   }"></progress>
      <b>已结束 ${counts.length} / ${run.jobs.length} 项</b> ${
     failed ? badge(failed + " 项需关注", "warn") : ""
-  }${canRetry ? btn("dry-retry", "重试失败或缺项的任务") : ""}</div>`;
+  }${canRetry ? btn("dry-retry", "重试失败或缺项的任务") : ""}
+  ${counts.some(listenable) ? `<a class="button" href="#listen/${esc(run.id)}">继续复听</a>` : ""}</div>`;
   const num = (v, unit = "") => (Number.isFinite(v) ? Number(v.toFixed(2)) + unit : "—");
   $("#dry-rows").innerHTML = run.jobs
     .map((j) => {
@@ -308,7 +315,9 @@ function dryUpdate(run, current) {
               "试听成品",
               j.id,
               "primary"
-            )}${btn("dry-save", "保存 MP3", j.id)}${aiView}</div>`
+            )}${btn("dry-save", "保存 MP3", j.id)}${
+              listenable(j) ? `<a class="button" href="#listen/${esc(run.id)}/${esc(j.id)}">同步复听</a>` : ""
+            }${aiView}</div>`
           : ""
       }</article>`;
     })

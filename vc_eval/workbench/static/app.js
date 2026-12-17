@@ -730,17 +730,24 @@ function report(run) {
     );
 }
 async function render() {
+  if (typeof listeningCleanup === "function") {
+    const cleanup=listeningCleanup;
+    if (cleanup.guard && !await cleanup.guard()) return;
+    if (listeningCleanup!==cleanup) return;
+    cleanup();
+  }
   if (typeof dryCleanup === "function") dryCleanup();
   const current = ++generation;
   clearTimeout(timer);
-  const [page, id] = (location.hash.slice(1) || "home").split("/");
+  const [page, id, job] = (location.hash.slice(1) || "home").split("/");
   document
     .querySelectorAll("nav a")
     .forEach((a) =>
-      a.classList.toggle("active", a.hash === "#" + ({ detail: "reports", draft: "runs" }[page] || page))
+      a.classList.toggle("active", a.hash === "#" + ({ listen: "dry", detail: "reports", draft: "runs" }[page] || page))
     );
   try {
     let poll = false;
+    if (["listen","independent"].includes(page)) return await listeningPage(id, job, current, page === "independent");
     if (page === "dry") {
       if (typeof dryPage !== "function") throw Error("旧服务不支持干声评测，请用新版脚本重启。");
       return await dryPage(id, current);

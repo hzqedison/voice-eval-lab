@@ -2,11 +2,15 @@
 
 目标是判断哪些处理能改善变声自然度、哪些场景会退化，以及结果能否复现。现有工具能做客观评分、真人盲听和 AI 诊断日志导出。独立 AI 盲评已完成首轮人机对照，与历史外部评分分开报告。具体范围、参数和通过标准以各次确认的 OpenSpec 为准。
 
-## 当前进度与优先级 · 2026-12-14
+## 当前进度与优先级 · 2026-12-17
 
 第一批的[成品版本比较](LOCAL_RUN.md)和[从干声开始评测](DRY_RUN.md)均已可用。用户已完成干声流程与目录选择验证。两轮各完成 3/3，同一输入生成的三份成品摘要逐一一致，复测另有一条真实 AI 听评。[查看验收证据](../../openspec/changes/archive/2026-12-14-add-dry-voice-evaluation/verification.md)。
 
-下一批建议先打通**从报告进入真人复听**。支持单条成品与干声同步定位，已有可比版本时再发起匿名 A/B、回收答卷。第三批整合客观、真人和 AI 结果。详见[分批验收](SYSTEM.md)和[分期任务与验收样例](P1_TODO.md)。已有的[首版讨论稿](FIRST_PASS.md)供追溯。
+第二批 A1 [同步复听工作台](../../openspec/specs/synchronized-listening-workbench/spec.md)已通过用户验收，完成 23/23 项任务和 Windows 全仓 162 项回归。[复盘](../../openspec/changes/archive/2026-12-15-add-synchronized-listening-workbench/notes/retrospective.md) · [验证记录](../../openspec/changes/archive/2026-12-15-add-synchronized-listening-workbench/verification.md)。
+
+A2 [声学时间轴与疑点复听](../../openspec/specs/acoustic-timeline-analysis/spec.md)已通过功能验收并归档，37/37 项完成。[复盘](../../openspec/changes/archive/2026-12-17-add-acoustic-timeline-analysis/notes/retrospective.md) · [验证记录](../../openspec/changes/archive/2026-12-17-add-acoustic-timeline-analysis/verification.md) · [审查与修复](audits/2026-12-16-repairs/README.md)。检测精度另按[独立盲听流程](ACOUSTIC_BLIND.md)验证。
+
+[第二阶段 A 设计](LISTENING.md)中的 [A3 人工评价和证据](HUMAN_REVIEW.md)已通过用户验收并归档，10/10 项完成。[主规格](../../openspec/specs/human-review-evidence/spec.md) · [复盘](../../openspec/changes/archive/2026-12-17-add-human-review-evidence/notes/retrospective.md) · [验证记录](../../openspec/changes/archive/2026-12-17-add-human-review-evidence/verification.md)。第二批 B 负责匿名 A/B 和回票。第三批整合客观、真人和 AI 结果。详见[分批验收](SYSTEM.md)和[分期任务与验收样例](P1_TODO.md)。已有的[首版讨论稿](FIRST_PASS.md)供追溯。
 
 P0.3 的精度验收和 P1.1 的新特征保留在[专项资料与待办](P0_EVIDENCE.md)，不阻塞工作台主流程。下表编号表示研究范围，实施顺序以当前优先级为准。
 

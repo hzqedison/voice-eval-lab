@@ -1,10 +1,10 @@
 # P1 · 扩展声学诊断，验证听感差异
 
-[总计划与逐变更审查流程](README.md) · 第一批可用，第二批范围待讨论
+[总计划与逐变更审查流程](README.md) · 第二阶段 A1、A2、A3 均已验收归档
 
 ## 近期执行顺序
 
-下列是下一步建议，尚未立项。按[总体设计](SYSTEM.md)先完成真人复听和统一报告，再推进专项调优。独立工具的盲评能力可复用，当前干声报告已支持分别试听和单条授权 AI 听评。
+第二阶段 A 见[总体设计](LISTENING.md)。[A3 操作说明](HUMAN_REVIEW.md)已整理，下一步讨论第二阶段 B 的对比盲听与答卷回收。按[总体设计](SYSTEM.md)先完成真人复听和统一报告，再推进专项调优。独立工具的盲评能力可复用，当前干声报告已支持分别试听和单条授权 AI 听评。
 
 ### 当前批次收尾
 
@@ -14,8 +14,9 @@
 
 ### 第二批 A · 从报告定位与复听
 
-- [ ] 从单条干声报告进入复听，直接复用已验证的成品，无需重渲染。支持同一时间点切换干声与成品、区间循环、听感标签和备注。保留对齐偏差提示，无法可靠对齐时允许分轨试听。
-- [ ] 以现有三份样本验收。长素材能定位到第 60 秒以后，标注可重新打开，文件变更时阻止错配。先记录人工判断再展示 AI 意见。记录听感正常、可闻异常、无法判断三种结果，不把未听记为正常。
+- [x] A1 · [同步复听工作台](../../openspec/specs/synchronized-listening-workbench/spec.md)。含双轨选区、循环、切片、试听响度与队列。2026-12-15 用户验收，基线 `e0713e1`，23/23 项完成。[验收与隔离复核](../../openspec/changes/archive/2026-12-15-add-synchronized-listening-workbench/verification.md) · [复盘](../../openspec/changes/archive/2026-12-15-add-synchronized-listening-workbench/notes/retrospective.md)。
+- [x] A2 · [声学时间轴与疑点复听](ACOUSTIC_TIMELINE.md)。2026-12-17 用户验收，37/37 项完成，离线测试 285 项通过。[主规格](../../openspec/specs/acoustic-timeline-analysis/spec.md) · [验证记录](../../openspec/changes/archive/2026-12-17-add-acoustic-timeline-analysis/verification.md) · [复盘](../../openspec/changes/archive/2026-12-17-add-acoustic-timeline-analysis/notes/retrospective.md)。
+- [x] A3 · 选填评价、回溯标注、多轮历史、信息隔离、异常复核及单个证据包。2026-12-17 用户验收，10/10 项完成。[主规格](../../openspec/specs/human-review-evidence/spec.md) · [复盘](../../openspec/changes/archive/2026-12-17-add-human-review-evidence/notes/retrospective.md) · [验证记录](../../openspec/changes/archive/2026-12-17-add-human-review-evidence/verification.md)。未听不等于正常，独立评价先记录判断再展示 AI 意见。
 
 ### 第二批 B · 对比盲听与答卷回收
 
@@ -65,3 +66,10 @@
 - **真实回归**　只读复算四组 8 条成品，逐条 DNSMOS OVR 保持一致。按 head 减 fix 计算，综合分平均差由 +0.0507 变为 +0.0445，整段风险差保持 +3（2 组有效）。三个歌声样本的 DNSMOS OVR、音准命中率、音高误差和旋律相关性均与原记录相同。未重新渲染、外发音频或写回历史结果。
 - **界面检查**　Qt 离屏模式缺字，改用 Windows 原生渲染。检查 1280 × 720 中英文 A/B 和六条刺激的 MUSHRA 页面，验证试听包按钮指向本地页面。Chrome 验证静态 Web 试听包入口、模拟和真实目录选择，包含移动宽度、取消和读取失败重试。
 - **验收**　最终版本在 Windows 原生 Qt 下执行 `.venv\Scripts\python.exe -m unittest discover -s tests -v`，149/149 通过，含 v0370、v0380、v0490 和新增 CPPS 回归。两套 OpenSpec 严格校验各 5/5 通过，四种语言各 1075 个翻译键一致。
+
+### A2.4 审查后 · 2026-12-16
+
+- [x] [串行修复与隔离复核](audits/2026-12-16-repairs/README.md)覆盖报告换版、缓存恢复、有效区间、音高与毛刺、来源证据、调频与窄线、校准数据身份及成本统计。检测提示只辅助选段。
+- [x] 2026-12-17 用户确认修复后功能复验通过。
+- [ ] 精确标注开发窗内沙哑起止，核对算法建议的 60.280–60.380 秒。另标纯降调、调频、窄带、气声、低频掩蔽、单侧声道和多种异常共存，保留未提示对照。
+- [ ] 依[全长盲听流程](ACOUSTIC_BLIND.md)收集独立原始录音、生成逐类真值并复核每分钟误报、召回、精确率、定位和复听成本。未验证前不把检测规则同步到核心评分或自动推广到留出组。

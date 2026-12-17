@@ -103,9 +103,38 @@ def compute_spectral_profile(
     }
 
 
+def _cpps_frames(pow_spec: np.ndarray, voiced: np.ndarray, sr: int, win: int) -> np.ndarray:
+    """Core cepstral peak evidence, in dB, for the caller-selected voiced frames."""
+    from scipy.ndimage import uniform_filter1d
+
+    log_pow = 10.0 * np.log10(np.maximum(pow_spec[voiced, :], 1e-12))
+    ceps_raw = np.fft.irfft(log_pow, n=2048, axis=1)[:, : win // 2]
+    # Hillenbrand & Houde / Praat PowerCepstrogram: smooth linear cepstral power BEFORE dB log
+    # so zero-crossings in ceps_raw never inject -120 dB singularities into the regression baseline.
+    ceps_pow = ceps_raw ** 2
+    if ceps_pow.shape[0] >= 5:
+        ceps_pow = uniform_filter1d(ceps_pow, size=5, axis=0, mode="nearest")
+    ceps_pow = uniform_filter1d(ceps_pow, size=5, axis=1, mode="nearest")
+    ceps = 10.0 * np.log10(np.maximum(ceps_pow, 1e-12))
+    q_lo, q_hi = max(4, int(0.002 * sr)), min(ceps.shape[1] - 1, int(0.016 * sr))
+    if q_hi > q_lo + 4:
+        # Normalize per frame against linear regression baseline across quefrencies
+        qs = np.arange(q_lo, q_hi, dtype=np.float64)
+        q_mean = float(np.mean(qs))
+        q_var = float(np.sum((qs - q_mean) ** 2)) + 1e-12
+        sub_c = ceps[:, q_lo:q_hi]
+        c_mean = np.mean(sub_c, axis=1, keepdims=True)
+        slopes = np.sum((qs[None, :] - q_mean) * (sub_c - c_mean), axis=1, keepdims=True) / q_var
+        baseline = c_mean + slopes * (qs[None, :] - q_mean)
+        cpps_vals = np.max(sub_c - baseline, axis=1)
+        return cpps_vals
+    return np.empty(0)
+
+
 def compute_vocal_clarity_profile(
     wav_16k: np.ndarray,
     bucket_sec: float = 0.5,
+    *, frame_evidence: Optional[Dict[str, np.ndarray]] = None,
 ) -> tuple[Dict[str, float], List[Dict[str, Any]]]:
     """Boersma (1993) Praat HNR, mid-band (0.7-3.5kHz) harmonic clarity, and wet-breath/phlegm smear."""
     y = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
@@ -185,32 +214,21 @@ def compute_vocal_clarity_profile(
     wet_lo_db = max(-56.0, voiced_thr_db - 10.0)
     wet_smear = (~voiced) & (rms_db >= wet_lo_db) & (rms_db <= -24.0) & ((e_mid / e_tot) > 0.55) & ((e_sib / e_tot) < 0.40)
 
-    # Clinical CPPS (Smoothed Cepstral Peak Prominence, dB) on voiced frames (quefrency 2ms..16ms -> 62.5..500Hz)
+    # Keep the original whole-clip CPPS aggregation for existing scores.
     cpps_db = 0.0
     if int(np.sum(voiced)) >= 3:
-        from scipy.ndimage import uniform_filter1d
+        values = _cpps_frames(pow_spec, voiced, sr, win)
+        if len(values):
+            cpps_db = round(float(max(0.0, np.median(values))), 2)
 
-        log_pow = 10.0 * np.log10(np.maximum(pow_spec[voiced, :], 1e-12))
-        ceps_raw = np.fft.irfft(log_pow, n=2048, axis=1)[:, : win // 2]
-        # Hillenbrand & Houde / Praat PowerCepstrogram: smooth linear cepstral power BEFORE dB log
-        # so zero-crossings in ceps_raw never inject -120 dB singularities into the regression baseline.
-        ceps_pow = ceps_raw ** 2
-        if ceps_pow.shape[0] >= 5:
-            ceps_pow = uniform_filter1d(ceps_pow, size=5, axis=0, mode="nearest")
-        ceps_pow = uniform_filter1d(ceps_pow, size=5, axis=1, mode="nearest")
-        ceps = 10.0 * np.log10(np.maximum(ceps_pow, 1e-12))
-        q_lo, q_hi = max(4, int(0.002 * sr)), min(ceps.shape[1] - 1, int(0.016 * sr))
-        if q_hi > q_lo + 4:
-            # Normalize per frame against linear regression baseline across quefrencies
-            qs = np.arange(q_lo, q_hi, dtype=np.float64)
-            q_mean = float(np.mean(qs))
-            q_var = float(np.sum((qs - q_mean) ** 2)) + 1e-12
-            sub_c = ceps[:, q_lo:q_hi]
-            c_mean = np.mean(sub_c, axis=1, keepdims=True)
-            slopes = np.sum((qs[None, :] - q_mean) * (sub_c - c_mean), axis=1, keepdims=True) / q_var
-            baseline = c_mean + slopes * (qs[None, :] - q_mean)
-            cpps_vals = np.max(sub_c - baseline, axis=1)
-            cpps_db = round(float(max(0.0, np.median(cpps_vals))), 2)
+    if frame_evidence is not None:
+        # Local evidence uses contiguous runs only. Never smooth across unvoiced gaps.
+        local = np.full(n_f, np.nan)
+        edges = np.flatnonzero(np.diff(np.r_[False, voiced, False].astype(int)))
+        for a, b in edges.reshape(-1, 2):
+            if b-a >= 3:
+                local[a:b] = _cpps_frames(pow_spec[a:b], voiced[a:b], sr, win)
+        frame_evidence.update(voiced=voiced, cpps_db=local, hnr_db=hnr_full, wet_smear=wet_smear)
 
     n_voiced = int(np.sum(voiced))
     vf_full = hnr_full[voiced]

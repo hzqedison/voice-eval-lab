@@ -59,6 +59,23 @@ def waveform(data):
     return x, hz, resample_deterministic(x, hz, 16000)
 
 
+def timeline_snapshot(result, frames):
+    """Full output-native evidence, independent of the compact legacy report."""
+    # Keep early returns in voice_diagnostics distinct from an analysed empty list.
+    available = {
+        "clicks": frames >= 6400,
+        "metallic": frames >= 1024 and result.dsp.get("metallic_peak_ratio_p85", 0) > 0,
+        "pitch_glitches": frames >= 1664 and result.dsp.get("f0_median_hz", 0) > 0,
+    }
+    parts = {}
+    for kind, valid in available.items():
+        events = result.timelines.get(kind, [])
+        coverage = "complete" if valid or events else "unavailable"
+        parts[kind] = dict(events=events, count=len(events), coverage=coverage)
+    clarity = dict(windows=result.timelines.get("clarity", []), cpps_db=result.dsp.get("cpps_db"))
+    return dict(schema=1, source="measurements", seconds=frames / 16000, parts=parts, clarity=clarity)
+
+
 def measurements(data, is_source):
     x, hz, y = waveform(data)
     audio = AudioData("", "track", y, x, hz, len(y) / 16000, "", "")

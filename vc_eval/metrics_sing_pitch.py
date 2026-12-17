@@ -8,14 +8,48 @@ import librosa
 import numpy as np
 
 
-def _extract_singing_frames(wav_16k: np.ndarray) -> Dict[str, np.ndarray]:
-    """Extract 20ms-hop RMS, wide-range YIN pitch (65-1100 Hz), MIDI semitones, and z-normalized DTW vectors."""
+_HOP = 320
+_FRAME = 1024
+
+
+def _review_cut(rms: np.ndarray) -> float:
+    # A sustained note can itself occupy P15. Keep the scoring engine's
+    # relative and absolute floors, and rely on measured periodicity.
+    return max(float(np.percentile(rms, 80)) * 0.06, 0.002)
+
+
+def review_rms_cut(wav_16k: np.ndarray) -> float:
+    """Track-wide review gate with bounded RMS windows, including the end centre."""
+    wav = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
+    if len(wav) < _FRAME:
+        return 0.002
+    # One scalar per centred frame (at most 6001 for a 120 s listening track).
+    rms = np.empty(1 + len(wav) // _HOP, dtype=np.float64)
+    margin = (_FRAME // 2 + _HOP - 1) // _HOP
+    for first in range(0, len(rms), 500):
+        end = min(first + 500, len(rms))
+        begin = max(0, first - margin)
+        block = wav[begin * _HOP:(end + margin) * _HOP]
+        values = librosa.feature.rms(y=block, frame_length=_FRAME, hop_length=_HOP)[0]
+        rms[first:end] = values[first - begin:end - begin]
+    return _review_cut(rms)
+
+
+def extract_singing_frames(
+    wav_16k: np.ndarray, *, review: bool = False, track_rms_cut: Optional[float] = None,
+) -> Dict[str, np.ndarray]:
+    """Extract 20 ms RMS, YIN pitch, MIDI semitones and normalized DTW vectors.
+
+    Scoring retains the historical gate. For listening, use review=True on
+    the whole signal or supply its review_rms_cut for every overlapping block.
+    """
     wav = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
     sr = 16000
-    hop = 320
-    frame_len = 1024
+    hop = _HOP
+    frame_len = _FRAME
     if len(wav) < frame_len:
         return {
+            **({"nacf": np.zeros(0, dtype=np.float64)} if review else {}),
             "rms": np.zeros(0, dtype=np.float64),
             "midi": np.zeros(0, dtype=np.float64),
             "voiced": np.zeros(0, dtype=bool),
@@ -30,8 +64,9 @@ def _extract_singing_frames(wav_16k: np.ndarray) -> Dict[str, np.ndarray]:
     f0 = f0[:n]
 
     # Periodicity confidence (unbiased NACF on 65-1100 Hz lag window) filters unvoiced fricatives/breath
-    nacf = np.ones(n, dtype=np.float64)
-    if len(wav) >= frame_len + hop * 2:
+    # Only legacy scoring substitutes unit confidence on short clips.
+    nacf = np.zeros(n, dtype=np.float64) if review else np.ones(n, dtype=np.float64)
+    if review or len(wav) >= frame_len + hop * 2:
         padded = np.pad(wav.astype(np.float64), (frame_len // 2, frame_len // 2))
         lag_min = max(12, int(sr / 1100.0))
         lag_max = min(frame_len - 32, int(sr / 65.0))
@@ -52,7 +87,10 @@ def _extract_singing_frames(wav_16k: np.ndarray) -> Dict[str, np.ndarray]:
             e2 = float(np.sum(seg_dc[best_lag:] ** 2))
             nacf[fi] = float(acf[best_lag] / np.sqrt(max(e1 * e2, 1e-18)))
 
-    act_rms_cut = max(float(np.percentile(rms, 15)), float(np.percentile(rms, 80)) * 0.06, 0.002)
+    if review:
+        act_rms_cut = _review_cut(rms) if track_rms_cut is None else track_rms_cut
+    else:
+        act_rms_cut = max(float(np.percentile(rms, 15)), float(np.percentile(rms, 80)) * 0.06, 0.002)
     voiced = (rms > act_rms_cut) & (f0 >= 68.0) & (f0 <= 1050.0) & (nacf >= 0.38)
     midi = np.zeros(n, dtype=np.float64)
     z_midi = np.zeros(n, dtype=np.float64)
@@ -69,10 +107,66 @@ def _extract_singing_frames(wav_16k: np.ndarray) -> Dict[str, np.ndarray]:
     return {"rms": rms, "nacf": nacf, "midi": midi, "voiced": voiced, "z_rms": z_rms, "z_midi": z_midi}
 
 
+# Compatibility for existing Python callers.
+_extract_singing_frames = extract_singing_frames
+
+
+def singing_shift(vc_co: np.ndarray, src_co: np.ndarray, eff_mode: str) -> Tuple[float, bool]:
+    """Choose a global shift from aligned, co-voiced MIDI pairs. Alignment belongs to the caller."""
+    transposed_non_octave = False
+    # Best exact octave shift k*12 (k in -2..2)
+    best_k = 0
+    best_oct_med = float("inf")
+    for k in (-2, -1, 0, 1, 2):
+        med = float(np.median(np.abs((vc_co - k * 12.0) - src_co)))
+        if med < best_oct_med:
+            best_oct_med = med
+            best_k = k
+    best_oct = float(best_k * 12)
+
+    if eff_mode == "semitone":
+        diffs_st = vc_co - src_co
+        best_shift_s = float(round(float(np.median(diffs_st))))
+        best_med = float("inf")
+        for cand_s in range(int(best_shift_s) - 2, int(best_shift_s) + 3):
+            med = float(np.median(np.abs((vc_co - float(cand_s)) - src_co)))
+            if med < best_med:
+                best_med = med
+                best_shift_s = float(cand_s)
+        shift = best_shift_s
+        transposed_non_octave = abs(shift - best_oct) >= 2.0
+    elif eff_mode == "auto":
+        # Auto clean-key transposition: adopt non-octave integer key shift ONLY when
+        # >=78% of the song locks cleanly (<=0.40 st median) to a shifted key,
+        # while partial/wobbly off-key singing stays octave-aligned and gets caught!
+        best_semi = best_oct
+        best_semi_med = best_oct_med
+        for cand_s in range(-24, 25):
+            med = float(np.median(np.abs((vc_co - float(cand_s)) - src_co)))
+            if med < best_semi_med:
+                best_semi_med = med
+                best_semi = float(cand_s)
+        semi_hit = float(np.mean(np.abs((vc_co - best_semi) - src_co) <= 0.65))
+        if (
+            abs(best_semi - best_oct) >= 2.0
+            and best_oct_med >= 1.50
+            and best_semi_med <= 0.40
+            and semi_hit >= 0.78
+        ):
+            shift = best_semi
+            transposed_non_octave = True
+        else:
+            shift = best_oct
+    else:
+        shift = best_oct
+    return shift, transposed_non_octave
+
+
 def detect_singing_accompaniment_or_reverb(
     wav_16k: np.ndarray,
     sr: int = 16000,
     frames: Optional[Dict[str, np.ndarray]] = None,
+    *, explain: bool = False,
 ) -> Dict[str, Any]:
     """Deterministic DSP pre-check detecting backing accompaniment (BGM) or heavy reverb in singing audio."""
     wav = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
@@ -85,7 +179,7 @@ def detect_singing_accompaniment_or_reverb(
             "singing_heavy_reverb": False,
         }
 
-    fr = frames if frames is not None else _extract_singing_frames(wav)
+    fr = frames if frames is not None else extract_singing_frames(wav)
     rms = fr["rms"]
     nacf = fr.get("nacf", np.ones_like(rms))
     if len(rms) < 12:
@@ -113,10 +207,9 @@ def detect_singing_accompaniment_or_reverb(
     else:
         bgm_unvoiced_ratio = 0.0
 
-    bgm_suspected = bool(
-        (subbass_pct >= 8.0 and pause_contrast_db < 22.0)
-        or (bgm_unvoiced_ratio >= 0.45 and pause_contrast_db < 18.0 and int(np.sum(low_per)) >= 8)
-    )
+    bass = subbass_pct >= 8.0 and pause_contrast_db < 22.0
+    irregular = bgm_unvoiced_ratio >= 0.45 and pause_contrast_db < 18.0 and int(np.sum(low_per)) >= 8
+    bgm_suspected = bool(bass or irregular)
     heavy_reverb = bool(
         (not bgm_suspected)
         and pause_contrast_db < 14.0
@@ -127,6 +220,9 @@ def detect_singing_accompaniment_or_reverb(
     )
 
     return {
+        **({"branch": "、".join(name for name, hit in (
+            ("低频能量", bass), ("非周期帧能量", irregular), ("重混响", heavy_reverb)) if hit)}
+           if explain else {}),
         "sing_pause_contrast_db": round(pause_contrast_db, 1),
         "sing_subbass_pct": round(subbass_pct, 2),
         "sing_bgm_unvoiced_ratio": round(bgm_unvoiced_ratio, 3),
@@ -149,7 +245,7 @@ def compute_singing_pitch_metrics(
     pitch_align_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Evaluate singing pitch stability, octave/key-aligned intonation (RMSE & RPA +-50c), 12-TET stability & BGM pre-check."""
-    vc = _extract_singing_frames(vc_wav_16k)
+    vc = extract_singing_frames(vc_wav_16k)
     bgm_info = detect_singing_accompaniment_or_reverb(vc_wav_16k, frames=vc)
     voiced = vc["voiced"]
     midi = vc["midi"]
@@ -218,7 +314,7 @@ def compute_singing_pitch_metrics(
     eff_mode = "semitone" if allow_semitone_transpose else str(pitch_align_mode or "octave_only").strip().lower()
 
     if src_wav_16k is not None:
-        src = _extract_singing_frames(src_wav_16k)
+        src = extract_singing_frames(src_wav_16k)
         if len(src["voiced"]) >= 8 and int(np.sum(src["voiced"])) >= 5:
             ratio = n_frames / float(len(src["voiced"]))
             subseq = ratio < 0.85 or ratio > 1.18
@@ -239,51 +335,7 @@ def compute_singing_pitch_metrics(
                 src_co = src["midi"][idx_src[co]]
                 f0_corr = round(_safe_pearson(vc_co, src_co), 4)
 
-                # Best exact octave shift k*12 (k in -2..2)
-                best_k = 0
-                best_oct_med = float("inf")
-                for k in (-2, -1, 0, 1, 2):
-                    med = float(np.median(np.abs((vc_co - k * 12.0) - src_co)))
-                    if med < best_oct_med:
-                        best_oct_med = med
-                        best_k = k
-                best_oct = float(best_k * 12)
-
-                if eff_mode == "semitone":
-                    diffs_st = vc_co - src_co
-                    best_shift_s = float(round(float(np.median(diffs_st))))
-                    best_med = float("inf")
-                    for cand_s in range(int(best_shift_s) - 2, int(best_shift_s) + 3):
-                        med = float(np.median(np.abs((vc_co - float(cand_s)) - src_co)))
-                        if med < best_med:
-                            best_med = med
-                            best_shift_s = float(cand_s)
-                    shift = best_shift_s
-                    transposed_non_octave = abs(shift - best_oct) >= 2.0
-                elif eff_mode == "auto":
-                    # Auto clean-key transposition: adopt non-octave integer key shift ONLY when
-                    # >=78% of the song locks cleanly (<=0.40 st median) to a shifted key,
-                    # while partial/wobbly off-key singing stays octave-aligned and gets caught!
-                    best_semi = best_oct
-                    best_semi_med = best_oct_med
-                    for cand_s in range(-24, 25):
-                        med = float(np.median(np.abs((vc_co - float(cand_s)) - src_co)))
-                        if med < best_semi_med:
-                            best_semi_med = med
-                            best_semi = float(cand_s)
-                    semi_hit = float(np.mean(np.abs((vc_co - best_semi) - src_co) <= 0.65))
-                    if (
-                        abs(best_semi - best_oct) >= 2.0
-                        and best_oct_med >= 1.50
-                        and best_semi_med <= 0.40
-                        and semi_hit >= 0.78
-                    ):
-                        shift = best_semi
-                        transposed_non_octave = True
-                    else:
-                        shift = best_oct
-                else:
-                    shift = best_oct
+                shift, transposed_non_octave = singing_shift(vc_co, src_co, eff_mode)
                 best_shift = shift
 
                 errs = np.abs((vc_co - shift) - src_co)

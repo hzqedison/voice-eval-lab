@@ -1,6 +1,8 @@
 """Separate loopback-only HTTP surface, never mounted on a public Studio server."""
 import json
 import logging
+import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -46,6 +48,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         assets = {
             "/": ("index.html", "text/html"),
+            "/acoustic.js": ("acoustic.js", "text/javascript"),
+            "/human.js": ("human.js", "text/javascript"),
+            "/listening.js": ("listening.js", "text/javascript"),
+            "/timeline.js": ("timeline.js", "text/javascript"),
+            "/transport.js": ("transport.js", "text/javascript"),
+            "/listening.css": ("listening.css", "text/css"),
             "/dry.js": ("dry.js", "text/javascript"),
             "/app.js": ("app.js", "text/javascript"),
             "/style.css": ("style.css", "text/css"),
@@ -75,11 +83,23 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError("请求格式错误")
-            if self.path == "/api/dry/audio" and self.server.dry:
-                audio = self.server.dry.audio(body["job"], body["kind"], body["sha"])
-                self.send(audio, "audio/wav" if body["kind"] == "dry" else "audio/mpeg")
-                return
-            result = self.dispatch(self.path, body)
+            with self.server.operation() as allowed:
+                if not allowed:
+                    self.close_connection = True
+                    self.send(b"{}", status=503)
+                    return
+                if self.path == "/api/listening/evidence" and self.server.listening:
+                    from .listening.evidence import evidence
+                    self.send(evidence(self.server.listening, body), "application/zip")
+                    return
+                if self.path == "/api/listening/preview" and self.server.listening:
+                    self.send(self.server.listening.preview(body), "audio/wav")
+                    return
+                if self.path == "/api/dry/audio" and self.server.dry:
+                    audio = self.server.dry.audio(body["job"], body["kind"], body["sha"])
+                    self.send(audio, "audio/wav" if body["kind"] == "dry" else "audio/mpeg")
+                    return
+                result = self.dispatch(self.path, body)
             payload = encode(result).encode()
         except (ValueError, KeyError, TypeError, OverflowError, OSError) as exc:
             message = str(exc) if isinstance(exc, ValueError) else "参数无效或素材不可读"
@@ -94,6 +114,23 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self, path, body):
         db = self.server.store
         dry = self.server.dry
+        if self.server.listening and path == "/api/listening/neutral":
+            run = dry.detail(body["id"])
+            return dict(id=run["id"], name=run["name"],
+                        config={k: run["config"].get(k) for k in ("scene", "calibrate")},
+                        jobs=[dict(id=j["id"], state=j["state"],
+                                   spec={k: j["spec"].get(k) for k in ("title", "voice", "source")},
+                                   result={k: (j["result"] or {}).get(k) for k in
+                                           ("dry_sha", "output_sha", "seconds", "length")})
+                              for j in run["jobs"]])
+        if self.server.listening and path == "/api/listening/review":
+            return self.server.listening.reviews.request(body)
+        if self.server.listening and path == "/api/listening/acoustic":
+            return self.server.listening.acoustic.request(body)
+        if self.server.listening and path == "/api/listening/analysis":
+            return self.server.listening.analysis(body)
+        if self.server.listening and path == "/api/listening/state":
+            return self.server.listening.state(body)
         if dry and path.startswith("/api/dry/"):
             if path == "/api/dry/options":
                 return dry.options()
@@ -129,8 +166,46 @@ class Handler(BaseHTTPRequestHandler):
         raise ValueError("未知操作")
 
 
+class WorkbenchServer(ThreadingHTTPServer):
+    listening = None
+
+    def __init__(self, *args, **kwargs):
+        self._drain = threading.Condition()
+        self._active = 0
+        self._closing = False
+        super().__init__(*args, **kwargs)
+
+    @contextmanager
+    def operation(self):
+        # HTTP/1.1 handlers are daemon threads and may outlive the listener.
+        # Drain work using the store, without waiting for idle keep-alive sockets.
+        with self._drain:
+            allowed = not self._closing
+            if allowed:
+                self._active += 1
+        try:
+            yield allowed
+        finally:
+            if allowed:
+                with self._drain:
+                    self._active -= 1
+                    self._drain.notify_all()
+
+    def server_close(self):
+        with self._drain:
+            self._closing = True
+            self._drain.wait_for(lambda: not self._active)
+        super().server_close()
+        if self.listening:
+            self.listening.close()
+
+
 def serve(store, port, dry=None):
-    web = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    web = WorkbenchServer(("127.0.0.1", port), Handler)
     web.store = store
     web.dry = dry
+    if dry:
+        from .listening.service import Listening
+
+        web.listening = Listening(dry)
     return web
