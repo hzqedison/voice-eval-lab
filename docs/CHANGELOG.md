@@ -1,22 +1,23 @@
 # Changelog
 
-## Versioning Policy
+## Versioning Policy (`a.b.c`)
 
 - Baseline release starts at **`v0.8.0`**.
-- Iterative updates increment the minor digit by default (`0.8.0` -> `0.9.0` -> `0.10.0` ...).
-- Major digit (`1.0.0`, `2.0.0`, ...) increments only upon explicit product owner confirmation.
+- **Feature / capability changes (`b + 1`, `c` reset to `0`)**: new features, compatibility expansion, or engine/scoring/UI updates (`0.65.0 -> 0.66.0`).
+- **Bug fixes (`c + 1`)**: pure defect/regression hotfixes with no feature changes (`0.66.0 -> 0.66.1`).
+- **Major (`a + 1`)**: increments (`1.0.0`, `2.0.0`, ...) only upon explicit product owner confirmation.
 
 ---
 
-## [v0.65.1] - 2026-12-18
+## [v0.66.0] - 2026-12-18
 
 ### Intel Mac (`x86_64`) Local Compatibility Mode & Automatic ASR Fallback
-- **Pinned Intel Mac (`x86_64`) Dependency Manifest (`scripts/constraints-macos-intel.txt`, `scripts/requirements-macos-intel.txt`, `scripts/setup_mac.sh`)**:
-  - Added automatic `uname -m == x86_64` branching in `scripts/setup_mac.sh` alongside `/usr/local/bin/python3.11` / `3.10` Homebrew lookup, installing ABI-safe `torch==2.2.2` / `torchaudio==2.2.2` / `torchvision==0.17.2` + `numpy<2` + `transformers<4.50` + `onnxruntime<=1.23.2` in CPU-only compatibility mode while keeping Apple Silicon M1–M4 on native latest MPS + CoreML ANE dependencies.
+- **Pinned Intel Mac (`x86_64`) Dependency Manifest (`scripts/constraints-macos-intel.txt`, `scripts/requirements-macos-intel.txt`, `scripts/setup_mac.sh`, `.gitattributes`)**:
+  - Added automatic `uname -m == x86_64` branching in `scripts/setup_mac.sh` alongside `/usr/local/bin/python3.11` / `3.10` Homebrew lookup, installing ABI-safe `torch==2.2.2` / `torchaudio==2.2.2` / `torchvision==0.17.2` + `numpy<2` + `transformers<4.50` + `onnxruntime<=1.23.2` in CPU-only compatibility mode (with LF enforced in `.gitattributes`) while keeping Apple Silicon M1–M4 on native latest MPS + CoreML ANE dependencies.
 - **CPU-Safe Hardware Detection & Torch-Free Static Export Guard (`vc_eval/accelerator.py`, `vc_eval/engines/__init__.py`)**:
   - Added `is_intel_mac()` and `is_qwen3_asr_supported()` (plus pure-stdlib `_is_qwen3_asr_supported_no_torch()` fallback when `torch` is blocked during static web export), forcing clean CPU / `CPUExecutionProvider` routing and displaying `Intel Mac CPU (...T · Compat)` in the hardware badge.
-- **Automatic `FunASR` / `Whisper` Fallback & Model Sync Routing (`vc_eval/engine.py`, `vc_eval/metrics_qwen3_asr.py`, `vc_eval/model_updater.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/tab_env.py`, `vc_eval/i18n.py`)**:
-  - Automatically replaces `qwen3_asr` with `FunASR` (`asr`, Chinese) or `Whisper` (`whisper`, multilingual) across default presets, `SerialMultiEngineEvaluator`, model sync targets, and `CompareTab` language switching when `Qwen3-ASR` is unsupported, with clear 4-language UI labeling (`cmp.asr_intel_mac_unavail_tag`) and friendly diagnostics (`test_v0651_intel_mac_compat_fallback`).
+- **Automatic `FunASR` / `Whisper` Fallback, Model Sync Routing & Intel-Aware Tests (`vc_eval/engine.py`, `vc_eval/metrics_qwen3_asr.py`, `vc_eval/model_updater.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/tab_env.py`, `vc_eval/i18n.py`, `tests/test_core.py`, `tests/test_web_and_rank.py`)**:
+  - Automatically replaces `qwen3_asr` with `FunASR` (`asr`, Chinese) or `Whisper` (`whisper`, multilingual) across default presets, `SerialMultiEngineEvaluator`, model sync targets, and `CompareTab` language switching when `Qwen3-ASR` is unsupported, with clear 4-language UI labeling (`cmp.asr_intel_mac_unavail_tag`), friendly diagnostics, and Intel-Mac-aware test suite (`test_v0660_intel_mac_compat_fallback`).
 
 ---
 

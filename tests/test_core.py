@@ -765,11 +765,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.65.1 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.65.1")
+        # 1. Version 0.66.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.66.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.65.1")
-        self.assertEqual(plist["CFBundleVersion"], "0.65.1")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.66.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.66.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -7779,8 +7779,8 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertIn("#6A63FF", css_txt)
         self.assertIn("Cloud Indigo", js_txt)
 
-    def test_v0651_intel_mac_compat_fallback(self) -> None:
-        """v0.65.1: Intel Mac x86_64 CPU-only compatibility mode, pins, and automatic FunASR/Whisper fallback."""
+    def test_v0660_intel_mac_compat_fallback(self) -> None:
+        """v0.66.0: Intel Mac x86_64 CPU-only compatibility mode, pins, and automatic FunASR/Whisper fallback."""
         import copy
         from unittest import mock
 

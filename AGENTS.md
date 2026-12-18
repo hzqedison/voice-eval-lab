@@ -12,9 +12,10 @@ For changes on the [MVC2 evaluation roadmap](docs/mvc2-evaluation/README.md), di
      - Re-run `unittest` after merging any upstream changes before starting new feature edits.
   3. **Only begin the next version iteration on top of an up-to-date, cleanly merged workspace.**
 
-## 1. Versioning Policy
-- Iterative feature releases increment the **minor** digit by default (`0.17.0 -> 0.18.0 -> 0.19.0 ...`).
-- Major digit (`1.0.0`) increments only upon explicit product owner confirmation.
+## 1. Versioning Policy (`a.b.c`)
+- **Feature / capability changes (`b + 1`, `c` reset to `0`)**: new features, platform/compatibility expansion, engine/scoring/UI upgrades (`0.65.0 -> 0.66.0`).
+- **Bug fixes (`c + 1`)**: pure defect/regression hotfixes with no feature changes (`0.66.0 -> 0.66.1`).
+- **Major (`a + 1`)**: increments only upon explicit product owner confirmation (`1.0.0`).
 
 ## 2. Mandatory GitHub Storefront Sync Checklist (Every Release!)
 GitHub `README` pages and screenshots are the public storefront of the project. Every release commit MUST verify all 5 items below before `git push`:
