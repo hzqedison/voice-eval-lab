@@ -25,6 +25,7 @@ from .accelerator import (
     detect_accelerators,
     enable_fast_math_backends,
     get_precision_mode,
+    is_qwen3_asr_supported,
 )
 from .audio_io import AudioData, compute_dsp_stats, prepare_audio, resample_deterministic
 from .diagnostics_ai import compute_spectral_profile, compute_vocal_clarity_profile
@@ -185,6 +186,15 @@ class SerialMultiEngineEvaluator:
         # Safety guard: never run Chinese-only ASR on non-Chinese audio even if accidentally left checked
         if self.language != "zh" and self.engines.get("asr", False):
             self.engines["asr"] = False
+
+        # Compatibility guard: fall back cleanly from Qwen3-ASR when torch/transformers or Intel Mac lacks support
+        if self.engines.get("qwen3_asr", False) and not is_qwen3_asr_supported():
+            self.engines["qwen3_asr"] = False
+            if not self.engines.get("asr", False) and not self.engines.get("whisper", False):
+                if self.language == "zh":
+                    self.engines["asr"] = True
+                else:
+                    self.engines["whisper"] = True
 
         self._status_map = {x["key"]: bool(x.get("ready")) for x in inspect_models_status()}
         if any(enabled and not self._status_map.get(k, False) for k, enabled in self.engines.items()):

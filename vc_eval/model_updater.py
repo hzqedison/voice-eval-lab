@@ -693,7 +693,12 @@ def filter_core_sync_targets(
     include_legacy: bool = False,
 ) -> List[str]:
     """Keep only Core Elite engine keys by default (slim ~4.96 GB core), skipping archived legacy & optional add-ons."""
+    from .accelerator import is_qwen3_asr_supported
+
     allowed: Set[str] = set(CORE_ENGINE_KEYS)
+    if not is_qwen3_asr_supported():
+        allowed.discard("qwen3_asr")
+        allowed.update({"asr", "whisper"})
     if include_specialty:
         allowed |= set(SPECIALTY_ENGINE_KEYS)
     if include_legacy:

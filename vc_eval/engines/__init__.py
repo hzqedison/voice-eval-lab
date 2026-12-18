@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
 import inspect
 import pkgutil
+import platform
+import re
+import sys
 from typing import Dict, List, Optional, Tuple
 
 from .base import BaseEnginePlugin, EngineSpec, EvalStageContext, LANGUAGE_LABELS, LANGUAGE_PROFILES, ScoreColumn
@@ -94,6 +98,23 @@ def get_score_columns() -> List[ScoreColumn]:
     return cols
 
 
+def _is_qwen3_asr_supported_no_torch() -> bool:
+    """Pure-stdlib Qwen3-ASR capability check used when torch import is blocked or absent."""
+    if sys.platform == "darwin" and platform.machine().lower() == "x86_64":
+        return False
+    for pkg, min_ver in (("transformers", (5, 27)), ("torch", (2, 6))):
+        try:
+            raw = importlib.metadata.version(pkg).split("+", 1)[0]
+            nums = tuple(int(n) for n in re.findall(r"\d+", raw)[:3])
+            if nums and nums < min_ver:
+                return False
+        except importlib.metadata.PackageNotFoundError:
+            pass
+        except Exception:
+            pass
+    return True
+
+
 def get_default_engines_for_language(
     language: str,
     preset: str = "all",
@@ -157,6 +178,20 @@ def get_default_engines_for_language(
         if preset == "fast" and k in {"asr", "whisper", "qwen3_asr"}:
             in_preset = False
         out[k] = bool(in_preset and lang_ok)
+
+    if out.get("qwen3_asr"):
+        try:
+            from ..accelerator import is_qwen3_asr_supported
+
+            qwen3_ok = is_qwen3_asr_supported()
+        except ImportError:
+            qwen3_ok = _is_qwen3_asr_supported_no_torch()
+        if not qwen3_ok:
+            out["qwen3_asr"] = False
+            if lang == "zh":
+                out["asr"] = True
+            else:
+                out["whisper"] = True
     return out
 
 

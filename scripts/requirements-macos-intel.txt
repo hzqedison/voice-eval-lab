@@ -1,0 +1,28 @@
+# Intel Mac (x86_64) compatibility dependency manifest (torch 2.2.2 + numpy<2 + transformers<4.50, CPU-only)
+# PyTorch & torchvision / torchaudio installed separately with scripts/constraints-macos-intel.txt
+numpy>=1.26.0,<2.0.0
+scipy>=1.10.0,<1.16.0
+librosa
+soundfile
+sounddevice
+psutil
+av
+pyyaml
+pandas>=2.0.0,<3.0.0
+openpyxl
+matplotlib
+seaborn
+rich
+tabulate
+onnxruntime>=1.17.0,<=1.23.2
+jiwer
+requests
+Pillow
+huggingface_hub>=0.26.0,<1.0.0
+transformers>=4.46.0,<4.50.0
+funasr
+modelscope
+PySide6
+# Optional (archived legacy): audiobox_aesthetics
+distillmos
+utmosv2 @ https://github.com/sarulab-speech/UTMOSv2/archive/refs/heads/main.zip

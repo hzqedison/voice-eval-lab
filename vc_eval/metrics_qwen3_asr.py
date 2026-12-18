@@ -67,7 +67,13 @@ class Qwen3ASRMetric:
         precision_mode: str = PRECISION_FAST,
     ) -> None:
         configure_local_model_cache()
-        from transformers import Qwen3ASRForConditionalGeneration, Qwen3ASRProcessor
+        try:
+            from transformers import Qwen3ASRForConditionalGeneration, Qwen3ASRProcessor
+        except ImportError as exc:
+            raise RuntimeError(
+                "Qwen3-ASR-0.6B requires transformers>=5.27.0 and torch>=2.6 (unsupported on Intel Mac x86_64). "
+                "Please use FunASR (zh) or Whisper (multilingual) fallback."
+            ) from exc
 
         from .accelerator import detect_accelerators
 

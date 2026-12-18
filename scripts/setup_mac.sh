@@ -15,7 +15,7 @@ ARCH="$(uname -m)"
 echo "=== 1. 检查 macOS 环境 (${ARCH}) 与 Python 3.10~3.12 ==="
 
 PY_BIN=""
-for candidate in python3.12 python3.11 python3.10 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /usr/local/bin/python3.12 python3; do
+for candidate in python3.12 python3.11 python3.10 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /usr/local/bin/python3.12 /usr/local/bin/python3.11 /usr/local/bin/python3.10 python3; do
   if command -v "$candidate" >/dev/null 2>&1; then
     VER="$("$candidate" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo "")"
     if [[ "$VER" =~ ^3\.(10|11|12)$ ]]; then
@@ -75,9 +75,16 @@ VENV_PIP="$ROOT_DIR/.venv/bin/pip"
 "$VENV_PY" -m pip install --upgrade pip setuptools wheel "${PIP_ARGS[@]}"
 
 echo ""
-echo "=== 4. 安装 PyTorch（Apple Silicon 自动开启 MPS GPU + CoreML ANE NPU 加速）与 21 引擎（默认 11 核心精锐）依赖 ==="
-"$VENV_PIP" install torch torchaudio torchvision "${PIP_ARGS[@]}"
-"$VENV_PIP" install -r requirements.txt "${PIP_ARGS[@]}"
+if [[ "$ARCH" == "x86_64" ]]; then
+  echo "=== 4. 检测到 Intel Mac (x86_64)：启用兼容模式安装依赖（CPU 推理 · PyTorch 2.2.2 + numpy<2 + transformers 4.49） ==="
+  echo "[提示] Intel Mac 已自动切换兼容依赖组合，Qwen3-ASR 将自动回退为 FunASR (中文) / Whisper (多语)。"
+  "$VENV_PIP" install torch==2.2.2 torchaudio==2.2.2 torchvision==0.17.2 "numpy>=1.26.0,<2.0.0" -c scripts/constraints-macos-intel.txt "${PIP_ARGS[@]}"
+  "$VENV_PIP" install -r scripts/requirements-macos-intel.txt -c scripts/constraints-macos-intel.txt "${PIP_ARGS[@]}"
+else
+  echo "=== 4. 安装 PyTorch（Apple Silicon 自动开启 MPS GPU + CoreML ANE NPU 加速）与 21 引擎（默认 11 核心精锐）依赖 ==="
+  "$VENV_PIP" install torch torchaudio torchvision "${PIP_ARGS[@]}"
+  "$VENV_PIP" install -r requirements.txt "${PIP_ARGS[@]}"
+fi
 
 echo ""
 echo "=== 5. 拉取 NISQA 与微软 DNSMOS P.835 权重（统一存入 models_cache/） ==="
@@ -138,7 +145,7 @@ xattr -cr "$ROOT_DIR/VoiceEvalLab.app" 2>/dev/null || true
 
 echo ""
 echo "=== 7. 自检环境与核心单元测试 ==="
-"$VENV_PY" -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, distillmos, transformers; from vc_eval.accelerator import detect_accelerators; acc = detect_accelerators(); print('OK! torch:', torch.__version__, 'accel:', acc['summary_badge'], 'providers:', acc['ort_providers'])"
+"$VENV_PY" -c "import torch, torchaudio, onnxruntime, funasr, utmosv2, librosa, av, matplotlib, PySide6, distillmos, transformers; from vc_eval.accelerator import detect_accelerators; acc = detect_accelerators(); print('OK! torch:', torch.__version__, 'accel:', acc['summary_badge'], 'qwen3_asr_supported:', acc['qwen3_asr_supported'], 'providers:', acc['ort_providers'])"
 if [ -f "tests/test_core.py" ]; then
   "$VENV_PY" -m unittest discover -s tests -q
 fi

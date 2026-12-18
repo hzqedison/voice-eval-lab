@@ -35,7 +35,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..accelerator import PRECISION_FAST, PRECISION_STRICT, enable_fast_math_backends, get_precision_mode
+from ..accelerator import (
+    PRECISION_FAST,
+    PRECISION_STRICT,
+    enable_fast_math_backends,
+    get_precision_mode,
+    is_qwen3_asr_supported,
+)
 from ..download_diag import SyncDiagRecorder, read_or_generate_diag_report
 from ..engine import ROOT_DIR
 from ..engines import CORE_ENGINE_KEYS, LEGACY_ENGINE_KEYS, SPECIALTY_ENGINE_KEYS, get_engine_tier
@@ -914,15 +920,18 @@ class EnvModelsTab(QWidget):
             include_specialty=(cur_flt in {"flagship", "missing"}),
             include_legacy=(cur_flt == "legacy"),
         )
-        if cur_flt == "legacy" and self.chk_lang_only.isChecked() and targets:
+        if self.chk_lang_only.isChecked() and targets and (cur_flt == "legacy" or not is_qwen3_asr_supported()):
             from ..engines import get_plugin
 
             speech_lang = resolve_speech_language(str(self.cfg.get("runtime", {}).get("language", "auto")))
-            targets = [
-                k
-                for k in targets
-                if (get_plugin(k) is None or get_plugin(k).spec.supports_language(speech_lang))
-            ]
+            if not is_qwen3_asr_supported():
+                targets = filter_targets_for_language(targets, speech_lang)
+            else:
+                targets = [
+                    k
+                    for k in targets
+                    if (get_plugin(k) is None or get_plugin(k).spec.supports_language(speech_lang))
+                ]
 
         if not targets:
             QMessageBox.information(

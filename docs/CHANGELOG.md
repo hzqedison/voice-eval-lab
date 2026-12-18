@@ -8,6 +8,18 @@
 
 ---
 
+## [v0.65.1] - 2026-12-18
+
+### Intel Mac (`x86_64`) Local Compatibility Mode & Automatic ASR Fallback
+- **Pinned Intel Mac (`x86_64`) Dependency Manifest (`scripts/constraints-macos-intel.txt`, `scripts/requirements-macos-intel.txt`, `scripts/setup_mac.sh`)**:
+  - Added automatic `uname -m == x86_64` branching in `scripts/setup_mac.sh` alongside `/usr/local/bin/python3.11` / `3.10` Homebrew lookup, installing ABI-safe `torch==2.2.2` / `torchaudio==2.2.2` / `torchvision==0.17.2` + `numpy<2` + `transformers<4.50` + `onnxruntime<=1.23.2` in CPU-only compatibility mode while keeping Apple Silicon M1–M4 on native latest MPS + CoreML ANE dependencies.
+- **CPU-Safe Hardware Detection & Torch-Free Static Export Guard (`vc_eval/accelerator.py`, `vc_eval/engines/__init__.py`)**:
+  - Added `is_intel_mac()` and `is_qwen3_asr_supported()` (plus pure-stdlib `_is_qwen3_asr_supported_no_torch()` fallback when `torch` is blocked during static web export), forcing clean CPU / `CPUExecutionProvider` routing and displaying `Intel Mac CPU (...T · Compat)` in the hardware badge.
+- **Automatic `FunASR` / `Whisper` Fallback & Model Sync Routing (`vc_eval/engine.py`, `vc_eval/metrics_qwen3_asr.py`, `vc_eval/model_updater.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/tab_env.py`, `vc_eval/i18n.py`)**:
+  - Automatically replaces `qwen3_asr` with `FunASR` (`asr`, Chinese) or `Whisper` (`whisper`, multilingual) across default presets, `SerialMultiEngineEvaluator`, model sync targets, and `CompareTab` language switching when `Qwen3-ASR` is unsupported, with clear 4-language UI labeling (`cmp.asr_intel_mac_unavail_tag`) and friendly diagnostics (`test_v0651_intel_mac_compat_fallback`).
+
+---
+
 ## [v0.65.0] - 2026-12-15
 
 ### MVC2 Local Evaluation Workbench, Anonymous AI Blind Listening & Windows CI Hardening

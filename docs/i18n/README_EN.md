@@ -9,7 +9,7 @@
 
 [简体中文](../../README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.65.0-4B6BFB?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.65.1-4B6BFB?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
@@ -148,7 +148,7 @@ flowchart LR
 ### Option 1: Portable Release ZIP (Recommended · No Git Needed)
 1. Download from **[GitHub Releases](https://github.com/hzqedison/voice-eval-lab/releases/latest)**:
    - **Windows**: `VoiceEvalLab-vX.Y.Z-Windows-Portable.zip` → unzip & double-click **`VoiceEvalLab.exe`** (or **`VoiceTestWizard.exe`**)
-   - **macOS (M1–M4 / Intel)**: `VoiceEvalLab-vX.Y.Z-macOS.zip` → unzip & double-click **`VoiceEvalLab.app`**
+   - **macOS (M1–M4 / Intel)**: `VoiceEvalLab-vX.Y.Z-macOS.zip` → unzip & double-click **`VoiceEvalLab.app`** (Apple Silicon M1–M4 gets native MPS GPU + CoreML ANE acceleration and all 11 Core Elite engines including Qwen3-ASR; Intel `x86_64` Mac automatically runs CPU compatibility mode with `torch 2.2.2` + `numpy<2` + `transformers 4.49` and `FunASR`/`Whisper` ASR fallback — or use LAN Web Studio for GPU-backed speed)
 2. First launch auto-initializes `.venv` and syncs only the `~4.96 GB` Core Elite models. Future updates appear automatically as a compact **`↑ vX.Y.Z`** pill in the TopBar with 1-click upgrade or offline ZIP import.
 
 ### Option 2: Developer Source Checkout
@@ -159,7 +159,7 @@ cd voice-eval-lab
 # Windows (auto-configures CUDA/DirectML and builds local VoiceEvalLab.exe)
 powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 
-# macOS (auto-configures Apple Silicon MPS/ANE and VoiceEvalLab.app)
+# macOS (auto-configures Apple Silicon MPS/ANE, or Intel x86_64 CPU compat mode + FunASR/Whisper fallback)
 bash scripts/setup_mac.sh
 ```
 
@@ -171,6 +171,6 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Dual-mode workstation, repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
-| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.65.0` |
+| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.65.1` |
 | **[MVC2 Local Workbench & AI Blind Listening](../mvc2-evaluation/README.md)** | SQLite local workbench ([scripts/local_run.py](../../scripts/local_run.py)), anonymous ACP AI judging ([scripts/ai_listen.py](../../scripts/ai_listen.py)) & offline [listening.html](../../vc_eval/web/static/listening.html) pack |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |

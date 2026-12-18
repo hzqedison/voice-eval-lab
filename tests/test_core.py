@@ -762,11 +762,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.65.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.65.0")
+        # 1. Version 0.65.1 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.65.1")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.65.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.65.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.65.1")
+        self.assertEqual(plist["CFBundleVersion"], "0.65.1")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -7741,6 +7741,163 @@ class TestVCEvalCore(unittest.TestCase):
         self.assertIn("#4B6BFB", css_txt)
         self.assertIn("#6A63FF", css_txt)
         self.assertIn("Cloud Indigo", js_txt)
+
+    def test_v0651_intel_mac_compat_fallback(self) -> None:
+        """v0.65.1: Intel Mac x86_64 CPU-only compatibility mode, pins, and automatic FunASR/Whisper fallback."""
+        import copy
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication
+        import vc_eval.accelerator as accel
+        from vc_eval.engine import SerialMultiEngineEvaluator
+        from vc_eval.engines import get_default_engines_for_language
+        from vc_eval.gui.tab_compare import CompareTab
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.model_updater import filter_core_sync_targets
+
+        try:
+            # 1. Architecture detection helper
+            with mock.patch.object(accel.sys, "platform", "darwin"), mock.patch.object(
+                accel.platform, "machine", return_value="x86_64"
+            ):
+                self.assertTrue(accel.is_intel_mac())
+                self.assertFalse(accel.is_qwen3_asr_supported(force_refresh=True))
+            with mock.patch.object(accel.sys, "platform", "darwin"), mock.patch.object(
+                accel.platform, "machine", return_value="arm64"
+            ):
+                self.assertFalse(accel.is_intel_mac())
+            with mock.patch.object(accel.sys, "platform", "win32"), mock.patch.object(
+                accel.platform, "machine", return_value="AMD64"
+            ):
+                self.assertFalse(accel.is_intel_mac())
+
+            # 2. Version threshold checks for Qwen3-ASR support
+            with mock.patch.object(accel, "is_intel_mac", return_value=False):
+                with mock.patch.object(accel.torch, "__version__", "2.2.2"), mock.patch.object(
+                    accel.importlib.metadata, "version", return_value="5.27.0"
+                ):
+                    self.assertFalse(accel.is_qwen3_asr_supported(force_refresh=True))
+                with mock.patch.object(accel.torch, "__version__", "2.6.0"), mock.patch.object(
+                    accel.importlib.metadata, "version", return_value="4.49.0"
+                ):
+                    self.assertFalse(accel.is_qwen3_asr_supported(force_refresh=True))
+                with mock.patch.object(accel.torch, "__version__", "2.6.0"), mock.patch.object(
+                    accel.importlib.metadata, "version", return_value="5.27.0"
+                ):
+                    self.assertTrue(accel.is_qwen3_asr_supported(force_refresh=True))
+
+            # 3. Mocked Intel Mac behavior across accelerator, engine defaults, EvaluationEngine, sync filter, and GUI
+            with (
+                mock.patch.object(accel.sys, "platform", "darwin"),
+                mock.patch.object(accel.platform, "machine", return_value="x86_64"),
+                mock.patch.object(accel.torch.cuda, "is_available", return_value=False),
+            ):
+                accel.is_qwen3_asr_supported(force_refresh=True)
+                self.assertEqual(accel.resolve_torch_device("auto"), "cpu")
+                self.assertEqual(accel.resolve_torch_device("mps"), "cpu")
+
+                class _DummyOrt:
+                    __version__ = "1.23.2"
+
+                    @staticmethod
+                    def get_available_providers():
+                        return ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+
+                with mock.patch.dict(sys.modules, {"onnxruntime": _DummyOrt}):
+                    info = accel.detect_accelerators(force_refresh=True)
+                    self.assertTrue(info["is_intel_mac"])
+                    self.assertFalse(info["qwen3_asr_supported"])
+                    self.assertFalse(info["mps_available"])
+                    self.assertIn("Intel Mac CPU", info["summary_badge"])
+                    providers = accel.get_onnx_providers(prefer_accelerator=True)
+                    self.assertNotIn("CoreMLExecutionProvider", [p[0] if isinstance(p, tuple) else p for p in providers])
+                    self.assertEqual(providers, ["CPUExecutionProvider"])
+
+                zh_def = get_default_engines_for_language("zh", preset="all")
+                self.assertFalse(zh_def["qwen3_asr"])
+                self.assertTrue(zh_def["asr"])
+                self.assertFalse(zh_def["whisper"])
+
+                en_def = get_default_engines_for_language("en", preset="all")
+                self.assertFalse(en_def["qwen3_asr"])
+                self.assertFalse(en_def["asr"])
+                self.assertTrue(en_def["whisper"])
+
+                fast_zh = get_default_engines_for_language("zh", preset="fast")
+                self.assertFalse(fast_zh["qwen3_asr"])
+                self.assertFalse(fast_zh["asr"])
+                self.assertFalse(fast_zh["whisper"])
+
+                sing_zh = get_default_engines_for_language("zh", preset="all", content_type="singing")
+                self.assertFalse(sing_zh["qwen3_asr"])
+                self.assertTrue(sing_zh["asr"])
+
+                cfg_zh = copy.deepcopy(self.cfg)
+                eng_zh = SerialMultiEngineEvaluator(cfg_zh, selected_engines={"nisqa": True, "qwen3_asr": True}, language="zh")
+                self.assertFalse(eng_zh.engines["qwen3_asr"])
+                self.assertTrue(eng_zh.engines["asr"])
+
+                cfg_en = copy.deepcopy(self.cfg)
+                eng_en = SerialMultiEngineEvaluator(cfg_en, selected_engines={"nisqa": True, "qwen3_asr": True}, language="en")
+                self.assertFalse(eng_en.engines["qwen3_asr"])
+                self.assertTrue(eng_en.engines["whisper"])
+
+                filtered = filter_core_sync_targets(["utmos", "qwen3_asr", "asr", "whisper"])
+                self.assertEqual(filtered, ["utmos", "asr", "whisper"])
+
+                # GUI CompareTab routing check
+                app = QApplication.instance() or QApplication([])
+                prev_ui = get_ui_language()
+                try:
+                    set_ui_language("zh")
+                    cfg_gui = copy.deepcopy(self.cfg)
+                    cfg_gui.setdefault("runtime", {})["language"] = "zh"
+                    cfg_gui["runtime"].pop("engines", None)
+                    tab = CompareTab(cfg_gui)
+                    try:
+                        self.assertFalse(tab.engine_checks["qwen3_asr"].isEnabled())
+                        self.assertFalse(tab.engine_checks["qwen3_asr"].isChecked())
+                        self.assertTrue(tab.engine_checks["asr"].isEnabled())
+                        self.assertTrue(tab.engine_checks["asr"].isChecked())
+
+                        en_idx = tab.cmb_lang.findData("en")
+                        self.assertGreaterEqual(en_idx, 0)
+                        tab.cmb_lang.setCurrentIndex(en_idx)
+                        app.processEvents()
+
+                        self.assertFalse(tab.engine_checks["qwen3_asr"].isEnabled())
+                        self.assertFalse(tab.engine_checks["asr"].isEnabled())
+                        self.assertTrue(tab.engine_checks["whisper"].isEnabled())
+                        self.assertTrue(tab.engine_checks["whisper"].isChecked())
+                    finally:
+                        tab.close()
+                        tab.deleteLater()
+                        app.processEvents()
+                finally:
+                    set_ui_language(prev_ui)
+
+            # 4. Pin files and setup_mac.sh x86_64 branch + LF endings
+            c_file = ROOT / "scripts" / "constraints-macos-intel.txt"
+            r_file = ROOT / "scripts" / "requirements-macos-intel.txt"
+            sh_file = ROOT / "scripts" / "setup_mac.sh"
+            self.assertTrue(c_file.is_file())
+            self.assertTrue(r_file.is_file())
+            self.assertTrue(sh_file.is_file())
+            c_txt = c_file.read_text(encoding="utf-8")
+            r_txt = r_file.read_text(encoding="utf-8")
+            sh_bytes = sh_file.read_bytes()
+            self.assertNotIn(b"\r\n", sh_bytes)
+            sh_txt = sh_bytes.decode("utf-8")
+            self.assertIn("torch==2.2.2", c_txt)
+            self.assertIn("numpy>=1.26.0,<2.0.0", c_txt)
+            self.assertIn("transformers>=4.46.0,<4.50.0", c_txt)
+            self.assertIn("transformers>=4.46.0,<4.50.0", r_txt)
+            self.assertIn("x86_64", sh_txt)
+            self.assertIn("scripts/constraints-macos-intel.txt", sh_txt)
+            self.assertIn("scripts/requirements-macos-intel.txt", sh_txt)
+        finally:
+            accel.is_qwen3_asr_supported(force_refresh=True)
+            accel.detect_accelerators(force_refresh=True)
 
 
 if __name__ == "__main__":

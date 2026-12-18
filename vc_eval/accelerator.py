@@ -14,8 +14,10 @@ and safe automatic fallback across:
 from __future__ import annotations
 
 import contextlib
+import importlib.metadata
 import os
 import platform
+import re
 import sys
 import threading
 from pathlib import Path
@@ -28,6 +30,7 @@ PRECISION_STRICT = "strict_fp32"
 
 _ACCEL_CACHE_LOCK = threading.Lock()
 _ACCEL_CACHE: Optional[Dict[str, Any]] = None
+_QWEN3_ASR_SUPPORTED: Optional[bool] = None
 _DML_EXEC_LOCK = threading.RLock()
 _TORCH_LOAD_GUARD_LOCK = threading.RLock()
 _TORCH_LOAD_GUARD_DEPTH = 0
@@ -132,19 +135,62 @@ def detect_unified_ram_gb() -> float:
     return 16.0
 
 
+def is_intel_mac() -> bool:
+    """Return True when running on Intel x86_64 macOS."""
+    return sys.platform == "darwin" and platform.machine().lower() == "x86_64"
+
+
+def _parse_version_tuple(raw: str) -> Tuple[int, ...]:
+    base = str(raw or "").split("+", 1)[0]
+    nums = re.findall(r"\d+", base)[:3]
+    return tuple(int(n) for n in nums)
+
+
+def is_qwen3_asr_supported(force_refresh: bool = False) -> bool:
+    """Return True when Qwen3-ASR (torch>=2.6 & transformers>=5.27 & non-Intel Mac) is supported."""
+    global _QWEN3_ASR_SUPPORTED
+    if not force_refresh:
+        with _ACCEL_CACHE_LOCK:
+            if _QWEN3_ASR_SUPPORTED is not None:
+                return bool(_QWEN3_ASR_SUPPORTED)
+
+    supported = True
+    if is_intel_mac():
+        supported = False
+    else:
+        torch_ver = _parse_version_tuple(getattr(torch, "__version__", ""))
+        if torch_ver and torch_ver < (2, 6):
+            supported = False
+        else:
+            try:
+                tf_ver_str = importlib.metadata.version("transformers")
+                tf_ver = _parse_version_tuple(tf_ver_str)
+                if not tf_ver or tf_ver < (5, 27):
+                    supported = False
+            except importlib.metadata.PackageNotFoundError:
+                supported = False
+            except Exception:
+                supported = False
+
+    with _ACCEL_CACHE_LOCK:
+        _QWEN3_ASR_SUPPORTED = supported
+    return supported
+
+
 def resolve_torch_device(device: str, allow_mps: bool = True) -> str:
     """Resolve requested device cleanly against live CUDA / Apple MPS / CPU availability."""
     dev = str(device or "cpu").strip().lower()
+    eff_allow_mps = bool(allow_mps) and not is_intel_mac()
     if dev == "auto":
         if torch.cuda.is_available():
             return "cuda:0"
-        if allow_mps and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        if eff_allow_mps and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             configure_macos_mps_env()
             return "mps"
         return "cpu"
     if dev.startswith("cuda") and torch.cuda.is_available():
         return dev
-    if dev == "mps" and allow_mps and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+    if dev == "mps" and eff_allow_mps and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
         configure_macos_mps_env()
         return "mps"
     return "cpu"
@@ -169,7 +215,9 @@ def detect_accelerators(force_refresh: bool = False) -> Dict[str, Any]:
 
     configure_macos_mps_env()
     is_mac = sys.platform == "darwin"
+    intel_mac = is_intel_mac()
     is_arm_mac = is_mac and platform.machine().lower() in ("arm64", "aarch64")
+    qwen3_ok = is_qwen3_asr_supported(force_refresh=force_refresh)
     ram_gb = detect_unified_ram_gb()
 
     cuda_ok = bool(torch.cuda.is_available())
@@ -189,7 +237,7 @@ def detect_accelerators(force_refresh: bool = False) -> Dict[str, Any]:
         except Exception:
             pass
 
-    mps_ok = bool(hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
+    mps_ok = (not intel_mac) and bool(hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
     mps_fp16_ok = mps_ok and is_arm_mac
 
     ort_version = ""
@@ -255,12 +303,16 @@ def detect_accelerators(force_refresh: bool = False) -> Dict[str, Any]:
             summary_badge = f"Apple MPS ({ram_gb:.0f}GB Unified)"
     elif onnx_accelerator != "cpu":
         summary_badge = f"CPU + {onnx_label}"
+    elif intel_mac:
+        summary_badge = f"Intel Mac CPU ({os.cpu_count() or 4}T · Compat)"
     else:
         summary_badge = f"CPU ({os.cpu_count() or 4}T)"
 
     info: Dict[str, Any] = {
         "platform": sys.platform,
         "arch": platform.machine(),
+        "is_intel_mac": intel_mac,
+        "qwen3_asr_supported": qwen3_ok,
         "ram_gb": ram_gb,
         "cuda_available": cuda_ok,
         "cuda_name": cuda_name,
@@ -299,7 +351,7 @@ def get_onnx_providers(
     avail = set(info.get("ort_providers") or [])
     providers: List[Any] = []
 
-    if allow_coreml and "CoreMLExecutionProvider" in avail and sys.platform == "darwin":
+    if allow_coreml and "CoreMLExecutionProvider" in avail and sys.platform == "darwin" and not info.get("is_intel_mac", False):
         providers.append(("CoreMLExecutionProvider", {"MLComputeUnits": "ALL"}))
     if "OpenVINOExecutionProvider" in avail:
         ov_devs = info.get("ov_devices") or []

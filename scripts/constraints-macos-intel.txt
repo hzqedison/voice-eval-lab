@@ -1,0 +1,11 @@
+# Intel Mac (x86_64) ABI-safe constraints — PyTorch discontinued macOS x86_64 wheels after 2.2.2
+torch==2.2.2
+torchaudio==2.2.2
+torchvision==0.17.2
+numpy>=1.26.0,<2.0.0
+scipy>=1.10.0,<1.16.0
+pandas>=2.0.0,<3.0.0
+transformers>=4.46.0,<4.50.0
+huggingface-hub>=0.26.0,<1.0.0
+tokenizers>=0.21.0,<0.22.0
+onnxruntime>=1.17.0,<=1.23.2

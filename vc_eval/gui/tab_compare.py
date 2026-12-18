@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..accelerator import is_qwen3_asr_supported
 from ..badcase_miner import export_badcase_bundle
 from ..diagnostics_ai import build_ai_debug_markdown, detect_timeline_anomalies
 from ..engine import ROOT_DIR
@@ -1099,21 +1100,32 @@ class CompareTab(QWidget):
         """Disable incompatible Chinese ASR on overseas languages and clarify recommended ASR per language."""
         lang = self.get_language()
         is_zh = lang == "zh"
+        qwen3_ok = is_qwen3_asr_supported()
         cb_asr = self.engine_checks.get("asr")
         cb_wh = self.engine_checks.get("whisper")
         cb_qwen = self.engine_checks.get("qwen3_asr")
+        had_qwen = bool(cb_qwen is not None and cb_qwen.isChecked())
+        had_asr = bool(cb_asr is not None and cb_asr.isChecked())
+        had_wh = bool(cb_wh is not None and cb_wh.isChecked())
         if cb_qwen is not None:
             base_qw = self._engine_base_names.get("qwen3_asr", cb_qwen.text())
             cb_qwen.blockSignals(True)
-            cb_qwen.setEnabled(True)
-            cb_qwen.setText(f"{base_qw}{tr('cmp.asr_rec_tag')}")
+            if qwen3_ok:
+                cb_qwen.setEnabled(True)
+                cb_qwen.setText(f"{base_qw}{tr('cmp.asr_rec_tag')}")
+            else:
+                cb_qwen.setChecked(False)
+                cb_qwen.setEnabled(False)
+                cb_qwen.setText(f"{base_qw}{tr('cmp.asr_intel_mac_unavail_tag')}")
             cb_qwen.blockSignals(False)
         if cb_asr is not None:
             base_asr = self._engine_base_names.get("asr", cb_asr.text())
             cb_asr.blockSignals(True)
             if is_zh:
                 cb_asr.setEnabled(True)
-                cb_asr.setText(base_asr)
+                if not qwen3_ok and (had_qwen or had_wh):
+                    cb_asr.setChecked(True)
+                cb_asr.setText(base_asr if qwen3_ok else f"{base_asr}{tr('cmp.asr_rec_tag')}")
             else:
                 cb_asr.setChecked(False)
                 cb_asr.setEnabled(False)
@@ -1123,7 +1135,12 @@ class CompareTab(QWidget):
             base_wh = self._engine_base_names.get("whisper", cb_wh.text())
             cb_wh.blockSignals(True)
             cb_wh.setEnabled(True)
-            cb_wh.setText(base_wh)
+            if not qwen3_ok:
+                if not is_zh and (had_asr or had_qwen):
+                    cb_wh.setChecked(True)
+                elif is_zh and had_wh and (cb_asr is not None and cb_asr.isChecked()):
+                    cb_wh.setChecked(False)
+            cb_wh.setText(f"{base_wh}{tr('cmp.asr_rec_tag')}" if (not qwen3_ok and not is_zh) else base_wh)
             cb_wh.blockSignals(False)
 
     def _open_engine_picker_dialog(self) -> None:
