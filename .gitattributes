@@ -4,6 +4,8 @@
 *.command text eol=lf
 VoiceEvalLab.app/Contents/MacOS/VoiceEvalLab text eol=lf
 scripts/macos/VoiceEvalLab.app/Contents/MacOS/VoiceEvalLab text eol=lf
+scripts/constraints-macos-intel.txt text eol=lf
+scripts/requirements-macos-intel.txt text eol=lf
 *.exe binary
 *.ico binary
 *.icns binary

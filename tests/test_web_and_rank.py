@@ -2247,6 +2247,7 @@ class TestWebAndRank(unittest.TestCase):
             ]
 
             with (
+                mock.patch.object(eng_mod, "is_qwen3_asr_supported", return_value=True),
                 mock.patch.object(eng_mod, "get_eval_cache", return_value=cache_inst),
                 mock.patch.object(eng_mod, "inspect_models_status", return_value=fake_status),
                 mock.patch.object(m_asr_mod, "FunASRMetric", lambda **kw: _FakeFunASR()),
