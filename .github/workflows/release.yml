@@ -103,6 +103,8 @@ jobs:
             # Clean any accidental caches
             Get-ChildItem -Path $stageRoot -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
             Get-ChildItem -Path $stageRoot -Recurse -File -Filter "*.pyc" | Remove-Item -Force -ErrorAction SilentlyContinue
+            # Exclude internal development audit probes from end-user portable releases
+            Remove-Item -Path (Join-Path $stageRoot "docs\mvc2-evaluation\audits") -Recurse -Force -ErrorAction SilentlyContinue
 
             $zipPath = Join-Path $distDir "$bundleName.zip"
             python -c @"

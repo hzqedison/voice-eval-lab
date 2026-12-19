@@ -9,6 +9,20 @@
 
 ---
 
+## [v0.67.0] - 2026-12-19
+
+### MVC2 Synchronized Dual-Track Listening, Acoustic Timeline Analysis & Human Review Evidence
+- **Synchronized Dual-Track Listening Workbench (`vc_eval/workbench/listening/`, `vc_eval/workbench/static/{listening.js,timeline.js,transport.js,listening.css}`, `vc_eval/workbench/server.py`)**:
+  - Added dual-track synchronized playback (`dry` vs `output`), revision-locked bookmarks, graceful `WorkbenchServer` shutdown drain (`Condition`), and lock-free `DryRuns.audio()` verification (path boundary, size cap, and SHA-256 digest).
+- **Acoustic Timeline Anomaly Detection & Calibration Tooling (`events.py`, `acoustic_jobs.py`, `alignment.py`, `pulse_matching.py`, `scripts/tools/acoustic_{blind,calibration}.py`)**:
+  - Added timeline anomaly extraction, resumable background analysis jobs, and offline blind/calibration scripts with 100%-backward-compatible optional hooks in `vc_eval/diagnostics_ai.py` (`frame_evidence`), `vc_eval/voice_diagnostics.py` (`click_ratio`), and `vc_eval/metrics_sing_pitch.py` (`extract_singing_frames`, `singing_shift`).
+- **Append-Only Human Review Evidence & Export (`reviews.py`, `evidence.py`, `human.js`)**:
+  - Added independent/debug/review human judgment logging (strictly append-only) and sample-accurate ZIP evidence export.
+- **Release & Windows Hardening (`vc_eval/workbench/listening/levels.py`, `.github/workflows/release.yml`)**:
+  - Added `CREATE_NO_WINDOW` when invoking `ffmpeg` loudness probing on Windows, and excluded internal `docs/mvc2-evaluation/audits/` probes from end-user portable ZIP releases while keeping full audit history in Git.
+
+---
+
 ## [v0.66.0] - 2026-12-18
 
 ### Intel Mac (`x86_64`) Local Compatibility Mode & Automatic ASR Fallback

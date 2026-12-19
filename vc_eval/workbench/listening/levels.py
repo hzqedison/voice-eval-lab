@@ -15,7 +15,8 @@ def measure(samples, rate):
            "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
            "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"]
     proc = subprocess.run(cmd, input=samples.astype("<f4", copy=False).tobytes(),
-                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=20)
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=20,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     summary = proc.stderr.decode("utf-8", "replace").split("Summary:")[-1]
     level = re.search(r"I:\s+(-?[\d.]+) LUFS", summary)
     peak = re.search(r"Peak:\s+(-?[\d.]+) dBFS", summary)
