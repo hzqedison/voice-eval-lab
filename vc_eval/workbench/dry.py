@@ -8,20 +8,64 @@ import subprocess
 import threading
 import time
 
-from .store import digest, encode, label, uid
+from .store import bounded, digest, encode, label, uid
 from .queue import plain
-from .rendering import inside, check_output
+from .rendering import MAX_SECONDS, inside, check_output
 
 MODEL = "gemini-4-neon-high"
 
 
+def timeline_summary(metrics, duration=None):
+    """Use only self-consistent components. Legacy positions are for preview."""
+    def valid(items):
+        return isinstance(items, list) and all(
+            isinstance(item, dict) and all(type(item.get(k)) in (int, float)
+                                          and 0 <= item[k] <= MAX_SECONDS + 1 for k in ("start", "end"))
+            and 0 <= item["start"] < item["end"]
+            and (duration is None or item["start"] < duration and item["end"] <= duration+.001)
+            for item in items)
+
+    parts = {k: dict(coverage="missing", events=[]) for k in ("clicks", "metallic", "pitch_glitches")}
+    snapshot = metrics.get("acoustic")
+    if isinstance(snapshot, dict) and snapshot.get("schema") == 1:
+        stored = snapshot.get("parts")
+        for name in parts:
+            part = stored.get(name) if isinstance(stored, dict) else None
+            if not isinstance(part, dict) or not valid(part.get("events")):
+                continue
+            n = len(part["events"])
+            if (part.get("coverage") in ("complete", "unavailable", "truncated")
+                    and part.get("count", n) == n and (not n or part["coverage"] != "unavailable")):
+                parts[name] = part
+        if parts["clicks"]["coverage"] != "missing":
+            return parts
+    clicks = metrics.get("clicks")
+    if valid(clicks):
+        count = metrics.get("chunk_click_count")
+        if type(count) not in (int, float) or not 0 <= count <= 2**53 or int(count) != count:
+            count = None
+        coverage = "complete"
+        if count is not None and count > len(clicks):
+            coverage = "truncated"
+        elif len(clicks) == 50 and count is None:
+            coverage = "possibly_truncated"
+        parts["clicks"] = dict(coverage=coverage, count=count, events=clicks, preview=True)
+    return parts
+
+
 def analyze(analyzer, config, dry, output):
-    from .analysis import measurements, waveform
+    from .analysis import measurements, waveform, timeline_snapshot
 
     result, x = measurements(output, False)
     data = {k: result.dsp.get(k) for k in ("rms_db", "peak_db", "clip_pct",
                                             "chunk_click_count", "pitch_glitch_count")}
     data["clicks"] = result.timelines.get("clicks", [])[:50]
+    try:
+        snapshot = timeline_snapshot(result, len(x))
+        encode(snapshot)
+        data["acoustic"] = snapshot
+    except Exception:
+        logging.warning("未保存完整时间线，保留原评测指标", exc_info=True)
     errors = []
     if config["pitch"]:
         try:
@@ -29,6 +73,13 @@ def analyze(analyzer, config, dry, output):
 
             m = compute_singing_pitch_metrics(x, waveform(dry)[2], pitch_align_mode="auto")
             data.update({k: v for k, v in m.items() if k.startswith("sing_")})
+            if m.get("_timeline"):
+                timeline = dict(schema=1, mode="auto", windows=m["_timeline"])
+                try:
+                    encode(timeline)
+                    data["sing_timeline"] = timeline
+                except (TypeError, ValueError):
+                    logging.warning("未保存歌声音准窗口，保留原评分", exc_info=True)
             if m["sing_rpa_50c"] is None:
                 errors.append("缺少可对齐的有声帧，音准不可用")
         except Exception:
@@ -173,7 +224,10 @@ class DryRuns:
             expected = json.loads(rows[0]["result"])[kind + "_sha"]
             if sha != expected:
                 raise ValueError("报告版本已过期，请刷新")
-            data = (self.home / jid / ("dry.wav" if kind == "dry" else "output.mp3")).read_bytes()
+        # Do not hold the shared DB lock during a large read. Reject a replaced
+        # file before allocating its full size and always check the digest.
+        path = self.home / jid / ("dry.wav" if kind == "dry" else "output.mp3")
+        data = bounded(inside(self.home.resolve(), path.resolve()))
         if digest(data) != expected:
             raise ValueError("音频已变更")
         return data

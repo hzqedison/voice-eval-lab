@@ -37,6 +37,7 @@ def main():
         analyzer = Analyzer()
         renderer = Renderer(args.voxcore, args.dry_root or args.voxcore / "source_voices")
         dry = DryRuns(db, renderer, analyzer, args.agy)
+        # The server owns the listening worker and joins it before the store closes.
         with serve(db, args.port, dry) as web:
             queue = Queue(db, analyzer)
             dry.thread.start()

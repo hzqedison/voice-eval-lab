@@ -4,6 +4,8 @@
 
 For changes on the [MVC2 evaluation roadmap](docs/mvc2-evaluation/README.md), discuss the details with the owner first. Prepare and validate an OpenSpec proposal, design, delta specs and tasks, then confirm the proposal before implementation. For **each change**, after implementation and tests, start a **new read-only reviewer agent with no inherited conversation**. Give it the requirements, baseline and full change set. Record findings, fixes and independent rechecks before closing or archiving the change. A phase checklist alone does not authorize implementation.
 
+For MVC2 acoustic detector changes, follow the [independent acoustic review protocol](docs/mvc2-evaluation/ACOUSTIC_REVIEW.md). Keep the scope, evidence, coverage gaps and independent rechecks in the audit record.
+
 ## 0. Mandatory Git Sync & Smart Merge Workflow (Before Every New Iteration!)
 - **Before starting any new version iteration (and immediately after completing an iteration)**:
   1. Run `git fetch --all --prune` and check `git status -sb` + `git log HEAD..origin/main --oneline` (and any active feature/PR branches if present).
