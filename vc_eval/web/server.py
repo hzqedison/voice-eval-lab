@@ -7,6 +7,7 @@ import hmac
 import json
 import math
 import mimetypes
+import numbers
 import os
 import re
 import shutil
@@ -315,15 +316,21 @@ class JobStore:
                 "error": job["error"],
             }
 
-    def prune_old_jobs(self, jobs_dir: Path, max_age_sec: float = 3600.0, max_jobs: int = 30) -> int:
+    def prune_old_jobs(
+        self,
+        jobs_dir: Path,
+        max_age_sec: float = 3600.0,
+        max_jobs: int = 30,
+        keep_dirs: Optional[set[str]] = None,
+    ) -> int:
         """Remove expired or overflow completed/failed jobs and their temp directories safely."""
         now = time.time()
         removed_ids: List[str] = []
-        active_ids: set[str] = set()
+        protected_dirs: set[str] = set(keep_dirs or ())
         with self._lock:
             for jid, j in list(self._jobs.items()):
                 if j["status"] in ("queued", "running"):
-                    active_ids.add(jid)
+                    protected_dirs.add(jid)
                     continue
                 if (now - float(j.get("updated_at") or j.get("created_at") or now)) > max_age_sec:
                     removed_ids.append(jid)
@@ -342,6 +349,7 @@ class JobStore:
                 for _ts, jid in terminal_jobs[:overflow]:
                     removed_ids.append(jid)
                     self._jobs.pop(jid, None)
+            known_ids = set(self._jobs.keys())
             self._lock.notify_all()
 
         pruned = 0
@@ -355,13 +363,13 @@ class JobStore:
             for child in list(jobs_dir.iterdir()):
                 if not child.is_dir():
                     continue
-                if child.name in active_ids:
+                if child.name in protected_dirs or child.name in known_ids:
                     continue
                 try:
                     mtime = child.stat().st_mtime
                 except OSError:
                     continue
-                if child.name not in self._jobs and (now - mtime) > max_age_sec:
+                if (now - mtime) > max_age_sec:
                     shutil.rmtree(child, ignore_errors=True)
                     pruned += 1
         return pruned
@@ -668,10 +676,21 @@ class WebEvalServer(ThreadingHTTPServer):
 
     def server_close(self) -> None:
         self._cancel_idle_vram_timer()
+        try:
+            self.latency.close()
+        except Exception:
+            pass
         super().server_close()
 
     def _prune_old_jobs(self, max_age_sec: float = 3600.0, max_jobs: int = 30) -> int:
-        return self.jobs.prune_old_jobs(self.jobs_dir, max_age_sec=max_age_sec, max_jobs=max_jobs)
+        with self._mushra_lock:
+            active_mushra_dirs = {f"mushra_{tid}" for tid in self.mushra_cache.keys()}
+        return self.jobs.prune_old_jobs(
+            self.jobs_dir,
+            max_age_sec=max_age_sec,
+            max_jobs=max_jobs,
+            keep_dirs=active_mushra_dirs,
+        )
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         import sys
@@ -694,6 +713,10 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
         # Keep stdout/stderr clean during CLI runs & unit tests
         return
 
+    def send_response(self, code: int, message: Optional[str] = None) -> None:
+        self._headers_sent = True
+        super().send_response(code, message)
+
     def _send_bytes(self, status: int, content_type: str, data: bytes, extra_headers: Optional[Dict[str, str]] = None) -> None:
         try:
             self.send_response(status)
@@ -710,11 +733,33 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             self.end_headers()
             if self.command != "HEAD" and status != HTTPStatus.NO_CONTENT and data:
                 self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            self.close_connection = True
+
+    @staticmethod
+    def _sanitize_json(obj: Any) -> Any:
+        if obj is None or isinstance(obj, (bool, int, str)):
+            return obj
+        if isinstance(obj, float):
+            return obj if math.isfinite(obj) else None
+        if isinstance(obj, dict):
+            return {k: WebEvalRequestHandler._sanitize_json(v) for k, v in obj.items()}
+        if isinstance(obj, (list, tuple)):
+            return [WebEvalRequestHandler._sanitize_json(v) for v in obj]
+        if isinstance(obj, numbers.Integral):
+            return int(obj)
+        if isinstance(obj, numbers.Real):
+            fv = float(obj)
+            return fv if math.isfinite(fv) else None
+        if type(obj).__module__ == "numpy" and hasattr(obj, "item"):
+            val = obj.item()
+            if isinstance(val, float):
+                return val if math.isfinite(val) else None
+            return val
+        return obj
 
     def _send_json(self, status: int, payload: Any) -> None:
-        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        raw = json.dumps(self._sanitize_json(payload), ensure_ascii=False, allow_nan=False).encode("utf-8")
         self._send_bytes(status, "application/json; charset=utf-8", raw)
 
     def _is_loopback_client(self) -> bool:
@@ -745,8 +790,12 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
         try:
             cl = int(self.headers.get("Content-Length", "0"))
         except ValueError:
+            self.close_connection = True
             return None, (HTTPStatus.BAD_REQUEST, "Invalid Content-Length")
-        if cl <= 0 or cl > max_bytes:
+        if cl <= 0:
+            return None, (HTTPStatus.BAD_REQUEST, "Request body missing or too large")
+        if cl > max_bytes:
+            self.close_connection = True
             return None, (HTTPStatus.BAD_REQUEST, "Request body missing or too large")
         raw = self.rfile.read(cl)
         try:
@@ -834,13 +883,12 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                 return
             start, end = parsed
             length = end - start + 1
-            with open(resolved, "rb") as fh:
-                fh.seek(start)
-                chunk = fh.read(length)
-            self._send_bytes(
-                HTTPStatus.PARTIAL_CONTENT,
-                ctype,
-                chunk,
+            self._stream_file_slice(
+                resolved,
+                status=HTTPStatus.PARTIAL_CONTENT,
+                content_type=ctype,
+                start=start,
+                length=length,
                 extra_headers={
                     "Content-Range": f"bytes {start}-{end}/{total}",
                     "Accept-Ranges": "bytes",
@@ -848,8 +896,70 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        data = resolved.read_bytes()
-        self._send_bytes(HTTPStatus.OK, ctype, data, extra_headers={"Accept-Ranges": "bytes"})
+        self._stream_file_slice(
+            resolved,
+            status=HTTPStatus.OK,
+            content_type=ctype,
+            start=0,
+            length=total,
+            extra_headers={"Accept-Ranges": "bytes"},
+        )
+
+    def _stream_file_slice(
+        self,
+        resolved: Path,
+        *,
+        status: int,
+        content_type: str,
+        start: int,
+        length: int,
+        extra_headers: Optional[Dict[str, str]] = None,
+    ) -> None:
+        fh = None
+        if self.command != "HEAD" and length > 0:
+            try:
+                fh = open(resolved, "rb")
+                if start > 0:
+                    fh.seek(start)
+            except OSError:
+                if fh is not None:
+                    try:
+                        fh.close()
+                    except OSError:
+                        pass
+                self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Media file not found"})
+                return
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(length))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Access-Token")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            if fh is None:
+                return
+            remaining = length
+            while remaining > 0:
+                chunk = fh.read(min(65536, remaining))
+                if not chunk:
+                    # File truncated mid-stream: close keep-alive socket so client does not stall
+                    self.close_connection = True
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            self.close_connection = True
+        finally:
+            if fh is not None:
+                try:
+                    fh.close()
+                except OSError:
+                    pass
 
     def _handle_health(self) -> None:
         accel = detect_accelerators()
@@ -954,9 +1064,10 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                     continue
                 for ev_name, ev_data in evs:
                     offset += 1
+                    safe_ev = self._sanitize_json(ev_data)
                     chunk = (
                         f"event: {ev_name}\n"
-                        f"data: {json.dumps(ev_data, ensure_ascii=False)}\n\n"
+                        f"data: {json.dumps(safe_ev, ensure_ascii=False, allow_nan=False)}\n\n"
                     ).encode("utf-8")
                     self.wfile.write(chunk)
                     self.wfile.flush()
@@ -998,6 +1109,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
 
         ct = str(self.headers.get("Content-Type") or "")
         if "multipart/form-data" not in ct.lower():
+            self._drain_small_body()
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Content-Type must be multipart/form-data"})
             return
 
@@ -1010,6 +1122,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Empty upload body"})
             return
         if cl > MAX_UPLOAD_BYTES:
+            self.close_connection = True
             self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"ok": False, "error": "Upload exceeds 50 MB limit"})
             return
 
@@ -1303,25 +1416,32 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             cfg["weights"] = dict(weights_override)
 
         objs: List[SampleEvalResult] = []
+        valid_in_samples: List[Dict[str, Any]] = []
         for idx, s in enumerate(in_samples):
             if not isinstance(s, dict):
                 continue
+            dsp_in = s.get("dsp")
+            raw_in = s.get("raw_metrics")
+            eng_in = s.get("engine_scores")
+            dim_in = s.get("dim_scores")
+            tl_in = s.get("timelines")
             r = SampleEvalResult(
                 name=str(s.get("name") or s.get("brand_name") or f"Sample {idx+1}"),
                 path=str(s.get("audio_url") or s.get("path") or f"sample_{idx}"),
                 group=str(s.get("id") or f"sample_{idx}"),
                 is_source=bool(s.get("is_source", False)),
-                dsp=dict(s.get("dsp") or {}),
-                raw_metrics=dict(s.get("raw_metrics") or {}),
-                engine_scores=dict(s.get("engine_scores") or {}),
-                dim_scores=dict(s.get("dim_scores") or {}),
+                dsp=dict(dsp_in) if isinstance(dsp_in, dict) else {},
+                raw_metrics=dict(raw_in) if isinstance(raw_in, dict) else {},
+                engine_scores=dict(eng_in) if isinstance(eng_in, dict) else {},
+                dim_scores=dict(dim_in) if isinstance(dim_in, dict) else {},
                 timelines={
                     k: list(v)
-                    for k, v in (s.get("timelines") or {}).items()
+                    for k, v in (tl_in.items() if isinstance(tl_in, dict) else ())
                     if k != "anomalies" and isinstance(v, list)
                 },
             )
             objs.append(r)
+            valid_in_samples.append(s)
 
         if not objs:
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "No valid sample objects provided"})
@@ -1334,7 +1454,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
         rank_by_id = {id(r): rk for rk, r in enumerate(ranked_vcs, start=1)}
 
         updated_samples: List[Dict[str, Any]] = []
-        for orig_s, r in zip(in_samples, objs):
+        for orig_s, r in zip(valid_in_samples, objs):
             merged = dict(orig_s)
             eng_map = {k: round(float(v), 3) for k, v in (r.engine_scores or {}).items() if v is not None}
             if "speaker" not in eng_map and eng_map.get("campp") is not None:
@@ -1495,7 +1615,8 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             include_mid_anchor=include_mid_anchor,
         )
 
-        # Store full ground truth server-side (LRU capped at 64 entries)
+        # Store full ground truth server-side (LRU capped at 64 entries) and clean evicted anchor dirs
+        evicted_tids: List[str] = []
         with self.server._mushra_lock:
             self.server.mushra_cache[trial_id] = {
                 "trial": copy.deepcopy(trial),
@@ -1505,7 +1626,12 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             }
             self.server.mushra_cache.move_to_end(trial_id)
             while len(self.server.mushra_cache) > _MUSHRA_CACHE_MAX:
-                self.server.mushra_cache.popitem(last=False)
+                old_tid, _ = self.server.mushra_cache.popitem(last=False)
+                evicted_tids.append(old_tid)
+        for old_tid in evicted_tids:
+            old_dir = self.server.jobs_dir / f"mushra_{old_tid}"
+            if old_dir.is_dir():
+                shutil.rmtree(old_dir, ignore_errors=True)
 
         src_wf: List[float] = [0.0] * 96
         src_dur = 0.0
@@ -1675,6 +1801,15 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                         "timbre_bias_delta": delta,
                     })
 
+            def _safe_opt_float(v: Any) -> Optional[float]:
+                if v is None:
+                    return None
+                try:
+                    fv = float(v)
+                    return fv if math.isfinite(fv) else None
+                except (TypeError, ValueError):
+                    return None
+
             for st in trial_rec["stimuli"]:
                 sid = str(st.get("id") or "")
                 bl = str(st.get("blind_label") or "")
@@ -1686,8 +1821,8 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                     "true_name": str(st.get("true_name") or st.get("system") or sid),
                     "is_anchor": bool(st.get("is_anchor", False)),
                     "is_reference": bool(st.get("is_reference", False)),
-                    "score": float(sc_v) if sc_v is not None else None,
-                    "timbre_score": float(tb_v) if tb_v is not None else None,
+                    "score": _safe_opt_float(sc_v),
+                    "timbre_score": _safe_opt_float(tb_v),
                 })
         else:
             raw_votes = obj.get("votes") if isinstance(obj.get("votes"), list) else []
@@ -2090,6 +2225,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Empty latency import body"})
                     return
                 if cl > MAX_LATENCY_IMPORT_BYTES:
+                    self.close_connection = True
                     self._send_json(
                         HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                         {"ok": False, "error": "Latency import exceeds 160 MB limit"},
@@ -2151,57 +2287,76 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             self._handle_latency_error(exc)
 
     def do_GET(self) -> None:
+        self._headers_sent = False
         parsed = urlparse(self.path)
         raw_path = parsed.path
 
-        if raw_path == "/api/health":
-            self._handle_health()
-        elif raw_path == "/api/showcase":
-            self._handle_showcase()
-        elif raw_path == "/api/rank-audit":
-            self._handle_rank_audit()
-        elif raw_path == "/api/engines":
-            self._handle_engines()
-        elif raw_path == "/api/rules":
-            self._handle_rules(parsed.query)
-        elif raw_path.startswith("/api/latency/"):
-            self._handle_latency_get(raw_path, parsed.query)
-        elif raw_path == "/api/blind/vote":
-            with self.server.vote_lock:
-                agg = _compute_vote_aggregate(self.server.votes_path)
-            self._send_json(HTTPStatus.OK, {"ok": True, **agg})
-        elif raw_path.startswith("/api/media/"):
-            self._serve_media_file(self.server.media_dir, raw_path[len("/api/media/") :])
-        elif raw_path.startswith("/api/job-media/"):
-            self._serve_media_file(self.server.jobs_dir, raw_path[len("/api/job-media/") :])
-        elif raw_path.startswith("/api/jobs/") and raw_path.endswith("/events"):
-            jid = raw_path[len("/api/jobs/") : -len("/events")].strip("/")
-            self._handle_job_events(jid)
-        elif raw_path.startswith("/api/jobs/"):
-            jid = raw_path[len("/api/jobs/") :].strip("/")
-            self._handle_job_poll(jid)
-        elif raw_path.startswith("/api/"):
-            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "API endpoint not found"})
-        else:
-            self._serve_static_file(raw_path)
+        try:
+            if raw_path == "/api/health":
+                self._handle_health()
+            elif raw_path == "/api/showcase":
+                self._handle_showcase()
+            elif raw_path == "/api/rank-audit":
+                self._handle_rank_audit()
+            elif raw_path == "/api/engines":
+                self._handle_engines()
+            elif raw_path == "/api/rules":
+                self._handle_rules(parsed.query)
+            elif raw_path.startswith("/api/latency/"):
+                self._handle_latency_get(raw_path, parsed.query)
+            elif raw_path == "/api/blind/vote":
+                with self.server.vote_lock:
+                    agg = _compute_vote_aggregate(self.server.votes_path)
+                self._send_json(HTTPStatus.OK, {"ok": True, **agg})
+            elif raw_path.startswith("/api/media/"):
+                self._serve_media_file(self.server.media_dir, raw_path[len("/api/media/") :])
+            elif raw_path.startswith("/api/job-media/"):
+                self._serve_media_file(self.server.jobs_dir, raw_path[len("/api/job-media/") :])
+            elif raw_path.startswith("/api/jobs/") and raw_path.endswith("/events"):
+                jid = raw_path[len("/api/jobs/") : -len("/events")].strip("/")
+                self._handle_job_events(jid)
+            elif raw_path.startswith("/api/jobs/"):
+                jid = raw_path[len("/api/jobs/") :].strip("/")
+                self._handle_job_poll(jid)
+            elif raw_path.startswith("/api/"):
+                self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "API endpoint not found"})
+            else:
+                self._serve_static_file(raw_path)
+        except Exception as exc:
+            if getattr(self, "_headers_sent", False):
+                self.close_connection = True
+            else:
+                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)})
 
     def do_POST(self) -> None:
+        self._headers_sent = False
         parsed = urlparse(self.path)
         raw_path = parsed.path
-        if raw_path == "/api/evaluate":
-            self._handle_evaluate_post()
-        elif raw_path == "/api/recompute":
-            self._handle_recompute_post()
-        elif raw_path == "/api/blind/vote":
-            self._handle_blind_vote_post()
-        elif raw_path == "/api/blind/mushra-trial":
-            self._handle_mushra_trial_post()
-        elif raw_path == "/api/blind/calibrate":
-            self._handle_blind_calibrate_post()
-        elif raw_path.startswith("/api/latency/"):
-            self._handle_latency_post(raw_path)
-        else:
-            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "API endpoint not found"})
+        try:
+            if raw_path == "/api/evaluate":
+                self._handle_evaluate_post()
+            elif raw_path == "/api/recompute":
+                self._handle_recompute_post()
+            elif raw_path == "/api/blind/vote":
+                self._handle_blind_vote_post()
+            elif raw_path == "/api/blind/mushra-trial":
+                self._handle_mushra_trial_post()
+            elif raw_path == "/api/blind/calibrate":
+                self._handle_blind_calibrate_post()
+            elif raw_path.startswith("/api/latency/"):
+                self._handle_latency_post(raw_path)
+            else:
+                self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "API endpoint not found"})
+        except ValueError as exc:
+            if getattr(self, "_headers_sent", False):
+                self.close_connection = True
+            else:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+        except Exception as exc:
+            if getattr(self, "_headers_sent", False):
+                self.close_connection = True
+            else:
+                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)})
 
 
 def create_web_server(

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import yaml
-from PySide6.QtCore import QBuffer, QIODevice, QMimeData, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QBuffer, QIODevice, QMimeData, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -1357,7 +1357,46 @@ class CompareTab(QWidget):
     def get_whisper_model(self) -> str:
         return str(self.cmb_whisper_tier.currentData() or "small") if hasattr(self, "cmb_whisper_tier") else "small"
 
+    @staticmethod
+    def _worker_running(worker: Optional[QThread]) -> bool:
+        if worker is None:
+            return False
+        try:
+            return bool(worker.isRunning())
+        except RuntimeError:
+            return False
+
+    def _delete_finished_worker(self, w: QThread) -> None:
+        try:
+            if w.isRunning():
+                if not w.wait(250):
+                    QTimer.singleShot(50, self, lambda _w=w: self._delete_finished_worker(_w))
+                    return
+            w.deleteLater()
+        except RuntimeError:
+            pass
+
+    def _on_worker_finished(self) -> None:
+        w = self.sender()
+        if not isinstance(w, QThread):
+            return
+        if self.worker is w:
+            self.worker = None
+        self._delete_finished_worker(w)
+
+    def _bind_worker(self, worker: EvalWorker) -> None:
+        prev = self.worker
+        if prev is not None and prev is not worker and not self._worker_running(prev):
+            try:
+                prev.deleteLater()
+            except RuntimeError:
+                pass
+        self.worker = worker
+        worker.finished.connect(self._on_worker_finished)
+
     def start_eval(self) -> None:
+        if self._worker_running(self.worker):
+            return
         vc_items = self.vc_list.get_items()
         if not vc_items:
             QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("cmp.msg_need_sample"))
@@ -1427,7 +1466,7 @@ class CompareTab(QWidget):
         self.btn_back_to_stage.setVisible(False)
         self.right_stack.setCurrentIndex(1)
 
-        self.worker = EvalWorker(
+        worker = EvalWorker(
             run_cfg,
             items,
             selected_engines=selected,
@@ -1435,11 +1474,12 @@ class CompareTab(QWidget):
             language=self.get_language(),
             parent=self,
         )
-        self.worker.progress.connect(self._on_progress)
-        self.worker.stage_event.connect(self._on_stage_event)
-        self.worker.finished_ok.connect(self._on_finished)
-        self.worker.failed.connect(self._on_failed)
-        self.worker.start()
+        self._bind_worker(worker)
+        worker.progress.connect(self._on_progress)
+        worker.stage_event.connect(self._on_stage_event)
+        worker.finished_ok.connect(self._on_finished)
+        worker.failed.connect(self._on_failed)
+        worker.start()
 
     def _on_peek_results_from_stage(self) -> None:
         self.right_stack.setCurrentIndex(0)
@@ -1464,7 +1504,7 @@ class CompareTab(QWidget):
             self.eval_stage.stop_animations()
 
     def cancel_eval(self) -> None:
-        if self.worker and self.worker.isRunning():
+        if self._worker_running(self.worker) and self.worker is not None:
             self.worker.request_cancel()
             self.lbl_status.setText(tr("cmp.status_stopping"))
 
@@ -2294,4 +2334,4 @@ class CompareTab(QWidget):
         self.vc_list.add_named_items([(p, name) for name, p in vc_entries])
 
         if auto_start and self.vc_list.get_items():
-            QTimer.singleShot(120, self.start_eval)
+            QTimer.singleShot(120, self, self.start_eval)

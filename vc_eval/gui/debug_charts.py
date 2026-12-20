@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html as html_lib
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -29,7 +30,7 @@ matplotlib.use("QtAgg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
-from ..audio_io import compute_speech_onset_offsets, extract_waveform_envelope, load_audio_multi
+from ..audio_io import compute_speech_onset_offsets, extract_waveform_envelope, load_audio_single
 from ..i18n import get_ui_language, tr
 from ..scoring import SampleEvalResult
 from .styles import get_current_theme, get_theme_tokens
@@ -245,7 +246,7 @@ class TimelineChartWidget(QWidget):
         self._solo_active_mode: bool = False
         self._align_onset_enabled: bool = False
         self._sample_offsets: Dict[str, float] = {}
-        self._waveform_cache: Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, float]] = {}
+        self._waveform_cache: OrderedDict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, float]] = OrderedDict()
         self._wave_ax = None
         self._wave_artists: List[Any] = []
         self._wave_prog_span = None
@@ -661,8 +662,8 @@ class TimelineChartWidget(QWidget):
         self._refresh_waveform_track(active_name)
         self._apply_visual_state()
         self._refresh_anomaly_bar(active_name)
-        QTimer.singleShot(0, self.pill_scroll.refresh_clearance)
-        QTimer.singleShot(0, self.anom_scroll.refresh_clearance)
+        QTimer.singleShot(0, self.pill_scroll, self.pill_scroll.refresh_clearance)
+        QTimer.singleShot(0, self.anom_scroll, self.anom_scroll.refresh_clearance)
 
     def _draw_axes_content(self) -> None:
         self._series_artists.clear()
@@ -932,10 +933,14 @@ class TimelineChartWidget(QWidget):
     def _get_waveform_envelope(self, path: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
         res = str(Path(path).resolve()) if path else ""
         if res and res in self._waveform_cache:
+            self._waveform_cache.move_to_end(res)
             return self._waveform_cache[res]
         env = extract_waveform_envelope(path, num_bins=640)
         if res:
             self._waveform_cache[res] = env
+            self._waveform_cache.move_to_end(res)
+            while len(self._waveform_cache) > 32:
+                self._waveform_cache.popitem(last=False)
         return env
 
     def _refresh_waveform_track(self, sample_name: Optional[str]) -> None:
@@ -1067,7 +1072,7 @@ class TimelineChartWidget(QWidget):
         if self._active_anom_idx >= len(self._anom_buttons):
             self._active_anom_idx = -1
         self._update_anom_chip_styles()
-        QTimer.singleShot(0, self.anom_scroll.refresh_clearance)
+        QTimer.singleShot(0, self.anom_scroll, self.anom_scroll.refresh_clearance)
 
     def _update_anom_chip_styles(self) -> None:
         total = len(self._anom_buttons)
@@ -2037,7 +2042,32 @@ class SpectrogramCompareWidget(QWidget):
         self.lbl_hint.setObjectName("SubHint")
         self.lbl_hint.setWordWrap(False)
         lay.addWidget(self.lbl_hint)
+        self._spec_cache: OrderedDict[tuple, np.ndarray] = OrderedDict()
         self.show_empty()
+
+    def _compute_cached_mel_db(
+        self, path: str, spec_sr: int, n_fft: int, hop: int, n_mels: int, fmax: int
+    ) -> np.ndarray:
+        p = Path(path)
+        try:
+            st = p.stat()
+            cache_key = (str(p.resolve()), st.st_mtime_ns, st.st_size, int(fmax))
+        except OSError:
+            cache_key = (str(path), 0, 0, int(fmax))
+        cached = self._spec_cache.get(cache_key)
+        if cached is not None:
+            self._spec_cache.move_to_end(cache_key)
+            return cached
+        y_in, _ = load_audio_single(str(path), target_sr=spec_sr)
+        S = librosa.feature.melspectrogram(
+            y=y_in, sr=spec_sr, n_fft=n_fft, hop_length=hop, n_mels=n_mels, fmax=float(fmax)
+        )
+        S_db = librosa.power_to_db(S, ref=np.max).astype(np.float32, copy=False)
+        self._spec_cache[cache_key] = S_db
+        self._spec_cache.move_to_end(cache_key)
+        while len(self._spec_cache) > 16:
+            self._spec_cache.popitem(last=False)
+        return S_db
 
     def apply_theme(self, _theme: Optional[str] = None) -> None:
         if self._results:
@@ -2129,12 +2159,7 @@ class SpectrogramCompareWidget(QWidget):
             ax = self.fig.add_subplot(total_rows, 1, idx)
             self._axes_targets.append((ax, str(name), str(path)))
             try:
-                _, wav_16k, wav_48k, _ = load_audio_multi(str(path))
-                y_in = wav_48k if use_48k else wav_16k
-                S = librosa.feature.melspectrogram(
-                    y=y_in, sr=spec_sr, n_fft=n_fft, hop_length=hop, n_mels=n_mels, fmax=float(fmax)
-                )
-                S_db = librosa.power_to_db(S, ref=np.max)
+                S_db = self._compute_cached_mel_db(str(path), spec_sr, n_fft, hop, n_mels, fmax)
                 specs_db.append(S_db)
                 librosa.display.specshow(
                     S_db, sr=spec_sr, hop_length=hop, x_axis="time", y_axis="mel", fmax=float(fmax), ax=ax, cmap="magma"

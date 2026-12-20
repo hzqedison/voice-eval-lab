@@ -24,7 +24,7 @@ matplotlib.rcParams["font.sans-serif"] = [
     "DejaVu Sans",
 ]
 matplotlib.rcParams["axes.unicode_minus"] = False
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -492,7 +492,53 @@ class BatchTab(QWidget):
         else:
             self.btn_resume.setVisible(False)
 
+    @staticmethod
+    def _worker_running(worker: Optional[QThread]) -> bool:
+        if worker is None:
+            return False
+        try:
+            return bool(worker.isRunning())
+        except RuntimeError:
+            return False
+
+    def _delete_finished_worker(self, w: QThread) -> None:
+        try:
+            if w.isRunning():
+                if not w.wait(250):
+                    QTimer.singleShot(50, self, lambda _w=w: self._delete_finished_worker(_w))
+                    return
+            w.deleteLater()
+        except RuntimeError:
+            pass
+
+    def _on_worker_finished(self) -> None:
+        w = self.sender()
+        if not isinstance(w, QThread):
+            return
+        if self.worker is w:
+            self.worker = None
+        self._delete_finished_worker(w)
+
+    def _bind_worker(self, worker: EvalWorker) -> None:
+        prev = self.worker
+        if prev is not None and prev is not worker and not self._worker_running(prev):
+            try:
+                prev.deleteLater()
+            except RuntimeError:
+                pass
+        self.worker = worker
+        worker.finished.connect(self._on_worker_finished)
+
+    def _on_worker_progress(self, pct: int, msg: str) -> None:
+        self.progress.setValue(pct)
+        self.lbl_status.setText(msg)
+
+    def _on_worker_summary(self, summary: dict) -> None:
+        self._last_batch_summary = dict(summary)
+
     def start_batch(self, resume: bool = False) -> None:
+        if self._worker_running(self.worker):
+            return
         systems = self.folder_list.get_systems()
         if not systems:
             QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("batch.msg_need_dir"))
@@ -557,7 +603,7 @@ class BatchTab(QWidget):
         self.progress.setValue(2)
         self.lbl_status.setText(tr("batch.status_running", n=len(items), lang=lang))
 
-        self.worker = EvalWorker(
+        worker = EvalWorker(
             run_cfg,
             items,
             selected_engines=self.get_engines_fn(),
@@ -568,14 +614,15 @@ class BatchTab(QWidget):
             resume=bool(resume),
             retry_failed=True,
         )
-        self.worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_status.setText(m)))
-        self.worker.finished_summary.connect(lambda s: setattr(self, "_last_batch_summary", dict(s)))
-        self.worker.finished_ok.connect(self._on_done)
-        self.worker.failed.connect(self._on_err)
-        self.worker.start()
+        self._bind_worker(worker)
+        worker.progress.connect(self._on_worker_progress)
+        worker.finished_summary.connect(self._on_worker_summary)
+        worker.finished_ok.connect(self._on_done)
+        worker.failed.connect(self._on_err)
+        worker.start()
 
     def cancel_batch(self) -> None:
-        if self.worker and self.worker.isRunning():
+        if self._worker_running(self.worker) and self.worker is not None:
             self.worker.request_cancel()
 
     def _on_done(self, results: List[SampleEvalResult]) -> None:

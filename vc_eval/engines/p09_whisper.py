@@ -43,20 +43,20 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
 
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..metrics_whisper import WhisperMultilingualASRMetric, resolve_whisper_repo
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         tier_pref = str(ctx.cfg.get("runtime", {}).get("whisper_model", "small"))
         tier, repo_id = resolve_whisper_repo(tier_pref)
         dev = ctx.effective_device(self.spec)
         est_mb = 2200 if "turbo" in str(repo_id).lower() else 1050
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             f"whisper|{dev}|{repo_id}",
             lambda: WhisperMultilingualASRMetric(device=dev, repo_id=repo_id),
             est_mb=est_mb,
             on_gpu=dev.startswith("cuda"),
             mode=get_cache_mode_from_ctx(ctx),
-        )
-        try:
+            gpu_device=dev,
+        ) as m:
             source_indices = [i for i, r in enumerate(ctx.results) if r.is_source]
             non_source_indices = [i for i, r in enumerate(ctx.results) if not r.is_source]
             source_paths_in_stage = list(
@@ -121,9 +121,6 @@ class WhisperMultilingualPlugin(BaseEnginePlugin):
                 if not manual_ref and eff_ref:
                     r.raw_metrics["whisper_ref_mode"] = "source_asr"
                     it["_resolved_auto_src_ref"] = eff_ref
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         err = result.raw_metrics.get("whisper_err")

@@ -15,24 +15,19 @@ import soundfile as sf
 from scipy.signal import butter, sosfilt
 from scipy.stats import binomtest
 
-from .audio_io import AUDIO_EXTS, LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+from .audio_io import AUDIO_EXTS, load_audio_single
 
 
 def _load_24k_mono(path: Path, sr: int = 24000) -> np.ndarray:
-    if path.suffix.lower() in LOSSLESS_EXTS:
-        try:
-            data, orig_sr = sf.read(str(path), dtype="float32", always_2d=True)
-            mono = np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0)
-            return resample_deterministic(mono, int(orig_sr), sr)
-        except Exception:
-            pass
-    orig, _, _, orig_sr = load_audio_multi(str(path))
-    return resample_deterministic(orig, int(orig_sr), sr)
+    wav, _ = load_audio_single(str(path), target_sr=sr)
+    return wav
 
 
 def _normalize_to_target_rms(wav: np.ndarray, sr: int = 24000, target_db: float = -22.0) -> np.ndarray:
     """Align active speech RMS strictly to target_db (-22 dBFS) with peak protection."""
     arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    if arr.size == 0:
+        return arr
     frame_len = max(1, int(0.025 * sr))
     n_f = len(arr) // frame_len
     if n_f > 0:

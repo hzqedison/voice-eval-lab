@@ -58,19 +58,18 @@ class SpeechBERTPlugin(BaseEnginePlugin):
 
         from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_speech_bert import SpeechBERTScoreMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         dev = ctx.effective_device(self.spec)
         pm = get_precision_mode_from_ctx(ctx)
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             f"speech_bert|{dev}|{pm}",
             lambda: SpeechBERTScoreMetric(device=dev, precision_mode=pm),
             est_mb=460,
             on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
             gpu_device=dev,
-        )
-        try:
+        ) as m:
             src_feats_cache: Dict[str, Optional[np.ndarray]] = {}
             for sp in src_paths:
                 ctx.check_cancel()
@@ -88,9 +87,6 @@ class SpeechBERTPlugin(BaseEnginePlugin):
                     continue
                 vf_arr = m.extract_frame_features(a.waveform_16k)
                 r.raw_metrics.update(m.evaluate_pair(vf_arr, sf_arr))
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         f1 = result.raw_metrics.get("speech_bert_f1")

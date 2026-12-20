@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 import yaml
-from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -846,17 +846,63 @@ class EnvModelsTab(QWidget):
         self.refresh()
         QMessageBox.information(self, tr("env.msg_mirror_saved_title"), tr("env.msg_mirror_saved_body", ep=ep))
 
+    @staticmethod
+    def _worker_running(worker: Optional[QThread]) -> bool:
+        if worker is None:
+            return False
+        try:
+            return bool(worker.isRunning())
+        except RuntimeError:
+            return False
+
+    def _on_worker_progress(self, pct: int, msg: str) -> None:
+        self.progress.setValue(pct)
+        self.lbl_prog.setText(msg)
+
+    def _delete_finished_worker(self, w: QThread) -> None:
+        try:
+            if w.isRunning():
+                if not w.wait(250):
+                    QTimer.singleShot(50, self, lambda _w=w: self._delete_finished_worker(_w))
+                    return
+            w.deleteLater()
+        except RuntimeError:
+            pass
+
+    def _on_worker_finished(self) -> None:
+        w = self.sender()
+        if not isinstance(w, QThread):
+            return
+        for attr in ("check_worker", "sync_worker", "pack_worker", "turbo_worker"):
+            if getattr(self, attr, None) is w:
+                setattr(self, attr, None)
+                break
+        self._delete_finished_worker(w)
+
+    def _bind_worker(self, attr_name: str, worker: QThread) -> None:
+        prev = getattr(self, attr_name, None)
+        if prev is not None and prev is not worker and not self._worker_running(prev):
+            try:
+                prev.deleteLater()
+            except RuntimeError:
+                pass
+        setattr(self, attr_name, worker)
+        worker.finished.connect(self._on_worker_finished)
+
     def _start_check_updates(self) -> None:
+        if self._worker_running(self.check_worker):
+            return
         self.btn_check.setEnabled(False)
         self.btn_sync.setEnabled(False)
         self.progress.setVisible(True)
         self.progress.setValue(4)
         mode = str(self.cmb_mirror.currentData())
-        self.check_worker = CheckUpdatesWorker(mode, parent=self)
-        self.check_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
-        self.check_worker.finished_data.connect(self._on_check_done)
-        self.check_worker.failed.connect(self._on_check_err)
-        self.check_worker.start()
+        worker = CheckUpdatesWorker(mode, parent=self)
+        self._bind_worker("check_worker", worker)
+        worker.progress.connect(self._on_worker_progress)
+        worker.finished_data.connect(self._on_check_done)
+        worker.failed.connect(self._on_check_err)
+        worker.start()
 
     def _on_check_done(self, data: Dict[str, Any]) -> None:
         self._last_check = data
@@ -904,6 +950,8 @@ class EnvModelsTab(QWidget):
             QMessageBox.warning(self, tr("env.msg_pull_fail"), res["message"])
 
     def _start_sync(self) -> None:
+        if self._worker_running(self.sync_worker):
+            return
         items = inspect_models_status()
         missing = [x["key"] for x in items if not x["ready"]]
         updatable = [
@@ -956,10 +1004,11 @@ class EnvModelsTab(QWidget):
         self.progress.setVisible(True)
         self.progress.setValue(3)
         mode = str(self.cmb_mirror.currentData())
-        self.sync_worker = ModelSyncWorker(mode, targets, parent=self)
-        self.sync_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
-        self.sync_worker.done.connect(self._on_sync_done)
-        self.sync_worker.start()
+        worker = ModelSyncWorker(mode, targets, parent=self)
+        self._bind_worker("sync_worker", worker)
+        worker.progress.connect(self._on_worker_progress)
+        worker.done.connect(self._on_sync_done)
+        worker.start()
 
     def _set_busy_controls(self, busy: bool) -> None:
         self.btn_sync.setEnabled(not busy)
@@ -977,6 +1026,8 @@ class EnvModelsTab(QWidget):
         QMessageBox.information(self, tr("env.msg_sync_done_title"), msg)
 
     def _export_pack(self) -> None:
+        if self._worker_running(self.pack_worker):
+            return
         default_path = str(ROOT_DIR / "voice_eval_models_cache.zip")
         dst_path, _ = QFileDialog.getSaveFileName(
             self,
@@ -989,12 +1040,15 @@ class EnvModelsTab(QWidget):
         self._set_busy_controls(True)
         self.progress.setVisible(True)
         self.progress.setValue(1)
-        self.pack_worker = PackTransferWorker("export", dst_path, parent=self)
-        self.pack_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
-        self.pack_worker.done.connect(self._on_pack_done)
-        self.pack_worker.start()
+        worker = PackTransferWorker("export", dst_path, parent=self)
+        self._bind_worker("pack_worker", worker)
+        worker.progress.connect(self._on_worker_progress)
+        worker.done.connect(self._on_pack_done)
+        worker.start()
 
     def _import_pack(self) -> None:
+        if self._worker_running(self.pack_worker):
+            return
         src_path, _ = QFileDialog.getOpenFileName(
             self,
             tr("env.dlg_import_pack"),
@@ -1006,10 +1060,11 @@ class EnvModelsTab(QWidget):
         self._set_busy_controls(True)
         self.progress.setVisible(True)
         self.progress.setValue(1)
-        self.pack_worker = PackTransferWorker("import", src_path, parent=self)
-        self.pack_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
-        self.pack_worker.done.connect(self._on_pack_done)
-        self.pack_worker.start()
+        worker = PackTransferWorker("import", src_path, parent=self)
+        self._bind_worker("pack_worker", worker)
+        worker.progress.connect(self._on_worker_progress)
+        worker.done.connect(self._on_pack_done)
+        worker.start()
 
     def _on_pack_done(self, ok: bool, msg: str) -> None:
         self._set_busy_controls(False)
@@ -1042,7 +1097,7 @@ class EnvModelsTab(QWidget):
             self.btn_copy_diag.setEnabled(True)
 
     def _start_download_turbo(self) -> None:
-        if self.turbo_worker and self.turbo_worker.isRunning():
+        if self._worker_running(self.turbo_worker):
             return
 
         class _TurboDLWorker(QThread):
@@ -1059,10 +1114,11 @@ class EnvModelsTab(QWidget):
         self.btn_dl_turbo.setEnabled(False)
         self.progress.setVisible(True)
         self.progress.setValue(5)
-        self.turbo_worker = _TurboDLWorker(parent=self)
-        self.turbo_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
-        self.turbo_worker.finished_msg.connect(self._on_turbo_done)
-        self.turbo_worker.start()
+        worker = _TurboDLWorker(parent=self)
+        self._bind_worker("turbo_worker", worker)
+        worker.progress.connect(self._on_worker_progress)
+        worker.finished_msg.connect(self._on_turbo_done)
+        worker.start()
 
     def _on_turbo_done(self, ok: bool, msg: str) -> None:
         self.progress.setVisible(False)

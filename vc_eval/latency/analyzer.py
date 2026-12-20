@@ -52,7 +52,11 @@ def wave_data(file: Any) -> Tuple[int, int, bytes]:
             break
         name, size = struct.unpack("<4sI", header)
         if name == b"fmt ":
+            if size > 65536:
+                raise ValueError("WAV fmt chunk 过大")
             fmt = file.read(size)
+            if len(fmt) != size:
+                raise ValueError("WAV fmt chunk 不完整")
             if size & 1:
                 file.read(1)
         elif name == b"data":
@@ -421,7 +425,8 @@ def approximate(
             if len(a) < minimum or float(a.std()) < 2.0 or float(b.std()) < 2.0:
                 scores.append(-1.0)
                 continue
-            scores.append(float(np.corrcoef(a, b)[0, 1]))
+            r_val = float(np.corrcoef(a, b)[0, 1])
+            scores.append(r_val if math.isfinite(r_val) else -1.0)
         best = int(np.argmax(scores))
         peak = scores[best]
         ambiguous = any(s >= peak * 0.95 for i, s in enumerate(scores) if abs(i - best) > 30)
@@ -636,41 +641,107 @@ def analyze(folder: str | Path) -> Dict[str, Any]:
     return result
 
 
+def _decode_numpy(raw: bytes, fmt: Dict[str, Any]) -> np.ndarray:
+    """Vectorized PCM/IEEE-float WAV decoder matching `decode()` scaling with bounded memory."""
+    bits = int(fmt["bits_per_sample"])
+    tag = int(fmt["format_tag"])
+    sub = str(fmt.get("subformat_guid", ""))
+    floating = tag == 3 or sub.startswith("00000003-")
+    if floating and bits in (32, 64):
+        dt = np.dtype("<f4" if bits == 32 else "<f8")
+        if len(raw) % dt.itemsize != 0:
+            raise ValueError("WAV 数据不完整")
+        return np.frombuffer(raw, dtype=dt).astype(np.float64, copy=False)
+    if tag != 1 and not (tag == 65534 and sub.startswith("00000001-")):
+        raise ValueError("暂不支持此音频编码")
+    if bits == 16:
+        if len(raw) % 2 != 0:
+            raise ValueError("WAV 数据不完整")
+        return np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    if bits == 32:
+        if len(raw) % 4 != 0:
+            raise ValueError("WAV 数据不完整")
+        return np.frombuffer(raw, dtype="<i4").astype(np.float64) / 2147483648.0
+    if bits == 24:
+        if len(raw) % 3 != 0:
+            raise ValueError("WAV 数据不完整")
+        n_samp = len(raw) // 3
+        if n_samp == 0:
+            return np.empty(0, dtype=np.float64)
+        b = np.frombuffer(raw, dtype=np.uint8).reshape(n_samp, 3)
+        u32 = b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8) | (b[:, 2].astype(np.int32) << 16)
+        s32 = np.where(u32 >= 0x800000, u32 - 0x1000000, u32)
+        return s32.astype(np.float64) / 8388608.0
+    if bits == 8:
+        return (np.frombuffer(raw, dtype=np.uint8).astype(np.float64) - 128.0) / 128.0
+    raise ValueError("暂不支持此采样位深")
+
+
 def _read_wav_envelope_5ms(wav_path: Path) -> Tuple[List[Tuple[float, float]], Dict[str, Any], float]:
     with wav_path.open("rb") as fh:
+        fh.seek(0, 2)
+        file_size = fh.tell()
+        fh.seek(0)
         offset, size, raw_fmt = wave_data(fh)
         fmt = _parse_fmt_chunk(raw_fmt)
         rate = int(fmt["sample_rate"])
         channels = int(fmt["channels"])
         align = int(fmt["block_align"])
-        if not 8000 <= rate <= 384000 or not 1 <= channels <= 64 or align <= 0:
+        bits = int(fmt["bits_per_sample"])
+        if not 8000 <= rate <= 384000 or not 1 <= channels <= 64 or align <= 0 or align != channels * (bits // 8):
             raise ValueError("WAV 采样格式异常")
+        if size > file_size - offset:
+            raise ValueError("WAV 数据不完整")
         total_frames = size // align
+        window = max(1, round(rate * WINDOW_MS / 1000))
+        min_win = max(1, window // 2)
+        points: List[Tuple[float, float]] = []
+        nonfinite = 0
+        clipped = 0
+        sample_count = 0
+
         fh.seek(offset)
-        raw = fh.read(total_frames * align)
-    values = decode(raw, fmt)
-    window = max(1, round(rate * WINDOW_MS / 1000))
-    points: List[Tuple[float, float]] = []
-    nonfinite = 0
-    clipped = 0
-    sample_count = 0
-    for j in range(0, total_frames, window):
-        count = min(window, total_frames - j)
-        if count < max(1, window // 2):
-            continue
-        seg = values[j * channels : (j + count) * channels]
-        if any(not math.isfinite(x) for x in seg):
-            nonfinite += 1
-            continue
-        sample_count += len(seg)
-        clipped += sum(abs(x) >= 0.999 for x in seg)
-        # Mix channels cleanly to mono energy
-        if channels > 1:
-            mono = [sum(seg[k * channels : (k + 1) * channels]) / channels for k in range(count)]
-        else:
-            mono = seg
-        rms = math.sqrt(sum(x * x for x in mono) / max(1, len(mono)))
-        points.append((j / float(rate), max(-120.0, 20.0 * math.log10(max(rms, 1e-6)))))
+        chunk_windows = 2000  # ~10s per chunk -> bounded RAM even for hour-long WAVs
+        chunk_frames = chunk_windows * window
+        frame_pos = 0
+        while frame_pos < total_frames:
+            n_read = min(chunk_frames, total_frames - frame_pos)
+            raw = fh.read(n_read * align)
+            if len(raw) != n_read * align:
+                raise ValueError("WAV 数据不完整")
+            arr = _decode_numpy(raw, fmt).reshape(n_read, channels)
+
+            full_wins = n_read // window
+            if full_wins > 0:
+                blk = arr[: full_wins * window].reshape(full_wins, window, channels)
+                finite_w = np.all(np.isfinite(blk), axis=(1, 2))
+                nonfinite += int(full_wins - int(np.sum(finite_w)))
+                if np.any(finite_w):
+                    good = blk[finite_w]
+                    sample_count += int(good.size)
+                    clipped += int(np.sum(np.abs(good) >= 0.999))
+                    mono = np.mean(good, axis=2) if channels > 1 else good[:, :, 0]
+                    rms_arr = np.sqrt(np.mean(mono * mono, axis=1))
+                    db_arr = np.maximum(-120.0, 20.0 * np.log10(np.maximum(rms_arr, 1e-6)))
+                    good_idxs = np.flatnonzero(finite_w)
+                    inv_rate = 1.0 / float(rate)
+                    for k_pos, db_val in zip(good_idxs, db_arr):
+                        points.append(((frame_pos + int(k_pos) * window) * inv_rate, float(db_val)))
+
+            rem = n_read - full_wins * window
+            if rem >= min_win:
+                tail = arr[full_wins * window :]
+                if not np.all(np.isfinite(tail)):
+                    nonfinite += 1
+                else:
+                    sample_count += int(tail.size)
+                    clipped += int(np.sum(np.abs(tail) >= 0.999))
+                    mono_t = np.mean(tail, axis=1) if channels > 1 else tail[:, 0]
+                    rms_t = float(np.sqrt(np.mean(mono_t * mono_t)))
+                    points.append(((frame_pos + full_wins * window) / float(rate), max(-120.0, 20.0 * math.log10(max(rms_t, 1e-6)))))
+
+            frame_pos += n_read
+
     if not points:
         raise ValueError(f"{wav_path.name} 不包含有效音频帧")
     dur_sec = total_frames / float(rate)
@@ -718,7 +789,8 @@ def _analyze_dual_wav_folder(folder_p: Path, manifest: Dict[str, Any], result: D
             if len(a) < min_bins or float(a.std()) < 2.0 or float(b.std()) < 2.0:
                 scores.append(-1.0)
                 continue
-            scores.append(float(np.corrcoef(a, b)[0, 1]))
+            r_val = float(np.corrcoef(a, b)[0, 1])
+            scores.append(r_val if math.isfinite(r_val) else -1.0)
         best = int(np.argmax(scores))
         peak = scores[best]
         ambiguous = any(s >= peak * 0.95 for i, s in enumerate(scores) if abs(i - best) > 30)

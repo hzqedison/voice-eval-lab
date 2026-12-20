@@ -298,6 +298,7 @@ class ModelResidentCache:
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
+        self._key_locks: Dict[str, threading.Lock] = {}
         self._entries: "OrderedDict[str, _CacheEntry]" = OrderedDict()
         self._ram_standby: "OrderedDict[str, _CacheEntry]" = OrderedDict()
         self._hits = 0
@@ -358,6 +359,14 @@ class ModelResidentCache:
         if evicted:
             _clear_torch_cache()
 
+    def _get_key_lock(self, cache_key: str) -> threading.Lock:
+        with self._lock:
+            kl = self._key_locks.get(cache_key)
+            if kl is None:
+                kl = threading.Lock()
+                self._key_locks[cache_key] = kl
+            return kl
+
     def _get_or_load_internal(
         self,
         cache_key: str,
@@ -367,11 +376,11 @@ class ModelResidentCache:
         mode: str = "auto",
         gpu_device: str = "",
         pin_on_return: bool = False,
-    ) -> Tuple[Any, bool, bool]:
-        """Return `(model, retained_by_cache, pinned_now)` atomically with optional lockless pin."""
+    ) -> Tuple[Any, bool, Optional[_CacheEntry]]:
+        """Return `(model, retained_by_cache, pinned_entry)` atomically with single-flight loading."""
         budget = get_resident_budget(mode)
         if budget["mode"] == "off":
-            return loader_fn(), False, False
+            return loader_fn(), False, None
 
         eff_gpu_dev = str(gpu_device or "")
         if on_gpu and not eff_gpu_dev:
@@ -388,8 +397,9 @@ class ModelResidentCache:
         if max_mb <= 0 or max_cnt <= 0 or est_mb > max_mb:
             if on_gpu:
                 self.evict_gpu_models(keep_in_ram=ram_mb > 0)
-            return loader_fn(), False, False
+            return loader_fn(), False, None
 
+        # Fast-path hit without acquiring per-key load lock
         with self._lock:
             ent = self._entries.get(cache_key)
             if ent is not None:
@@ -399,10 +409,72 @@ class ModelResidentCache:
                 if pin_on_return:
                     ent.in_use += 1
                 self._hits += 1
-                return ent.model, True, pin_on_return
+                return ent.model, True, (ent if pin_on_return else None)
 
-            standby = self._ram_standby.pop(cache_key, None)
-            if standby is not None:
+        # Single-flight per cache_key so concurrent misses never double-load VRAM or clobber in_use
+        key_lock = self._get_key_lock(cache_key)
+        with key_lock:
+            with self._lock:
+                ent = self._entries.get(cache_key)
+                if ent is not None:
+                    self._entries.move_to_end(cache_key)
+                    ent.hits += 1
+                    ent.last_used = time.monotonic()
+                    if pin_on_return:
+                        ent.in_use += 1
+                    self._hits += 1
+                    return ent.model, True, (ent if pin_on_return else None)
+
+                standby = self._ram_standby.pop(cache_key, None)
+                if standby is not None:
+                    self._evict_pool_until(
+                        on_gpu=on_gpu,
+                        max_mb=max_mb,
+                        max_count=max_cnt - 1,
+                        reserve_mb=est_mb,
+                        ram_offload_mb=ram_mb,
+                        ram_offload_cnt=ram_cnt,
+                    )
+                    target_dev = eff_gpu_dev or standby.gpu_device or "cuda:0"
+                    if _try_move_model_device(standby.model, target_dev):
+                        standby.on_gpu = bool(on_gpu)
+                        standby.gpu_device = target_dev
+                        standby.hits += 1
+                        standby.last_used = time.monotonic()
+                        if pin_on_return:
+                            standby.in_use += 1
+                        self._entries[cache_key] = standby
+                        self._hits += 1
+                        self._ram_restores += 1
+                        return standby.model, True, (standby if pin_on_return else None)
+                    try:
+                        del standby.model
+                    except Exception:
+                        pass
+
+            if on_gpu and eff_gpu_dev.startswith("cuda"):
+                live_free_vg = detect_gpu_free_vram_gb()
+                if live_free_vg is not None and (live_free_vg * 1024.0) < float(est_mb + 900):
+                    self.evict_gpu_models(keep_in_ram=ram_mb > 0)
+
+            self._evict_pool_with_lock(
+                on_gpu=on_gpu,
+                max_mb=max_mb,
+                max_count=max_cnt - 1,
+                reserve_mb=est_mb,
+                ram_offload_mb=ram_mb,
+                ram_offload_cnt=ram_cnt,
+            )
+            try:
+                model = loader_fn()
+            except Exception as exc:
+                if "out of memory" in str(exc).lower():
+                    self.evict_gpu_models(keep_in_ram=False)
+                    model = loader_fn()
+                else:
+                    raise
+
+            with self._lock:
                 self._evict_pool_until(
                     on_gpu=on_gpu,
                     max_mb=max_mb,
@@ -411,60 +483,12 @@ class ModelResidentCache:
                     ram_offload_mb=ram_mb,
                     ram_offload_cnt=ram_cnt,
                 )
-                target_dev = eff_gpu_dev or standby.gpu_device or "cuda:0"
-                if _try_move_model_device(standby.model, target_dev):
-                    standby.on_gpu = bool(on_gpu)
-                    standby.gpu_device = target_dev
-                    standby.hits += 1
-                    standby.last_used = time.monotonic()
-                    if pin_on_return:
-                        standby.in_use += 1
-                    self._entries[cache_key] = standby
-                    self._hits += 1
-                    self._ram_restores += 1
-                    return standby.model, True, pin_on_return
-                try:
-                    del standby.model
-                except Exception:
-                    pass
-
-        if on_gpu and eff_gpu_dev.startswith("cuda"):
-            live_free_vg = detect_gpu_free_vram_gb()
-            if live_free_vg is not None and (live_free_vg * 1024.0) < float(est_mb + 900):
-                self.evict_gpu_models(keep_in_ram=ram_mb > 0)
-
-        self._evict_pool_with_lock(
-            on_gpu=on_gpu,
-            max_mb=max_mb,
-            max_count=max_cnt - 1,
-            reserve_mb=est_mb,
-            ram_offload_mb=ram_mb,
-            ram_offload_cnt=ram_cnt,
-        )
-        try:
-            model = loader_fn()
-        except Exception as exc:
-            if "out of memory" in str(exc).lower():
-                self.evict_gpu_models(keep_in_ram=False)
-                model = loader_fn()
-            else:
-                raise
-
-        with self._lock:
-            self._evict_pool_until(
-                on_gpu=on_gpu,
-                max_mb=max_mb,
-                max_count=max_cnt - 1,
-                reserve_mb=est_mb,
-                ram_offload_mb=ram_mb,
-                ram_offload_cnt=ram_cnt,
-            )
-            entry = _CacheEntry(cache_key, model, est_mb=est_mb, on_gpu=on_gpu, gpu_device=eff_gpu_dev)
-            if pin_on_return:
-                entry.in_use += 1
-            self._entries[cache_key] = entry
-            self._misses += 1
-            return model, True, pin_on_return
+                entry = _CacheEntry(cache_key, model, est_mb=est_mb, on_gpu=on_gpu, gpu_device=eff_gpu_dev)
+                if pin_on_return:
+                    entry.in_use += 1
+                self._entries[cache_key] = entry
+                self._misses += 1
+                return model, True, (entry if pin_on_return else None)
 
     @contextlib.contextmanager
     def acquire(
@@ -477,7 +501,7 @@ class ModelResidentCache:
         gpu_device: str = "",
     ) -> Iterator[Any]:
         """Atomically get/load and pin model during execution, then unpin/release cleanly."""
-        model, retained, pinned = self._get_or_load_internal(
+        model, retained, pinned_entry = self._get_or_load_internal(
             cache_key,
             loader_fn,
             est_mb=est_mb,
@@ -489,11 +513,10 @@ class ModelResidentCache:
         try:
             yield model
         finally:
-            if pinned:
+            if pinned_entry is not None:
                 with self._lock:
-                    ent = self._entries.get(cache_key)
-                    if ent is not None and ent.in_use > 0:
-                        ent.in_use -= 1
+                    if pinned_entry.in_use > 0:
+                        pinned_entry.in_use -= 1
             if not retained:
                 try:
                     del model
@@ -513,20 +536,28 @@ class ModelResidentCache:
         try:
             yield
         finally:
-            with self._lock:
-                ent = self._entries.get(cache_key)
-                if ent is not None and ent.in_use > 0:
-                    ent.in_use -= 1
+            if ent is not None:
+                with self._lock:
+                    if ent.in_use > 0:
+                        ent.in_use -= 1
 
     def evict_gpu_models(self, keep_in_ram: bool = False) -> int:
+        ram_mb = 0
+        ram_cnt = 0
+        if keep_in_ram:
+            b = get_resident_budget("auto")
+            ram_mb = int(b.get("max_ram_offload_mb", 0))
+            ram_cnt = int(b.get("max_ram_offload_models", 0))
         with self._lock:
             gpu_keys = [k for k, e in self._entries.items() if e.on_gpu and int(getattr(e, "in_use", 0)) <= 0]
             for k in gpu_keys:
                 ent = self._entries.pop(k, None)
                 if ent is not None:
-                    if keep_in_ram and ent.gpu_device and _try_move_model_device(ent.model, "cpu"):
+                    if keep_in_ram and ram_mb > 0 and ram_cnt > 0 and ent.gpu_device and _try_move_model_device(ent.model, "cpu"):
                         ent.on_gpu = False
                         self._ram_standby[k] = ent
+                        self._ram_standby.move_to_end(k)
+                        self._trim_ram_standby(ram_mb, ram_cnt)
                         continue
                     try:
                         del ent.model
@@ -597,6 +628,14 @@ class ModelResidentCache:
                     del ent.model
                 except Exception:
                     pass
+            # Prune idle per-key locks so dynamic keys cannot accumulate unboundedly
+            for k in list(self._key_locks.keys()):
+                lk = self._key_locks.get(k)
+                if lk is not None and lk.acquire(blocking=False):
+                    try:
+                        self._key_locks.pop(k, None)
+                    finally:
+                        lk.release()
             if n:
                 _clear_torch_cache()
             return n
@@ -825,7 +864,17 @@ class EvalResultHashCache:
                 ) as tf:
                     tmp_path = Path(tf.name)
                     tf.write(payload)
-                os.replace(str(tmp_path), str(self.cache_file))
+                last_err: Optional[OSError] = None
+                for attempt in range(4):
+                    try:
+                        os.replace(str(tmp_path), str(self.cache_file))
+                        last_err = None
+                        break
+                    except PermissionError as exc:
+                        last_err = exc
+                        time.sleep(0.03 * (attempt + 1))
+                if last_err is not None:
+                    raise last_err
                 tmp_path = None
             finally:
                 if tmp_path is not None:

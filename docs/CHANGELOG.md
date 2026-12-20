@@ -9,6 +9,26 @@
 
 ---
 
+## [v0.67.1] - 2026-12-20
+
+### Deep Performance, Memory, Concurrency & Crash Hardening
+- **Long-Audio OOM Prevention & DSP / WAV Speedups (`vc_eval/diagnostics_ai.py`, `vc_eval/voice_diagnostics.py`, `vc_eval/latency/analyzer.py`, `vc_eval/audio_io.py`, `vc_eval/metrics_audiobox.py`)**:
+  - Refactored `compute_vocal_clarity_profile` and `compute_noise_hallucination_metrics` to zero-copy strided frame views and chunked FFT/autocorrelation with cross-chunk spectral-flux continuity and low-sample-rate guards (60s peak RAM dropped from 332.4 MB to 72.9 MB, 3.7x faster, bit-exact score parity).
+  - Vectorized chunked NumPy WAV decoding in `_read_wav_envelope_5ms` (6.2x faster on 60s 48 kHz stereo WAV), added `fmt` chunk size (`<= 65536`) and truncated-file bounds checks, and guarded `np.corrcoef` against `NaN`.
+  - Added `load_audio_single` and migrated single-rate callers (`audio_player.py`, `badcase_miner.py`, `blind_web.py`, `corpus.py`, `html_report.py`, `mushra.py`, `gui/widgets.py`, `gui/tab_wizard.py`) to eliminate redundant dual 16k/48k resampling; fixed `resample_deterministic(0, 0)` validation order, empty-array RMS guards, and Windows `PermissionError` races in `ensure_playable_audio_path`.
+  - Wrapped `AudioboxAestheticsMetric` inference in `torch.inference_mode()` to avoid unnecessary autograd graphs.
+- **Full GPU Model Pinning & Concurrency Safety (`vc_eval/runtime_cache.py`, `vc_eval/engines/p{04,08,09,12,13,18}_*.py`, `vc_eval/capture.py`, `vc_eval/latency/service.py`, `vc_eval/workbench/listening/acoustic_jobs.py`)**:
+  - Fixed `ModelResidentCache.acquire()` / `pin()` to unpin the exact `_CacheEntry` instance across concurrent `clear()` calls and pruned idle `_key_locks`.
+  - Migrated the remaining 6 GPU-backed engine plugins (`p04_audiobox`, `p08_asr`, `p09_whisper`, `p12_authenticity`, `p13_wavlm_sv`, `p18_speech_bert`) to `acquire_cached_model(...)` so all 20 model-backed plugins pin VRAM atomically during inference.
+  - Added `barrier.abort()` and buffer cleanup in `vc_eval/capture.py`, streaming 256 MB uncompressed ZIP-bomb cap + non-blocking operation lock in `vc_eval/latency/service.py`, and locked state snapshot read in `vc_eval/workbench/listening/acoustic_jobs.py`.
+- **PySide6 Desktop Lifecycle & Reentrancy Hardening (`gui_app.py`, `vc_eval/gui/{debug_charts,styles,tab_batch,tab_blind,tab_compare,tab_env,tab_wizard,widgets}.py`)**:
+  - Disconnected widget-bound slots before detaching slow `QThread`s in `_retire_qthread`, bound receiver `QObject`s to every `QTimer.singleShot` across `gui_app.py` and `vc_eval/gui/*`, replaced bare worker-signal lambdas with bound QObject slots, added `isRunning()` reentrancy guards and safe post-exit `_delete_finished_worker()` cleanup across all worker tabs and `AppUpdateDialog`, and wired `destroyed` cleanup for `BlindCalibrationTab`'s lazy temp directory.
+- **Web Studio & Browser Audio Hardening (`vc_eval/web/server.py`, `vc_eval/workbench/server.py`, `vc_eval/web/static/app.js`, `tests/test_perf_and_crash_hardening.py`)**:
+  - Hardened HTTP/1.1 keep-alive framing (`_headers_sent` tracking, file open before sending headers, closing connection on truncation or unread oversized bodies) and extended `_sanitize_json` for `NaN`/`Inf` and NumPy 2.x scalars.
+  - Hardened browser dual-mic capture (`toggleMicRecording` / `startBrowserDualCapture` reentrancy + error cleanup), `stopBrowserDualCapture` buffer/callback cleanup + `history` pruning + Blob URL revocation on 12-session eviction, and `listenJobProgress` 404/410 poll termination.
+  - Added 20 targeted regression tests in `tests/test_perf_and_crash_hardening.py` (315/315 total unit tests passing with 0 `ResourceWarning`s).
+
+---
 ## [v0.67.0] - 2026-12-19
 
 ### MVC2 Synchronized Dual-Track Listening, Acoustic Timeline Analysis & Human Review Evidence

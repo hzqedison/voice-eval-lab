@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..audio_io import AUDIO_EXTS, extract_audio_tracks_to_wav, load_audio_multi
+from ..audio_io import AUDIO_EXTS, extract_audio_tracks_to_wav, load_audio_single
 from ..blind_web import analyze_blind_responses, export_blind_web_bundle
 from ..capture import (
     LiveMultiMicSession,
@@ -374,6 +374,49 @@ class TestWizardTab(QWidget):
         self._refresh_step1_table()
         self._refresh_audio_devices()
         self._goto_step(0)
+
+    @staticmethod
+    def _worker_running(worker: Optional[QThread]) -> bool:
+        if worker is None:
+            return False
+        try:
+            return bool(worker.isRunning())
+        except RuntimeError:
+            return False
+
+    def _delete_finished_worker(self, w: QThread) -> None:
+        try:
+            if w.isRunning():
+                if not w.wait(250):
+                    QTimer.singleShot(50, self, lambda _w=w: self._delete_finished_worker(_w))
+                    return
+            w.deleteLater()
+        except RuntimeError:
+            pass
+
+    def _on_worker_finished(self) -> None:
+        w = self.sender()
+        if not isinstance(w, QThread):
+            return
+        for attr in ("_fetch_worker", "_build_worker", "_probe_worker", "_cap_worker", "_blind_worker"):
+            if getattr(self, attr, None) is w:
+                setattr(self, attr, None)
+                break
+        self._delete_finished_worker(w)
+
+    def _bind_worker(self, attr_name: str, worker: QThread) -> None:
+        prev = getattr(self, attr_name, None)
+        if prev is not None and prev is not worker and not self._worker_running(prev):
+            try:
+                prev.deleteLater()
+            except RuntimeError:
+                pass
+        setattr(self, attr_name, worker)
+        worker.finished.connect(self._on_worker_finished)
+
+    def _on_cap_progress(self, pct: int, msg: str) -> None:
+        self.cap_prog.setValue(pct)
+        self.cap_log.append(msg)
 
     def stop_live_multimic_safe(self) -> None:
         self._live_timer.stop()
@@ -819,7 +862,7 @@ class TestWizardTab(QWidget):
             if not src.is_file():
                 continue
             try:
-                _, _, wav_48k, _ = load_audio_multi(str(src))
+                wav_48k, _ = load_audio_single(str(src), target_sr=48000)
                 dest = raw_d / f"{src.stem}.wav"
                 sf.write(str(dest), np.asarray(wav_48k, dtype=np.float32), 48000, subtype="PCM_16")
                 imported += 1
@@ -934,15 +977,24 @@ class TestWizardTab(QWidget):
         self._sync_default_corpus_path()
 
     def _start_fetch_fleurs(self) -> None:
+        if self._worker_running(self._fetch_worker):
+            return
         lang = self._wiz_lang()
         out_raw = self._raw_dir()
         self.sec_s1_adv.set_expanded(True)
         self.btn_fetch_fleurs.setEnabled(False)
         self.lbl_step1_res.setText(tr("wiz.s1_fleurs_running", lang=lang))
-        self._fetch_worker = FetchFleursWorker(lang, out_raw, count=12, mirror_mode=str(self.cfg.get("runtime", {}).get("hf_mirror", "auto")), parent=self)
-        self._fetch_worker.finished_ok.connect(self._on_fetch_done)
-        self._fetch_worker.failed.connect(self._on_fetch_err)
-        self._fetch_worker.start()
+        worker = FetchFleursWorker(
+            lang,
+            out_raw,
+            count=12,
+            mirror_mode=str(self.cfg.get("runtime", {}).get("hf_mirror", "auto")),
+            parent=self,
+        )
+        self._bind_worker("_fetch_worker", worker)
+        worker.finished_ok.connect(self._on_fetch_done)
+        worker.failed.connect(self._on_fetch_err)
+        worker.start()
 
     def _on_fetch_done(self, res: dict) -> None:
         self.btn_fetch_fleurs.setEnabled(True)
@@ -958,6 +1010,8 @@ class TestWizardTab(QWidget):
         QMessageBox.critical(self, tr("wiz.s1_fleurs_err"), err)
 
     def _start_build_corpus(self) -> None:
+        if self._worker_running(self._build_worker):
+            return
         raw_d = self._raw_dir()
         out_c = self._corpus_dir()
         lang = self._wiz_lang()
@@ -966,10 +1020,11 @@ class TestWizardTab(QWidget):
         self.sec_s1_adv.set_expanded(True)
         self.btn_build_corpus.setEnabled(False)
         self.lbl_step1_res.setText(tr("wiz.s1_syn_running"))
-        self._build_worker = BuildCorpusWorker(raw_d, out_c, lang, mode, snr, parent=self)
-        self._build_worker.finished_ok.connect(self._on_build_done)
-        self._build_worker.failed.connect(self._on_build_err)
-        self._build_worker.start()
+        worker = BuildCorpusWorker(raw_d, out_c, lang, mode, snr, parent=self)
+        self._bind_worker("_build_worker", worker)
+        worker.finished_ok.connect(self._on_build_done)
+        worker.failed.connect(self._on_build_err)
+        worker.start()
 
     def _on_build_done(self, res: dict) -> None:
         self.btn_build_corpus.setEnabled(True)
@@ -1510,6 +1565,8 @@ class TestWizardTab(QWidget):
         self.lbl_live_state.setText(msg)
 
     def _start_signal_probe(self) -> None:
+        if self._worker_running(self._probe_worker):
+            return
         play_d = self.cmb_play_dev.currentData()
         rec_d = self.cmb_rec_dev.currentData()
         if play_d is None or rec_d is None:
@@ -1531,10 +1588,11 @@ class TestWizardTab(QWidget):
         self.lbl_probe_result.setStyleSheet("color:#1A73E8;font-weight:600;")
         self.lbl_probe_result.setText(tr("wiz.s2_probe_running"))
 
-        self._probe_worker = SignalProbeWorker(int(play_d), recs, src_path=src_clip, parent=self)
-        self._probe_worker.finished_ok.connect(self._on_probe_done)
-        self._probe_worker.failed.connect(self._on_probe_err)
-        self._probe_worker.start()
+        worker = SignalProbeWorker(int(play_d), recs, src_path=src_clip, parent=self)
+        self._bind_worker("_probe_worker", worker)
+        worker.finished_ok.connect(self._on_probe_done)
+        worker.failed.connect(self._on_probe_err)
+        worker.start()
 
     def _on_probe_done(self, items: list) -> None:
         self.btn_signal_check.setEnabled(True)
@@ -1567,6 +1625,8 @@ class TestWizardTab(QWidget):
             self.inp_cap_corpus.setText(d)
 
     def _start_loopback_capture(self) -> None:
+        if self._worker_running(self._cap_worker):
+            return
         cdir = Path(self.inp_cap_corpus.text().strip())
         if not cdir.is_dir():
             QMessageBox.warning(self, tr("wiz.s2_bad_dir_title"), tr("wiz.s2_bad_dir_body", dir=cdir))
@@ -1596,13 +1656,14 @@ class TestWizardTab(QWidget):
         self.cap_log.clear()
         self.cap_prog.setValue(1)
 
-        self._cap_worker = LoopbackCaptureWorker(
+        worker = LoopbackCaptureWorker(
             cdir, int(play_d), targets, proc_kw, wire_baseline_ms=wire_ms, parent=self
         )
-        self._cap_worker.progress.connect(lambda p, m: (self.cap_prog.setValue(p), self.cap_log.append(m)))
-        self._cap_worker.finished_ok.connect(self._on_cap_done)
-        self._cap_worker.failed.connect(self._on_cap_err)
-        self._cap_worker.start()
+        self._bind_worker("_cap_worker", worker)
+        worker.progress.connect(self._on_cap_progress)
+        worker.finished_ok.connect(self._on_cap_done)
+        worker.failed.connect(self._on_cap_err)
+        worker.start()
 
     def _on_cap_done(self, payload: dict) -> None:
         self.btn_cap_run.setEnabled(True)
@@ -1683,6 +1744,7 @@ class TestWizardTab(QWidget):
                 if old_w is not None:
                     old_w.hide()
                     self.tbl_captured.removeCellWidget(r, c)
+                    old_w.setParent(None)
                     old_w.deleteLater()
         self.tbl_captured.clearContents()
         self.tbl_captured.setRowCount(0)
@@ -2099,6 +2161,8 @@ class TestWizardTab(QWidget):
             edit.setText(dp)
 
     def _start_export_blind_web(self) -> None:
+        if self._worker_running(self._blind_worker):
+            return
         if len(self._captured_systems) < 2:
             QMessageBox.warning(self, tr("wiz.s4_need2_title"), tr("wiz.s4_need2_body"))
             return
@@ -2108,7 +2172,7 @@ class TestWizardTab(QWidget):
         self.btn_exp_web.setEnabled(False)
         self.lbl_web_out.setText(tr("wiz.s4_exp_running"))
 
-        self._blind_worker = BlindWebExportWorker(
+        worker = BlindWebExportWorker(
             systems=systems,
             out_dir=out_dir,
             title=self.inp_web_title.text().strip() or "Gaming Voice Blind Test",
@@ -2119,9 +2183,10 @@ class TestWizardTab(QWidget):
             submit_url=self.inp_submit_url.text().strip(),
             parent=self,
         )
-        self._blind_worker.finished_ok.connect(self._on_web_exp_done)
-        self._blind_worker.failed.connect(self._on_web_exp_err)
-        self._blind_worker.start()
+        self._bind_worker("_blind_worker", worker)
+        worker.finished_ok.connect(self._on_web_exp_done)
+        worker.failed.connect(self._on_web_exp_err)
+        worker.start()
 
     def _on_web_exp_done(self, res: dict) -> None:
         self.btn_exp_web.setEnabled(True)

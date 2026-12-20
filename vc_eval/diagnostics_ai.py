@@ -103,19 +103,17 @@ def compute_spectral_profile(
     }
 
 
-def _cpps_frames(pow_spec: np.ndarray, voiced: np.ndarray, sr: int, win: int) -> np.ndarray:
-    """Core cepstral peak evidence, in dB, for the caller-selected voiced frames."""
+def _cpps_from_ceps_pow(ceps_pow: np.ndarray, sr: int) -> np.ndarray:
+    """Compute per-frame CPPS (dB) from precomputed linear cepstral power `(n_frames, win // 2)`."""
     from scipy.ndimage import uniform_filter1d
 
-    log_pow = 10.0 * np.log10(np.maximum(pow_spec[voiced, :], 1e-12))
-    ceps_raw = np.fft.irfft(log_pow, n=2048, axis=1)[:, : win // 2]
-    # Hillenbrand & Houde / Praat PowerCepstrogram: smooth linear cepstral power BEFORE dB log
-    # so zero-crossings in ceps_raw never inject -120 dB singularities into the regression baseline.
-    ceps_pow = ceps_raw ** 2
-    if ceps_pow.shape[0] >= 5:
-        ceps_pow = uniform_filter1d(ceps_pow, size=5, axis=0, mode="nearest")
-    ceps_pow = uniform_filter1d(ceps_pow, size=5, axis=1, mode="nearest")
-    ceps = 10.0 * np.log10(np.maximum(ceps_pow, 1e-12))
+    if ceps_pow.shape[0] == 0:
+        return np.empty(0)
+    smoothed = ceps_pow
+    if smoothed.shape[0] >= 5:
+        smoothed = uniform_filter1d(smoothed, size=5, axis=0, mode="nearest")
+    smoothed = uniform_filter1d(smoothed, size=5, axis=1, mode="nearest")
+    ceps = 10.0 * np.log10(np.maximum(smoothed, 1e-12))
     q_lo, q_hi = max(4, int(0.002 * sr)), min(ceps.shape[1] - 1, int(0.016 * sr))
     if q_hi > q_lo + 4:
         # Normalize per frame against linear regression baseline across quefrencies
@@ -129,6 +127,22 @@ def _cpps_frames(pow_spec: np.ndarray, voiced: np.ndarray, sr: int, win: int) ->
         cpps_vals = np.max(sub_c - baseline, axis=1)
         return cpps_vals
     return np.empty(0)
+
+
+def _cpps_frames(pow_spec: np.ndarray, voiced: np.ndarray, sr: int, win: int) -> np.ndarray:
+    """Core cepstral peak evidence, in dB, for the caller-selected voiced frames."""
+    v_spec = pow_spec[voiced, :]
+    n_v = v_spec.shape[0]
+    if n_v == 0:
+        return np.empty(0)
+    half = win // 2
+    ceps_pow = np.empty((n_v, half), dtype=np.float64)
+    for c0 in range(0, n_v, 1024):
+        c1 = min(n_v, c0 + 1024)
+        log_pow = 10.0 * np.log10(np.maximum(v_spec[c0:c1], 1e-12))
+        ceps_raw = np.fft.irfft(log_pow, n=2048, axis=1)[:, :half]
+        ceps_pow[c0:c1] = ceps_raw ** 2
+    return _cpps_from_ceps_pow(ceps_pow, sr)
 
 
 def compute_vocal_clarity_profile(
@@ -153,84 +167,115 @@ def compute_vocal_clarity_profile(
     ac_w = np.maximum(ac_w_raw / max(float(ac_w_raw[0]), 1e-12), 1e-6)
 
     n_f = 1 + (len(y) - win) // hop
-    idx = np.arange(win)[None, :] + (np.arange(n_f) * hop)[:, None]
-    frames = y[idx].astype(np.float64)
-    frames_mid = y_mid[idx].astype(np.float64)
-
-    rms_vals = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
-    rms_db = 20.0 * np.log10(rms_vals + 1e-12)
-
-    frames_w = (frames - np.mean(frames, axis=1, keepdims=True)) * w[None, :]
-    frames_mw = (frames_mid - np.mean(frames_mid, axis=1, keepdims=True)) * w[None, :]
-
-    spec_f = np.fft.rfft(frames_w, n=2048, axis=1)
-    ac_f = np.fft.irfft(np.abs(spec_f) ** 2, n=2048, axis=1)[:, :win]
-    spec_m = np.fft.rfft(frames_mw, n=2048, axis=1)
-    ac_m = np.fft.irfft(np.abs(spec_m) ** 2, n=2048, axis=1)[:, :win]
+    frames_view = np.lib.stride_tricks.sliding_window_view(y, win)[::hop]
+    frames_mid_view = np.lib.stride_tricks.sliding_window_view(y_mid, win)[::hop]
 
     min_lag = int(sr / 420)  # 38
     max_lag = int(sr / 60)   # 266
-    ac_f_norm = (ac_f[:, : max_lag + 1] / np.maximum(ac_f[:, 0:1], 1e-12)) / ac_w[None, : max_lag + 1]
-    ac_m_norm = (ac_m[:, : max_lag + 1] / np.maximum(ac_m[:, 0:1], 1e-12)) / ac_w[None, : max_lag + 1]
+    ac_w_slice = ac_w[None, : max_lag + 1]
 
-    sub_f = ac_f_norm[:, min_lag : max_lag + 1]
-    pk_rel = np.argmax(sub_f, axis=1)
-    pk_lag = min_lag + pk_rel
-    r_full = np.clip(sub_f[np.arange(n_f), pk_rel], 1e-5, 0.9995)
+    freqs = np.fft.rfftfreq(2048, 1.0 / sr)
+    mid_band_mask = (freqs >= 400.0) & (freqs <= 3200.0)
+    sibilant_mask = (freqs >= 3200.0) & (freqs <= 7800.0)
+
+    rms_vals = np.empty(n_f, dtype=np.float64)
+    pk_lag = np.empty(n_f, dtype=np.int64)
+    r_full = np.empty(n_f, dtype=np.float64)
+    e_tot = np.empty(n_f, dtype=np.float64)
+    e_mid = np.empty(n_f, dtype=np.float64)
+    e_sib = np.empty(n_f, dtype=np.float64)
+
+    # Chunked Pass 1: zero-copy frames -> bounded ~30MB peak RAM even for 30-min+ recordings
+    chunk_sz = 2048
+    for c0 in range(0, n_f, chunk_sz):
+        c1 = min(n_f, c0 + chunk_sz)
+        f_blk = frames_view[c0:c1].astype(np.float64)
+        rms_vals[c0:c1] = np.sqrt(np.mean(f_blk ** 2, axis=1) + 1e-12)
+        fw_blk = (f_blk - np.mean(f_blk, axis=1, keepdims=True)) * w[None, :]
+        spec_blk = np.fft.rfft(fw_blk, n=2048, axis=1)
+        pow_blk = np.abs(spec_blk) ** 2
+        e_tot[c0:c1] = np.sum(pow_blk, axis=1) + 1e-12
+        e_mid[c0:c1] = np.sum(pow_blk[:, mid_band_mask], axis=1)
+        e_sib[c0:c1] = np.sum(pow_blk[:, sibilant_mask], axis=1)
+        ac_blk = np.fft.irfft(pow_blk, n=2048, axis=1)[:, : max_lag + 1]
+        ac_norm = (ac_blk / np.maximum(ac_blk[:, 0:1], 1e-12)) / ac_w_slice
+        sub_blk = ac_norm[:, min_lag : max_lag + 1]
+        pk_rel = np.argmax(sub_blk, axis=1)
+        pk_lag[c0:c1] = min_lag + pk_rel
+        r_full[c0:c1] = np.clip(sub_blk[np.arange(c1 - c0), pk_rel], 1e-5, 0.9995)
+
+    rms_db = 20.0 * np.log10(rms_vals + 1e-12)
     hnr_full = 10.0 * np.log10(r_full / (1.0 - r_full))
 
     # Dynamic relative threshold captures S5 whispers/low-gain clips without missing syllables
     act_p75_db = float(np.percentile(rms_db, 75)) if len(rms_db) else -40.0
     voiced_thr_db = max(-56.0, min(-26.0, act_p75_db - 22.0))
     voiced = (rms_db > voiced_thr_db) & (r_full >= 0.45)
+    voiced_idxs = np.flatnonzero(voiced)
+    n_voiced = int(len(voiced_idxs))
 
+    # Chunked Pass 2: compute mid-band autocorrelation & compact CPPS cepstral power on voiced frames only
     hnr_mid = np.full(n_f, np.nan, dtype=np.float64)
-    for i in np.flatnonzero(voiced):
-        lo = max(min_lag, int(pk_lag[i]) - 3)
-        hi = min(max_lag + 1, int(pk_lag[i]) + 4)
-        seg_m = ac_m_norm[i, lo:hi]
-        idx_rel = int(np.argmax(seg_m))
-        rm = float(seg_m[idx_rel])
-        # Boersma 3-point parabolic sub-sample interpolation prevents 3-5dB drop at high F0
-        if 0 < idx_rel < len(seg_m) - 1:
-            y0, y1, y2 = float(seg_m[idx_rel - 1]), rm, float(seg_m[idx_rel + 1])
-            den = 2.0 * (y0 - 2.0 * y1 + y2)
-            if abs(den) > 1e-12:
-                delta = float(np.clip((y0 - y2) / den, -0.5, 0.5))
-                rm_interp = y1 - 0.25 * (y0 - y2) * delta
-                if rm_interp > rm:
-                    rm = rm_interp
-        rm_c = float(np.clip(rm, 1e-5, 0.9995))
-        hnr_mid[i] = 10.0 * np.log10(rm_c / (1.0 - rm_c))
+    half_win = win // 2
+    ceps_pow_voiced = np.empty((n_voiced, half_win), dtype=np.float64) if n_voiced >= 3 else None
+    if n_voiced > 0:
+        v_chunk = 1024
+        for vc0 in range(0, n_voiced, v_chunk):
+            vc1 = min(n_voiced, vc0 + v_chunk)
+            v_slice = voiced_idxs[vc0:vc1]
+            if ceps_pow_voiced is not None:
+                vf_blk = frames_view[v_slice].astype(np.float64)
+                vfw_blk = (vf_blk - np.mean(vf_blk, axis=1, keepdims=True)) * w[None, :]
+                vpow_blk = np.abs(np.fft.rfft(vfw_blk, n=2048, axis=1)) ** 2
+                vlog_blk = 10.0 * np.log10(np.maximum(vpow_blk, 1e-12))
+                vceps_raw = np.fft.irfft(vlog_blk, n=2048, axis=1)[:, :half_win]
+                ceps_pow_voiced[vc0:vc1] = vceps_raw ** 2
+            vm_blk = frames_mid_view[v_slice].astype(np.float64)
+            vmw_blk = (vm_blk - np.mean(vm_blk, axis=1, keepdims=True)) * w[None, :]
+            spec_m = np.fft.rfft(vmw_blk, n=2048, axis=1)
+            ac_m = np.fft.irfft(np.abs(spec_m) ** 2, n=2048, axis=1)[:, : max_lag + 1]
+            ac_m_norm = (ac_m / np.maximum(ac_m[:, 0:1], 1e-12)) / ac_w_slice
+            for local_j, i in enumerate(v_slice):
+                lo = max(min_lag, int(pk_lag[i]) - 3)
+                hi = min(max_lag + 1, int(pk_lag[i]) + 4)
+                seg_m = ac_m_norm[local_j, lo:hi]
+                idx_rel = int(np.argmax(seg_m))
+                rm = float(seg_m[idx_rel])
+                # Boersma 3-point parabolic sub-sample interpolation prevents 3-5dB drop at high F0
+                if 0 < idx_rel < len(seg_m) - 1:
+                    y0, y1, y2 = float(seg_m[idx_rel - 1]), rm, float(seg_m[idx_rel + 1])
+                    den = 2.0 * (y0 - 2.0 * y1 + y2)
+                    if abs(den) > 1e-12:
+                        delta = float(np.clip((y0 - y2) / den, -0.5, 0.5))
+                        rm_interp = y1 - 0.25 * (y0 - y2) * delta
+                        if rm_interp > rm:
+                            rm = rm_interp
+                rm_c = float(np.clip(rm, 1e-5, 0.9995))
+                hnr_mid[i] = 10.0 * np.log10(rm_c / (1.0 - rm_c))
 
     # Wet-breath / phlegm-smear detector: unvoiced mud in 400-3200 Hz while guarding clean high-freq sibilants (>3.2kHz)
-    freqs = np.fft.rfftfreq(2048, 1.0 / sr)
-    mid_band_mask = (freqs >= 400.0) & (freqs <= 3200.0)
-    sibilant_mask = (freqs >= 3200.0) & (freqs <= 7800.0)
-    pow_spec = np.abs(spec_f) ** 2
-    e_tot = np.sum(pow_spec, axis=1) + 1e-12
-    e_mid = np.sum(pow_spec[:, mid_band_mask], axis=1)
-    e_sib = np.sum(pow_spec[:, sibilant_mask], axis=1)
     wet_lo_db = max(-56.0, voiced_thr_db - 10.0)
     wet_smear = (~voiced) & (rms_db >= wet_lo_db) & (rms_db <= -24.0) & ((e_mid / e_tot) > 0.55) & ((e_sib / e_tot) < 0.40)
 
     # Keep the original whole-clip CPPS aggregation for existing scores.
     cpps_db = 0.0
-    if int(np.sum(voiced)) >= 3:
-        values = _cpps_frames(pow_spec, voiced, sr, win)
+    if n_voiced >= 3 and ceps_pow_voiced is not None:
+        values = _cpps_from_ceps_pow(ceps_pow_voiced, sr)
         if len(values):
             cpps_db = round(float(max(0.0, np.median(values))), 2)
 
     if frame_evidence is not None:
         # Local evidence uses contiguous runs only. Never smooth across unvoiced gaps.
         local = np.full(n_f, np.nan)
-        edges = np.flatnonzero(np.diff(np.r_[False, voiced, False].astype(int)))
-        for a, b in edges.reshape(-1, 2):
-            if b-a >= 3:
-                local[a:b] = _cpps_frames(pow_spec[a:b], voiced[a:b], sr, win)
+        if n_voiced >= 3 and ceps_pow_voiced is not None:
+            edges = np.flatnonzero(np.diff(np.r_[False, voiced, False].astype(int)))
+            pos = 0
+            for a, b in edges.reshape(-1, 2):
+                run_len = int(b - a)
+                if run_len >= 3:
+                    local[a:b] = _cpps_from_ceps_pow(ceps_pow_voiced[pos : pos + run_len], sr)
+                pos += run_len
         frame_evidence.update(voiced=voiced, cpps_db=local, hnr_db=hnr_full, wet_smear=wet_smear)
-
-    n_voiced = int(np.sum(voiced))
     vf_full = hnr_full[voiced]
     vf_mid = hnr_mid[voiced & np.isfinite(hnr_mid)]
     if n_voiced == 0 or len(vf_mid) == 0:

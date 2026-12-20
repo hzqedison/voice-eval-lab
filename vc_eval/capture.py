@@ -554,6 +554,7 @@ def run_loopback_clip(
                 rec_chunks.append(rec_frames)
             except BaseException as exc:
                 err_box.append(exc)
+                barrier.abort()
 
         def _play_worker() -> None:
             try:
@@ -564,6 +565,7 @@ def run_loopback_clip(
                         ostream.write(out_buf[st : st + 1024])
             except BaseException as exc:
                 err_box.append(exc)
+                barrier.abort()
 
         t_r = threading.Thread(target=_rec_worker, daemon=True)
         t_p = threading.Thread(target=_play_worker, daemon=True)
@@ -667,6 +669,7 @@ def run_multimic_recording(
                     stop_evt.wait(0.05)
         except BaseException as exc:
             errors.append(exc)
+            barrier.abort()
 
     threads = [
         threading.Thread(target=_worker, args=(i, idx, int(info["channels"])), daemon=True)
@@ -778,6 +781,7 @@ def run_multi_loopback_clip(
                     pos += take
         except BaseException as exc:
             errors.append(exc)
+            barrier.abort()
 
     def _play_worker() -> None:
         try:
@@ -788,6 +792,7 @@ def run_multi_loopback_clip(
                     ostream.write(out_buf[st : st + 1024])
         except BaseException as exc:
             errors.append(exc)
+            barrier.abort()
 
     threads = [
         threading.Thread(target=_rec_worker, args=(i, r_idx, ch), daemon=True)
@@ -929,6 +934,7 @@ class LiveMultiMicSession:
                 with self._lock:
                     self._errors.append(exc)
                     ready_evt.set()
+                barrier.abort()
 
         self._threads = [
             threading.Thread(target=_worker, args=(i, idx, int(info["channels"])), daemon=True)
@@ -952,6 +958,8 @@ class LiveMultiMicSession:
         for t in self._threads:
             t.join(timeout=2.5)
         self._threads.clear()
+        with self._lock:
+            self._buffers = [[] for _ in self.tracks]
         self._running = False
 
     def stop_and_save(self, session_dir: Union[str, Path], clip_stem: str = "take_01") -> Dict[str, Any]:
@@ -962,6 +970,8 @@ class LiveMultiMicSession:
         self._running = False
 
         if self._errors:
+            with self._lock:
+                self._buffers = [[] for _ in self.tracks]
             raise RuntimeError(f"Live multi-mic error: {self._errors[0]}") from self._errors[0]
 
         out_root = Path(session_dir)
@@ -975,6 +985,7 @@ class LiveMultiMicSession:
                 if has_post and self._pre_samples[s_i] > 0:
                     full = full[self._pre_samples[s_i] :]
                 raw_tracks.append(full)
+            self._buffers = [[] for _ in self.tracks]
 
         non_empty = [len(t) for t in raw_tracks if len(t) > 0]
         if not non_empty:

@@ -44,19 +44,18 @@ class FunASRZhPlugin(BaseEnginePlugin):
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_asr import FunASRMetric, compute_cer_and_diff
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         dev = ctx.effective_device(self.spec)
         pm = get_precision_mode_from_ctx(ctx)
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             f"asr|{dev}|{pm}",
             lambda: FunASRMetric(device=dev, precision_mode=pm),
             est_mb=1200,
             on_gpu=dev.startswith("cuda"),
             mode=get_cache_mode_from_ctx(ctx),
             gpu_device=dev,
-        )
-        try:
+        ) as m:
             ctx.check_cancel()
             source_indices = [i for i, r in enumerate(ctx.results) if r.is_source]
             non_source_indices = [i for i, r in enumerate(ctx.results) if not r.is_source]
@@ -179,9 +178,6 @@ class FunASRZhPlugin(BaseEnginePlugin):
                     if not manual_ref and eff_ref:
                         r.raw_metrics["asr_ref_mode"] = "source_asr"
                         it["_resolved_auto_src_ref"] = eff_ref
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         cer = result.raw_metrics.get("asr_cer")

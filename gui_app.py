@@ -89,7 +89,7 @@ _update_splash_state(30, "loading_torch")
 import torch  # noqa: E402, F401
 _update_splash_state(64, "building_ui")
 import yaml  # noqa: E402
-from PySide6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal  # noqa: E402
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QRectF, QSize, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -591,6 +591,61 @@ class ScoringRulesAndWeightsDialog(QDialog):
 ScoringGuideDialog = ScoringRulesAndWeightsDialog
 
 
+_DETACHED_QTHREADS: list[QThread] = []
+
+
+def _retire_qthread(worker: QThread | None, wait_ms: int = 450, cancel_method: str | None = None) -> None:
+    """Stop or safely detach a QThread so parent widget destruction never triggers Qt qFatal abort."""
+    if worker is None:
+        return
+    try:
+        running = bool(worker.isRunning())
+    except RuntimeError:
+        return
+    if not running:
+        return
+    if cancel_method and hasattr(worker, cancel_method):
+        try:
+            getattr(worker, cancel_method)()
+        except Exception:
+            pass
+    try:
+        worker.requestInterruption()
+    except Exception:
+        pass
+    try:
+        if worker.wait(max(50, int(wait_ms))):
+            return
+    except RuntimeError:
+        return
+    # Still running after bounded wait: disconnect widget-bound slots and detach from parent
+    # so Qt C++ destructor never aborts and late signals never hit destroyed widgets
+    try:
+        try:
+            QObject.disconnect(worker, None, None, None)
+        except Exception:
+            pass
+        worker.setParent(None)
+        if worker not in _DETACHED_QTHREADS:
+            _DETACHED_QTHREADS.append(worker)
+
+            def _drop(_w=worker) -> None:
+                try:
+                    _DETACHED_QTHREADS.remove(_w)
+                except ValueError:
+                    pass
+                try:
+                    _w.deleteLater()
+                except RuntimeError:
+                    pass
+
+            worker.finished.connect(_drop)
+            if not worker.isRunning():
+                _drop()
+    except RuntimeError:
+        pass
+
+
 class AppUpdateCheckWorker(QThread):
     checked = Signal(dict)
 
@@ -787,9 +842,14 @@ class AppUpdateDialog(QDialog):
         lay.addLayout(foot)
 
         self._render_info(self.release_info)
-        QTimer.singleShot(0, self._focus_default_button)
+        QTimer.singleShot(0, self, self._focus_default_button)
         if auto_check and not self.release_info:
-            QTimer.singleShot(80, self.start_check)
+            QTimer.singleShot(80, self, self.start_check)
+
+    def closeEvent(self, event) -> None:
+        _retire_qthread(getattr(self, "_check_worker", None), wait_ms=350)
+        _retire_qthread(getattr(self, "_apply_worker", None), wait_ms=350)
+        super().closeEvent(event)
 
     def _can_update_now(self) -> bool:
         return bool(isinstance(self.release_info, dict) and self.release_info.get("status") == "update_available")
@@ -856,22 +916,66 @@ class AppUpdateDialog(QDialog):
         else:
             self.txt_notes.setPlainText(tr("upd.notes_empty"))
 
+    @staticmethod
+    def _worker_running(worker: QThread | None) -> bool:
+        if worker is None:
+            return False
+        try:
+            return bool(worker.isRunning())
+        except RuntimeError:
+            return False
+
+    def _delete_finished_worker(self, w: QThread) -> None:
+        try:
+            if w.isRunning():
+                if not w.wait(250):
+                    QTimer.singleShot(50, self, lambda _w=w: self._delete_finished_worker(_w))
+                    return
+            w.deleteLater()
+        except RuntimeError:
+            pass
+
+    def _on_worker_finished(self) -> None:
+        w = self.sender()
+        if not isinstance(w, QThread):
+            return
+        for attr in ("_check_worker", "_apply_worker"):
+            if getattr(self, attr, None) is w:
+                setattr(self, attr, None)
+                break
+        self._delete_finished_worker(w)
+
+    def _bind_worker(self, attr_name: str, worker: QThread) -> None:
+        prev = getattr(self, attr_name, None)
+        if prev is not None and prev is not worker and not self._worker_running(prev):
+            try:
+                prev.deleteLater()
+            except RuntimeError:
+                pass
+        setattr(self, attr_name, worker)
+        worker.finished.connect(self._on_worker_finished)
+
+    def _on_apply_progress(self, pct: int, msg: str) -> None:
+        self.progress.setValue(pct)
+        self.lbl_prog.setText(msg)
+
     def start_check(self) -> None:
-        if self._check_worker and self._check_worker.isRunning():
+        if self._worker_running(self._check_worker):
             return
         tok = get_theme_tokens(get_current_theme())
         self._save_mirror_pref()
         self.btn_check_now.setEnabled(False)
         self.lbl_status.setStyleSheet(f"font-weight: 600; color: {tok['accent']}; background: transparent;")
         self.lbl_status.setText(tr("upd.status_checking"))
-        self._check_worker = AppUpdateCheckWorker(
+        worker = AppUpdateCheckWorker(
             mirror_prefix=self.inp_mirror.text().strip(),
             ignore_version="",
             timeout=6.0,
             parent=self,
         )
-        self._check_worker.checked.connect(self._on_check_done)
-        self._check_worker.start()
+        self._bind_worker("_check_worker", worker)
+        worker.checked.connect(self._on_check_done)
+        worker.start()
 
     def _on_check_done(self, info: dict) -> None:
         self.btn_check_now.setEnabled(True)
@@ -899,22 +1003,23 @@ class AppUpdateDialog(QDialog):
         self.lbl_prog.setVisible(busy)
 
     def _start_online_update(self) -> None:
-        if self._apply_worker and self._apply_worker.isRunning():
+        if self._worker_running(self._apply_worker):
             return
         self._save_mirror_pref()
         self._set_busy(True)
         self.progress.setValue(4)
-        self._apply_worker = AppUpdateApplyWorker(
+        worker = AppUpdateApplyWorker(
             release_info=self.release_info,
             mirror_prefix=self.inp_mirror.text().strip(),
             parent=self,
         )
-        self._apply_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
-        self._apply_worker.done.connect(self._on_apply_done)
-        self._apply_worker.start()
+        self._bind_worker("_apply_worker", worker)
+        worker.progress.connect(self._on_apply_progress)
+        worker.done.connect(self._on_apply_done)
+        worker.start()
 
     def _import_local_zip(self) -> None:
-        if self._apply_worker and self._apply_worker.isRunning():
+        if self._worker_running(self._apply_worker):
             return
         src_zip, _ = QFileDialog.getOpenFileName(
             self,
@@ -935,10 +1040,11 @@ class AppUpdateDialog(QDialog):
             return
         self._set_busy(True)
         self.progress.setValue(5)
-        self._apply_worker = AppUpdateApplyWorker(local_zip_path=src_zip, parent=self)
-        self._apply_worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.lbl_prog.setText(m)))
-        self._apply_worker.done.connect(self._on_apply_done)
-        self._apply_worker.start()
+        worker = AppUpdateApplyWorker(local_zip_path=src_zip, parent=self)
+        self._bind_worker("_apply_worker", worker)
+        worker.progress.connect(self._on_apply_progress)
+        worker.done.connect(self._on_apply_done)
+        worker.start()
 
     def _on_apply_done(self, res: dict) -> None:
         self._set_busy(False)
@@ -969,7 +1075,7 @@ class AppUpdateDialog(QDialog):
             self.accept()
             app = QApplication.instance()
             if app is not None and self.restarted:
-                QTimer.singleShot(120, app.quit)
+                QTimer.singleShot(120, app, app.quit)
         else:
             self.accept()
 
@@ -1199,7 +1305,7 @@ class VCEvalMainWindow(QMainWindow):
             and os.environ.get("QT_QPA_PLATFORM") != "offscreen"
             and os.environ.get("VC_EVAL_NO_UPDATE_CHECK") != "1"
         ):
-            QTimer.singleShot(3500, self._start_background_update_check)
+            QTimer.singleShot(3500, self, self._start_background_update_check)
 
     def _stop_all_background_activity(self) -> None:
         """Stop all audio streams, mic capture, and background QThreads before UI rebuild or shutdown."""
@@ -1263,22 +1369,19 @@ class VCEvalMainWindow(QMainWindow):
         ):
             tab = loaded.get(idx_tab)
             w = getattr(tab, worker_attr, None) if tab is not None else None
-            if w is not None and w.isRunning():
-                if cancel_method and hasattr(w, cancel_method):
-                    try:
-                        getattr(w, cancel_method)()
-                    except Exception:
-                        pass
-                w.wait(450)
-        upd_w = getattr(self, "_update_check_worker", None)
-        if upd_w is not None and upd_w.isRunning():
-            upd_w.wait(350)
+            _retire_qthread(w, wait_ms=450, cancel_method=cancel_method)
+        _retire_qthread(getattr(self, "_update_check_worker", None), wait_ms=350)
 
     def _has_active_background_workers(self) -> bool:
         loaded = getattr(self, "_loaded_tabs", {})
         wiz = loaded.get(5)
         if wiz is not None:
-            if getattr(wiz, "_rec_stream", None) is not None or bool(getattr(wiz, "_live_running", False)):
+            live_sess = getattr(wiz, "_live_session", None)
+            if (
+                getattr(wiz, "_rec_stream", None) is not None
+                or bool(getattr(wiz, "_live_running", False))
+                or (live_sess is not None and bool(getattr(live_sess, "is_running", False)))
+            ):
                 return True
         for idx_tab, worker_attr in (
             (0, "worker"),
@@ -1296,8 +1399,12 @@ class VCEvalMainWindow(QMainWindow):
         ):
             tab = loaded.get(idx_tab)
             w = getattr(tab, worker_attr, None) if tab is not None else None
-            if w is not None and w.isRunning():
-                return True
+            if w is not None:
+                try:
+                    if w.isRunning():
+                        return True
+                except RuntimeError:
+                    pass
         return False
 
     def closeEvent(self, event) -> None:
@@ -1501,7 +1608,7 @@ class VCEvalMainWindow(QMainWindow):
         self.lbl_model_pill.setObjectName("StatusPillWarn")
         self.lbl_model_pill.setCursor(Qt.PointingHandCursor)
         self.lbl_model_pill.mousePressEvent = lambda _e: self._switch_page(4)
-        QTimer.singleShot(60, self._refresh_model_pill)
+        QTimer.singleShot(60, self, self._refresh_model_pill)
 
         self.cmb_ui_lang = QComboBox()
         self.cmb_ui_lang.setObjectName("TopLangCombo")
@@ -1786,7 +1893,9 @@ class VCEvalMainWindow(QMainWindow):
         placeholder = self.stack.widget(idx)
         self.stack.insertWidget(idx, w)
         if placeholder is not None and placeholder is not w:
+            placeholder.hide()
             self.stack.removeWidget(placeholder)
+            placeholder.setParent(None)
             placeholder.deleteLater()
         self._loaded_tabs[idx] = w
         if hasattr(w, "apply_theme"):
@@ -1878,20 +1987,52 @@ class VCEvalMainWindow(QMainWindow):
             tr("top.wpill_tip", src=lbl_src, n=n_p, a=a_p, i=i_p, s=s_p, en=en_cnt, tot=tot_cnt)
         )
 
+    def _on_bg_update_worker_finished(self) -> None:
+        w = self.sender()
+        if not isinstance(w, QThread):
+            return
+        if self._update_check_worker is w:
+            self._update_check_worker = None
+        try:
+            if w.isRunning():
+                if not w.wait(250):
+                    QTimer.singleShot(50, self, lambda _w=w: self._delete_bg_update_worker(_w))
+                    return
+            w.deleteLater()
+        except RuntimeError:
+            pass
+
+    def _delete_bg_update_worker(self, w: QThread) -> None:
+        try:
+            if w.isRunning():
+                if not w.wait(250):
+                    QTimer.singleShot(50, self, lambda _w=w: self._delete_bg_update_worker(_w))
+                    return
+            w.deleteLater()
+        except RuntimeError:
+            pass
+
     def _start_background_update_check(self) -> None:
         if getattr(self, "_closing", False):
             return
-        if self._update_check_worker and self._update_check_worker.isRunning():
-            return
+        cur = self._update_check_worker
+        if cur is not None:
+            try:
+                if cur.isRunning():
+                    return
+            except RuntimeError:
+                self._update_check_worker = None
         prefs = load_updater_prefs(USER_PREFS_PATH)
-        self._update_check_worker = AppUpdateCheckWorker(
+        worker = AppUpdateCheckWorker(
             mirror_prefix=prefs.get("mirror_prefix", ""),
             ignore_version=prefs.get("ignored_version", ""),
             timeout=3.5,
             parent=self,
         )
-        self._update_check_worker.checked.connect(self._on_update_check_finished)
-        self._update_check_worker.start()
+        self._update_check_worker = worker
+        worker.finished.connect(self._on_bg_update_worker_finished)
+        worker.checked.connect(self._on_update_check_finished)
+        worker.start()
 
     def _on_update_check_finished(self, info: dict) -> None:
         if getattr(self, "_closing", False):
@@ -2443,18 +2584,38 @@ class VCEvalMainWindow(QMainWindow):
         mode = self.wf_import.material_mode if 6 in self._loaded_tabs else ("batch" if 1 in self._loaded_tabs and self.tab_batch.folder_list.get_systems() else "single")
         if mode == "batch":
             target_tab = self.tab_batch
+            prev_w = getattr(target_tab, "worker", None)
+            if prev_w is not None:
+                try:
+                    if prev_w.isRunning():
+                        return
+                except RuntimeError:
+                    pass
             if not target_tab.folder_list.get_systems():
                 QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("batch.msg_no_audio"))
                 return
             target_tab.start_batch()
         else:
             target_tab = self.tab_compare
+            prev_w = getattr(target_tab, "worker", None)
+            if prev_w is not None:
+                try:
+                    if prev_w.isRunning():
+                        return
+                except RuntimeError:
+                    pass
             if not target_tab.vc_list.get_items():
                 QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("cmp.msg_need_sample"))
                 return
             target_tab.start_eval()
         worker = getattr(target_tab, "worker", None)
-        if worker is not None and worker.isRunning():
+        worker_running = False
+        if worker is not None:
+            try:
+                worker_running = bool(worker.isRunning())
+            except RuntimeError:
+                worker_running = False
+        if worker is not None and worker_running:
             sel = self.tab_compare.get_selected_engines()
             active_specs = [
                 {"key": p.spec.key, "name": p.spec.name, "desc": p.spec.desc, "cuda": bool(p.spec.supports_cuda)}
@@ -2474,7 +2635,7 @@ class VCEvalMainWindow(QMainWindow):
                 has_prev = bool(self.tab_compare.results)
             self.wf_eval.start_live_stage(active_specs, sample_count=max(1, sample_cnt), has_prev_results=has_prev)
             worker.stage_event.connect(self.wf_eval.handle_stage_event)
-            worker.progress.connect(lambda p, m: self.wf_eval.set_running(p, m))
+            worker.progress.connect(self.wf_eval.set_running)
             worker.finished_ok.connect(self._on_wf_eval_finished)
             worker.failed.connect(self.wf_eval.set_failed)
             self.wf_eval.set_running(5, tr("wf.eval_running"))
@@ -2483,8 +2644,12 @@ class VCEvalMainWindow(QMainWindow):
         for t_idx in (1, 0):
             t = self._loaded_tabs.get(t_idx)
             w = getattr(t, "worker", None) if t is not None else None
-            if w is not None and w.isRunning() and hasattr(w, "request_cancel"):
-                w.request_cancel()
+            if w is not None:
+                try:
+                    if w.isRunning() and hasattr(w, "request_cancel"):
+                        w.request_cancel()
+                except RuntimeError:
+                    pass
         if 7 in self._loaded_tabs:
             self.wf_eval.set_failed(tr("wf.eval_cancelled"))
 

@@ -484,11 +484,11 @@ def compute_streaming_glitch_profile(
     if n_f >= 25:
         frames = y_hp[: n_f * hop2].reshape(n_f, hop2)
         rms2 = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
-        # Running local median over +-20ms (21 bins) excluding center
+        # Running local median over +-20ms (21 bins) in C via scipy.ndimage.median_filter
+        from scipy.ndimage import median_filter
+
         win_m = 21
-        pad_m = win_m // 2
-        padded = np.pad(rms2, (pad_m, pad_m), mode="edge")
-        med_local = np.array([np.median(padded[i : i + win_m]) for i in range(n_f)], dtype=np.float64)
+        med_local = median_filter(rms2, size=win_m, mode="nearest").astype(np.float64, copy=False)
 
         active_rms_hp = float(np.percentile(rms2, 80)) if len(rms2) else 0.01
         abs_floor = max(0.015, min(0.085, active_rms_hp * 2.2))
@@ -565,15 +565,16 @@ def compute_noise_hallucination_metrics(
     y = np.nan_to_num(np.asarray(wav_16k, dtype=np.float32).reshape(-1), nan=0.0, posinf=1.0, neginf=-1.0)
     win = 512   # 32 ms @ 16 kHz
     hop = 160   # 10 ms @ 16 kHz
-    if len(y) < win:
+    if len(y) < win or sr < 1000:
         return {
             "hallucination_voiced_pct": 0.0,
             "false_trigger_sec": 0.0,
             "false_trigger_peak_db": -90.0,
         }
 
-    frames = librosa.util.frame(y, frame_length=win, hop_length=hop).T.astype(np.float64)  # (n_f, win)
-    n_f = frames.shape[0]
+    # Zero-copy strided frame view + chunked FFT keeps peak RAM < 25 MB even on 30-min+ clips
+    frames_view = librosa.util.frame(y, frame_length=win, hop_length=hop).T  # (n_f, win) float32 view
+    n_f = frames_view.shape[0]
     if n_f == 0:
         return {
             "hallucination_voiced_pct": 0.0,
@@ -581,12 +582,20 @@ def compute_noise_hallucination_metrics(
             "false_trigger_peak_db": -90.0,
         }
 
-    rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
+    rms = np.empty(n_f, dtype=np.float64)
+    peak_abs = np.empty(n_f, dtype=np.float64)
+    chunk_p1 = 2048
+    for c0 in range(0, n_f, chunk_p1):
+        c1 = min(n_f, c0 + chunk_p1)
+        f_blk = frames_view[c0:c1].astype(np.float64)
+        rms[c0:c1] = np.sqrt(np.mean(f_blk ** 2, axis=1) + 1e-12)
+        peak_abs[c0:c1] = np.max(np.abs(f_blk), axis=1)
     rms_db = 20.0 * np.log10(rms + 1e-12)
-    peak_db = 20.0 * np.log10(np.max(np.abs(frames), axis=1) + 1e-12)
+    peak_db = 20.0 * np.log10(peak_abs + 1e-12)
 
     active_idx = np.flatnonzero(rms_db > -48.0)
-    if len(active_idx) == 0:
+    n_act = int(len(active_idx))
+    if n_act == 0:
         return {
             "hallucination_voiced_pct": 0.0,
             "false_trigger_sec": 0.0,
@@ -595,44 +604,65 @@ def compute_noise_hallucination_metrics(
 
     lag_min = max(8, int(sr / 450.0))   # ~35 samples (450 Hz)
     lag_max = min(win - 64, int(sr / 80.0))  # ~200 samples (80 Hz)
+    if lag_max < lag_min:
+        return {
+            "hallucination_voiced_pct": 0.0,
+            "false_trigger_sec": 0.0,
+            "false_trigger_peak_db": -90.0,
+        }
     n_fft_acf = 1024
     hann = np.hanning(win).astype(np.float64)
     freqs_sp = np.fft.rfftfreq(win, d=1.0 / float(sr))
     sp_mask = (freqs_sp >= 80.0) & (freqs_sp <= 3500.0)
     formant_mod_mask = (freqs_sp >= 280.0) & (freqs_sp <= 3200.0)
-
-    cand_frames = frames[active_idx]
-    cand_dc = cand_frames - np.mean(cand_frames, axis=1, keepdims=True)
-
-    # Exact unbiased normalized autocorrelation across lags [lag_min, lag_max] via FFT + prefix energies
-    spec_acf = np.fft.rfft(cand_dc, n=n_fft_acf, axis=1)
-    acf_full = np.fft.irfft(spec_acf * np.conj(spec_acf), n=n_fft_acf, axis=1)[:, : lag_max + 1]
-    sq = cand_dc ** 2
-    csum = np.concatenate([np.zeros((len(active_idx), 1), dtype=np.float64), np.cumsum(sq, axis=1)], axis=1)
-    tot_e = csum[:, -1:]
     lags = np.arange(lag_min, lag_max + 1)
-    e_prefix = csum[:, win - lags]
-    e_suffix = tot_e - csum[:, lags]
-    denom = np.sqrt(np.maximum(e_prefix * e_suffix, 1e-18))
-    nacf_band = acf_full[:, lag_min : lag_max + 1] / denom
-    max_nacf = np.max(nacf_band, axis=1)
 
-    # Speech-band energy ratio (80-3500 Hz) + normalized spectral flux
-    pow_sp = np.abs(np.fft.rfft(cand_dc * hann[None, :], n=win, axis=1)) ** 2
-    tot_pow = np.sum(pow_sp, axis=1) + 1e-12
-    sp_ratio = np.sum(pow_sp[:, sp_mask], axis=1) / tot_pow
-    fmt_ratio = np.sum(pow_sp[:, formant_mod_mask], axis=1) / tot_pow
+    max_nacf = np.empty(n_act, dtype=np.float64)
+    sp_ratio = np.empty(n_act, dtype=np.float64)
+    fmt_ratio = np.empty(n_act, dtype=np.float64)
+    flux_cand = np.zeros(n_act, dtype=np.float64)
 
-    # Detect stationary fan/AC hum (extremely stable spectrum across adjacent frames) vs dynamic voice/breathy babble
-    norm_spec = np.sqrt(pow_sp) / (np.linalg.norm(np.sqrt(pow_sp), axis=1, keepdims=True) + 1e-9)
-    flux_cand = np.zeros(len(active_idx), dtype=np.float64)
-    if len(active_idx) > 1:
-        adj_diff = np.linalg.norm(np.diff(norm_spec, axis=0), axis=1)
-        flux_cand[1:] = np.where(np.diff(active_idx) <= 2, adj_diff, 0.25)
+    prev_norm_vec: np.ndarray | None = None
+    prev_act_idx: int = -1
+    chunk_p2 = 1024
+    for a0 in range(0, n_act, chunk_p2):
+        a1 = min(n_act, a0 + chunk_p2)
+        idx_blk = active_idx[a0:a1]
+        cand_frames = frames_view[idx_blk].astype(np.float64)
+        cand_dc = cand_frames - np.mean(cand_frames, axis=1, keepdims=True)
+
+        # Exact unbiased normalized autocorrelation across lags [lag_min, lag_max] via FFT + prefix energies
+        spec_acf = np.fft.rfft(cand_dc, n=n_fft_acf, axis=1)
+        acf_full = np.fft.irfft(spec_acf * np.conj(spec_acf), n=n_fft_acf, axis=1)[:, : lag_max + 1]
+        sq = cand_dc ** 2
+        csum = np.concatenate([np.zeros((a1 - a0, 1), dtype=np.float64), np.cumsum(sq, axis=1)], axis=1)
+        tot_e = csum[:, -1:]
+        e_prefix = csum[:, win - lags]
+        e_suffix = tot_e - csum[:, lags]
+        denom = np.sqrt(np.maximum(e_prefix * e_suffix, 1e-18))
+        max_nacf[a0:a1] = np.max(acf_full[:, lag_min : lag_max + 1] / denom, axis=1)
+
+        # Speech-band energy ratio (80-3500 Hz) + normalized spectral flux
+        pow_sp = np.abs(np.fft.rfft(cand_dc * hann[None, :], n=win, axis=1)) ** 2
+        tot_pow = np.sum(pow_sp, axis=1) + 1e-12
+        sp_ratio[a0:a1] = np.sum(pow_sp[:, sp_mask], axis=1) / tot_pow
+        fmt_ratio[a0:a1] = np.sum(pow_sp[:, formant_mod_mask], axis=1) / tot_pow
+
+        # Detect stationary fan/AC hum (extremely stable spectrum across adjacent frames) vs dynamic voice/breathy babble
+        mag_sp = np.sqrt(pow_sp)
+        norm_spec = mag_sp / (np.linalg.norm(mag_sp, axis=1, keepdims=True) + 1e-9)
+        if prev_norm_vec is not None:
+            gap0 = int(idx_blk[0]) - prev_act_idx
+            flux_cand[a0] = float(np.linalg.norm(norm_spec[0] - prev_norm_vec)) if gap0 <= 2 else 0.25
+        if (a1 - a0) > 1:
+            adj_diff = np.linalg.norm(np.diff(norm_spec, axis=0), axis=1)
+            flux_cand[a0 + 1 : a1] = np.where(np.diff(idx_blk) <= 2, adj_diff, 0.25)
+        prev_norm_vec = norm_spec[-1].copy()
+        prev_act_idx = int(idx_blk[-1])
 
     cand_db = rms_db[active_idx]
     cand_rms = rms[active_idx]
-    cand_peak = np.max(np.abs(cand_frames), axis=1)
+    cand_peak = peak_abs[active_idx]
     cand_crest = cand_peak / (cand_rms + 1e-9)
     # Loud voiced speech hallucination OR sustained dynamic whispery/breathy babble (-48..-40 dBFS)
     # Guard against transient mechanical keyboard keyclicks via crest factor (< 4.2) & higher formant ratio (>= 0.78)

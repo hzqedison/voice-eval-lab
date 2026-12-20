@@ -27,23 +27,18 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import butter, sosfilt
 
-from .audio_io import AUDIO_EXTS, LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+from .audio_io import AUDIO_EXTS, load_audio_single
 
 
 def _load_wav(path: Path, sr: int = 24000) -> np.ndarray:
-    if path.suffix.lower() in LOSSLESS_EXTS:
-        try:
-            data, orig_sr = sf.read(str(path), dtype="float32", always_2d=True)
-            mono = np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0)
-            return resample_deterministic(mono, int(orig_sr), sr)
-        except Exception:
-            pass
-    orig, _, _, orig_sr = load_audio_multi(str(path))
-    return resample_deterministic(orig, int(orig_sr), sr)
+    wav, _ = load_audio_single(str(path), target_sr=sr)
+    return wav
 
 
 def _match_loudness(wav: np.ndarray, sr: int = 24000, target_db: float = -22.0) -> np.ndarray:
     arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    if arr.size == 0:
+        return arr
     frame_len = max(1, int(0.025 * sr))
     n_f = len(arr) // frame_len
     if n_f > 0:
@@ -63,6 +58,8 @@ def _match_loudness(wav: np.ndarray, sr: int = 24000, target_db: float = -22.0) 
 def generate_mushra_low_anchor(wav: np.ndarray, sr: int = 24000, cutoff_hz: float = 3500.0) -> np.ndarray:
     """Create ITU-R BS.1534 3.5 kHz bandwidth-limited low anchor (loudness-matched)."""
     arr = np.asarray(wav, dtype=np.float64).reshape(-1)
+    if arr.size == 0:
+        return np.zeros(0, dtype=np.float32)
     nyq = 0.5 * float(sr)
     fc = min(float(cutoff_hz), nyq * 0.85)
     sos = butter(6, fc, btype="lowpass", fs=sr, output="sos")

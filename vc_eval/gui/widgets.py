@@ -630,9 +630,14 @@ class AudioPlayerBar(QFrame):
 
     def register_loudness(self, path: str, active_rms_db: float) -> None:
         try:
+            val = float(active_rms_db)
+            if not np.isfinite(val):
+                return
             rp = str(Path(path).resolve())
-            self._loudness_db_cache[rp] = float(active_rms_db)
-            self._pa_player.register_loudness(rp, float(active_rms_db))
+            self._loudness_db_cache[rp] = val
+            if len(self._loudness_db_cache) > 512:
+                self._loudness_db_cache.pop(next(iter(self._loudness_db_cache)), None)
+            self._pa_player.register_loudness(rp, val)
         except Exception:
             pass
 
@@ -640,19 +645,26 @@ class AudioPlayerBar(QFrame):
         if resolved_path in self._loudness_db_cache:
             return self._loudness_db_cache[resolved_path]
         try:
-            from ..audio_io import load_audio_multi
+            from ..audio_io import load_audio_single
 
-            _, wav16, _, _ = load_audio_multi(resolved_path)
-            frame_len = 400
-            n_f = len(wav16) // frame_len
-            if n_f > 0:
-                f_rms = np.sqrt(np.mean(wav16[: n_f * frame_len].reshape(n_f, frame_len) ** 2, axis=1) + 1e-10)
-                act = f_rms[f_rms > 0.01]
-                rms = float(np.sqrt(np.mean((act if len(act) else f_rms) ** 2) + 1e-10))
+            wav16, _ = load_audio_single(resolved_path, target_sr=16000)
+            if wav16.size == 0:
+                db = -100.0
             else:
-                rms = float(np.sqrt(np.mean(wav16 ** 2) + 1e-10))
-            db = float(20.0 * np.log10(rms + 1e-10))
+                frame_len = 400
+                n_f = len(wav16) // frame_len
+                if n_f > 0:
+                    f_rms = np.sqrt(np.mean(wav16[: n_f * frame_len].reshape(n_f, frame_len) ** 2, axis=1) + 1e-10)
+                    act = f_rms[f_rms > 0.01]
+                    rms = float(np.sqrt(np.mean((act if len(act) else f_rms) ** 2) + 1e-10))
+                else:
+                    rms = float(np.sqrt(np.mean(wav16 ** 2) + 1e-10))
+                db = float(20.0 * np.log10(rms + 1e-10))
+            if not np.isfinite(db):
+                db = -100.0
             self._loudness_db_cache[resolved_path] = db
+            if len(self._loudness_db_cache) > 512:
+                self._loudness_db_cache.pop(next(iter(self._loudness_db_cache)), None)
             self._pa_player.register_loudness(resolved_path, db)
             return db
         except Exception:

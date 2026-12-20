@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import soundfile as sf
 
-from .audio_io import LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+from .audio_io import load_audio_single, resample_deterministic
 from .diagnostics_ai import detect_timeline_anomalies
 from .engines import get_all_plugins, get_score_columns
 from .i18n import get_ui_language, resolve_speech_language, tr, tr_score_col
@@ -26,13 +26,7 @@ def _encode_audio_data_uri(path_str: str, max_sec: float = 12.0) -> Optional[str
     if not p.is_file():
         return None
     try:
-        if p.suffix.lower() in LOSSLESS_EXTS:
-            data, sr = sf.read(str(p), dtype="float32", always_2d=True)
-            mono = np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0)
-            wav_24k = resample_deterministic(mono, int(sr), 24000)
-        else:
-            orig, _, _, orig_sr = load_audio_multi(str(p))
-            wav_24k = resample_deterministic(orig, int(orig_sr), 24000)
+        wav_24k, _ = load_audio_single(str(p), target_sr=24000)
         max_len = int(max(1.0, float(max_sec)) * 24000)
         if len(wav_24k) > max_len:
             wav_24k = wav_24k[:max_len]

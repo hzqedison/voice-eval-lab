@@ -1435,15 +1435,17 @@ class _ComboPopupResizeFilter(QObject):
         self._combo = combo
         self._view = view
 
+    def _sync_if_visible(self) -> None:
+        try:
+            if self._view is not None and self._view.isVisible():
+                _sync_combo_popup_geometry(self._combo, self._view, resize_popup=True)
+        except RuntimeError:
+            pass
+
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if event.type() == QEvent.Show:
             _sync_combo_popup_geometry(self._combo, self._view, resize_popup=True)
-            QTimer.singleShot(
-                0,
-                lambda: _sync_combo_popup_geometry(self._combo, self._view, resize_popup=True)
-                if self._view.isVisible()
-                else None,
-            )
+            QTimer.singleShot(0, self, self._sync_if_visible)
         return super().eventFilter(obj, event)
 
 

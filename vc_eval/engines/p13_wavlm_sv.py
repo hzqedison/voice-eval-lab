@@ -60,19 +60,18 @@ class WavLMSVPlugin(BaseEnginePlugin):
     def run_stage(self, ctx: EvalStageContext) -> None:
         from ..accelerator import get_precision_mode_from_ctx
         from ..metrics_wavlm_sv import WavLMSpeakerMetric
-        from ..runtime_cache import get_cache_mode_from_ctx, get_or_load_model
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
 
         dev = ctx.effective_device(self.spec)
         pm = get_precision_mode_from_ctx(ctx)
-        m, retained = get_or_load_model(
+        with acquire_cached_model(
             f"wavlm_sv|{dev}|{pm}",
             lambda: WavLMSpeakerMetric(device=dev, precision_mode=pm),
             est_mb=460,
             on_gpu=dev.startswith("cuda") or dev == "mps",
             mode=get_cache_mode_from_ctx(ctx),
             gpu_device=dev,
-        )
-        try:
+        ) as m:
             emb_cache: Dict[str, Optional[np.ndarray]] = {}
             for it in ctx.eval_items:
                 for ref_key in ("source_path", "target_path"):
@@ -80,6 +79,7 @@ class WavLMSVPlugin(BaseEnginePlugin):
                     if rp:
                         res_p = str(Path(str(rp)).resolve())
                         if res_p not in emb_cache and res_p in ctx.audio_by_resolved:
+                            ctx.check_cancel()
                             emb_cache[res_p] = m.extract_embedding(ctx.audio_by_resolved[res_p].waveform_16k)
 
             for it, a, r in zip(ctx.eval_items, ctx.audios, ctx.results):
@@ -89,9 +89,6 @@ class WavLMSVPlugin(BaseEnginePlugin):
                 src_emb = emb_cache.get(src_p) if (src_p and not r.is_source) else None
                 tgt_emb = emb_cache.get(tgt_p) if (tgt_p and not r.is_source) else None
                 r.raw_metrics.update(m.evaluate(a.waveform_16k, src_emb=src_emb, tgt_emb=tgt_emb))
-        finally:
-            if not retained:
-                del m
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         m = result.raw_metrics

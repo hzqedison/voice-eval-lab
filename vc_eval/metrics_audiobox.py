@@ -48,10 +48,11 @@ class AudioboxAestheticsMetric:
             {"path": torch.from_numpy(np.asarray(w, dtype=np.float32).reshape(1, -1)), "sample_rate": 16000}
             for w in waveforms_16k
         ]
-        try:
-            res_list = self.predictor.forward(payload)
-        except Exception:
-            res_list = [self.predictor.forward([item])[0] for item in payload]
+        with torch.inference_mode():
+            try:
+                res_list = self.predictor.forward(payload)
+            except Exception:
+                res_list = [self.predictor.forward([item])[0] for item in payload]
         return [
             {
                 "aes_pq": round(float(res.get("PQ", 0.0)), 4),

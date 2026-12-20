@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import soundfile as sf
 
-from .audio_io import AUDIO_EXTS, LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+from .audio_io import AUDIO_EXTS, load_audio_single, resample_deterministic
 from .net_env import configure_hf_mirror, configure_local_model_cache
 
 FLEURS_LANG_MAP: Dict[str, str] = {
@@ -171,22 +171,14 @@ def export_recording_script_md(out_path: str | Path, lang: str = "zh") -> Path:
 
 
 def _load_mono_at_sr(path: str | Path, sr: int = 48000) -> np.ndarray:
-    p = Path(path)
-    if p.suffix.lower() in LOSSLESS_EXTS:
-        try:
-            data, orig_sr = sf.read(str(p), dtype="float32", always_2d=True)
-            mono = np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0)
-            return resample_deterministic(mono, int(orig_sr), sr)
-        except Exception:
-            pass
-    orig, _, wav_48k, orig_sr = load_audio_multi(str(p))
-    if sr == 48000:
-        return np.asarray(wav_48k, dtype=np.float32).reshape(-1)
-    return resample_deterministic(orig, int(orig_sr), sr)
+    wav, _ = load_audio_single(str(path), target_sr=int(sr))
+    return np.asarray(wav, dtype=np.float32).reshape(-1)
 
 
 def _active_speech_rms(wav: np.ndarray, sr: int) -> float:
     arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    if arr.size == 0:
+        return 1e-5
     frame_len = max(1, int(0.025 * sr))
     n_f = len(arr) // frame_len
     if n_f > 0:

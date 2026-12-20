@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import soundfile as sf
 
-from .audio_io import LOSSLESS_EXTS, load_audio_multi, resample_deterministic
+from .audio_io import load_audio_single, resample_deterministic
 from .diagnostics_ai import detect_timeline_anomalies
 from .i18n import get_ui_language
 from .scoring import SampleEvalResult
@@ -23,13 +23,7 @@ def _safe_slug(text: str) -> str:
 
 
 def _load_full_audio(path: Path) -> Tuple[np.ndarray, int]:
-    if path.suffix.lower() in LOSSLESS_EXTS:
-        try:
-            data, sr = sf.read(str(path), dtype="float32", always_2d=True)
-            return np.clip(data.mean(axis=1).astype(np.float32), -1.0, 1.0), int(sr)
-        except Exception:
-            pass
-    orig, _, _, orig_sr = load_audio_multi(str(path))
+    orig, orig_sr = load_audio_single(str(path), target_sr=None)
     return orig, int(orig_sr)
 
 

@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.67.0 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.67.1 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -3085,6 +3085,7 @@
   }
 
   let micSession = null;
+  let micStarting = false;
   async function toggleMicRecording() {
     const btn = document.getElementById("micRecordBtn");
     const dot = document.getElementById("micLiveDot");
@@ -3094,14 +3095,18 @@
     const targetSel = document.getElementById("micTargetSelect");
 
     if (micSession && micSession.active) { micSession.stop(); return; }
+    if (micStarting) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       msgEl.textContent = "Microphone API unavailable in this browser context.";
       return;
     }
 
+    micStarting = true;
+    let stream = null;
+    let ctx = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
       const src = ctx.createMediaStreamSource(stream);
       const proc = ctx.createScriptProcessor(4096, 1, 1);
       const silentGain = ctx.createGain();
@@ -3161,7 +3166,11 @@
       const timeoutId = setTimeout(finish, 10000);
       micSession = { active: true, stop: finish, intervalId, timeoutId };
     } catch (err) {
+      try { stream?.getTracks().forEach((tr) => tr.stop()); } catch (_) {}
+      try { ctx?.close().catch(() => {}); } catch (_) {}
       msgEl.textContent = `Mic denied or unavailable (${err.message || err})`;
+    } finally {
+      micStarting = false;
     }
   }
 
@@ -3201,7 +3210,10 @@
   }
 
   async function computeBrowserDspEval(files, sourceFile) {
-    const ctx = transport.ensureContext() || new (window.AudioContext || window.webkitAudioContext)();
+    const sharedCtx = transport.ensureContext();
+    const ctx = sharedCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const ownedCtx = !sharedCtx;
+    try {
     const analyzeOne = async (file, isSource) => {
       const ab = await file.arrayBuffer();
       const buf = await ctx.decodeAudioData(ab.slice(0));
@@ -3305,6 +3317,11 @@
         mode_note: "Browser-only Web Audio DSP pre-evaluation (RMS, Clipping, LF Boom, HF Air, Crest Factor).",
       },
     };
+    } finally {
+      if (ownedCtx && ctx && typeof ctx.close === "function") {
+        ctx.close().catch(() => {});
+      }
+    }
   }
 
   async function runEvaluation() {
@@ -3464,20 +3481,31 @@
       };
       const startPolling = () => {
         if (pollTimer || settled) return;
+        let pollInFlight = false;
         pollTimer = setInterval(async () => {
+          if (pollInFlight || settled) return;
+          pollInFlight = true;
           try {
             const r = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+            if (settled) return;
+            if (r.status === 404 || r.status === 410) {
+              settled = true; cleanup(); reject(new Error("Job expired or not found")); return;
+            }
             if (!r.ok) return;
             const d = await r.json();
+            if (settled) return;
             if (d.status === "done" || d.result) { settled = true; cleanup(); resolve(d.result || d); }
             else if (d.status === "error") { settled = true; cleanup(); reject(new Error(d.error || "Job failed")); }
             else onProgress(d);
-          } catch (_) {}
+          } catch (_) {
+          } finally {
+            pollInFlight = false;
+          }
         }, 500);
       };
       if (typeof EventSource !== "undefined") {
         es = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events`);
-        es.addEventListener("progress", (e) => { try { onProgress(JSON.parse(e.data)); } catch (_) {} });
+        es.addEventListener("progress", (e) => { if (settled) return; try { onProgress(JSON.parse(e.data)); } catch (_) {} });
         es.addEventListener("done", (e) => {
           if (settled) return;
           settled = true; cleanup();
@@ -3491,7 +3519,9 @@
             catch (_) { reject(new Error("Evaluation error")); }
             return;
           }
-          es.close(); startPolling();
+          try { es.close(); } catch (_) {}
+          es = null;
+          startPolling();
         });
       } else startPolling();
     });
@@ -3954,7 +3984,7 @@
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
     const samples = state.evalResult.samples;
     const lines = [
-      `# Voice Eval Lab v0.67.0 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.67.1 — AI Acoustic Diagnostic Log`,
       `- Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
       `## Ranked Results`,
@@ -4019,7 +4049,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.67.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.67.1  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -4084,7 +4114,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.67.0`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · 21-Engine Deterministic Audit · Voice Eval Lab v0.67.1`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -6390,7 +6420,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
   }
 
   async function refreshLatencyState() {
-    if (state.mode !== "server") return;
+    if (state.mode !== "server" || state.latency._stateInFlight) return;
+    state.latency._stateInFlight = true;
     try {
       const resp = await fetch("/api/latency/state");
       if (!resp.ok) return;
@@ -6424,6 +6455,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       }
     } catch (err) {
       console.warn("refreshLatencyState error:", err);
+    } finally {
+      state.latency._stateInFlight = false;
     }
   }
 
@@ -6984,6 +7017,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     renderLatencyHistory();
   }
 
+  let _browserSessionSeq = 0;
+
   async function stopBrowserDualCapture() {
     const rec = state.latency.browserActiveRec;
     if (!rec) return;
@@ -6992,6 +7027,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     state.latency.status = "analyzing";
     renderLatencyModeAndControls();
 
+    try { if (rec.inProc) rec.inProc.onaudioprocess = null; } catch (_) {}
+    try { if (rec.outProc) rec.outProc.onaudioprocess = null; } catch (_) {}
     try { rec.inProc?.disconnect(); } catch (_) {}
     try { rec.outProc?.disconnect(); } catch (_) {}
     try { rec.inSrc?.disconnect(); } catch (_) {}
@@ -7003,6 +7040,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
 
     const inArr = mergeFloatChunks(rec.inChunks);
     const outArr = mergeFloatChunks(rec.outChunks);
+    rec.inChunks.length = 0;
+    rec.outChunks.length = 0;
     const sr = rec.sampleRate || 48000;
     const analysis = analyzeBrowserDualPcm(inArr, outArr, sr, {
       condition: rec.condition,
@@ -7013,7 +7052,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     const outBlob = encodeWavPcm16(outArr, sr);
     const inUrl = URL.createObjectURL(inBlob);
     const outUrl = URL.createObjectURL(outBlob);
-    const sId = `browser_${Date.now()}`;
+    const sId = `browser_${Date.now()}_${++_browserSessionSeq}`;
     const createdStr = new Date().toISOString().replace("T", " ").slice(0, 19);
     const resLabel = formatLatencyStatusLabel(analysis);
 
@@ -7043,7 +7082,16 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     sessObj._sessionPayload = detailPayload;
 
     state.latency.browserSessions.unshift(sessObj);
-    state.latency.history = [sessObj, ...state.latency.history.filter((x) => x.id !== sId)];
+    const evictedIds = new Set();
+    const MAX_BROWSER_SESSIONS = 12;
+    while (state.latency.browserSessions.length > MAX_BROWSER_SESSIONS) {
+      const evicted = state.latency.browserSessions.pop();
+      if (evicted?.id) evictedIds.add(evicted.id);
+      const ep = evicted?._sessionPayload;
+      if (ep?.input_audio_url) { try { URL.revokeObjectURL(ep.input_audio_url); } catch (_) {} ep.input_audio_url = null; }
+      if (ep?.output_audio_url) { try { URL.revokeObjectURL(ep.output_audio_url); } catch (_) {} ep.output_audio_url = null; }
+    }
+    state.latency.history = [sessObj, ...state.latency.history.filter((x) => x.id !== sId && !evictedIds.has(x.id))];
     state.latency.activeSessionName = sId;
     state.latency.activeSessionData = detailPayload;
     state.latency.status = "idle";
@@ -7055,6 +7103,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
   }
 
   async function startBrowserDualCapture() {
+    if (state.latency.browserActiveRec || state.latency._browserStarting) return;
     const inputId = document.getElementById("latencyInputDev")?.value || "";
     const outputId = document.getElementById("latencyOutputDev")?.value || "";
     const note = document.getElementById("latencyStatusNote");
@@ -7074,10 +7123,18 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       }
     };
 
+    state.latency._browserStarting = true;
+    let inStream = null;
+    let outStream = null;
+    let ctx = null;
     try {
-      const [inStream, outStream] = await Promise.all([openMic(inputId), openMic(outputId)]);
+      const settled = await Promise.allSettled([openMic(inputId), openMic(outputId)]);
+      inStream = settled[0].status === "fulfilled" ? settled[0].value : null;
+      outStream = settled[1].status === "fulfilled" ? settled[1].value : null;
+      const failed = settled.find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioCtx();
+      ctx = new AudioCtx();
       const sr = ctx.sampleRate || 48000;
       const inSrc = ctx.createMediaStreamSource(inStream);
       const outSrc = ctx.createMediaStreamSource(outStream);
@@ -7135,7 +7192,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       state.latency.lastError = "";
       renderLatencyAll();
     } catch (err) {
+      try { inStream?.getTracks().forEach((tr) => tr.stop()); } catch (_) {}
+      try { outStream?.getTracks().forEach((tr) => tr.stop()); } catch (_) {}
+      try { await ctx?.close(); } catch (_) {}
       if (note) note.textContent = `Browser mic error: ${err?.message || err}`;
+    } finally {
+      state.latency._browserStarting = false;
     }
   }
 
@@ -7359,10 +7421,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       }))
       .join("\n");
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = "latency_summary.csv";
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   function wireDropZone(zoneEl, inputEl, target) {
@@ -7719,7 +7783,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       if (d?.isBrowserSession) {
         const htmlTxt = _buildBrowserReportHtml(d);
         const blob = new Blob([htmlTxt], { type: "text/html;charset=utf-8" });
-        window.open(URL.createObjectURL(blob), "_blank", "noopener");
+        const url = URL.createObjectURL(blob);
+        window.open(url, "_blank", "noopener");
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
       } else if (state.mode === "server" && state.latency.activeSessionName) {
         window.open(`/api/latency/session/${encodeURIComponent(state.latency.activeSessionName)}/report.html`, "_blank", "noopener");
       }

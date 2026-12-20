@@ -187,7 +187,7 @@ class LatencySessionManager:
             raise ValueError("Windows WASAPI 双路采集仅支持 Windows 主机；请使用「双轨 WAV 测速」或「导入 ZIP」。")
 
         with self._lock:
-            if self._operation.locked() or (self._thread and self._thread.is_alive()):
+            if self._thread and self._thread.is_alive():
                 raise ValueError("当前已有测速任务正在进行中。")
             try:
                 duration = int(payload.get("seconds", payload.get("duration_sec", 60)))
@@ -201,36 +201,41 @@ class LatencySessionManager:
             if not input_id or not output_id or input_id == output_id:
                 raise ValueError("请选择两个不同的采集设备：物理麦克风与变声虚拟麦克风。")
 
-            cond_in = payload.get("condition") if isinstance(payload.get("condition"), dict) else {}
-            merged_cond = dict(self._settings)
-            for k in ("computer", "software_version", "voice_settings", "batch"):
-                if k in cond_in and cond_in[k] is not None:
-                    merged_cond[k] = str(cond_in[k]).strip()[:160]
-            self._settings = protocol.save_settings(self.settings_path, merged_cond)
-            self._context = protocol.context(self._settings)
+            if not self._operation.acquire(blocking=False):
+                raise ValueError("当前已有测速任务正在进行中。")
+            try:
+                cond_in = payload.get("condition") if isinstance(payload.get("condition"), dict) else {}
+                merged_cond = dict(self._settings)
+                for k in ("computer", "software_version", "voice_settings", "batch"):
+                    if k in cond_in and cond_in[k] is not None:
+                        merged_cond[k] = str(cond_in[k]).strip()[:160]
+                self._settings = protocol.save_settings(self.settings_path, merged_cond)
+                self._context = protocol.context(self._settings)
 
-            self._operation.acquire()
-            self._stop_event.clear()
-            self._formats, self._last_meter = {}, {}
-            self._state.update(
-                status="starting",
-                message="正在连接两路 WASAPI 音频端点...",
-                elapsed_sec=0.0,
-                duration_sec=duration,
-                active_session=None,
-                input_db=-90.0,
-                output_db=-90.0,
-                input_packets=0,
-                output_packets=0,
-                last_error=None,
-            )
-            self._thread = threading.Thread(
-                target=self._record_worker,
-                args=(input_id, output_id, duration),
-                name="vel-latency-capture",
-                daemon=True,
-            )
-            self._thread.start()
+                self._stop_event.clear()
+                self._formats, self._last_meter = {}, {}
+                self._state.update(
+                    status="starting",
+                    message="正在连接两路 WASAPI 音频端点...",
+                    elapsed_sec=0.0,
+                    duration_sec=duration,
+                    active_session=None,
+                    input_db=-90.0,
+                    output_db=-90.0,
+                    input_packets=0,
+                    output_packets=0,
+                    last_error=None,
+                )
+                self._thread = threading.Thread(
+                    target=self._record_worker,
+                    args=(input_id, output_id, duration),
+                    name="vel-latency-capture",
+                    daemon=True,
+                )
+                self._thread.start()
+            except Exception:
+                self._operation.release()
+                raise
         return self.get_state()
 
     def _record_worker(self, input_id: str, output_id: str, duration: int) -> None:
@@ -246,8 +251,7 @@ class LatencySessionManager:
             json_devices=False,
         )
         try:
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                code = recorder.run(args, stop_event=self._stop_event, observer=self._observe)
+            code = recorder.run(args, stop_event=self._stop_event, observer=self._observe)
             snap_session = self.get_state().get("active_session")
             if code and self.get_state().get("status") != "error":
                 raise RuntimeError("WASAPI 采集进程异常退出")
@@ -279,6 +283,13 @@ class LatencySessionManager:
                     )
                 self._state.update(status="stopping", message="正在保存音频与 QPC 时间戳...")
         return self.get_state()
+
+    def close(self) -> None:
+        self._stop_event.set()
+        with self._lock:
+            t = self._thread
+        if t is not None and t.is_alive():
+            t.join(timeout=3.0)
 
     def reset_state(self) -> Dict[str, Any]:
         with self._lock:
@@ -394,52 +405,63 @@ class LatencySessionManager:
         if not blob or len(blob) > MAX_ZIP_BYTES:
             raise ValueError("记录 ZIP 不能为空且不超过 160 MB。")
         try:
-            archive = zipfile.ZipFile(io.BytesIO(blob))
+            archive_cm = zipfile.ZipFile(io.BytesIO(blob))
         except zipfile.BadZipFile as exc:
             raise ValueError(f"无法解析 ZIP 文件：{exc}") from exc
 
-        entries = [v for v in archive.infolist() if not v.is_dir()]
-        if len(entries) > 30 or sum(v.file_size for v in entries) > MAX_UNCOMPRESSED_BYTES:
-            raise ValueError("ZIP 内文件数过多或解压体积超过 256 MB 安全上限。")
+        with archive_cm as archive:
+            entries = [v for v in archive.infolist() if not v.is_dir()]
+            if len(entries) > 30 or sum(v.file_size for v in entries) > MAX_UNCOMPRESSED_BYTES:
+                raise ValueError("ZIP 内文件数过多或解压体积超过 256 MB 安全上限。")
 
-        selected: Dict[str, zipfile.ZipInfo] = {}
-        parents = set()
-        for entry in entries:
-            norm_name = entry.filename.replace("\\", "/")
-            if norm_name.startswith("/"):
-                raise ValueError("ZIP 包含非法绝对路径。")
-            pieces = norm_name.split("/")
-            if any(p in ("", ".", "..") or ":" in p for p in pieces) or len(pieces) > 2:
-                raise ValueError("ZIP 路径非法或存在目录穿越风险，已拒绝导入。")
-            fname = pieces[-1]
-            if fname in REQUIRED_CAPTURE_FILES:
-                if fname in selected:
-                    raise ValueError("ZIP 包含重复的录音核心文件。")
-                selected[fname] = entry
-                parents.add("/".join(pieces[:-1]))
+            selected: Dict[str, zipfile.ZipInfo] = {}
+            parents = set()
+            for entry in entries:
+                norm_name = entry.filename.replace("\\", "/")
+                if norm_name.startswith("/"):
+                    raise ValueError("ZIP 包含非法绝对路径。")
+                pieces = norm_name.split("/")
+                if any(p in ("", ".", "..") or ":" in p for p in pieces) or len(pieces) > 2:
+                    raise ValueError("ZIP 路径非法或存在目录穿越风险，已拒绝导入。")
+                fname = pieces[-1]
+                if fname in REQUIRED_CAPTURE_FILES:
+                    if fname in selected:
+                        raise ValueError("ZIP 包含重复的录音核心文件。")
+                    selected[fname] = entry
+                    parents.add("/".join(pieces[:-1]))
 
-        if len(parents) != 1:
-            raise ValueError("ZIP 必须仅包含一套单目录录音记录。")
-        keys = set(selected.keys())
-        is_full_capture = keys == REQUIRED_CAPTURE_FILES
-        is_dual_wav_zip = keys == REQUIRED_DUAL_WAV_FILES
-        if not (is_full_capture or is_dual_wav_zip):
-            raise ValueError("ZIP 必须包含且仅包含一套完整的 input.wav、output.wav、*_packets.csv 与 session.json。")
+            if len(parents) != 1:
+                raise ValueError("ZIP 必须仅包含一套单目录录音记录。")
+            keys = set(selected.keys())
+            is_full_capture = keys == REQUIRED_CAPTURE_FILES
+            is_dual_wav_zip = keys == REQUIRED_DUAL_WAV_FILES
+            if not (is_full_capture or is_dual_wav_zip):
+                raise ValueError("ZIP 必须包含且仅包含一套完整的 input.wav、output.wav、*_packets.csv 与 session.json。")
 
-        name = "imported_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        with tempfile.TemporaryDirectory(dir=self.root_dir.parent) as tmp_dir:
-            folder = Path(tmp_dir) / name
-            folder.mkdir(parents=True, exist_ok=True)
-            for fname, entry in selected.items():
-                (folder / fname).write_bytes(archive.read(entry))
-            manifest = json.loads((folder / "session.json").read_text(encoding="utf-8"))
-            if not isinstance(manifest, dict) or not isinstance(manifest.get("streams"), dict):
-                raise ValueError("session.json 缺少流元数据。")
-            if is_dual_wav_zip and manifest.get("mode") != "dual_wav_pair":
-                raise ValueError("WASAPI 录音 ZIP 缺少 input_packets.csv 或 output_packets.csv。")
-            with self._operation:
-                analyzer.analyze_and_save(folder)
-            folder.replace(self.root_dir / name)
+            name = "imported_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            with tempfile.TemporaryDirectory(dir=self.root_dir.parent) as tmp_dir:
+                folder = Path(tmp_dir) / name
+                folder.mkdir(parents=True, exist_ok=True)
+                total_written = 0
+                for fname, entry in selected.items():
+                    dst_file = folder / fname
+                    with archive.open(entry, "r") as src_f, open(dst_file, "wb") as out_f:
+                        while True:
+                            chunk = src_f.read(65536)
+                            if not chunk:
+                                break
+                            total_written += len(chunk)
+                            if total_written > MAX_UNCOMPRESSED_BYTES:
+                                raise ValueError("ZIP 解压后的实际体积超过 256 MB 安全上限。")
+                            out_f.write(chunk)
+                manifest = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+                if not isinstance(manifest, dict) or not isinstance(manifest.get("streams"), dict):
+                    raise ValueError("session.json 缺少流元数据。")
+                if is_dual_wav_zip and manifest.get("mode") != "dual_wav_pair":
+                    raise ValueError("WASAPI 录音 ZIP 缺少 input_packets.csv 或 output_packets.csv。")
+                with self._operation:
+                    analyzer.analyze_and_save(folder)
+                folder.replace(self.root_dir / name)
         return self.get_session(name)
 
     def import_dual_wav(

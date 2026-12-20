@@ -147,11 +147,30 @@ def ensure_playable_audio_path(path: str) -> str:
     cached_wav = cache_dir / f"v2_st_{key}.wav"
     if cached_wav.is_file() and cached_wav.stat().st_size > 44:
         return str(cached_wav)
-    orig, _, _, orig_sr = load_audio_multi(str(p))
+    orig, orig_sr = load_audio_single(str(p), target_sr=None)
     play_sr = orig_sr if 16000 <= orig_sr <= 48000 else 48000
     wav_play = orig if play_sr == orig_sr else resample_deterministic(orig, orig_sr, play_sr)
     stereo = np.column_stack([wav_play, wav_play]).astype(np.float32, copy=False)
-    sf.write(str(cached_wav), stereo, play_sr, subtype="PCM_16")
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=cache_dir, prefix=f".v2_st_{key}_", suffix=".wav", delete=False
+        ) as tf:
+            tmp_path = Path(tf.name)
+        sf.write(str(tmp_path), stereo, play_sr, subtype="PCM_16")
+        try:
+            os.replace(str(tmp_path), str(cached_wav))
+            tmp_path = None
+        except PermissionError:
+            # Concurrent Windows reader/writer already populated cached_wav
+            if not (cached_wav.is_file() and cached_wav.stat().st_size > 44):
+                raise
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
     return str(cached_wav)
 
 
@@ -185,8 +204,7 @@ def extract_audio_tracks_to_wav(
         pct = int(idx * 100 / total)
         try:
             info = probe_media_info(str(fp))
-            orig, _, wav_48k, orig_sr = load_audio_multi(str(fp))
-            wav_out = wav_48k if target_sr == 48000 else resample_deterministic(orig, orig_sr, int(target_sr))
+            wav_out, orig_sr = load_audio_single(str(fp), target_sr=int(target_sr))
             dest = out_path / f"{fp.stem}.wav"
             suffix_i = 2
             while dest.exists():
@@ -222,20 +240,25 @@ def extract_audio_tracks_to_wav(
 
 def resample_deterministic(wav: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
     """Deterministic polyphase resampling via scipy."""
-    if orig_sr == target_sr:
-        return wav.astype(np.float32, copy=False)
+    arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    if orig_sr <= 0 or target_sr <= 0:
+        raise ValueError(f"Invalid sample rate for resampling: {orig_sr} -> {target_sr}")
+    if arr.size == 0 or orig_sr == target_sr:
+        return arr.astype(np.float32, copy=False)
     from scipy.signal import resample_poly
 
-    g = gcd(orig_sr, target_sr)
-    up = target_sr // g
-    down = orig_sr // g
-    out = resample_poly(wav.astype(np.float64), up, down).astype(np.float32)
+    g = gcd(int(orig_sr), int(target_sr))
+    up = int(target_sr) // g
+    down = int(orig_sr) // g
+    out = resample_poly(arr.astype(np.float64), up, down).astype(np.float32)
     return np.clip(out, -1.0, 1.0)
 
 
-def load_audio_multi(path: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, int]:
-    """Return (orig_mono, wav_16k, wav_48k, orig_sr) deterministically without VBR MP3 truncation."""
+def load_audio_single(path: str, target_sr: int | None = None) -> Tuple[np.ndarray, int]:
+    """Decode audio once and optionally resample to a single target_sr (avoids wasted 16k+48k resampling)."""
     p = Path(path)
+    orig: np.ndarray | None = None
+    orig_sr = 0
     if p.suffix.lower() in LOSSLESS_EXTS:
         try:
             data, sr = sf.read(str(p), dtype="float32", always_2d=True)
@@ -245,14 +268,18 @@ def load_audio_multi(path: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, int
                 1.0,
             )
             orig_sr = int(sr)
-            wav_16k = resample_deterministic(orig, orig_sr, 16000)
-            wav_48k = resample_deterministic(orig, orig_sr, 48000)
-            return orig, wav_16k, wav_48k, orig_sr
         except Exception:
-            pass
+            orig = None
+    if orig is None:
+        orig, orig_sr = _decode_with_pyav(str(p), target_sr=None)
+    if target_sr is not None and int(target_sr) != orig_sr:
+        return resample_deterministic(orig, orig_sr, int(target_sr)), orig_sr
+    return orig, orig_sr
 
-    # For MP3/M4A/OGG/AAC/etc., always use PyAV (FFmpeg) so VBR frames are never truncated
-    orig, orig_sr = _decode_with_pyav(str(p), target_sr=None)
+
+def load_audio_multi(path: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+    """Return (orig_mono, wav_16k, wav_48k, orig_sr) deterministically without VBR MP3 truncation."""
+    orig, orig_sr = load_audio_single(path, target_sr=None)
     wav_16k = resample_deterministic(orig, orig_sr, 16000)
     wav_48k = resample_deterministic(orig, orig_sr, 48000)
     return orig, wav_16k, wav_48k, orig_sr
@@ -385,14 +412,17 @@ def compute_dsp_stats(audio: AudioData, edge_window_sec: float = 1.5) -> dict:
     peak_db = float(round(20.0 * np.log10(peak + eps), 2))
     clip_ratio = float(round(float(np.mean(np.abs(wav) >= 0.995)) * 100.0, 4))
 
-    # Frame energy (25ms frame, 10ms hop) for VAD ratio and noise floor estimation
+    # Frame energy (25ms frame, 10ms hop) for VAD ratio and noise floor estimation (zero-copy view)
     frame_len = int(0.025 * sr)
     hop = int(0.010 * sr)
     if len(wav) >= frame_len:
-        n_frames = 1 + (len(wav) - frame_len) // hop
-        idx = np.arange(frame_len)[None, :] + (np.arange(n_frames) * hop)[:, None]
-        frames = wav[idx]
-        frame_rms = np.sqrt(np.mean(frames ** 2, axis=1) + eps)
+        frames = np.lib.stride_tricks.sliding_window_view(wav, frame_len)[::hop]
+        n_frames = frames.shape[0]
+        frame_rms = np.empty(n_frames, dtype=np.float32)
+        chunk_sz = 4096
+        for c0 in range(0, n_frames, chunk_sz):
+            blk = frames[c0 : c0 + chunk_sz]
+            frame_rms[c0 : c0 + blk.shape[0]] = np.sqrt(np.mean(blk * blk, axis=1, dtype=np.float64) + eps).astype(np.float32)
         frame_db = 20.0 * np.log10(frame_rms + eps)
     else:
         frame_rms = np.array([rms], dtype=np.float32)
@@ -431,23 +461,30 @@ def compute_dsp_stats(audio: AudioData, edge_window_sec: float = 1.5) -> dict:
         edge_flags.append(f"句尾后 {tail_trail_sec:.2f}s 存在按键/环境杂音峰值 ({tail_noise_db:.1f} dBFS)")
 
     # 4kHz-8kHz high-frequency impulse/crackle glitch density (spikes >10 dB above 9-frame local median)
+    # Uses zero-copy sliding_window_view + chunked FFT so 30-min+ clips stay under ~15 MB RAM.
     hf_glitch_per_10s = 0.0
     if len(wav) >= 512:
         n_fft_g, hop_g = 512, 128
         n_fg = 1 + (len(wav) - n_fft_g) // hop_g
         if n_fg >= 9:
-            g_idx = np.arange(n_fft_g)[None, :] + (np.arange(n_fg) * hop_g)[:, None]
-            g_frames = wav[g_idx]
-            g_win = np.hanning(n_fft_g).astype(np.float32)
-            g_spec = np.abs(np.fft.rfft(g_frames * g_win[None, :], axis=1))
             g_freqs = np.fft.rfftfreq(n_fft_g, 1.0 / sr)
             hf_mask = g_freqs >= 4000.0
             if np.any(hf_mask):
-                hf_e = np.mean(g_spec[:, hf_mask], axis=1) + 1e-8
+                from scipy.ndimage import median_filter
+
+                g_frames_view = np.lib.stride_tricks.sliding_window_view(wav, n_fft_g)[::hop_g]
+                g_win = np.hanning(n_fft_g).astype(np.float32)
+                hf_e = np.empty(n_fg, dtype=np.float64)
+                f_g_rms = np.empty(n_fg, dtype=np.float64)
+                chunk_sz = 4096
+                for c0 in range(0, n_fg, chunk_sz):
+                    c1 = min(n_fg, c0 + chunk_sz)
+                    blk = g_frames_view[c0:c1]
+                    f_g_rms[c0:c1] = np.sqrt(np.mean(blk * blk, axis=1, dtype=np.float64) + eps)
+                    g_spec = np.abs(np.fft.rfft(blk * g_win[None, :], axis=1))
+                    hf_e[c0:c1] = np.mean(g_spec[:, hf_mask], axis=1) + 1e-8
                 hf_db = 20.0 * np.log10(hf_e)
-                padded = np.pad(hf_db, (4, 4), mode="edge")
-                med_local = np.median(np.stack([padded[k : k + n_fg] for k in range(9)], axis=1), axis=1)
-                f_g_rms = np.sqrt(np.mean(g_frames ** 2, axis=1) + eps)
+                med_local = median_filter(hf_db, size=9, mode="nearest")
                 non_silent = f_g_rms > max(rms * 0.05, 1e-4)
                 hf_spikes = int(np.sum(((hf_db - med_local) > 10.0) & non_silent))
                 active_dur_sec = max(1.0, (speech_ratio / 100.0) * (len(wav) / float(sr)))
@@ -511,12 +548,12 @@ def extract_waveform_envelope(path: str, num_bins: int = 600) -> Tuple[np.ndarra
         p = Path(path)
         if not path or not p.is_file():
             return np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), 0.0
-        _, wav_16k, _, _ = load_audio_multi(str(p))
+        wav_16k, _ = load_audio_single(str(p), target_sr=16000)
         n = len(wav_16k)
         if n <= 0:
             return np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32), 0.0
         dur = float(n) / 16000.0
-        bins = max(40, min(int(num_bins), n))
+        bins = max(1, min(int(num_bins), n))
         step = n // bins
         usable = bins * step
         chunks = wav_16k[:usable].reshape(bins, step)
@@ -537,13 +574,16 @@ def _rms_envelope_10ms(path: str) -> np.ndarray | None:
         p = Path(path)
         if not path or not p.is_file():
             return None
-        _, wav_16k, _, _ = load_audio_multi(str(p))
+        wav_16k, _ = load_audio_single(str(p), target_sr=16000)
         frame_len, hop = 400, 160
         if len(wav_16k) < frame_len + hop * 20:
             return None
-        n_frames = 1 + (len(wav_16k) - frame_len) // hop
-        idx = np.arange(frame_len)[None, :] + (np.arange(n_frames) * hop)[:, None]
-        rms = np.sqrt(np.mean(wav_16k[idx] ** 2, axis=1) + 1e-10).astype(np.float64)
+        frames_view = np.lib.stride_tricks.sliding_window_view(wav_16k, frame_len)[::hop]
+        n_frames = frames_view.shape[0]
+        rms = np.empty(n_frames, dtype=np.float64)
+        for c0 in range(0, n_frames, 4096):
+            blk = frames_view[c0 : c0 + 4096]
+            rms[c0 : c0 + blk.shape[0]] = np.sqrt(np.mean(blk * blk, axis=1, dtype=np.float64) + 1e-10)
         floor = float(np.percentile(rms, 10))
         pos = np.maximum(0.0, rms - floor)
         if float(np.max(pos)) < 1e-5:

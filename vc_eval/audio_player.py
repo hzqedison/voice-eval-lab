@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from .audio_io import load_audio_multi, resample_deterministic
+from .audio_io import load_audio_single, resample_deterministic
 
 
 @dataclass
@@ -37,6 +37,7 @@ class DecodedTrack:
     stereo_f32: np.ndarray
     duration_ms: int
     active_rms_db: float
+    cache_key: str = ""
 
 
 _PORTAUDIO_LOCK = threading.RLock()
@@ -158,20 +159,26 @@ def compute_equal_loudness_gain(
     """Compute bidirectional equal-loudness linear multiplier in [0.20, 3.0] for perceptual A/B matching."""
     if not enabled or active_rms_db is None:
         return 0.90
-    gain_db = float(target_db) - float(active_rms_db)
+    rms_f = float(active_rms_db)
+    if not np.isfinite(rms_f):
+        return 0.90
+    gain_db = float(target_db) - rms_f
     linear = 0.85 * (10.0 ** (gain_db / 20.0))
     return float(np.clip(linear, 0.20, 3.0))
 
 
 def _estimate_active_rms_db_from_mono(wav: np.ndarray, sr: int) -> float:
-    frame_len = max(1, int(round(0.025 * sr)))
-    n_f = len(wav) // frame_len
+    arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    if arr.size == 0:
+        return -100.0
+    frame_len = max(1, int(round(0.025 * max(1, int(sr)))))
+    n_f = len(arr) // frame_len
     if n_f > 0:
-        f_rms = np.sqrt(np.mean(wav[: n_f * frame_len].reshape(n_f, frame_len) ** 2, axis=1) + 1e-10)
+        f_rms = np.sqrt(np.mean(arr[: n_f * frame_len].reshape(n_f, frame_len) ** 2, axis=1) + 1e-10)
         act = f_rms[f_rms > 0.01]
         rms = float(np.sqrt(np.mean((act if len(act) else f_rms) ** 2) + 1e-10))
     else:
-        rms = float(np.sqrt(np.mean(wav ** 2) + 1e-10))
+        rms = float(np.sqrt(np.mean(arr ** 2) + 1e-10))
     return float(20.0 * np.log10(rms + 1e-10))
 
 
@@ -195,7 +202,7 @@ class PortAudioPlayer:
         self._max_cached = max(2, int(max_cached_tracks))
         self._track_cache: OrderedDict[str, DecodedTrack] = OrderedDict()
         self._resampled_cache: Dict[Tuple[str, int], np.ndarray] = {}
-        self._loudness_db_cache: Dict[str, float] = {}
+        self._loudness_db_cache: OrderedDict[str, float] = OrderedDict()
 
         self._device_id: Optional[str] = None
         self._resolved_device_name: str = ""
@@ -278,9 +285,15 @@ class PortAudioPlayer:
         except Exception:
             rp = str(path)
         with self._lock:
-            self._loudness_db_cache[rp] = float(active_rms_db)
+            val = float(active_rms_db)
+            if not np.isfinite(val):
+                return
+            self._loudness_db_cache[rp] = val
+            self._loudness_db_cache.move_to_end(rp)
+            while len(self._loudness_db_cache) > 512:
+                self._loudness_db_cache.popitem(last=False)
             if self._current_path == rp:
-                self._active_rms_db = float(active_rms_db)
+                self._active_rms_db = val
 
     def set_equal_loudness(self, enabled: bool) -> None:
         with self._lock:
@@ -316,13 +329,16 @@ class PortAudioPlayer:
                 self._track_cache.move_to_end(cache_key)
                 return self._track_cache[cache_key]
 
-        orig_mono, _, _, orig_sr = load_audio_multi(resolved_path)
+        orig_mono, orig_sr = load_audio_single(resolved_path, target_sr=None)
         with self._lock:
             rms_db = self._loudness_db_cache.get(resolved_path)
         if rms_db is None:
             rms_db = _estimate_active_rms_db_from_mono(orig_mono, orig_sr)
             with self._lock:
                 self._loudness_db_cache[resolved_path] = rms_db
+                self._loudness_db_cache.move_to_end(resolved_path)
+                while len(self._loudness_db_cache) > 512:
+                    self._loudness_db_cache.popitem(last=False)
 
         stereo = np.ascontiguousarray(np.column_stack([orig_mono, orig_mono]), dtype=np.float32)
         dur_ms = int(round(len(orig_mono) * 1000.0 / float(max(1, orig_sr))))
@@ -332,6 +348,7 @@ class PortAudioPlayer:
             stereo_f32=stereo,
             duration_ms=dur_ms,
             active_rms_db=rms_db,
+            cache_key=cache_key,
         )
         with self._lock:
             self._track_cache[cache_key] = track
@@ -345,8 +362,13 @@ class PortAudioPlayer:
     def _pcm_for_sr(self, track: DecodedTrack, target_sr: int) -> np.ndarray:
         if track.sample_rate == target_sr:
             return track.stereo_f32
-        st = Path(track.path).stat()
-        c_key = f"{track.path}|{st.st_mtime_ns}|{st.st_size}"
+        c_key = track.cache_key
+        if not c_key:
+            try:
+                st = Path(track.path).stat()
+                c_key = f"{track.path}|{st.st_mtime_ns}|{st.st_size}"
+            except OSError:
+                c_key = track.path
         with self._lock:
             cached = self._resampled_cache.get((c_key, target_sr))
             if cached is not None:
@@ -355,7 +377,8 @@ class PortAudioPlayer:
         res = resample_deterministic(mono, track.sample_rate, target_sr)
         stereo = np.ascontiguousarray(np.column_stack([res, res]), dtype=np.float32)
         with self._lock:
-            self._resampled_cache[(c_key, target_sr)] = stereo
+            if c_key in self._track_cache:
+                self._resampled_cache[(c_key, target_sr)] = stereo
         return stereo
 
     def _close_stream_only(self) -> None:
@@ -411,6 +434,7 @@ class PortAudioPlayer:
                 if outdata.shape[1] > 2:
                     outdata[:, 2:].fill(0.0)
 
+            stream = None
             try:
                 with self._lock:
                     cur_ms = self.position_ms if self._current_path == track.path else 0
@@ -437,6 +461,11 @@ class PortAudioPlayer:
                     self._last_error = ""
                 return True
             except Exception as exc:
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
                 last_exc = exc
         if last_exc is not None:
             with self._lock:
@@ -469,14 +498,15 @@ class PortAudioPlayer:
             self._paused = False
             self._notice = ""
 
-        # Initialize frame position at requested offset before opening stream
+        # Initialize frame position at requested offset before opening stream (resample outside lock)
         init_sr = primary_dev.default_sr if primary_dev is not None else 48000
+        init_pcm = self._pcm_for_sr(track, init_sr)
         with self._lock:
             self._stream_sr = init_sr
-            self._active_pcm = self._pcm_for_sr(track, init_sr)
+            self._active_pcm = init_pcm
             self._frame_pos = min(
                 max(0, int(round(max(0.0, float(start_sec)) * init_sr))),
-                max(0, len(self._active_pcm) - 1) if len(self._active_pcm) else 0,
+                max(0, len(init_pcm) - 1) if len(init_pcm) else 0,
             )
 
         ok = self._open_stream_for_device(primary_dev, track)

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
-from PySide6.QtCore import Qt, Signal, QUrl
+from PySide6.QtCore import Qt, QThread, QTimer, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -134,7 +134,7 @@ class BlindCalibrationTab(QWidget):
         self.trials: List[dict] = []
         self.mushra_trials: List[dict] = []
         self._mushra_sliders: Dict[str, Tuple[object, QLabel]] = {}
-        self._mushra_tmp_dir = tempfile.TemporaryDirectory(prefix="vc_mushra_gui_")
+        self._mushra_tmp_dir: Optional[tempfile.TemporaryDirectory] = None
         self.cur_idx: int = 0
         self.eval_cache: Dict[str, dict] = {}
         self.last_fit: Optional[dict] = None
@@ -584,7 +584,7 @@ class BlindCalibrationTab(QWidget):
         if self.eval_mode == "mushra":
             mt = build_mushra_trial(
                 items,
-                work_dir=self._mushra_tmp_dir.name,
+                work_dir=self._ensure_mushra_tmp_dir(),
                 seed=None,
                 trial_id="CMP01",
                 include_mid_anchor=self.chk_mid_anchor.isChecked(),
@@ -855,7 +855,7 @@ class BlindCalibrationTab(QWidget):
                     build_mushra_trial(
                         cands,
                         source_path=utt.get("source_path"),
-                        work_dir=self._mushra_tmp_dir.name,
+                        work_dir=self._ensure_mushra_tmp_dir(),
                         seed=None,
                         trial_id=f"PK{idx_u:02d}",
                         include_mid_anchor=self.chk_mid_anchor.isChecked(),
@@ -981,7 +981,7 @@ class BlindCalibrationTab(QWidget):
                         build_mushra_trial(
                             cands,
                             source_path=src_map.get(stem),
-                            work_dir=self._mushra_tmp_dir.name,
+                            work_dir=self._ensure_mushra_tmp_dir(),
                             seed=None,
                             trial_id=f"WF{idx_u:02d}",
                             include_mid_anchor=self.chk_mid_anchor.isChecked(),
@@ -999,7 +999,7 @@ class BlindCalibrationTab(QWidget):
             if len(fallback_cands) >= 2:
                 mt = build_mushra_trial(
                     fallback_cands,
-                    work_dir=self._mushra_tmp_dir.name,
+                    work_dir=self._ensure_mushra_tmp_dir(),
                     seed=None,
                     trial_id="WF01",
                     include_mid_anchor=self.chk_mid_anchor.isChecked(),
@@ -1013,7 +1013,7 @@ class BlindCalibrationTab(QWidget):
             mt = build_mushra_trial(
                 single_items,
                 source_path=(source_path if source_path and Path(source_path).is_file() else None),
-                work_dir=self._mushra_tmp_dir.name,
+                work_dir=self._ensure_mushra_tmp_dir(),
                 seed=None,
                 trial_id="WF01",
                 include_mid_anchor=self.chk_mid_anchor.isChecked(),
@@ -1164,11 +1164,28 @@ class BlindCalibrationTab(QWidget):
             lbl = st.get("blind_label") or f"S{idx_1based}"
             self.play_requested.emit(st["path"], lbl)
 
+    def _ensure_mushra_tmp_dir(self) -> str:
+        if self._mushra_tmp_dir is None:
+            tmp = tempfile.TemporaryDirectory(prefix="vc_mushra_gui_")
+            self._mushra_tmp_dir = tmp
+            try:
+                self.destroyed.connect(lambda *_a, _t=tmp: _t.cleanup())
+            except Exception:
+                pass
+        return self._mushra_tmp_dir.name
+
     def cleanup(self) -> None:
-        try:
-            self._mushra_tmp_dir.cleanup()
-        except Exception:
-            pass
+        tmp = getattr(self, "_mushra_tmp_dir", None)
+        self._mushra_tmp_dir = None
+        if tmp is not None:
+            try:
+                tmp.cleanup()
+            except Exception:
+                pass
+
+    def closeEvent(self, event) -> None:
+        self.cleanup()
+        super().closeEvent(event)
 
     def play_or_toggle_side(self, side: str) -> None:
         if not self.trials:
@@ -1220,7 +1237,49 @@ class BlindCalibrationTab(QWidget):
                     it.setTextAlignment(Qt.AlignCenter)
                 self.tbl_trials.setItem(i, c, it)
 
+    @staticmethod
+    def _worker_running(worker: Optional[QThread]) -> bool:
+        if worker is None:
+            return False
+        try:
+            return bool(worker.isRunning())
+        except RuntimeError:
+            return False
+
+    def _delete_finished_worker(self, w: QThread) -> None:
+        try:
+            if w.isRunning():
+                if not w.wait(250):
+                    QTimer.singleShot(50, self, lambda _w=w: self._delete_finished_worker(_w))
+                    return
+            w.deleteLater()
+        except RuntimeError:
+            pass
+
+    def _on_worker_finished(self) -> None:
+        w = self.sender()
+        if not isinstance(w, QThread):
+            return
+        if self.worker is w:
+            self.worker = None
+        self._delete_finished_worker(w)
+
+    def _bind_worker(self, worker: EvalWorker) -> None:
+        prev = self.worker
+        if prev is not None and prev is not worker and not self._worker_running(prev):
+            try:
+                prev.deleteLater()
+            except RuntimeError:
+                pass
+        self.worker = worker
+        worker.finished.connect(self._on_worker_finished)
+
+    def _on_worker_progress(self, pct: int, _msg: str) -> None:
+        self.progress.setValue(pct)
+
     def _start_reveal_and_calibrate(self) -> None:
+        if self._worker_running(self.worker):
+            return
         if self.eval_mode == "mushra":
             if not self.mushra_trials:
                 return
@@ -1260,7 +1319,7 @@ class BlindCalibrationTab(QWidget):
             run_cfg.setdefault("runtime", {})["content_type"] = ctype
             run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile_fn()
             run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
-            self.worker = EvalWorker(
+            worker = EvalWorker(
                 run_cfg,
                 items,
                 selected_engines=self.get_engines_fn(),
@@ -1268,10 +1327,11 @@ class BlindCalibrationTab(QWidget):
                 language=lang,
                 parent=self,
             )
-            self.worker.progress.connect(lambda p, m: self.progress.setValue(p))
-            self.worker.finished_ok.connect(self._on_missing_eval_done)
-            self.worker.failed.connect(self._on_missing_eval_err)
-            self.worker.start()
+            self._bind_worker(worker)
+            worker.progress.connect(self._on_worker_progress)
+            worker.finished_ok.connect(self._on_missing_eval_done)
+            worker.failed.connect(self._on_missing_eval_err)
+            worker.start()
             return
 
         voted = [t for t in self.trials if t["vote"] is not None]
@@ -1317,7 +1377,7 @@ class BlindCalibrationTab(QWidget):
         run_cfg.setdefault("runtime", {})["content_type"] = ctype
         run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile_fn()
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
-        self.worker = EvalWorker(
+        worker = EvalWorker(
             run_cfg,
             items,
             selected_engines=self.get_engines_fn(),
@@ -1325,10 +1385,11 @@ class BlindCalibrationTab(QWidget):
             language=lang,
             parent=self,
         )
-        self.worker.progress.connect(lambda p, m: self.progress.setValue(p))
-        self.worker.finished_ok.connect(self._on_missing_eval_done)
-        self.worker.failed.connect(self._on_missing_eval_err)
-        self.worker.start()
+        self._bind_worker(worker)
+        worker.progress.connect(self._on_worker_progress)
+        worker.finished_ok.connect(self._on_missing_eval_done)
+        worker.failed.connect(self._on_missing_eval_err)
+        worker.start()
 
     def _on_missing_eval_done(self, results: List[SampleEvalResult]) -> None:
         self.cache_eval_results(results)

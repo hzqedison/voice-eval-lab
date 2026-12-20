@@ -191,7 +191,8 @@ class Jobs:
                 raise ValueError("分析订阅已过期")
             if cancel and sub["state"] in self.active:
                 sub["state"] = "cancelled"
-        if sub["state"] != "cancelled":
+            cur_state = sub["state"]
+        if cur_state != "cancelled":
             try:
                 self._check_version(sub)
             except ValueError as exc:

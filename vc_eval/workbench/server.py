@@ -19,7 +19,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle(self):
         try:
             super().handle()
-        except (ConnectionResetError, BrokenPipeError):
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
             pass
 
     def send(self, data, mime="application/json", status=200):
@@ -73,6 +73,8 @@ class Handler(BaseHTTPRequestHandler):
             size = self.headers.get("Content-Length", "0")
             if size.isdigit() and len(size) < 8:
                 self.rfile.read(int(size))
+            else:
+                self.close_connection = True
             self.send(b"{}", status=403)
             return
         try:
