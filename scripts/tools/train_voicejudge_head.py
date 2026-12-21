@@ -41,6 +41,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    for _st in (sys.stdout, sys.stderr):
+        if hasattr(_st, "reconfigure"):
+            try:
+                _st.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     args = build_parser().parse_args(argv)
     pairs = load_pairwise_training_manifest(args.manifest, audio_root=args.audio_root)
     if not pairs:

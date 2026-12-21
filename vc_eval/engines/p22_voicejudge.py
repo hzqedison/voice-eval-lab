@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
 
 from ..metrics_voicejudge import (
     VOICEJUDGE_DIM_HF_DIRS,
@@ -16,6 +17,84 @@ from ..metrics_voicejudge import (
 )
 from ..scoring import SampleEvalResult
 from .base import BaseEnginePlugin, EngineSpec, EvalStageContext, ScoreColumn
+
+VOICEJUDGE_BATCH_METRIC_KEYS = frozenset({
+    "vj_group_vote",
+    "vj_group_vote_nat",
+    "vj_group_vote_custom",
+    "vj_delta_vs_ref",
+    "vj_winner_vs_ref",
+    "vj_ref_label",
+    "vj_delta_custom_vc",
+    *(f"vj_delta_{d}" for d in VOICEJUDGE_PUBLIC_DIMS),
+})
+
+
+def voicejudge_custom_head_fingerprint(cfg: Optional[dict]) -> str:
+    """Return a deterministic fingerprint for the configured custom VC head (or 'none')."""
+    rt = (cfg or {}).get("runtime") or {}
+    raw = str(rt.get("voicejudge_custom_head", "") or "").strip()
+    if not raw:
+        return "none"
+    p = Path(raw)
+    if not p.exists():
+        return "none"
+    target = p if p.is_file() else (p / "model.pt")
+    if target.is_file():
+        st = target.stat()
+        return f"{target.resolve()}|{st.st_size}|{st.st_mtime_ns}"
+    return str(p.resolve())
+
+
+def strip_voicejudge_batch_metrics(raw_metrics: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a copy of `raw_metrics` without batch-relative VoiceJudge fields (safe for per-sample cache)."""
+    return {k: v for k, v in raw_metrics.items() if k not in VOICEJUDGE_BATCH_METRIC_KEYS}
+
+
+def recompute_voicejudge_cross_sample_metrics(results: Sequence[SampleEvalResult]) -> None:
+    """Recompute GRPO graded group votes & order-invariant Pairwise Δ across the current full batch."""
+    for r in results:
+        for bk in VOICEJUDGE_BATCH_METRIC_KEYS:
+            r.raw_metrics.pop(bk, None)
+
+    valid_results = [r for r in results if r.raw_metrics.get("vj_avg5") is not None]
+    if len(valid_results) < 2:
+        return
+
+    avg_scores = [float(r.raw_metrics["vj_avg5"]) for r in valid_results]
+    avg_votes, _ = score_group_votes(avg_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
+    nat_scores = [float(r.raw_metrics.get("vj_naturalness", 0.0)) for r in valid_results]
+    nat_votes, _ = score_group_votes(nat_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
+
+    for r, v_avg, v_nat in zip(valid_results, avg_votes, nat_votes):
+        r.raw_metrics["vj_group_vote"] = round(float(v_avg), 4)
+        r.raw_metrics["vj_group_vote_nat"] = round(float(v_nat), 4)
+
+    # Reference sample: prefer source clip if present; otherwise highest vj_avg5 candidate
+    src_cands = [r for r in valid_results if r.is_source]
+    ref = src_cands[0] if src_cands else max(valid_results, key=lambda x: float(x.raw_metrics["vj_avg5"]))
+    ref_avg = float(ref.raw_metrics["vj_avg5"])
+    ref_label = str(ref.name or ("source" if ref.is_source else "leader"))
+
+    for r in valid_results:
+        cmp_res = pairwise_compare(float(r.raw_metrics["vj_avg5"]), ref_avg, tie_tau=0.05)
+        r.raw_metrics["vj_delta_vs_ref"] = round(float(cmp_res["delta"]), 4)
+        r.raw_metrics["vj_winner_vs_ref"] = cmp_res["winner"]
+        r.raw_metrics["vj_ref_label"] = ref_label
+        for d in VOICEJUDGE_PUBLIC_DIMS:
+            rv = ref.raw_metrics.get(f"vj_{d}")
+            cv = r.raw_metrics.get(f"vj_{d}")
+            if rv is not None and cv is not None:
+                r.raw_metrics[f"vj_delta_{d}"] = round(float(cv) - float(rv), 4)
+        if ref.raw_metrics.get("vj_custom_vc") is not None and r.raw_metrics.get("vj_custom_vc") is not None:
+            r.raw_metrics["vj_delta_custom_vc"] = round(
+                float(r.raw_metrics["vj_custom_vc"]) - float(ref.raw_metrics["vj_custom_vc"]), 4
+            )
+    if all(r.raw_metrics.get("vj_custom_vc") is not None for r in valid_results):
+        c_scores = [float(r.raw_metrics["vj_custom_vc"]) for r in valid_results]
+        c_votes, _ = score_group_votes(c_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
+        for r, cv in zip(valid_results, c_votes):
+            r.raw_metrics["vj_group_vote_custom"] = round(float(cv), 4)
 
 
 class VoiceJudgePlugin(BaseEnginePlugin):
@@ -64,14 +143,11 @@ class VoiceJudgePlugin(BaseEnginePlugin):
         vj_mode = normalize_voicejudge_mode(rt.get("voicejudge_mode", "win6s"))
         custom_head_raw = str(rt.get("voicejudge_custom_head", "") or "").strip()
         custom_heads = None
-        ch_tag = "none"
-        if custom_head_raw:
-            from pathlib import Path
-
+        ch_tag = voicejudge_custom_head_fingerprint(ctx.cfg)
+        if custom_head_raw and ch_tag != "none":
             ch_path = Path(custom_head_raw)
             if ch_path.exists():
                 custom_heads = {"custom_vc": ch_path}
-                ch_tag = str(ch_path.resolve())
         device_str = ctx.effective_device(self.spec)
         on_gpu = device_str.startswith("cuda") or device_str == "mps"
         cache_key = f"voicejudge|{device_str}|fp32|{ch_tag}"
@@ -98,42 +174,7 @@ class VoiceJudgePlugin(BaseEnginePlugin):
                     r.timelines["voicejudge"] = list(tl)
 
         # Cross-sample original VoiceJudge capabilities: GRPO graded group votes & order-invariant Pairwise Δ
-        valid_results = [r for r in ctx.results if r.raw_metrics.get("vj_avg5") is not None]
-        if len(valid_results) >= 2:
-            avg_scores = [float(r.raw_metrics["vj_avg5"]) for r in valid_results]
-            avg_votes, _ = score_group_votes(avg_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
-            nat_scores = [float(r.raw_metrics.get("vj_naturalness", 0.0)) for r in valid_results]
-            nat_votes, _ = score_group_votes(nat_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
-
-            for r, v_avg, v_nat in zip(valid_results, avg_votes, nat_votes):
-                r.raw_metrics["vj_group_vote"] = round(float(v_avg), 4)
-                r.raw_metrics["vj_group_vote_nat"] = round(float(v_nat), 4)
-
-            # Reference sample: prefer source clip if present; otherwise highest vj_avg5 candidate
-            src_cands = [r for r in valid_results if r.is_source]
-            ref = src_cands[0] if src_cands else max(valid_results, key=lambda x: float(x.raw_metrics["vj_avg5"]))
-            ref_avg = float(ref.raw_metrics["vj_avg5"])
-            ref_label = str(ref.name or ("source" if ref.is_source else "leader"))
-
-            for r in valid_results:
-                cmp_res = pairwise_compare(float(r.raw_metrics["vj_avg5"]), ref_avg, tie_tau=0.05)
-                r.raw_metrics["vj_delta_vs_ref"] = round(float(cmp_res["delta"]), 4)
-                r.raw_metrics["vj_winner_vs_ref"] = cmp_res["winner"]
-                r.raw_metrics["vj_ref_label"] = ref_label
-                for d in VOICEJUDGE_PUBLIC_DIMS:
-                    rv = ref.raw_metrics.get(f"vj_{d}")
-                    cv = r.raw_metrics.get(f"vj_{d}")
-                    if rv is not None and cv is not None:
-                        r.raw_metrics[f"vj_delta_{d}"] = round(float(cv) - float(rv), 4)
-                if ref.raw_metrics.get("vj_custom_vc") is not None and r.raw_metrics.get("vj_custom_vc") is not None:
-                    r.raw_metrics["vj_delta_custom_vc"] = round(
-                        float(r.raw_metrics["vj_custom_vc"]) - float(ref.raw_metrics["vj_custom_vc"]), 4
-                    )
-            if all(r.raw_metrics.get("vj_custom_vc") is not None for r in valid_results):
-                c_scores = [float(r.raw_metrics["vj_custom_vc"]) for r in valid_results]
-                c_votes, _ = score_group_votes(c_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
-                for r, cv in zip(valid_results, c_votes):
-                    r.raw_metrics["vj_group_vote_custom"] = round(float(cv), 4)
+        recompute_voicejudge_cross_sample_metrics(ctx.results)
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         avg5 = result.raw_metrics.get("vj_avg5")

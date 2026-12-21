@@ -1045,9 +1045,29 @@ def parse_rich_votes(votes: Iterable[Any]) -> List[Dict[str, Any]]:
         weight: float = 1.0
         group_id: str = ""
         if isinstance(item, dict):
-            sa = str(item.get("a") or item.get("a_name") or item.get("left") or item.get("audio_a") or "").strip()
-            sb = str(item.get("b") or item.get("b_name") or item.get("right") or item.get("audio_b") or "").strip()
-            w = str(item.get("winner") or item.get("vote") or item.get("label") or "TIE").strip().upper()
+            sa = str(
+                item.get("a")
+                or item.get("a_name")
+                or item.get("sample_a")
+                or item.get("left")
+                or item.get("audio_a")
+                or ""
+            ).strip()
+            sb = str(
+                item.get("b")
+                or item.get("b_name")
+                or item.get("sample_b")
+                or item.get("right")
+                or item.get("audio_b")
+                or ""
+            ).strip()
+            w = str(
+                item.get("winner")
+                or item.get("human_winner")
+                or item.get("vote")
+                or item.get("label")
+                or "TIE"
+            ).strip().upper()
             for mk in ("margin", "score_diff", "mushra_diff"):
                 mv = item.get(mk)
                 if mv is not None and str(mv).strip() != "":
@@ -1058,7 +1078,7 @@ def parse_rich_votes(votes: Iterable[Any]) -> List[Dict[str, Any]]:
                             break
                     except (TypeError, ValueError):
                         pass
-            for wk in ("weight", "confidence"):
+            for wk in ("weight", "confidence_weight", "confidence"):
                 wv = item.get(wk)
                 if wv is not None and str(wv).strip() != "":
                     try:
@@ -1068,7 +1088,7 @@ def parse_rich_votes(votes: Iterable[Any]) -> List[Dict[str, Any]]:
                             break
                     except (TypeError, ValueError):
                         pass
-            for gk in ("group_id", "prompt_id", "speaker_id", "clip_id", "round_id"):
+            for gk in ("group_id", "prompt_id", "speaker_id", "clip_id", "utterance_id", "stem", "round_id"):
                 gv = item.get(gk)
                 if gv is not None and str(gv).strip() != "":
                     group_id = str(gv).strip()

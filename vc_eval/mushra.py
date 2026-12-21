@@ -219,11 +219,13 @@ def _collect_mushra_axis(
     sys_scores: Dict[str, List[float]] = defaultdict(list)
     votes_by_path: List[Tuple[str, str, str]] = []
     votes_by_system: List[Tuple[str, str, str]] = []
+    rich_votes_by_path: List[Dict[str, Any]] = []
 
     for tr in trials_with_ratings:
         scores_map: Dict[str, float] = tr.get(score_field) or {}
         if not scores_map:
             continue
+        utt_id = str(tr.get("utterance_id") or tr.get("trial_id") or tr.get("stem") or "").strip()
         candidates: List[Tuple[str, str, float]] = []
         for st in tr.get("stimuli") or []:
             if st.get("is_anchor") or st.get("is_reference"):
@@ -253,6 +255,13 @@ def _collect_mushra_axis(
                     w = "TIE"
                 votes_by_path.append((pa, pb, w))
                 votes_by_system.append((sa, sb, w))
+                rich_votes_by_path.append({
+                    "a": pa,
+                    "b": pb,
+                    "winner": w,
+                    "margin": round(abs(float(diff)), 2),
+                    "group_id": utt_id,
+                })
 
     system_mos: Dict[str, Dict[str, Any]] = {}
     for sys_name, vals in sorted(sys_scores.items()):
@@ -278,6 +287,7 @@ def _collect_mushra_axis(
     return {
         "votes": votes_by_path,
         "votes_by_system": votes_by_system,
+        "rich_votes": rich_votes_by_path,
         "system_mos": system_mos,
         "leaderboard": leaderboard,
     }
@@ -298,6 +308,7 @@ def mushra_to_votes_and_mos(
     out: Dict[str, Any] = {
         "votes": primary["votes"],
         "votes_by_system": primary["votes_by_system"],
+        "rich_votes": primary["rich_votes"],
         "system_mos": primary["system_mos"],
         "leaderboard": primary["leaderboard"],
         "has_orthogonal_2d": False,
@@ -355,6 +366,7 @@ def import_real_competitor_pack(pack_path: str | Path) -> Dict[str, Any]:
                 "screening": screen,
                 "votes": conv["votes"],
                 "votes_by_system": conv["votes_by_system"],
+                "rich_votes": conv["rich_votes"],
                 "leaderboard": conv["leaderboard"],
                 "has_orthogonal_2d": bool(conv.get("has_orthogonal_2d")),
                 "timbre_leaderboard": conv.get("timbre_leaderboard") or [],

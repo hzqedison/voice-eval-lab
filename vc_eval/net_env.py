@@ -608,7 +608,8 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
                             break
                     ready = sub_ok
                 elif has_main and spec.key == "voicejudge":
-                    sub_ok = True
+                    has_ssl_cfg = any(f.is_file() and f.stat().st_size > 0 for f in d.rglob("config.json"))
+                    sub_ok = has_ssl_cfg
                     for sub_dir in cs.get("sub_hf_dirs", []):
                         sd = _find_first(hf_hub, sub_dir)
                         has_pt = sd is not None and any(f.is_file() and f.stat().st_size > 0 for f in sd.rglob("model.pt"))

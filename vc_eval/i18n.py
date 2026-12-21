@@ -5231,6 +5231,33 @@ def _translate_diag_single(msg: str, lang: str) -> str:
         v = mt.group(1)
         return f"Low SpeechBERTScore SSL articulation fidelity (F1={v})" if lang == "en" else (f"SpeechBERTScore 意味・構音忠実度低下 (F1={v})" if lang == "ja" else f"SpeechBERTScore 의미/조음 충실도 저하 (F1={v})")
 
+    mt = re.search(r"VoiceJudge 中文自然度偏低\s*\(naturalness=([+-]?[\d.]+)", msg)
+    if mt:
+        v = mt.group(1)
+        if lang == "ja":
+            return f"VoiceJudge 中国語自然度が低い (naturalness={v} — 合成感・抑揚の不自然さ懸念)"
+        if lang == "ko":
+            return f"VoiceJudge 중국어 자연스러움 저하 (naturalness={v} — 합성감/억양 부자연스러움 의심)"
+        return f"Low VoiceJudge Chinese naturalness (naturalness={v} — robotic timbre or stiff prosody)"
+
+    mt = re.search(r"VoiceJudge 中文清晰度偏低\s*\(intelligibility=([+-]?[\d.]+)", msg)
+    if mt:
+        v = mt.group(1)
+        if lang == "ja":
+            return f"VoiceJudge 中国語明瞭度が低い (intelligibility={v} — 音落ち・不明瞭発音の点検推奨)"
+        if lang == "ko":
+            return f"VoiceJudge 중국어 명료도 저하 (intelligibility={v} — 발음 뭉개짐/음절 누락 점검 권장)"
+        return f"Low VoiceJudge Chinese intelligibility (intelligibility={v} — check swallowed or slurred syllables)"
+
+    mt = re.search(r"VoiceJudge 中文句内停顿异常\s*\(in_sentence_pause=([+-]?[\d.]+)", msg)
+    if mt:
+        v = mt.group(1)
+        if lang == "ja":
+            return f"VoiceJudge 中国語文内ポーズ異常 (in_sentence_pause={v} — 不自然な途切れ・詰まりの懸念)"
+        if lang == "ko":
+            return f"VoiceJudge 중국어 문장 내 휴지 이상 (in_sentence_pause={v} — 부자연스러운 끊김/버벅임 의심)"
+        return f"Abnormal VoiceJudge intra-sentence pauses (in_sentence_pause={v} — abrupt breaks or stutters)"
+
     return msg
 
 

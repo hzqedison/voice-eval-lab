@@ -115,7 +115,7 @@ class BlindCalibrationTab(QWidget):
     calibration_completed = Signal(dict)
     calibration_failed = Signal(str)
 
-    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None, get_voip_profile_fn=None, get_whisper_model_fn=None) -> None:
+    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None, get_voip_profile_fn=None, get_whisper_model_fn=None, get_voicejudge_mode_fn=None) -> None:
         super().__init__(parent)
         self.setProperty("pageRoot", True)
         self.cfg = cfg
@@ -125,6 +125,9 @@ class BlindCalibrationTab(QWidget):
         self.get_content_type_fn = get_content_type_fn or (lambda: "speech")
         self.get_voip_profile_fn = get_voip_profile_fn or (lambda: "off")
         self.get_whisper_model_fn = get_whisper_model_fn or (lambda: "small")
+        self.get_voicejudge_mode_fn = get_voicejudge_mode_fn or (
+            lambda: str(self.cfg.get("runtime", {}).get("voicejudge_mode", "win6s")).strip().lower() or "win6s"
+        )
 
         # Each trial: {left_path, left_name, right_path, right_name, vote: None|'A'|'B'|'TIE'}
         self.eval_mode: str = "ab"  # 'ab' | 'mushra'
@@ -1319,6 +1322,7 @@ class BlindCalibrationTab(QWidget):
             run_cfg.setdefault("runtime", {})["content_type"] = ctype
             run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile_fn()
             run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
+            run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode_fn()
             worker = EvalWorker(
                 run_cfg,
                 items,
@@ -1377,6 +1381,7 @@ class BlindCalibrationTab(QWidget):
         run_cfg.setdefault("runtime", {})["content_type"] = ctype
         run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile_fn()
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
+        run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode_fn()
         worker = EvalWorker(
             run_cfg,
             items,
@@ -1412,7 +1417,7 @@ class BlindCalibrationTab(QWidget):
                 five_level_mode=(self.mushra_rating_style == "5level"),
             )
             conv = mushra_to_votes_and_mos(self.mushra_trials, tie_margin=5.0)
-            votes_tuples = conv["votes"]
+            votes_tuples = conv.get("rich_votes") or conv["votes"]
             is_scr_ok = bool(scr.get("accepted"))
             fit = fit_weights_from_votes(
                 list(self.eval_cache.values()),

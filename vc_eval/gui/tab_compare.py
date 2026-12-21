@@ -428,8 +428,8 @@ class CompareTab(QWidget):
         lbl_vj_m.setObjectName("SubHint")
         lbl_vj_m.setStyleSheet("font-size:11.5px;")
         self.cmb_vj_mode = QComboBox()
-        self.cmb_vj_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_vj_mode.setMinimumContentsLength(10)
+        self.cmb_vj_mode.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.cmb_vj_mode.setMinimumWidth(240)
         self.cmb_vj_mode.addItem(tr("cmp.vj_mode_win6s"), "win6s")
         self.cmb_vj_mode.addItem(tr("cmp.vj_mode_full"), "full")
         cur_vjm = str(self.cfg.get("runtime", {}).get("voicejudge_mode", "win6s")).strip().lower()
@@ -1910,14 +1910,25 @@ class CompareTab(QWidget):
                 meta_items.append(tr("diag.meta_bands", l=dsp.get("band_low_60_300_pct"), m=dsp.get("band_mid_300_3k_pct"), h=dsp.get("band_high_3k_7k5_pct")))
             html_parts.append(f"<p style='color:{tok['ink_sub']};margin-top:0;font-size:12px;'>{' · '.join(meta_items)}</p>")
             if m.get("vj_avg5") is not None:
-                _vj_dims = [
-                    ("naturalness", "自然度" if get_ui_language() == "zh" else "Nat"),
-                    ("intelligibility", "清晰度" if get_ui_language() == "zh" else "Int"),
-                    ("expressiveness", "表现力" if get_ui_language() == "zh" else "Exp"),
-                    ("punctuation_pause", "标点停顿" if get_ui_language() == "zh" else "Punct"),
-                    ("in_sentence_pause", "句内停顿" if get_ui_language() == "zh" else "InSent"),
-                    ("custom_vc", "专属头" if get_ui_language() == "zh" else "CustomVC"),
-                ]
+                _ui_l = get_ui_language()
+                _vj_dim_lbls = {
+                    "zh": ("自然度", "清晰度", "表现力", "标点停顿", "句内停顿", "专属头"),
+                    "ja": ("自然度", "明瞭度", "表現力", "句読点間", "文内間", "専用頭"),
+                    "ko": ("자연도", "명료도", "표현력", "문장부호휴지", "문장내휴지", "전용헤드"),
+                }.get(_ui_l, ("Nat", "Int", "Exp", "Punct", "InSent", "CustomVC"))
+                _vj_dims = list(
+                    zip(
+                        (
+                            "naturalness",
+                            "intelligibility",
+                            "expressiveness",
+                            "punctuation_pause",
+                            "in_sentence_pause",
+                            "custom_vc",
+                        ),
+                        _vj_dim_lbls,
+                    )
+                )
                 _vj_pills = []
                 for _dk, _dl in _vj_dims:
                     _dv = m.get(f"vj_{_dk}")

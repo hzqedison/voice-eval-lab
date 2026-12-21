@@ -295,6 +295,283 @@ class TestAlignerProbesAndCustomHead(unittest.TestCase):
             self.assertIn("vj_delta_custom_vc", r1.raw_metrics)
             self.assertIn("vj_group_vote_custom", r1.raw_metrics)
 
+    def test_v0691_deep_hardening_bugfixes(self) -> None:
+        """Regression suite for v0.69.1 fixes: blind QC CSV end-to-end, MUSHRA rich_votes,
+        VoiceJudge move_to_device/timeline/cache-isolation, trainer guards & i18n zero-CJK-leak."""
+        from vc_eval.blind_web import analyze_blind_responses
+        from vc_eval.engine import SerialMultiEngineEvaluator
+        from vc_eval.engines.p22_voicejudge import (
+            VOICEJUDGE_BATCH_METRIC_KEYS,
+            recompute_voicejudge_cross_sample_metrics,
+            strip_voicejudge_batch_metrics,
+            voicejudge_custom_head_fingerprint,
+        )
+        from vc_eval.i18n import localize_diagnostics, set_ui_language
+        from vc_eval.mushra import mushra_to_votes_and_mos
+        from vc_eval.runtime_cache import EvalResultHashCache, _try_move_model_device
+
+        # 1. Real blind_web QC CSV -> load_blind_qc_votes_csv & load_pairwise_training_manifest
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            trials = [
+                {
+                    "trial_id": "t_1",
+                    "is_anchor": False,
+                    "stem": "prompt_alpha",
+                    "sys_a": "SysA",
+                    "sys_b": "SysB",
+                    "a_path": str(root / "a1.wav"),
+                    "b_path": str(root / "b1.wav"),
+                },
+                {
+                    "trial_id": "t_2",
+                    "is_anchor": False,
+                    "stem": "prompt_beta",
+                    "sys_a": "SysA",
+                    "sys_b": "SysB",
+                    "a_path": str(root / "a2.wav"),
+                    "b_path": str(root / "b2.wav"),
+                },
+            ]
+            key_path = root / "answer_key.json"
+            key_path.write_text(json.dumps({"title": "T", "systems": ["SysA", "SysB"], "trials": trials}), encoding="utf-8")
+            resp_dir = root / "resps"
+            resp_dir.mkdir()
+            (resp_dir / "r1.json").write_text(
+                json.dumps({
+                    "participant_id": "r1",
+                    "ui_language": "zh",
+                    "answers": [
+                        {"trial_id": "t_1", "vote": "L", "swapped": False},
+                        {"trial_id": "t_2", "vote": "R", "swapped": False},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            (resp_dir / "r2.json").write_text(
+                json.dumps({
+                    "participant_id": "r2",
+                    "ui_language": "zh",
+                    "answers": [
+                        {"trial_id": "t_1", "vote": "L", "swapped": False},
+                        {"trial_id": "t_2", "vote": "TIE", "swapped": False},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            analysis = analyze_blind_responses(key_path, resp_dir, out_dir=root / "out")
+            qc_votes = load_blind_qc_votes_csv(Path(analysis["train_cleaned_csv"]))
+            self.assertEqual(len(qc_votes), 2)
+            by_grp = {v["group_id"]: v for v in qc_votes}
+            self.assertEqual(by_grp["prompt_alpha"]["winner"], "A")
+            self.assertAlmostEqual(by_grp["prompt_alpha"]["weight"], 1.0)
+            self.assertEqual(by_grp["prompt_beta"]["winner"], "B")
+            self.assertAlmostEqual(by_grp["prompt_beta"]["weight"], 0.5)
+
+            manifest_pairs = load_pairwise_training_manifest(Path(analysis["train_cleaned_csv"]))
+            self.assertEqual(len(manifest_pairs), 2)
+            _trn, _val, smode = split_pairs_grouped(manifest_pairs, val_ratio=0.5, seed=42)
+            self.assertEqual(smode, "prompt_speaker_group")
+
+            # Missing audio file raises clear FileNotFoundError before training
+            with self.assertRaises(FileNotFoundError):
+                train_custom_vc_head(
+                    pairs=manifest_pairs,
+                    out_dir=root / "out_head",
+                    epochs=1,
+                    device="cpu",
+                    ssl_model=_make_fake_ssl(hidden_size=16),
+                )
+
+        # 2. MUSHRA rich_votes preserve continuous margins & utterance group_ids
+        mushra_trials = [
+            {
+                "utterance_id": "utt_01",
+                "stimuli": [
+                    {"id": "s1", "system": "A", "path": "a1.wav"},
+                    {"id": "s2", "system": "B", "path": "b1.wav"},
+                ],
+                "scores": {"s1": 85.0, "s2": 55.0},
+            },
+            {
+                "utterance_id": "utt_02",
+                "stimuli": [
+                    {"id": "s1", "system": "A", "path": "a2.wav"},
+                    {"id": "s2", "system": "B", "path": "b2.wav"},
+                ],
+                "scores": {"s1": 62.0, "s2": 56.0},
+            },
+        ]
+        mconv = mushra_to_votes_and_mos(mushra_trials, tie_margin=5.0)
+        self.assertEqual(len(mconv["rich_votes"]), 2)
+        self.assertAlmostEqual(mconv["rich_votes"][0]["margin"], 30.0)
+        self.assertEqual(mconv["rich_votes"][0]["group_id"], "utt_01")
+        self.assertAlmostEqual(mconv["rich_votes"][1]["margin"], 6.0)
+        self.assertEqual(mconv["rich_votes"][1]["group_id"], "utt_02")
+
+        # 3. VoiceJudgeMetric move_to_device -> True, timeline isolation & validation guards
+        ssl = _make_fake_ssl(hidden_size=16)
+        _, VoiceJudgeHead = _build_head_classes()
+        pub_heads = {
+            d: VoiceJudgeHead(ssl_hidden_size=16, ssl_layer_indices=(8, 12), dim=8, layers=1, ffn_dim=16, num_heads=2)
+            for d in VOICEJUDGE_PUBLIC_DIMS
+        }
+        custom_h = VoiceJudgeHead(ssl_hidden_size=16, ssl_layer_indices=(8, 12), dim=8, layers=1, ffn_dim=16, num_heads=2)
+        # Push custom head scorer weights huge so any timeline contamination is obvious
+        import torch
+        with torch.no_grad():
+            custom_h.head.scorer.weight.fill_(50.0)
+        m_pub = VoiceJudgeMetric(device="cpu", dimensions=VOICEJUDGE_PUBLIC_DIMS, ssl_model=ssl, heads=pub_heads)
+        m_both = VoiceJudgeMetric(
+            device="cpu",
+            dimensions=VOICEJUDGE_PUBLIC_DIMS,
+            ssl_model=ssl,
+            heads=pub_heads,
+            custom_heads={"custom_vc": custom_h},
+        )
+        self.assertTrue(m_both.move_to_device("cpu"))
+        self.assertTrue(_try_move_model_device(m_both, "cpu"))
+
+        wav = (0.2 * np.sin(2.0 * np.pi * 240.0 * np.arange(32000, dtype=np.float32) / 16000.0)).astype(np.float32)
+        res_pub = m_pub.evaluate(wav)
+        res_both = m_both.evaluate(wav)
+        self.assertAlmostEqual(res_pub["vj_avg5"], res_both["vj_avg5"], places=4)
+        self.assertEqual(res_pub["_timeline"], res_both["_timeline"])
+
+        with self.assertRaises(ValueError):
+            VoiceJudgeMetric(device="cpu", dimensions=(), ssl_model=ssl, heads={})
+        with self.assertRaises(ValueError):
+            VoiceJudgeMetric(
+                device="cpu",
+                dimensions=("naturalness",),
+                ssl_model=ssl,
+                heads={"naturalness": pub_heads["naturalness"]},
+                custom_heads={"naturalness": custom_h},
+            )
+
+        # 4. Cache isolation: voicejudge_mode & custom_head fingerprint + batch-metric strip/recompute
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            p_a = root / "a.wav"
+            p_b = root / "b.wav"
+            p_c = root / "c.wav"
+            t_arr = np.arange(16000 * 2, dtype=np.float32) / 16000.0
+            sf.write(str(p_a), 0.25 * np.sin(2.0 * np.pi * 220.0 * t_arr), 16000)
+            sf.write(str(p_b), 0.25 * np.sin(2.0 * np.pi * 330.0 * t_arr), 16000)
+            sf.write(str(p_c), 0.25 * np.sin(2.0 * np.pi * 440.0 * t_arr), 16000)
+
+            ch_dir = root / "ch"
+            ch_dir.mkdir()
+            (ch_dir / "model.pt").write_bytes(b"v1-bytes")
+            fp1 = voicejudge_custom_head_fingerprint({"runtime": {"voicejudge_custom_head": str(ch_dir)}})
+            (ch_dir / "model.pt").write_bytes(b"v2-longer-bytes")
+            fp2 = voicejudge_custom_head_fingerprint({"runtime": {"voicejudge_custom_head": str(ch_dir)}})
+            self.assertNotEqual(fp1, fp2)
+
+            stripped = strip_voicejudge_batch_metrics({"vj_avg5": 1.2, "vj_group_vote": 0.9, "vj_delta_vs_ref": 0.4})
+            self.assertEqual(stripped, {"vj_avg5": 1.2})
+            for bk in ("vj_group_vote", "vj_delta_vs_ref"):
+                self.assertIn(bk, VOICEJUDGE_BATCH_METRIC_KEYS)
+
+            # Full pipeline EvalResultHashCache test: mode switch busts cache; batch switch recomputes cross-sample metrics
+            ev_cache = EvalResultHashCache(cache_file=root / "eval_cache.json")
+            call_modes = []
+
+            def _fake_vj_run(self_p, ctx):
+                vm = (ctx.cfg or {}).get("runtime", {}).get("voicejudge_mode", "win6s")
+                call_modes.append(vm)
+                score_map = {"A": 2.0, "B": 0.5, "C": -1.0}
+                for r in ctx.results:
+                    base = score_map.get(r.name, 0.0) + (0.25 if vm == "full" else 0.0)
+                    r.raw_metrics.update({
+                        "vj_mode": vm,
+                        "vj_avg5": base,
+                        "vj_naturalness": base,
+                        "vj_intelligibility": base,
+                        "vj_expressiveness": base,
+                        "vj_punctuation_pause": base,
+                        "vj_in_sentence_pause": base,
+                    })
+                recompute_voicejudge_cross_sample_metrics(ctx.results)
+
+            cfg_vj = copy.deepcopy(self.cfg)
+            cfg_vj.setdefault("runtime", {})["enable_eval_cache"] = True
+            cfg_vj["runtime"]["voicejudge_mode"] = "win6s"
+            from vc_eval.engines import get_all_plugins
+            selected = {p.spec.key: (p.spec.key == "voicejudge") for p in get_all_plugins()}
+
+            with mock.patch("vc_eval.engine.get_eval_cache", return_value=ev_cache), mock.patch(
+                "vc_eval.engine.inspect_models_status",
+                return_value=[{"key": "voicejudge", "ready": True, "size_mb": 394.0}],
+            ), mock.patch(
+                "vc_eval.engines.p22_voicejudge.VoiceJudgePlugin.run_stage", new=_fake_vj_run
+            ):
+                ev1 = SerialMultiEngineEvaluator(cfg_vj, selected_engines=selected, language="zh")
+                res1 = ev1.evaluate_items(
+                    [
+                        {"path": str(p_a), "name": "A", "group": "vc", "is_source": True},
+                        {"path": str(p_b), "name": "B", "group": "vc", "is_source": False},
+                    ]
+                )
+                self.assertEqual(call_modes, ["win6s"])
+                self.assertAlmostEqual(res1[1].raw_metrics["vj_delta_vs_ref"], -1.5, places=3)
+
+                # Run 2: same mode, A cached + C new -> A must NOT keep stale B-batch vote; C gets fresh delta vs A
+                res2 = ev1.evaluate_items(
+                    [
+                        {"path": str(p_a), "name": "A", "group": "vc", "is_source": True},
+                        {"path": str(p_c), "name": "C", "group": "vc", "is_source": False},
+                    ]
+                )
+                self.assertEqual(len(call_modes), 2)
+                self.assertAlmostEqual(res2[1].raw_metrics["vj_delta_vs_ref"], -3.0, places=3)
+                self.assertEqual(res2[1].raw_metrics["vj_ref_label"], "A")
+                self.assertGreater(res2[0].raw_metrics["vj_group_vote"], 0.0)
+                self.assertLess(res2[1].raw_metrics["vj_group_vote"], 0.0)
+
+                # Run 3: 100% cache hit on (B, C) without source -> ref switches to leader B, fresh delta
+                res3 = ev1.evaluate_items(
+                    [
+                        {"path": str(p_b), "name": "B", "group": "vc", "is_source": False},
+                        {"path": str(p_c), "name": "C", "group": "vc", "is_source": False},
+                    ]
+                )
+                self.assertEqual(len(call_modes), 2)  # 100% cached, no plugin run
+                self.assertEqual(res3[1].raw_metrics["vj_ref_label"], "B")
+                self.assertAlmostEqual(res3[1].raw_metrics["vj_delta_vs_ref"], -1.5, places=3)
+
+                # Run 4: switch to mode='full' -> MUST bust cache and re-run with full mode
+                cfg_full = copy.deepcopy(cfg_vj)
+                cfg_full["runtime"]["voicejudge_mode"] = "full"
+                ev_full = SerialMultiEngineEvaluator(cfg_full, selected_engines=selected, language="zh")
+                res4 = ev_full.evaluate_items(
+                    [
+                        {"path": str(p_a), "name": "A", "group": "vc", "is_source": True},
+                        {"path": str(p_b), "name": "B", "group": "vc", "is_source": False},
+                    ]
+                )
+                self.assertEqual(call_modes[-1], "full")
+                self.assertEqual(res4[0].raw_metrics["vj_mode"], "full")
+                self.assertAlmostEqual(res4[0].raw_metrics["vj_avg5"], 2.25, places=3)
+
+        # 5. i18n zero-CJK leak for VoiceJudge diagnostics in en/ja/ko
+        plugin_vj = VoiceJudgePlugin()
+        r_bad = SampleEvalResult(name="bad", group="vc", path="bad.wav")
+        r_bad.raw_metrics = {"vj_naturalness": -1.2, "vj_intelligibility": -0.9, "vj_in_sentence_pause": -0.8}
+        zh_diags = plugin_vj.check_diagnostics(r_bad)
+        self.assertEqual(len(zh_diags), 3)
+        try:
+            for lang in ("en", "ja", "ko"):
+                set_ui_language(lang)
+                loc = localize_diagnostics(zh_diags)
+                self.assertEqual(len(loc), 3)
+                for orig, tr_msg in zip(zh_diags, loc):
+                    self.assertNotEqual(orig, tr_msg, f"Untranslated VoiceJudge diag in {lang}: {tr_msg}")
+                    if lang == "en":
+                        self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in tr_msg), f"CJK leak in en: {tr_msg}")
+        finally:
+            set_ui_language("zh")
+
 
 if __name__ == "__main__":
     unittest.main()

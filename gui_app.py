@@ -1833,6 +1833,7 @@ class VCEvalMainWindow(QMainWindow):
                 get_content_type_fn=self.tab_compare.get_content_type,
                 get_voip_profile_fn=self.tab_compare.get_voip_profile,
                 get_whisper_model_fn=self.tab_compare.get_whisper_model,
+                get_voicejudge_mode_fn=self.tab_compare.get_voicejudge_mode,
             )
             w.results_updated.connect(self._on_eval_results_for_blind_and_player)
         elif idx == 2:
@@ -1846,6 +1847,7 @@ class VCEvalMainWindow(QMainWindow):
                 get_content_type_fn=self.tab_compare.get_content_type,
                 get_voip_profile_fn=self.tab_compare.get_voip_profile,
                 get_whisper_model_fn=self.tab_compare.get_whisper_model,
+                get_voicejudge_mode_fn=self.tab_compare.get_voicejudge_mode,
             )
             w.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
             w.toggle_play_requested.connect(self.player_bar.toggle_play)
@@ -2191,6 +2193,7 @@ class VCEvalMainWindow(QMainWindow):
             "engines": self.tab_compare.get_selected_engines(),
             "voip": self.tab_compare.get_voip_profile(),
             "whisper": self.tab_compare.get_whisper_model(),
+            "vj_mode": self.tab_compare.get_voicejudge_mode(),
             "items": self.tab_compare.vc_list.get_items(),
             "sub": self.tab_compare.res_tabs.currentIndex(),
             "weights": self.tab_compare.get_current_weights(),
@@ -2252,6 +2255,10 @@ class VCEvalMainWindow(QMainWindow):
             wi = self.tab_compare.cmb_whisper_tier.findData(snap["whisper"])
             if wi >= 0:
                 self.tab_compare.cmb_whisper_tier.setCurrentIndex(wi)
+        if hasattr(self.tab_compare, "cmb_vj_mode") and snap.get("vj_mode"):
+            vji = self.tab_compare.cmb_vj_mode.findData(snap["vj_mode"])
+            if vji >= 0:
+                self.tab_compare.cmb_vj_mode.setCurrentIndex(vji)
         if snap["ref_txt"]:
             self.tab_compare.txt_ref.setPlainText(snap["ref_txt"])
         if snap["hotwords"]:

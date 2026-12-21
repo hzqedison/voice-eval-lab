@@ -202,6 +202,7 @@ class BatchTab(QWidget):
         get_content_type_fn=None,
         get_voip_profile_fn=None,
         get_whisper_model_fn=None,
+        get_voicejudge_mode_fn=None,
     ) -> None:
         super().__init__(parent)
         self.setProperty("pageRoot", True)
@@ -212,6 +213,9 @@ class BatchTab(QWidget):
         self.get_content_type_fn = get_content_type_fn or (lambda: "speech")
         self.get_voip_profile_fn = get_voip_profile_fn or (lambda: "none")
         self.get_whisper_model_fn = get_whisper_model_fn or (lambda: "small")
+        self.get_voicejudge_mode_fn = get_voicejudge_mode_fn or (
+            lambda: str(self.cfg.get("runtime", {}).get("voicejudge_mode", "win6s")).strip().lower() or "win6s"
+        )
         self.worker: Optional[EvalWorker] = None
         self._badcase_worker: Optional[QThread] = None
         self.results: List[SampleEvalResult] = []
@@ -612,6 +616,7 @@ class BatchTab(QWidget):
         run_cfg.setdefault("runtime", {})["content_type"] = ctype
         run_cfg.setdefault("runtime", {})["voip_profile"] = voip_p
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
+        run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode_fn()
         self._last_batch_runtime = dict(run_cfg["runtime"])
         self._last_batch_summary = {}
         self.btn_run.setEnabled(False)
@@ -667,6 +672,7 @@ class BatchTab(QWidget):
             run_cfg["runtime"]["language"] = self.get_language_fn()
             run_cfg["runtime"]["content_type"] = self.get_content_type_fn()
             run_cfg["runtime"]["whisper_model"] = self.get_whisper_model_fn()
+            run_cfg["runtime"]["voicejudge_mode"] = self.get_voicejudge_mode_fn()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         sys_dirs = {name: folder for name, folder in self.folder_list.get_systems()}
         analytics = build_batch_analytics(results, system_dirs=sys_dirs)

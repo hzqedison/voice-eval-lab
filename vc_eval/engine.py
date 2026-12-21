@@ -418,6 +418,15 @@ class SerialMultiEngineEvaluator:
             except Exception:
                 manifest_map = {}
             sing_align_mode = str((self.cfg.get("singing") or {}).get("pitch_align_mode", "auto") or "auto").strip().lower()
+            from .engines.p22_voicejudge import (
+                recompute_voicejudge_cross_sample_metrics,
+                strip_voicejudge_batch_metrics,
+                voicejudge_custom_head_fingerprint,
+            )
+            from .metrics_voicejudge import normalize_voicejudge_mode
+
+            vj_mode_tag = normalize_voicejudge_mode((self.cfg.get("runtime") or {}).get("voicejudge_mode", "win6s"))
+            vj_ch_fp = voicejudge_custom_head_fingerprint(self.cfg)
             any_uncached = any(
                 self.engines.get(p.spec.key, False) and not self._status_map.get(p.spec.key, False)
                 for p in active_plugins
@@ -430,6 +439,11 @@ class SerialMultiEngineEvaluator:
                 tp = str(Path(str(it["target_path"])).resolve()) if it.get("target_path") else None
                 eff_ref_txt = it.get("ref_text") or auto_ref_override
                 mf_ver = str((manifest_map.get(plugin_key) or {}).get("local_version") or "")
+                ex_tag = None
+                if plugin_key == "sing_pitch":
+                    ex_tag = f"pam={sing_align_mode}"
+                elif plugin_key == "voicejudge":
+                    ex_tag = f"vjm={vj_mode_tag}|vjch={vj_ch_fp}"
                 return build_eval_cache_key(
                     plugin_key=plugin_key,
                     audio_digest=item_digests[idx_item],
@@ -446,7 +460,7 @@ class SerialMultiEngineEvaluator:
                     audio48k_digest=item_digests_48k[idx_item] if plugin_key in {"nisqa", "nisqa_tts"} else None,
                     ui_language=ui_lang if plugin_key in {"asr", "whisper", "qwen3_asr"} else None,
                     model_fingerprint=mf_ver or None,
-                    extra_tag=f"pam={sing_align_mode}" if plugin_key == "sing_pitch" else None,
+                    extra_tag=ex_tag,
                 )
 
             results_lock = threading.Lock()
@@ -614,6 +628,9 @@ class SerialMultiEngineEvaluator:
 
                 stage_cache_hits[pkey] = hits
                 if not miss_indices:
+                    if pkey == "voicejudge":
+                        with results_lock:
+                            recompute_voicejudge_cross_sample_metrics(results)
                     stage_timings[pkey] = 0.0
                     with emit_lock:
                         completed_count += 1
@@ -764,10 +781,15 @@ class SerialMultiEngineEvaluator:
                                     if eff_auto_ref
                                     else cache_keys[i_orig]
                                 )
+                                raw_for_cache = (
+                                    strip_voicejudge_batch_metrics(sh.raw_metrics)
+                                    if pkey == "voicejudge"
+                                    else sh.raw_metrics
+                                )
                                 eval_cache.store(
                                     store_key,
                                     {
-                                        "raw_metrics": sh.raw_metrics,
+                                        "raw_metrics": raw_for_cache,
                                         "timelines": sh.timelines,
                                         "asr_text": sh.asr_text,
                                         "asr_diff": sh.asr_diff,
@@ -791,6 +813,10 @@ class SerialMultiEngineEvaluator:
                                                 },
                                                 flush=False,
                                             )
+
+                    if pkey == "voicejudge":
+                        with results_lock:
+                            recompute_voicejudge_cross_sample_metrics(results)
 
                     if stage_dirty and eval_cache is not None:
                         try:

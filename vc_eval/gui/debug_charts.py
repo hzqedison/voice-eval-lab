@@ -967,7 +967,7 @@ class TimelineChartWidget(QWidget):
         ts, env_min, env_max, dur = self._get_waveform_envelope(str(info.get("path") or ""))
         if dur <= 0.0:
             r_obj = next((r for r in self._results if r.name == target), None)
-            dur = float(((r_obj.dsp or {}).get("duration_sec")) if r_obj else 0.0)
+            dur = float(((r_obj.dsp or {}).get("duration_sec") or 0.0) if r_obj else 0.0)
         clip_start = -off
         clip_end = (dur - off) if dur > 0 else float(ax.get_xlim()[1])
         self._wave_clip_start_disp = clip_start

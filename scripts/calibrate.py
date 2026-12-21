@@ -18,7 +18,12 @@ if str(ROOT_DIR) not in sys.path:
 import pandas as pd
 import yaml
 
-from vc_eval.human_aligner import DIM_COLS, evolve_alignment_profile, fit_weights_from_votes  # noqa: F401
+from vc_eval.human_aligner import (  # noqa: F401
+    DIM_COLS,
+    evolve_alignment_profile,
+    fit_weights_from_votes,
+    load_blind_qc_votes_csv,
+)
 
 
 def main() -> None:
@@ -58,19 +63,15 @@ def main() -> None:
         if ba_obj.get("gwet_ac2") is not None:
             ac2_val = float(ba_obj["gwet_ac2"])
 
-    votes: List[Tuple[str, str, str]] = []
+    votes: List[object] = []
     if args.blind_csv:
-        blind_df = pd.read_csv(args.blind_csv)
-        votes.extend(
-            (str(r["sample_a"]).strip(), str(r["sample_b"]).strip(), str(r["human_winner"]).strip())
-            for _, r in blind_df.iterrows()
-        )
+        votes.extend(load_blind_qc_votes_csv(Path(args.blind_csv)))
     if args.mushra or args.import_pack:
         from vc_eval.mushra import import_real_competitor_pack
 
         pack_target = args.mushra or args.import_pack
         pk = import_real_competitor_pack(pack_target)
-        votes.extend(pk.get("votes") or [])
+        votes.extend(pk.get("rich_votes") or pk.get("votes") or [])
     if not votes:
         raise SystemExit("必须提供 --blind-csv、--mushra 或包含投票的 --import-pack。")
     if args.evolve:

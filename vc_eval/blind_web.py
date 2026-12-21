@@ -1002,10 +1002,12 @@ def analyze_blind_responses(
             gold_eval_rows.append([
                 tmeta["a_path"], tmeta["b_path"], w_tier, tid,
                 tmeta["sys_a"], tmeta["sys_b"], "gold_eval", n_a, n_b, n_tie,
+                str(tmeta.get("stem", "") or ""),
             ])
             train_cleaned_rows.append([
                 tmeta["a_path"], tmeta["b_path"], w_tier, tid,
                 tmeta["sys_a"], tmeta["sys_b"], "gold_eval", 1.0, n_a, n_b, n_tie,
+                str(tmeta.get("stem", "") or ""),
             ])
         elif (n_a >= 1 and n_b == 0) or (n_b >= 1 and n_a == 0):
             w_tier = "A" if n_a > 0 else "B"
@@ -1013,6 +1015,7 @@ def analyze_blind_responses(
             train_cleaned_rows.append([
                 tmeta["a_path"], tmeta["b_path"], w_tier, tid,
                 tmeta["sys_a"], tmeta["sys_b"], "train_only", 0.5, n_a, n_b, n_tie,
+                str(tmeta.get("stem", "") or ""),
             ])
         elif n_a == 1 and n_b == 1 and n_tie >= 1:
             dropped_conflict_tie_count += 1
@@ -1088,7 +1091,7 @@ def analyze_blind_responses(
         w = csv.writer(f)
         w.writerow([
             "sample_a", "sample_b", "human_winner", "trial_id",
-            "sys_a", "sys_b", "consensus_tier", "votes_a", "votes_b", "votes_tie",
+            "sys_a", "sys_b", "consensus_tier", "votes_a", "votes_b", "votes_tie", "stem",
         ])
         w.writerows(gold_eval_rows)
 
@@ -1098,7 +1101,7 @@ def analyze_blind_responses(
         w.writerow([
             "sample_a", "sample_b", "human_winner", "trial_id",
             "sys_a", "sys_b", "consensus_tier", "confidence_weight",
-            "votes_a", "votes_b", "votes_tie",
+            "votes_a", "votes_b", "votes_tie", "stem",
         ])
         w.writerows(train_cleaned_rows)
 

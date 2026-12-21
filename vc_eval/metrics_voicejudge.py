@@ -445,7 +445,20 @@ class VoiceJudgeMetric:
                     f"Unsupported VoiceJudge dimension {d!r}. Public dimensions: {VOICEJUDGE_PUBLIC_DIMS}"
                 )
         self.custom_head_names: Tuple[str, ...] = tuple((custom_heads or {}).keys())
+        for cname in self.custom_head_names:
+            if cname in self.public_dimensions:
+                raise ValueError(
+                    f"Custom head name {cname!r} collides with public VoiceJudge dimension."
+                )
         self.dimensions: Tuple[str, ...] = self.public_dimensions + self.custom_head_names
+        if not self.dimensions:
+            raise ValueError("VoiceJudgeMetric requires at least one public dimension or custom head.")
+
+        def _resolve_custom_dir(spec: Any) -> Path:
+            cp = Path(spec)
+            if cp.is_file() or cp.suffix.lower() in (".pt", ".pth", ".bin"):
+                return cp.parent
+            return cp
 
         if ssl_model is not None and heads is not None:
             self.ssl = ssl_model.to(self.device).float().eval()
@@ -454,9 +467,7 @@ class VoiceJudgeMetric:
             ssl_hidden = int(getattr(getattr(self.ssl, "config", None), "hidden_size", 768))
             for cname, cspec in (custom_heads or {}).items():
                 if isinstance(cspec, (str, Path)):
-                    cp = Path(cspec)
-                    cdir = cp.parent if cp.is_file() else cp
-                    h = load_voicejudge_head_from_dir(cdir, ssl_hidden_size_fallback=ssl_hidden)
+                    h = load_voicejudge_head_from_dir(_resolve_custom_dir(cspec), ssl_hidden_size_fallback=ssl_hidden)
                 else:
                     h = cspec
                 self.heads[cname] = h.to(self.device).float().eval()
@@ -483,24 +494,26 @@ class VoiceJudgeMetric:
             loaded_heads[d] = h.to(self.device).float().eval()
         for cname, cspec in (custom_heads or {}).items():
             if isinstance(cspec, (str, Path)):
-                cp = Path(cspec)
-                cdir = cp.parent if cp.is_file() else cp
-                h = load_voicejudge_head_from_dir(cdir, ssl_hidden_size_fallback=ssl_hidden)
+                h = load_voicejudge_head_from_dir(_resolve_custom_dir(cspec), ssl_hidden_size_fallback=ssl_hidden)
             else:
                 h = cspec
             loaded_heads[cname] = h.to(self.device).float().eval()
         self.heads = loaded_heads
 
-    def move_to_device(self, target_device: str) -> None:
+    def move_to_device(self, target_device: str) -> bool:
         """Move SSL backbone and all heads cleanly for Host-RAM standby offload/restore."""
-        import torch
+        try:
+            import torch
 
-        dev = torch.device(target_device)
-        self.ssl.to(dev)
-        for h in self.heads.values():
-            h.to(dev)
-        self.device = dev
-        self.device_str = str(target_device)
+            dev = torch.device(target_device)
+            self.ssl.to(dev)
+            for h in self.heads.values():
+                h.to(dev)
+            self.device = dev
+            self.device_str = str(target_device)
+            return True
+        except Exception:
+            return False
 
     def _select_segments(self, wav_16k: np.ndarray, eff_mode: str) -> List[Tuple[int, np.ndarray]]:
         arr = np.asarray(wav_16k, dtype=np.float32).reshape(-1)
@@ -534,6 +547,7 @@ class VoiceJudgeMetric:
 
         per_dim_windows: Dict[str, List[float]] = {d: [] for d in self.dimensions}
         timeline: List[Dict[str, Any]] = []
+        avg_dims = set(self.public_dimensions) if self.public_dimensions else set(self.dimensions)
 
         with torch.inference_mode():
             for st_sample, seg in segments:
@@ -544,7 +558,8 @@ class VoiceJudgeMetric:
                 for d in self.dimensions:
                     val = float(self.heads[d].forward_from_hidden_states([states]).detach().cpu().item())
                     per_dim_windows[d].append(val)
-                    seg_vals.append(val)
+                    if d in avg_dims:
+                        seg_vals.append(val)
                 seg_avg = float(np.mean(seg_vals)) if seg_vals else 0.0
                 timeline.append({
                     "t": round(float(st_sample) / float(SAMPLE_RATE), 2),
@@ -556,7 +571,6 @@ class VoiceJudgeMetric:
             "vj_mode": eff_mode,
             "vj_n_windows": len(segments),
         }
-        avg_dims = self.public_dimensions if self.public_dimensions else self.dimensions
         dim_means: List[float] = []
         dim_p20s: List[float] = []
         for d in self.dimensions:

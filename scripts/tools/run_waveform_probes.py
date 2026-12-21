@@ -59,7 +59,11 @@ def _run_neural_layer(base_wav, base_sr: int, engines: Sequence[str], seed: int)
             if ek == "voicejudge":
                 from vc_eval.metrics_voicejudge import VoiceJudgeMetric
 
-                m = VoiceJudgeMetric(device="auto", mode="win6s", local_files_only=True)
+                try:
+                    m = VoiceJudgeMetric(device="auto", mode="win6s", local_files_only=True)
+                except FileNotFoundError as exc:
+                    results["voicejudge"] = {"error": str(exc)}
+                    continue
                 cw, _ = load_audio_single(str(clean_p), target_sr=16000)
                 c_out = m.evaluate(cw)
                 c_nat = float(c_out["vj_naturalness"])
@@ -86,6 +90,12 @@ def _run_neural_layer(base_wav, base_sr: int, engines: Sequence[str], seed: int)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    for _st in (sys.stdout, sys.stderr):
+        if hasattr(_st, "reconfigure"):
+            try:
+                _st.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(description="Run 6-defect controlled waveform probe regression gate.")
     parser.add_argument("--fast", action="store_true", help="Run fast torchless DSP + compute_scores() gate.")
     parser.add_argument("--wav", type=Path, default=None, help="Optional real WAV file to inject defects onto.")
@@ -112,6 +122,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for ek, ev in report["neural_layer"].items():
             if "passed" in ev:
                 print(f"- {ek}: {ev['passed']}/{ev['total']} clean > defect")
+            elif "error" in ev:
+                print(f"- {ek}: [SKIPPED] {ev['error']}")
             else:
                 print(f"- {ek}: {ev.get('note', '')}")
 

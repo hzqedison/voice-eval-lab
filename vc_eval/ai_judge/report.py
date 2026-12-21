@@ -88,7 +88,7 @@ def summarize(rows, *, single_tie_tau: float = 6.25):
                 if orig_pref[0] == "unknown" or rev_pref[0] == "unknown":
                     bi_scene["unknown"] += 1
                 elif orig_pref == rev_pref:
-                    pair_key = (row["group"], tuple(sorted(row["labels"])))
+                    pair_key = (row["group"], row["scene"], tuple(sorted(row["labels"])))
                     if orig_pref[0] == "pick":
                         bi_scene["wins"][orig_pref[1]] = bi_scene["wins"].get(orig_pref[1], 0) + 1
                         verified_pair_verdicts[pair_key] = orig_pref[1]
@@ -178,7 +178,7 @@ def summarize(rows, *, single_tie_tau: float = 6.25):
                 sd_scene["tie"] += 1
             else:
                 sd_scene["wins"][winner] = sd_scene["wins"].get(winner, 0) + 1
-            single_verdicts[(group, tuple(sorted((a["clip"], b["clip"]))))] = winner
+            single_verdicts[(group, scene_name, tuple(sorted((a["clip"], b["clip"]))))] = winner
     pv_compared = 0
     pv_agreed = 0
     pv_dec_compared = 0

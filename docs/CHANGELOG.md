@@ -9,6 +9,29 @@
 
 ---
 
+## [v0.69.1] - 2026-12-22
+
+### Deep Audit Bugfix & Stability Hardening (VoiceJudge Cache/Standby, Blind QC CSV/MUSHRA Wiring, Trainer Memory & GUI i18n)
+- **Blind QC CSV & MUSHRA Continuous Margin End-to-End Fix (`vc_eval/human_aligner.py`, `vc_eval/blind_web.py`, `vc_eval/mushra.py`, `scripts/calibrate.py`, `vc_eval/gui/tab_blind.py`)**:
+  - Fixed `parse_rich_votes()` failing to parse `sample_a` / `sample_b` / `human_winner` / `confidence_weight` / `stem` columns produced by `blind_votes_train_cleaned.csv` and `blind_votes_gold_eval.csv` (which previously caused `load_blind_qc_votes_csv()` and `train_voicejudge_head.py` to read 0 rows on real `blind_web` exports).
+  - Appended utterance `stem` column to `blind_votes_gold_eval.csv` and `blind_votes_train_cleaned.csv` so downstream calibration and custom-head training automatically split by prompt group with zero leakage.
+  - Added `rich_votes` (`margin` + utterance `group_id`) to `mushra_to_votes_and_mos()` / `import_real_competitor_pack()` and wired both `scripts/calibrate.py` and GUI MUSHRA calibration to preserve continuous margin weights and prompt groups.
+- **VoiceJudge Standby Offload, Timeline Isolation & Eval Cache Correctness (`vc_eval/metrics_voicejudge.py`, `vc_eval/engines/p22_voicejudge.py`, `vc_eval/engine.py`, `vc_eval/net_env.py`)**:
+  - Fixed `VoiceJudgeMetric.move_to_device()` returning `None` instead of `True`, which broke `ModelResidentCache` GPU↔Host-RAM standby offload/restore.
+  - Fixed `_timeline` curve averaging in `VoiceJudgeMetric.evaluate()` so attaching a custom VC head no longer contaminates the public 5-dim timeline curve, and added explicit guards for empty dimensions and colliding head names.
+  - Fixed `EvalResultHashCache` key isolation for `voicejudge` (`voicejudge_mode` `win6s`/`full` + custom head `model.pt` size/mtime fingerprint), stripped batch-relative keys (`vj_group_vote*`, `vj_delta_*`, `vj_winner_vs_ref`, `vj_ref_label`) before caching, and recomputed cross-sample GRPO votes & Pairwise Δ across the full current batch on both cache hits and misses.
+  - Hardened `inspect_models_status()` to require `config.json` inside the VoiceJudge SSL backbone cache before marking ready.
+- **Custom VC Head Trainer Memory & Safety (`vc_eval/voicejudge_trainer.py`)**:
+  - Replaced full-epoch autograd graph accumulation with mathematically identical per-pair gradient accumulation (`O(1)` peak memory instead of `O(N_pairs)`), added upfront missing-audio & SSL layer-index checks, and freed the internally loaded HuBERT backbone VRAM immediately after feature extraction.
+- **GUI & CLI Polish (`vc_eval/i18n.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/tab_batch.py`, `vc_eval/gui/tab_blind.py`, `vc_eval/gui/debug_charts.py`, `gui_app.py`, `vc_eval/ai_judge/report.py`, `scripts/tools/*.py`)**:
+  - Fixed truncated `VoiceJudge Mode` dropdown in `EnginePickerDialog` (`AdjustToContents` + `240px` min width), persisted `voicejudge_mode` across UI language/theme switches, and synced it explicitly to `BatchTab` and `BlindCalibrationTab`.
+  - Localized all 3 VoiceJudge diagnostics across `en / ja / ko` (zero CJK leaks) and expanded 4-lang dimension pill labels.
+  - Hardened `debug_charts._refresh_waveform_track()` against `None` `duration_sec`, scene-qualified `pair_key` in `ai_judge/report.py`, and added UTF-8 console reconfiguration & graceful missing-model handling to `voicejudge_eval.py`, `run_waveform_probes.py`, and `train_voicejudge_head.py`.
+- **Tests (`tests/test_aligner_and_probes.py`)**:
+  - Added `test_v0691_deep_hardening_bugfixes` verifying end-to-end `blind_web` QC CSV ingestion, MUSHRA `rich_votes`, `move_to_device()`, timeline isolation, `EvalResultHashCache` mode/batch isolation, trainer missing-file guards, and 4-language diagnostic localization.
+
+---
+
 ## [v0.69.0] - 2026-12-22
 
 ### Anti-Leakage Macro CV Aligner, 6-Defect Waveform Probe Gate & 6.8 MB Custom VC Head Trainer

@@ -189,6 +189,13 @@ def extract_frozen_hubert_features(
 
     feats: Dict[str, List[Dict[int, Any]]] = {}
     unique_paths = list(dict.fromkeys(str(p) for p in audio_paths))
+    missing = [ap for ap in unique_paths if not Path(ap).is_file()]
+    if missing:
+        sample = ", ".join(missing[:5])
+        raise FileNotFoundError(
+            f"Missing {len(missing)} audio file(s) referenced by training manifest (e.g. {sample}). "
+            "Pass --audio-root if manifest uses relative paths."
+        )
     with torch.no_grad():
         for ap in unique_paths:
             wav, _ = load_audio_single(ap, target_sr=SAMPLE_RATE)
@@ -197,6 +204,12 @@ def extract_frozen_hubert_features(
             for seg in segs:
                 x = torch.from_numpy(normalize_waveform_np(seg)).unsqueeze(0).to(dev)
                 states = ssl_model(x, output_hidden_states=True, return_dict=True).hidden_states
+                n_states = len(states)
+                for idx in indices:
+                    if idx < 0 or idx >= n_states:
+                        raise IndexError(
+                            f"ssl_layer_indices contains {idx}, out of range for backbone with {n_states} hidden states."
+                        )
                 seg_dict = {idx: states[idx].detach().cpu().float().clone() for idx in indices}
                 seg_list.append(seg_dict)
             feats[ap] = seg_list
@@ -305,6 +318,16 @@ def train_custom_vc_head(
     dev_str = _resolve_device_str(device)
     dev = torch.device(dev_str)
 
+    all_paths = [p["audio_a"] for p in pairs] + [p["audio_b"] for p in pairs]
+    missing_paths = [ap for ap in dict.fromkeys(str(p) for p in all_paths) if not Path(ap).is_file()]
+    if missing_paths:
+        sample = ", ".join(missing_paths[:5])
+        raise FileNotFoundError(
+            f"Missing {len(missing_paths)} audio file(s) referenced by training manifest (e.g. {sample}). "
+            "Pass --audio-root if manifest uses relative paths."
+        )
+
+    owns_ssl = ssl_model is None
     if ssl_model is None:
         from transformers import AutoModel
 
@@ -315,10 +338,13 @@ def train_custom_vc_head(
         ssl = ssl_model
 
     ssl_hidden_size = int(getattr(getattr(ssl, "config", None), "hidden_size", 768))
-    all_paths = [p["audio_a"] for p in pairs] + [p["audio_b"] for p in pairs]
     feats = extract_frozen_hubert_features(
         all_paths, ssl_model=ssl, device=dev_str, mode=eff_mode, ssl_layer_indices=ssl_layer_indices
     )
+    if owns_ssl:
+        del ssl
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     trn_pairs, val_pairs, split_mode = split_pairs_grouped(pairs, val_ratio=val_ratio, seed=seed)
     trn_weights = compute_pair_confidence_weights(
@@ -362,8 +388,8 @@ def train_custom_vc_head(
         order = list(range(len(trn_pairs)))
         random.Random(int(seed) + ep).shuffle(order)
         optimizer.zero_grad(set_to_none=True)
-        total_loss = 0.0
-        w_sum = 0.0
+        w_sum_epoch = max(float(np.sum(trn_weights)), 1e-6)
+        trn_loss_acc = 0.0
 
         for idx in order:
             p = trn_pairs[idx]
@@ -378,17 +404,17 @@ def train_custom_vc_head(
                 pair_loss = F.softplus(diff)
             else:
                 pair_loss = 0.35 * F.softplus(diff.abs() - 0.5)
-            total_loss = total_loss + wt * pair_loss
-            w_sum += wt
+            # Per-pair gradient accumulation: mathematically identical to full-epoch sum, O(1) peak memory
+            scaled_loss = (wt / w_sum_epoch) * pair_loss
+            scaled_loss.backward()
+            trn_loss_acc += float(scaled_loss.detach().cpu().item())
 
-        loss = total_loss / max(w_sum, 1e-6)
-        loss.backward()
         torch.nn.utils.clip_grad_norm_(head.parameters(), max_norm=1.0)
         optimizer.step()
         scheduler.step()
 
         val_m = _eval_split(head, eval_set, feats, dev, eval_wt)
-        trn_loss_val = round(float(loss.detach().cpu().item()), 5)
+        trn_loss_val = round(trn_loss_acc, 5)
         history.append({"epoch": ep, "train_loss": trn_loss_val, "val": val_m})
         cand_key = (float(val_m["pairwise_acc"]), float(val_m["macro_acc"]), -float(val_m["loss"]))
         if best_key is None or cand_key > best_key:
