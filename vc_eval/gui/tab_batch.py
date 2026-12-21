@@ -171,6 +171,24 @@ class FolderDropList(QFrame):
                 self.add_folder(str(p))
 
 
+class _BadcaseExportWorker(QThread):
+    finished_ok = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, results: List[SampleEvalResult], out_dir: Path, top_k: int = 5, parent=None) -> None:
+        super().__init__(parent)
+        self.results = list(results)
+        self.out_dir = Path(out_dir)
+        self.top_k = int(top_k)
+
+    def run(self) -> None:
+        try:
+            res = export_badcase_bundle(self.results, self.out_dir, top_k=self.top_k)
+            self.finished_ok.emit(res)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class BatchTab(QWidget):
     results_updated = Signal(list)
 
@@ -195,6 +213,7 @@ class BatchTab(QWidget):
         self.get_voip_profile_fn = get_voip_profile_fn or (lambda: "none")
         self.get_whisper_model_fn = get_whisper_model_fn or (lambda: "small")
         self.worker: Optional[EvalWorker] = None
+        self._badcase_worker: Optional[QThread] = None
         self.results: List[SampleEvalResult] = []
         self._last_html_path: str = ""
         self._last_workbook_path: str = ""
@@ -517,6 +536,8 @@ class BatchTab(QWidget):
             return
         if self.worker is w:
             self.worker = None
+        if self._badcase_worker is w:
+            self._badcase_worker = None
         self._delete_finished_worker(w)
 
     def _bind_worker(self, worker: EvalWorker) -> None:
@@ -900,25 +921,59 @@ class BatchTab(QWidget):
         self.pareto_canvas.draw_idle()
 
     def _export_badcases(self) -> None:
-        if not self.results:
+        if not self.results or self._worker_running(self._badcase_worker):
             return
+        prev = self._badcase_worker
+        if prev is not None and not self._worker_running(prev):
+            try:
+                prev.deleteLater()
+            except RuntimeError:
+                pass
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         out_dir = ROOT_DIR / "results" / f"batch_badcases_{stamp}"
-        res = export_badcase_bundle(self.results, out_dir, top_k=5)
-        open_in_file_manager(out_dir)
+        self.btn_export_badcases.setEnabled(False)
+        self.lbl_status.setText(tr("batch.btn_badcases") + " ...")
+        worker = _BadcaseExportWorker(list(self.results), out_dir, top_k=5, parent=self)
+        self._badcase_worker = worker
+        worker.finished.connect(self._on_worker_finished)
+        worker.finished_ok.connect(self._on_badcase_done)
+        worker.failed.connect(self._on_badcase_err)
+        worker.start()
+
+    def _on_badcase_done(self, res: dict) -> None:
+        self.btn_export_badcases.setEnabled(bool(self.results))
+        self.lbl_status.setText(tr("batch.status_done"))
+        open_in_file_manager(res["out_dir"])
         QMessageBox.information(
             self,
             tr("cmp.badcases_done_title"),
             tr("cmp.badcases_done_body", n=res["exported_count"], out_dir=res["out_dir"]),
         )
 
+    def _on_badcase_err(self, err: str) -> None:
+        self.btn_export_badcases.setEnabled(bool(self.results))
+        self.lbl_status.setText(tr("batch.status_aborted", msg=err.splitlines()[0] if err else "error"))
+        QMessageBox.critical(self, tr("cmp.msg_warn_title"), err or "Badcase export failed.")
+
     def _open_html_report(self) -> None:
         if self._last_html_path and Path(self._last_html_path).is_file():
-            open_in_file_manager(Path(self._last_html_path))
+            if open_in_file_manager(Path(self._last_html_path)):
+                return
+        QMessageBox.warning(
+            self,
+            tr("cmp.msg_warn_title"),
+            f"HTML report not available or failed to open:\n{self._last_html_path or '(not generated)'}",
+        )
 
     def _open_workbook(self) -> None:
         if self._last_workbook_path and Path(self._last_workbook_path).is_file():
-            open_in_file_manager(Path(self._last_workbook_path))
+            if open_in_file_manager(Path(self._last_workbook_path)):
+                return
+        QMessageBox.warning(
+            self,
+            tr("cmp.msg_warn_title"),
+            f"Excel workbook not available or failed to open:\n{self._last_workbook_path or '(not generated)'}",
+        )
 
     def _on_err(self, err: str) -> None:
         self.btn_run.setEnabled(True)

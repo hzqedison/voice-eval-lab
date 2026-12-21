@@ -78,14 +78,21 @@ def export_badcase_bundle(
     src_r = srcs[0] if srcs else None
     best_peer = max(vcs, key=lambda x: x.total_score) if len(vcs) >= 2 else None
 
-    audio_cache: Dict[str, Tuple[np.ndarray, int]] = {}
+    audio_cache: Dict[str, Optional[Tuple[np.ndarray, int]]] = {}
 
     def _get_audio(path_str: str) -> Optional[Tuple[np.ndarray, int]]:
-        rp = str(Path(path_str).resolve())
+        try:
+            rp = str(Path(path_str).resolve())
+        except Exception:
+            return None
         if rp not in audio_cache:
             if not Path(rp).is_file():
+                audio_cache[rp] = None
                 return None
-            audio_cache[rp] = _load_full_audio(Path(rp))
+            try:
+                audio_cache[rp] = _load_full_audio(Path(rp))
+            except Exception:
+                audio_cache[rp] = None
         return audio_cache[rp]
 
     records: List[Dict[str, Any]] = []
@@ -170,31 +177,44 @@ def export_badcase_bundle(
             base_stem = f"{idx_seq:03d}_{slug}_{s0:.1f}s_{kind_slug}"
 
             vc_clip = _slice_wav(vc_wav, vc_sr, s0, s1)
+            if vc_clip.size == 0 or vc_sr <= 0:
+                continue
             vc_out = clips_dir / f"{base_stem}_VC.wav"
-            sf.write(str(vc_out), vc_clip, vc_sr, subtype="PCM_16")
+            try:
+                sf.write(str(vc_out), vc_clip, vc_sr, subtype="PCM_16")
+            except (OSError, RuntimeError):
+                continue
 
             src_out_str = ""
             if src_r is not None:
                 src_loaded = _get_audio(src_r.path)
                 if src_loaded is not None:
-                    swav, ssr = src_loaded
-                    s_clip = _slice_wav(swav, ssr, s0, s1)
-                    s_out = clips_dir / f"{base_stem}_SOURCE.wav"
-                    sf.write(str(s_out), s_clip, ssr, subtype="PCM_16")
-                    src_out_str = str(s_out)
+                    try:
+                        swav, ssr = src_loaded
+                        s_clip = _slice_wav(swav, ssr, s0, s1)
+                        if s_clip.size > 0 and ssr > 0:
+                            s_out = clips_dir / f"{base_stem}_SOURCE.wav"
+                            sf.write(str(s_out), s_clip, ssr, subtype="PCM_16")
+                            src_out_str = str(s_out)
+                    except (OSError, RuntimeError):
+                        src_out_str = ""
 
             peer_out_str = ""
             if best_peer is not None and best_peer.path != r.path:
                 peer_loaded = _get_audio(best_peer.path)
                 if peer_loaded is not None:
-                    pwav, psr = peer_loaded
-                    p_clip = _slice_wav(pwav, psr, s0, s1)
-                    if psr != vc_sr:
-                        p_clip = resample_deterministic(p_clip, psr, vc_sr)
-                        psr = vc_sr
-                    p_out = clips_dir / f"{base_stem}_PEER.wav"
-                    sf.write(str(p_out), p_clip, psr, subtype="PCM_16")
-                    peer_out_str = str(p_out)
+                    try:
+                        pwav, psr = peer_loaded
+                        p_clip = _slice_wav(pwav, psr, s0, s1)
+                        if p_clip.size > 0 and psr > 0:
+                            if psr != vc_sr:
+                                p_clip = resample_deterministic(p_clip, psr, vc_sr)
+                                psr = vc_sr
+                            p_out = clips_dir / f"{base_stem}_PEER.wav"
+                            sf.write(str(p_out), p_clip, psr, subtype="PCM_16")
+                            peer_out_str = str(p_out)
+                    except (OSError, RuntimeError, ValueError):
+                        peer_out_str = ""
 
             records.append({
                 "index": idx_seq,

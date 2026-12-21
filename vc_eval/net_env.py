@@ -156,19 +156,27 @@ def configure_local_model_cache() -> Path:
     return MODELS_CACHE_DIR
 
 
-def open_in_file_manager(path: str | Path) -> None:
-    """Cross-platform helper to reveal/open a directory in Explorer (Win) / Finder (macOS) / xdg-open (Linux)."""
-    p = Path(path)
-    p.mkdir(parents=True, exist_ok=True)
+def open_in_file_manager(path: str | Path) -> bool:
+    """Cross-platform helper to open a file or directory in Explorer (Win) / Finder (macOS) / xdg-open (Linux)."""
+    p = Path(path).expanduser()
+    if not p.exists():
+        if p.suffix:
+            return False
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return False
     try:
+        target = str(p.resolve())
         if sys.platform == "win32":
-            os.startfile(str(p))  # type: ignore[attr-defined]
+            os.startfile(target)  # type: ignore[attr-defined]
         elif sys.platform == "darwin":
-            subprocess.Popen(["open", str(p)])
+            subprocess.Popen(["open", target], start_new_session=True)
         else:
-            subprocess.Popen(["xdg-open", str(p)])
+            subprocess.Popen(["xdg-open", target], start_new_session=True)
+        return True
     except Exception:
-        pass
+        return False
 
 
 def get_dnsmos_weight_path() -> Path:

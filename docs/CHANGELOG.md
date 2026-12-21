@@ -9,6 +9,18 @@
 
 ---
 
+## [v0.67.2] - 2026-12-21
+
+### BatchTab Export & Report Open Hotfix (macOS & Windows)
+- **Fix `open_in_file_manager()` Crash on Existing Files (`vc_eval/net_env.py`)**:
+  - Fixed `open_in_file_manager()` unconditionally calling `Path.mkdir(exist_ok=True)` on existing `.html` / `.xlsx` file paths (which raised `FileExistsError` silently inside Qt slots), restoring click-to-open for **HTML Report** (`HTML战报`) and **Excel Workbook** (`多Sheet工作簿`) on both macOS (`open`) and Windows (`os.startfile`), while returning `False` cleanly without creating bogus folders for missing files.
+- **Async Badcase Export & Fault Isolation (`vc_eval/gui/tab_batch.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/badcase_miner.py`, `gui_app.py`)**:
+  - Moved Batch **Badcase Export** (`坏例切片`) onto a background `QThread` (`_BadcaseExportWorker`) with reentrancy guard, window-close retirement (`_stop_all_background_activity` / `_has_active_background_workers`), bound QObject slots, and explicit warning/error dialogs so clicks never freeze or fail silently.
+  - Isolated per-clip decode/slice/write errors in `export_badcase_bundle()` so a single corrupt audio or reference file no longer aborts the entire batch export.
+- **Regression Coverage (`tests/test_perf_and_crash_hardening.py`)**:
+  - Added `test_open_in_file_manager_and_batch_export_buttons` verifying cross-platform file/dir opening, missing-file safety, corrupt-clip tolerance, and async `BatchTab` worker cleanup.
+
+---
 ## [v0.67.1] - 2026-12-20
 
 ### Deep Performance, Memory, Concurrency & Crash Hardening

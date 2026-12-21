@@ -1356,6 +1356,7 @@ class VCEvalMainWindow(QMainWindow):
         for idx_tab, worker_attr, cancel_method in (
             (0, "worker", "request_cancel"),
             (1, "worker", "request_cancel"),
+            (1, "_badcase_worker", None),
             (2, "worker", "request_cancel"),
             (4, "sync_worker", None),
             (4, "check_worker", None),
@@ -1386,6 +1387,7 @@ class VCEvalMainWindow(QMainWindow):
         for idx_tab, worker_attr in (
             (0, "worker"),
             (1, "worker"),
+            (1, "_badcase_worker"),
             (2, "worker"),
             (4, "sync_worker"),
             (4, "check_worker"),

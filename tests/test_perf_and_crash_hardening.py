@@ -1246,6 +1246,113 @@ assert(api && api.state, "__TEST_API__ not exported");
             )
             self.assertIn("JS_RUNTIME_HARDENING_OK", proc.stdout)
 
+    def test_open_in_file_manager_and_batch_export_buttons(self) -> None:
+        from PySide6.QtCore import QCoreApplication, QEvent, QThread
+        from PySide6.QtWidgets import QApplication
+        from vc_eval.badcase_miner import export_badcase_bundle
+        from vc_eval.gui.tab_batch import BatchTab
+        from vc_eval.net_env import open_in_file_manager
+        from vc_eval.scoring import SampleEvalResult
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            html_file = root / "batch_report_test.html"
+            xlsx_file = root / "batch_report_test_workbook.xlsx"
+            missing_html = root / "missing.html"
+            new_dir = root / "results_new"
+            html_file.write_text("<html>ok</html>", encoding="utf-8")
+            xlsx_file.write_bytes(b"PK\x03\x04fake")
+
+            # 1. Existing file must NOT raise FileExistsError on Windows or macOS
+            with mock.patch("vc_eval.net_env.sys.platform", "win32"), mock.patch("vc_eval.net_env.os.startfile") as spy_start:
+                self.assertTrue(open_in_file_manager(html_file))
+                spy_start.assert_called_once_with(str(html_file.resolve()))
+                self.assertTrue(open_in_file_manager(xlsx_file))
+                self.assertEqual(spy_start.call_count, 2)
+
+            with mock.patch("vc_eval.net_env.sys.platform", "darwin"), mock.patch("vc_eval.net_env.subprocess.Popen") as spy_popen:
+                self.assertTrue(open_in_file_manager(html_file))
+                spy_popen.assert_called_once_with(["open", str(html_file.resolve())], start_new_session=True)
+
+            # 2. Nonexistent file path must return False without creating a bogus directory
+            self.assertFalse(open_in_file_manager(missing_html))
+            self.assertFalse(missing_html.exists())
+
+            # 3. Nonexistent directory is created and opened
+            with mock.patch("vc_eval.net_env.sys.platform", "darwin"), mock.patch("vc_eval.net_env.subprocess.Popen") as spy_popen:
+                self.assertTrue(open_in_file_manager(new_dir))
+                self.assertTrue(new_dir.is_dir())
+                spy_popen.assert_called_once_with(["open", str(new_dir.resolve())], start_new_session=True)
+
+            # 4. export_badcase_bundle tolerates a corrupt clip alongside a valid clip
+            good_wav = root / "good.wav"
+            bad_wav = root / "bad.wav"
+            _make_sine_wav(good_wav, sr=16000, sec=1.2)
+            bad_wav.write_bytes(b"not a real wav")
+            good_res = SampleEvalResult(
+                name="SysA/good.wav",
+                group="SysA",
+                is_source=False,
+                path=str(good_wav),
+                total_score=3.2,
+                dsp={"duration_sec": 1.2},
+            )
+            bad_res = SampleEvalResult(
+                name="SysA/bad.wav",
+                group="SysA",
+                is_source=False,
+                path=str(bad_wav),
+                total_score=1.5,
+                dsp={"duration_sec": 1.0},
+            )
+            bc_out = export_badcase_bundle([bad_res, good_res], root / "bc_bundle", top_k=2)
+            self.assertEqual(bc_out["exported_count"], 1)
+            self.assertTrue(Path(bc_out["manifest_json"]).is_file())
+
+            # 5. BatchTab buttons: HTML/Workbook open cleanly; Badcases exports asynchronously & cleans up QThread
+            app = QApplication.instance() or QApplication([])
+            tab = BatchTab(
+                cfg={},
+                get_weights_fn=lambda: {},
+                get_engines_fn=lambda: {},
+                get_language_fn=lambda: "zh",
+            )
+            try:
+                tab._last_html_path = str(html_file)
+                tab._last_workbook_path = str(xlsx_file)
+                tab.btn_open_html.setEnabled(True)
+                tab.btn_open_wb.setEnabled(True)
+                tab.results = [bad_res, good_res]
+                tab.btn_export_badcases.setEnabled(True)
+
+                with mock.patch("vc_eval.gui.tab_batch.open_in_file_manager", return_value=True) as spy_open, mock.patch(
+                    "vc_eval.gui.tab_batch.QMessageBox.warning"
+                ) as spy_warn, mock.patch("vc_eval.gui.tab_batch.QMessageBox.information") as spy_info:
+                    tab._open_html_report()
+                    tab._open_workbook()
+                    self.assertEqual(spy_open.call_count, 2)
+                    self.assertEqual(spy_warn.call_count, 0)
+
+                    with mock.patch("vc_eval.gui.tab_batch.ROOT_DIR", root):
+                        tab._export_badcases()
+                        worker = tab._badcase_worker
+                        self.assertIsNotNone(worker)
+                        self.assertFalse(tab.btn_export_badcases.isEnabled())
+                        self.assertTrue(worker.wait(5000))
+                        app.processEvents()
+                        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+                        app.processEvents()
+                    self.assertIsNone(tab._badcase_worker)
+                    self.assertTrue(tab.btn_export_badcases.isEnabled())
+                    self.assertEqual(spy_info.call_count, 1)
+                    self.assertEqual(spy_open.call_count, 3)
+                    self.assertEqual(len(tab.findChildren(QThread)), 0)
+            finally:
+                tab.close()
+                tab.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+                app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1931,13 +1931,16 @@ class CompareTab(QWidget):
             return
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         out_dir = ROOT_DIR / "results" / f"badcases_{stamp}"
-        res = export_badcase_bundle(self.results, out_dir, top_k=5)
-        open_in_file_manager(out_dir)
-        QMessageBox.information(
-            self,
-            tr("cmp.badcases_done_title"),
-            tr("cmp.badcases_done_body", n=res["exported_count"], out_dir=res["out_dir"]),
-        )
+        try:
+            res = export_badcase_bundle(self.results, out_dir, top_k=5)
+            open_in_file_manager(out_dir)
+            QMessageBox.information(
+                self,
+                tr("cmp.badcases_done_title"),
+                tr("cmp.badcases_done_body", n=res["exported_count"], out_dir=res["out_dir"]),
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, tr("cmp.msg_warn_title"), str(exc))
 
     def export_current(self) -> None:
         if not self.results:
