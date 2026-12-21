@@ -9,6 +9,22 @@
 
 ---
 
+## [v0.68.0] - 2026-12-22
+
+### VoiceJudge Chinese 5-Dim Specialty Engine (#22), Standalone CLI & Blind QC Upgrades
+- **Engine #22 — `VoiceJudge 中文5维` (`vc_eval/metrics_voicejudge.py`, `vc_eval/engines/p22_voicejudge.py`)**:
+  - Integrated `ASLP-lab/VoiceJudge` (frozen `chinese-hubert-base` + 5 public `TransformerHead` checkpoints: `naturalness`, `intelligibility`, `expressiveness`, `punctuation_pause`, `in_sentence_pause`, ~394 MB total, Apache-2.0) with lazy `torch` imports (torchless `--export-static`), `weights_only=True` strict checkpoint loading, and `move_to_device()` Host-RAM standby support.
+  - Added as an optional Chinese/Cantonese specialty engine (`default_enabled=False`, `g1_voicejudge=0.00` — zero perturbation to existing G1–G4 total scores when combined with core engines; automatic solo fallback when run standalone).
+  - Defaults to `win6s` (6s active-windowed inference cutting 60s VRAM by ~56% and silence drift by 62%–83%) with selectable `full` upstream single-pass mode in the GUI Engine Picker (`cmb_vj_mode`), cross-sample order-invariant pairwise Δ vs source/leader, GRPO graded group votes, 6-repo Model Manager download & readiness verification, 4-language (`en/zh/ja/ko`) i18n, AI diagnostics telemetry, and Web Showcase catalog (`22` engines).
+- **Standalone Callable CLI (`scripts/tools/voicejudge_eval.py`)**:
+  - Supports multi-file 5-dim scoring, order-invariant `--compare A B`, GRPO `--group-votes` (`graded` / `binary`), `--mode win6s|full`, `--download` / `--offline`, `--cache-dir`, and structured `.json` / `.csv` exports without launching the GUI.
+- **AI Judge & Blind Listening QC Upgrades (`vc_eval/ai_judge/report.py`, `vc_eval/blind_web.py`)**:
+  - Added bidirectional reverse-order consistency audits & position-bias metrics (`b_preference_rate`, `tie_collapse_rate`), single-score diff vs pairwise agreement (`single_tie_tau=6.25`), per-rater slot bias & `centered_disagreement_mean` flags, asymmetric trial classification (`gold_eval`, `train_only`, `needs_arbitration`, `dropped_conflict_tie`, `dropped_tie`), and exports for `blind_votes_gold_eval.csv`, `blind_votes_train_cleaned.csv`, and `arbitration_queue.json`.
+- **Attribution & Tests (`docs/THIRD_PARTY_LICENSES.md`, `tests/test_voicejudge_plugin.py`, `tests/test_voicejudge_qc_upgrades.py`)**:
+  - Added Apache-2.0 attribution for `ASLP-lab/VoiceJudge` and `TencentGameMate/chinese-hubert-base`, full offline unit/CLI/isolation tests, and updated engine-count assertions (`21 → 22`).
+
+---
+
 ## [v0.67.2] - 2026-12-21
 
 ### BatchTab Export & Report Open Hotfix (macOS & Windows)

@@ -6,4 +6,4 @@ Versioning policy (`a.b.c`, baseline `v0.8.0`):
 - Major digit (`a + 1`) increments only upon explicit product owner confirmation.
 """
 
-__version__ = "0.67.2"
+__version__ = "0.68.0"
