@@ -15,6 +15,7 @@ runtime:
   precision_mode: fast_fp16 # fast_fp16（GPU FP16/BF16 + DirectML/CoreML ANE/OpenVINO NPU 异构加速）| strict_fp32（纯 FP32 科研复现）
   enable_eval_cache: true # 样本内容 SHA-256 评测结果缓存（跨轮对比 0ms 跳过重复计算）
   parallel_cpu_gpu: true  # 开启 CUDA 或 macOS Apple Silicon MPS 时，ONNX(DirectML/ANE/OpenVINO)/CPU 引擎后台并发重叠执行
+  voicejudge_mode: "win6s" # VoiceJudge 推理模式: win6s(默认6s活跃窗·省显存抗静音漂移) | full(原版整段推理)
   engines:
     # --- 核心精锐 11 引擎（默认开启，总计约 4.96 GB，覆盖全球 30+ 语种与 22 中文方言）---
     utmos: true           # 1. UTMOSv2（东大 VoiceMOS 自然度行业金标 · 多语）
@@ -28,10 +29,11 @@ runtime:
     speaker: true         # 9. FunASR CAM++（中文声纹稳定 + 去原声）& F0 韵律保真（28MB）
     redimnet2: true       # 10. ReDimNet2-B6（2026 新一代抗压缩/跨语声纹与去原声硬门控 · 49MB ONNX）
     emotion: true         # 11. emotion2vec+（跨语种情绪保留与连贯度 · 防棒读）
-    # --- 专项选装 3 引擎（按需开启/下载，不占默认核心体积）---
+    # --- 专项选装 4 引擎（按需开启/下载，不占默认核心体积）---
     singmos: false        # 12. SingMOS-Pro（歌声专项自然度 · 切【唱歌评测】自动启用）
     sing_pitch: false     # 13. 歌声宽域音准（65-1100Hz 跑调/自动升调/破音/伴奏检测 · 内置免下载）
     aasist3: false        # 14. Spectra-AASIST3（2026 ASVspoof 5 新一代神经声码器鉴伪 ONNX · 旗舰选装）
+    voicejudge: false     # 15. VoiceJudge 中文5维（ASLP-lab 中文自然度/清晰度/表现力/停顿与 A/B 奖惩 · 专项选装）
     # --- 已归档旧版 7 引擎（已被上述新一代替代，仅保留历史兼容，可一键清理释放 ~4.7 GB）---
     nisqa_tts: false      # [已归档] NISQA-TTS（被 UTMOSv2 + DistillMOS + SCOREQ 覆盖）
     audiobox: false       # [已归档] Meta Audiobox（实测区分度极低 std=0.145 且慢 15s）
@@ -57,6 +59,7 @@ sub_weights:
   g1_audiobox: 0.19
   g1_authenticity: 0.06
   g1_aasist3: 0.08
+  g1_voicejudge: 0.00
   g1_distillmos: 0.10
   g1_singmos: 0.42
   # G2 声学与抗噪组（3 方语言无关交叉印证；适度降低与 NISQA v2 同源的 DNSMOS Pro 冗余）
@@ -90,6 +93,7 @@ sub_weights_singing:
   g1_nisqa_tts: 0.00
   g1_authenticity: 0.00
   g1_aasist3: 0.00
+  g1_voicejudge: 0.00
   g4_sing_pitch: 0.50
   g4_redimnet2: 0.22
   g4_campp: 0.18

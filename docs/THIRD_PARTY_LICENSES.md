@@ -1,6 +1,6 @@
 # Third-Party Open-Source Projects & Licenses
 
-Voice Eval Lab registers **21 independent open-source models & deterministic acoustic engines** across a slim 3-tier architecture (**11 Core Elite active by default + 3 Specialty add-ons + 7 Archived Legacy**, with no third-party weights redistributed in Git; all weights cache locally into `models_cache/`).
+Voice Eval Lab registers **22 independent open-source models & deterministic acoustic engines** across a slim 3-tier architecture (**11 Core Elite active by default + 4 Specialty add-ons + 7 Archived Legacy**, with no third-party weights redistributed in Git; all weights cache locally into `models_cache/`).
 
 | # | Engine | Organization / Upstream Project | License | Language / Domain Scope |
 | :---: | :--- | :--- | :--- | :--- |
@@ -25,6 +25,7 @@ Voice Eval Lab registers **21 independent open-source models & deterministic aco
 | 19 | **ReDimNet2-B6 (ONNX)** | PalabraAI / WeSpeaker (`soniqo/ReDimNet2-B6-ONNX-FP32` · `https://github.com/PalabraAI/ReDimNet2`) | Apache-2.0 | Global Compression-Robust Speaker Embedding (Core Elite) |
 | 20 | **Qwen3-ASR 0.6B** | Alibaba Qwen Team (`https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf`) | Apache-2.0 | 30+ Global Languages + 22 Chinese Dialects Unified ASR (Core Elite) |
 | 21 | **Spectra-AASIST3** | Lab260 (`https://huggingface.co/lab260/Spectra-AASIST3`) | Apache-2.0 / MIT | Global ASVspoof 5 Neural Vocoder & Diffusion Authenticity (Specialty) |
+| 22 | **VoiceJudge (Chinese 5-Dim)** | ASLP-lab (`https://github.com/ASLP-lab/VoiceJudge`) + backbone `TencentGameMate/chinese-hubert-base` (`ASLP-lab/voicejudge-chinese-hubert-base`) | Apache-2.0 | Chinese / Cantonese 5-dim perceptual reward & pairwise/GRPO judge (Specialty) |
 
 ## Core Runtime Libraries
 - **PySide6 (Qt for Python)**: LGPL-3.0

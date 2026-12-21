@@ -3,6 +3,7 @@ import csv
 import hashlib
 import io
 import json
+from itertools import combinations
 from statistics import mean
 
 from .protocol import WEIGHTS, score
@@ -16,12 +17,23 @@ def preference(row):
     return (choice, None)
 
 
-def summarize(rows):
+def summarize(rows, *, single_tie_tau: float = 6.25):
+    # 6.25 on 0-100 protocol.score() scale == 0.25 raw 1-5 MAE
+    tau = max(0.0, float(single_tie_tau))
     values = {k: dict(hits=0, n=0) for k in ("aa", "reverse", "cut")}
     primary = {r["trial"]: r for r in rows if not r["control"]}
+    reverse_by_parent = {
+        r["parent"]: r for r in rows if r.get("control") == "reverse" and "error" not in r
+    }
+    reverse_failed_parents = {
+        r["parent"] for r in rows if r.get("control") == "reverse" and "error" in r
+    }
     diffs = []
     counts = {k: dict(failed=0, unknown=0, no_audio=0, refused=0) for k in ("primary", "controls")}
     scenes = {}
+    bidirectional_scenes = {}
+    verified_pair_verdicts = {}
+    pos_counts = dict(raw_a=0, raw_b=0, raw_tie=0, raw_unknown=0, total=0)
     major = 0
     groups = {}
     for row in rows:
@@ -36,6 +48,11 @@ def summarize(rows):
             bucket["no_audio"] += int(row["error"] == "NO_AUDIO")
             if scene is not None:
                 scene["failed"] += 1
+                bi_scene = bidirectional_scenes.setdefault(
+                    row["scene"],
+                    dict(wins={}, tie=0, order_inconsistent=0, unknown=0, unverified=0, failed=0),
+                )
+                bi_scene["failed"] += 1
             continue
         result = row["result"]
         choice = result.get("choice")
@@ -43,12 +60,43 @@ def summarize(rows):
         orig = primary.get(row["parent"], {})
         if choice == "unknown" or (not choice and all(x is None for x in result["scores"].values())):
             bucket["unknown"] += 1
+        if row["kind"] == "pair" and control in ("", "reverse"):
+            pos_counts["total"] += 1
+            if choice == "A":
+                pos_counts["raw_a"] += 1
+            elif choice == "B":
+                pos_counts["raw_b"] += 1
+            elif choice == "tie":
+                pos_counts["raw_tie"] += 1
+            else:
+                pos_counts["raw_unknown"] += 1
         if scene is not None:
             pick, label = preference(row)
             if pick == "pick":
                 scene["wins"][label] = scene["wins"].get(label, 0) + 1
             else:
                 scene[pick] += 1
+            bi_scene = bidirectional_scenes.setdefault(
+                row["scene"],
+                dict(wins={}, tie=0, order_inconsistent=0, unknown=0, unverified=0, failed=0),
+            )
+            if row["trial"] in reverse_failed_parents or row["trial"] not in reverse_by_parent:
+                bi_scene["unverified"] += 1
+            else:
+                orig_pref = (pick, label)
+                rev_pref = preference(reverse_by_parent[row["trial"]])
+                if orig_pref[0] == "unknown" or rev_pref[0] == "unknown":
+                    bi_scene["unknown"] += 1
+                elif orig_pref == rev_pref:
+                    pair_key = (row["group"], tuple(sorted(row["labels"])))
+                    if orig_pref[0] == "pick":
+                        bi_scene["wins"][orig_pref[1]] = bi_scene["wins"].get(orig_pref[1], 0) + 1
+                        verified_pair_verdicts[pair_key] = orig_pref[1]
+                    else:
+                        bi_scene["tie"] += 1
+                        verified_pair_verdicts[pair_key] = "tie"
+                else:
+                    bi_scene["order_inconsistent"] += 1
         if control == "repeat":
             prior = orig.get("result", {}).get("scores", {})
             diffs.extend(
@@ -78,6 +126,83 @@ def summarize(rows):
             comparison.append(
                 dict(group=group, scene=r["scene"], clip=r["labels"][0], score=total, coverage=coverage)
             )
+    decisive_pos = pos_counts["raw_a"] + pos_counts["raw_b"]
+    position_bias = dict(
+        pos_counts,
+        b_preference_rate=round(pos_counts["raw_b"] / decisive_pos, 4) if decisive_pos else None,
+        tie_collapse_rate=round(pos_counts["raw_tie"] / pos_counts["total"], 4) if pos_counts["total"] else None,
+    )
+    verified_wins = sum(sum(s["wins"].values()) for s in bidirectional_scenes.values())
+    verified_ties = sum(s["tie"] for s in bidirectional_scenes.values())
+    order_inconsistent = sum(s["order_inconsistent"] for s in bidirectional_scenes.values())
+    unknown_bi = sum(s["unknown"] for s in bidirectional_scenes.values())
+    unverified_bi = sum(s["unverified"] for s in bidirectional_scenes.values())
+    failed_bi = sum(s["failed"] for s in bidirectional_scenes.values())
+    bi_denom = verified_wins + verified_ties + order_inconsistent
+    bidirectional_summary = dict(
+        verified_wins=verified_wins,
+        verified_ties=verified_ties,
+        order_inconsistent=order_inconsistent,
+        unknown=unknown_bi,
+        unverified=unverified_bi,
+        failed=failed_bi,
+        consistency_rate=round((verified_wins + verified_ties) / bi_denom, 4) if bi_denom else None,
+    )
+    single_diff = []
+    single_diff_scenes = {}
+    single_verdicts = {}
+    grouped_common = {}
+    for item in comparison:
+        grouped_common.setdefault((item["group"], item["scene"]), []).append(item)
+    for (group, scene_name), items in grouped_common.items():
+        ordered = sorted(items, key=lambda x: x["clip"])
+        for a, b in combinations(ordered, 2):
+            if a["score"] is None or b["score"] is None:
+                continue
+            delta = round(float(a["score"]) - float(b["score"]), 4)
+            winner = a["clip"] if delta > tau else (b["clip"] if delta < -tau else "tie")
+            single_diff.append(
+                dict(
+                    group=group,
+                    scene=scene_name,
+                    clip_a=a["clip"],
+                    clip_b=b["clip"],
+                    score_a=a["score"],
+                    score_b=b["score"],
+                    delta=delta,
+                    winner=winner,
+                )
+            )
+            sd_scene = single_diff_scenes.setdefault(scene_name, dict(wins={}, tie=0))
+            if winner == "tie":
+                sd_scene["tie"] += 1
+            else:
+                sd_scene["wins"][winner] = sd_scene["wins"].get(winner, 0) + 1
+            single_verdicts[(group, tuple(sorted((a["clip"], b["clip"]))))] = winner
+    pv_compared = 0
+    pv_agreed = 0
+    pv_dec_compared = 0
+    pv_dec_agreed = 0
+    for pair_key, pair_verdict in verified_pair_verdicts.items():
+        if pair_key not in single_verdicts:
+            continue
+        single_verdict = single_verdicts[pair_key]
+        pv_compared += 1
+        if pair_verdict == single_verdict:
+            pv_agreed += 1
+        if pair_verdict != "tie" and single_verdict != "tie":
+            pv_dec_compared += 1
+            if pair_verdict == single_verdict:
+                pv_dec_agreed += 1
+    pair_vs_single_agreement = dict(
+        compared=pv_compared,
+        agreed=pv_agreed,
+        disagreed=pv_compared - pv_agreed,
+        decisive_compared=pv_dec_compared,
+        decisive_agreed=pv_dec_agreed,
+        agreement_rate=round(pv_agreed / pv_compared, 4) if pv_compared else None,
+        decisive_agreement_rate=round(pv_dec_agreed / pv_dec_compared, 4) if pv_dec_compared else None,
+    )
     return dict(
         values,
         repeat_mae=round(mean(diffs), 3) if diffs else None,
@@ -87,6 +212,13 @@ def summarize(rows):
         scenes=scenes,
         major_events=major,
         common=comparison,
+        position_bias=position_bias,
+        bidirectional_scenes=bidirectional_scenes,
+        bidirectional_summary=bidirectional_summary,
+        single_diff_tie_tau=tau,
+        single_diff=single_diff,
+        single_diff_scenes=single_diff_scenes,
+        pair_vs_single_agreement=pair_vs_single_agreement,
     )
 
 
@@ -95,11 +227,11 @@ def cell(value):
     return "'" + s if s.lstrip().startswith(("=", "+", "-", "@")) else s
 
 
-def export(rows, out, tasks=None):
+def export(rows, out, tasks=None, *, single_tie_tau: float = 6.25):
     if tasks is not None:
         hashes = {t["trial"]: [hashlib.sha256(w).hexdigest() for w in t["audio"]] for t in tasks}
         rows = [dict(r, audio_sha256=hashes[r["trial"]]) for r in rows]
-    stats = summarize(rows)
+    stats = summarize(rows, single_tie_tau=single_tie_tau)
     atomic(
         out / "report.json",
         json.dumps(dict(stats=stats, rows=rows), ensure_ascii=False, indent=2).encode(),

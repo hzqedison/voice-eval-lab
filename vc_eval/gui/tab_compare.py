@@ -424,6 +424,22 @@ class CompareTab(QWidget):
         dlg_root.addWidget(dlg_scroll, 1)
 
         dlg_foot = QHBoxLayout()
+        lbl_vj_m = QLabel(tr("cmp.vj_mode_label"))
+        lbl_vj_m.setObjectName("SubHint")
+        lbl_vj_m.setStyleSheet("font-size:11.5px;")
+        self.cmb_vj_mode = QComboBox()
+        self.cmb_vj_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_vj_mode.setMinimumContentsLength(10)
+        self.cmb_vj_mode.addItem(tr("cmp.vj_mode_win6s"), "win6s")
+        self.cmb_vj_mode.addItem(tr("cmp.vj_mode_full"), "full")
+        cur_vjm = str(self.cfg.get("runtime", {}).get("voicejudge_mode", "win6s")).strip().lower()
+        for vji in range(self.cmb_vj_mode.count()):
+            if self.cmb_vj_mode.itemData(vji) == cur_vjm:
+                self.cmb_vj_mode.setCurrentIndex(vji)
+                break
+        self.cmb_vj_mode.currentIndexChanged.connect(self._on_vj_mode_changed)
+        dlg_foot.addWidget(lbl_vj_m)
+        dlg_foot.addWidget(self.cmb_vj_mode)
         dlg_foot.addStretch(1)
         btn_dlg_ok = QPushButton(tr("btn.close"))
         btn_dlg_ok.setObjectName("PrimaryBtn")
@@ -1357,6 +1373,15 @@ class CompareTab(QWidget):
     def get_whisper_model(self) -> str:
         return str(self.cmb_whisper_tier.currentData() or "small") if hasattr(self, "cmb_whisper_tier") else "small"
 
+    def get_voicejudge_mode(self) -> str:
+        if hasattr(self, "cmb_vj_mode"):
+            val = str(self.cmb_vj_mode.currentData() or "win6s").strip().lower()
+            return "full" if val == "full" else "win6s"
+        return str(self.cfg.get("runtime", {}).get("voicejudge_mode", "win6s")).strip().lower() or "win6s"
+
+    def _on_vj_mode_changed(self, _idx: int = 0) -> None:
+        self.cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode()
+
     @staticmethod
     def _worker_running(worker: Optional[QThread]) -> bool:
         if worker is None:
@@ -1442,6 +1467,7 @@ class CompareTab(QWidget):
         run_cfg.setdefault("runtime", {})["language"] = self.get_language()
         run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile()
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model()
+        run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode()
 
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
@@ -1852,6 +1878,9 @@ class CompareTab(QWidget):
                 meta_items.append(tr("diag.meta_auth", v=float(m["auth_real_prob"]) * 100.0))
             if m.get("aasist3_bonafide_prob") is not None:
                 meta_items.append(tr("diag.meta_aasist3", v=float(m["aasist3_bonafide_prob"]) * 100.0))
+            if m.get("vj_avg5") is not None:
+                vj_mode_s = str(m.get("vj_mode") or "win6s")
+                meta_items.append(tr("diag.meta_voicejudge", v=float(m["vj_avg5"]), mode=vj_mode_s))
             if m.get("singmos_mos") is not None:
                 meta_items.append(f"SingMOS <b>{float(m['singmos_mos']):.2f}</b>")
             if m.get("sing_rpa_50c") is not None:
@@ -1880,6 +1909,43 @@ class CompareTab(QWidget):
             if dsp.get("band_low_60_300_pct") is not None:
                 meta_items.append(tr("diag.meta_bands", l=dsp.get("band_low_60_300_pct"), m=dsp.get("band_mid_300_3k_pct"), h=dsp.get("band_high_3k_7k5_pct")))
             html_parts.append(f"<p style='color:{tok['ink_sub']};margin-top:0;font-size:12px;'>{' · '.join(meta_items)}</p>")
+            if m.get("vj_avg5") is not None:
+                _vj_dims = [
+                    ("naturalness", "自然度" if get_ui_language() == "zh" else "Nat"),
+                    ("intelligibility", "清晰度" if get_ui_language() == "zh" else "Int"),
+                    ("expressiveness", "表现力" if get_ui_language() == "zh" else "Exp"),
+                    ("punctuation_pause", "标点停顿" if get_ui_language() == "zh" else "Punct"),
+                    ("in_sentence_pause", "句内停顿" if get_ui_language() == "zh" else "InSent"),
+                ]
+                _vj_pills = []
+                for _dk, _dl in _vj_dims:
+                    _dv = m.get(f"vj_{_dk}")
+                    if _dv is not None:
+                        _dd = m.get(f"vj_delta_{_dk}")
+                        _ds = f" (Δ{float(_dd):+.2f})" if _dd is not None else ""
+                        _vj_pills.append(
+                            f"<span style='background:{tok['inset']};color:{tok['ink']};padding:2px 6px;"
+                            f"border-radius:6px;font-size:11px;margin-right:4px;'>"
+                            f"{_dl} <b>{float(_dv):+.2f}</b>{_ds}</span>"
+                        )
+                if m.get("vj_delta_vs_ref") is not None:
+                    _ref_l = html_lib.escape(str(m.get("vj_ref_label") or "ref"))
+                    _vj_pills.append(
+                        f"<span style='background:{tok['inset']};color:{tok['accent']};padding:2px 6px;"
+                        f"border-radius:6px;font-size:11px;margin-right:4px;'>"
+                        f"Δ vs {_ref_l} <b>{float(m['vj_delta_vs_ref']):+.2f}</b> ({html_lib.escape(str(m.get('vj_winner_vs_ref') or ''))})</span>"
+                    )
+                if m.get("vj_group_vote") is not None:
+                    _vj_pills.append(
+                        f"<span style='background:{tok['inset']};color:{tok['gold']};padding:2px 6px;"
+                        f"border-radius:6px;font-size:11px;'>"
+                        f"GRPO <b>{float(m['vj_group_vote']):+.3f}</b></span>"
+                    )
+                if _vj_pills:
+                    html_parts.append(
+                        f"<p style='margin-top:-2px;margin-bottom:6px;font-size:11.5px;color:{tok['ink_sub']};'>"
+                        f"<b>VoiceJudge ({html_lib.escape(str(m.get('vj_mode') or 'win6s'))})</b>: {' '.join(_vj_pills)}</p>"
+                    )
             if dsp.get("multi_track_note"):
                 html_parts.append(f"<p style='color:{tok['gold']};margin-top:0;font-size:12px;'>{html_lib.escape(tr('cmp.track_note', note=str(dsp['multi_track_note'])))}</p>")
 
@@ -1949,6 +2015,7 @@ class CompareTab(QWidget):
         run_cfg["weights"] = self.get_current_weights()
         run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile()
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model()
+        run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         out = export_artifacts(
             self.results,

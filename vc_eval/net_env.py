@@ -607,6 +607,16 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
                             sub_ok = False
                             break
                     ready = sub_ok
+                elif has_main and spec.key == "voicejudge":
+                    sub_ok = True
+                    for sub_dir in cs.get("sub_hf_dirs", []):
+                        sd = _find_first(hf_hub, sub_dir)
+                        has_pt = sd is not None and any(f.is_file() and f.stat().st_size > 0 for f in sd.rglob("model.pt"))
+                        has_cfg = sd is not None and any(f.is_file() and f.stat().st_size > 0 for f in sd.rglob("config.json"))
+                        if not (has_pt and has_cfg):
+                            sub_ok = False
+                            break
+                    ready = sub_ok
                 else:
                     ready = has_main
         elif stype == "modelscope":
@@ -653,13 +663,19 @@ def inspect_models_status(force_refresh: bool = False) -> List[Dict[str, Any]]:
             target_path = w
             ready = w is not None and w.exists()
 
+        size_mb = 0.0 if stype == "builtin" else _dir_size_mb(target_path)
+        if spec.key == "voicejudge" and stype == "huggingface":
+            for sub_dir in cs.get("sub_hf_dirs", []):
+                sd = _find_first(hf_hub, sub_dir)
+                if sd is not None:
+                    size_mb = round(size_mb + _dir_size_mb(sd), 1)
         out.append({
             "key": spec.key,
             "name": spec.name,
             "source": spec.source_label or spec.upstream_repo,
             "language_badge": spec.language_badge,
             "ready": bool(ready),
-            "size_mb": 0.0 if stype == "builtin" else _dir_size_mb(target_path),
+            "size_mb": size_mb,
             "path": "built-in DSP" if stype == "builtin" else str(target_path or fallback_path),
         })
     with _STATUS_CACHE_LOCK:

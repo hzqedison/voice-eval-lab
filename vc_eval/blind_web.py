@@ -508,6 +508,8 @@ def export_blind_web_bundle(
     min_listen_sec: float = 3.0,
     submit_url: str = "",
     seed: int = 42,
+    *,
+    include_aa_control: bool = False,
 ) -> Dict[str, Any]:
     """Generate a static zero-backend H5 double-blind test bundle (`site/`) + private `answer_key.json`."""
     if len(systems) < 2:
@@ -593,6 +595,25 @@ def export_blind_web_bundle(
         }
     )
 
+    anchor_count = 1
+    if include_aa_control:
+        tid_aa = "t_anchor_aa"
+        public_trials.append({"trial_id": tid_aa, "a_audio": f"audio/{fn_anc_ok}", "b_audio": f"audio/{fn_anc_ok}"})
+        answer_key_trials.append(
+            {
+                "trial_id": tid_aa,
+                "is_anchor": True,
+                "anchor_kind": "aa_identical",
+                "expected": "TIE",
+                "stem": anchor_stem,
+                "sys_a": "__anchor_aa__",
+                "sys_b": "__anchor_aa__",
+                "a_path": str(anchor_src_path),
+                "b_path": str(anchor_src_path),
+            }
+        )
+        anchor_count += 1
+
     html = _render_html(
         title=title,
         trials_json=json.dumps(public_trials, ensure_ascii=False),
@@ -620,8 +641,8 @@ def export_blind_web_bundle(
         "site_dir": str(site_dir),
         "index_html": str(html_path),
         "answer_key_json": str(key_path),
-        "real_trials": len(answer_key_trials) - 1,
-        "anchor_trials": 1,
+        "real_trials": len(answer_key_trials) - anchor_count,
+        "anchor_trials": anchor_count,
     }
 
 
@@ -638,11 +659,43 @@ def _decode_raw_vote(raw_vote: str, swapped: bool) -> str:
     return "TIE"
 
 
+def _extract_raw_slot(raw_vote: str, swapped: bool) -> str:
+    v = (raw_vote or "").strip().upper()
+    if v in ("L", "R"):
+        return v
+    if v == "TIE":
+        return "TIE"
+    if v == "A":
+        return "R" if swapped else "L"
+    if v == "B":
+        return "L" if swapped else "R"
+    return "TIE"
+
+
+def _extract_signed_preference(ans: Dict[str, Any], winner: str) -> float:
+    sa = ans.get("score_a")
+    sb = ans.get("score_b")
+    if sa is not None and sb is not None:
+        try:
+            fa = float(sa)
+            fb = float(sb)
+            if np.isfinite(fa) and np.isfinite(fb):
+                return fb - fa
+        except (TypeError, ValueError):
+            pass
+    if winner == "B":
+        return 1.0
+    if winner == "A":
+        return -1.0
+    return 0.0
+
+
 def _load_response_payloads(responses_path: Path) -> List[Dict[str, Any]]:
+    skip_names = {"answer_key.json", "blind_analysis.json", "arbitration_queue.json"}
     files = [responses_path] if responses_path.is_file() else sorted(responses_path.rglob("*.json"))
     payloads: List[Dict[str, Any]] = []
     for fp in files:
-        if fp.name == "answer_key.json":
+        if fp.name in skip_names:
             continue
         try:
             obj = json.loads(fp.read_text(encoding="utf-8-sig"))
@@ -699,20 +752,33 @@ def analyze_blind_responses(
     )
     lang_calib_votes: Dict[str, List[Tuple[str, str, str]]] = defaultdict(list)
     trial_votes: Dict[str, List[str]] = defaultdict(list)
+    trial_votes_by_rater: Dict[str, Dict[str, str]] = defaultdict(dict)
     rater_records: List[Dict[str, Any]] = []
 
     for p_idx, p in enumerate(valid_participants):
         r_lang = str(p.get("ui_language", "unknown") or "unknown").lower()
         pid = str(p.get("participant_id") or f"rater_{p_idx + 1:02d}")
         r_votes_by_trial: Dict[str, str] = {}
+        r_signed_by_trial: Dict[str, float] = {}
         r_pair: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(lambda: {"a_wins": 0, "b_wins": 0, "ties": 0})
         r_a = r_b = r_t = 0
+        raw_l = raw_r = raw_tie = 0
         for ans in p.get("answers", []):
             tid = str(ans.get("trial_id"))
             tmeta = trial_map.get(tid)
             if not tmeta or tmeta.get("is_anchor"):
                 continue
-            winner = _decode_raw_vote(str(ans.get("vote")), bool(ans.get("swapped")))
+            raw_vote_str = str(ans.get("vote"))
+            swapped_flag = bool(ans.get("swapped"))
+            winner = _decode_raw_vote(raw_vote_str, swapped_flag)
+            slot = _extract_raw_slot(raw_vote_str, swapped_flag)
+            if slot == "L":
+                raw_l += 1
+            elif slot == "R":
+                raw_r += 1
+            else:
+                raw_tie += 1
+            signed_pref = _extract_signed_preference(ans, winner)
             sa, sb = tmeta["sys_a"], tmeta["sys_b"]
             st = pair_stats[(sa, sb)]
             lst = lang_pair_stats[r_lang][(sa, sb)]
@@ -737,10 +803,19 @@ def analyze_blind_responses(
                 r_t += 1
 
             trial_votes[tid].append(winner)
+            trial_votes_by_rater[tid][pid] = winner
             r_votes_by_trial[tid] = winner
+            r_signed_by_trial[tid] = signed_pref
             calib_votes.append((tmeta["a_path"], tmeta["b_path"], winner))
             elo_votes.append((sa, sb, winner))
             lang_calib_votes[r_lang].append((tmeta["a_path"], tmeta["b_path"], winner))
+
+        total_r_votes = r_a + r_b + r_t
+        signed_vals = list(r_signed_by_trial.values())
+        median_signed_bias = round(float(np.median(signed_vals)), 4) if signed_vals else 0.0
+        raw_decisive = raw_l + raw_r
+        raw_slot_bias_rate = round(raw_l / float(raw_decisive) * 100.0, 1) if raw_decisive > 0 else 50.0
+        tie_rate_pct = round(r_t / float(max(1, total_r_votes)) * 100.0, 1)
 
         rater_records.append({
             "participant_id": pid,
@@ -748,13 +823,19 @@ def analyze_blind_responses(
             "a_wins": r_a,
             "b_wins": r_b,
             "ties": r_t,
-            "total_votes": r_a + r_b + r_t,
+            "total_votes": total_r_votes,
             "a_win_rate_pct": round(r_a / max(1, r_a + r_b) * 100.0, 1) if (r_a + r_b) > 0 else 50.0,
+            "raw_left_clicks": raw_l,
+            "raw_right_clicks": raw_r,
+            "raw_slot_bias_rate": raw_slot_bias_rate,
+            "tie_rate_pct": tie_rate_pct,
+            "median_signed_bias": median_signed_bias,
             "pair_win_rates": {
                 f"{psa} vs {psb}": round(pst["a_wins"] / max(1, pst["a_wins"] + pst["b_wins"]) * 100.0, 1)
                 for (psa, psb), pst in sorted(r_pair.items())
             },
             "_votes_by_trial": r_votes_by_trial,
+            "_signed_by_trial": r_signed_by_trial,
         })
 
     # Compute ordinal Gwet's AC2 (immune to Fleiss prevalence paradox), Krippendorff's alpha & Fleiss' Kappa
@@ -850,16 +931,117 @@ def analyze_blind_responses(
         else:
             agreement_level = "poor_split"
 
+    signed_maps = {rec["participant_id"]: rec["_signed_by_trial"] for rec in rater_records}
+    bias_maps = {rec["participant_id"]: rec["median_signed_bias"] for rec in rater_records}
+
     per_rater_summaries: List[Dict[str, Any]] = []
+    flagged_raters = 0
     for rec in sorted(rater_records, key=lambda x: x["participant_id"]):
         vbt = rec.pop("_votes_by_trial")
+        sbt = rec.pop("_signed_by_trial")
+        pid_here = rec["participant_id"]
+        b_i = bias_maps[pid_here]
         shared_here = [tid for tid in shared_tids if tid in vbt]
         if shared_here:
             agree_cnt = sum(1 for tid in shared_here if vbt[tid] == majority_choice[tid])
             rec["majority_alignment_pct"] = round(agree_cnt / float(len(shared_here)) * 100.0, 1)
         else:
             rec["majority_alignment_pct"] = None
+
+        disagreements: List[float] = []
+        for other_pid, other_sbt in signed_maps.items():
+            if other_pid == pid_here:
+                continue
+            b_j = bias_maps[other_pid]
+            for tid, v_i in sbt.items():
+                if tid in other_sbt:
+                    disagreements.append(abs((v_i - b_i) - (other_sbt[tid] - b_j)))
+        centered_disagreement_mean = round(float(np.mean(disagreements)), 4) if disagreements else None
+        rec["centered_disagreement_mean"] = centered_disagreement_mean
+
+        bias_flags: List[str] = []
+        if (rec["raw_left_clicks"] + rec["raw_right_clicks"]) >= 6 and abs(rec["raw_slot_bias_rate"] - 50.0) >= 35.0:
+            bias_flags.append("slot_position_bias")
+        if rec["total_votes"] >= 6 and rec["tie_rate_pct"] >= 65.0:
+            bias_flags.append("excessive_tie")
+        if centered_disagreement_mean is not None and len(shared_here) >= 3 and centered_disagreement_mean > 1.0:
+            bias_flags.append("high_panel_disagreement")
+        if bias_flags:
+            flagged_raters += 1
+        rec["bias_flags"] = bias_flags
         per_rater_summaries.append(rec)
+
+    # VoiceJudge §3.4 asymmetric trial-level QC classification (deduplicated per rater)
+    gold_eval_rows: List[List[Any]] = []
+    train_cleaned_rows: List[List[Any]] = []
+    arbitration_queue: List[Dict[str, Any]] = []
+    gold_eval_count = 0
+    train_only_count = 0
+    needs_arbitration_count = 0
+    dropped_tie_count = 0
+    dropped_conflict_tie_count = 0
+
+    for tid in sorted(trial_votes_by_rater.keys()):
+        tmeta = trial_map.get(tid)
+        if not tmeta or tmeta.get("is_anchor"):
+            continue
+        rater_map = trial_votes_by_rater[tid]
+        counts = Counter(rater_map.values())
+        n_a = int(counts.get("A", 0))
+        n_b = int(counts.get("B", 0))
+        n_tie = int(counts.get("TIE", 0))
+        n_total = n_a + n_b + n_tie
+        if n_total == 0:
+            continue
+
+        if (n_tie == 0 and ((n_a >= 2 and n_b == 0) or (n_b >= 2 and n_a == 0))) or (
+            n_total >= 3 and max(n_a, n_b) >= 2 and n_a != n_b and (max(n_a, n_b) / float(n_total)) >= (2.0 / 3.0 - 1e-9)
+        ):
+            w_tier = "A" if n_a > n_b else "B"
+            gold_eval_count += 1
+            gold_eval_rows.append([
+                tmeta["a_path"], tmeta["b_path"], w_tier, tid,
+                tmeta["sys_a"], tmeta["sys_b"], "gold_eval", n_a, n_b, n_tie,
+            ])
+            train_cleaned_rows.append([
+                tmeta["a_path"], tmeta["b_path"], w_tier, tid,
+                tmeta["sys_a"], tmeta["sys_b"], "gold_eval", 1.0, n_a, n_b, n_tie,
+            ])
+        elif (n_a >= 1 and n_b == 0) or (n_b >= 1 and n_a == 0):
+            w_tier = "A" if n_a > 0 else "B"
+            train_only_count += 1
+            train_cleaned_rows.append([
+                tmeta["a_path"], tmeta["b_path"], w_tier, tid,
+                tmeta["sys_a"], tmeta["sys_b"], "train_only", 0.5, n_a, n_b, n_tie,
+            ])
+        elif n_a == 1 and n_b == 1 and n_tie >= 1:
+            dropped_conflict_tie_count += 1
+        elif n_a >= 1 and n_b >= 1:
+            needs_arbitration_count += 1
+            arbitration_queue.append({
+                "trial_id": tid,
+                "sys_a": tmeta["sys_a"],
+                "sys_b": tmeta["sys_b"],
+                "stem": tmeta.get("stem", ""),
+                "a_path": tmeta["a_path"],
+                "b_path": tmeta["b_path"],
+                "votes_a": n_a,
+                "votes_b": n_b,
+                "votes_tie": n_tie,
+                "raters": dict(sorted(rater_map.items())),
+                "reason": "opposing_decisive_conflict",
+            })
+        else:
+            dropped_tie_count += 1
+
+    qc_summary = {
+        "gold_eval_trials": gold_eval_count,
+        "train_only_trials": train_only_count,
+        "needs_arbitration_trials": needs_arbitration_count,
+        "dropped_tie_trials": dropped_tie_count,
+        "dropped_conflict_tie_trials": dropped_conflict_tie_count,
+        "flagged_raters": flagged_raters,
+    }
 
     from .human_aligner import fit_bradley_terry_elo
 
@@ -900,6 +1082,31 @@ def analyze_blind_responses(
         w = csv.writer(f)
         w.writerow(["sample_a", "sample_b", "human_winner"])
         w.writerows(calib_votes)
+
+    gold_eval_csv = out_root / "blind_votes_gold_eval.csv"
+    with open(gold_eval_csv, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow([
+            "sample_a", "sample_b", "human_winner", "trial_id",
+            "sys_a", "sys_b", "consensus_tier", "votes_a", "votes_b", "votes_tie",
+        ])
+        w.writerows(gold_eval_rows)
+
+    train_cleaned_csv = out_root / "blind_votes_train_cleaned.csv"
+    with open(train_cleaned_csv, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow([
+            "sample_a", "sample_b", "human_winner", "trial_id",
+            "sys_a", "sys_b", "consensus_tier", "confidence_weight",
+            "votes_a", "votes_b", "votes_tie",
+        ])
+        w.writerows(train_cleaned_rows)
+
+    arbitration_queue_json = out_root / "arbitration_queue.json"
+    arbitration_queue_json.write_text(
+        json.dumps(arbitration_queue, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
     # Regional / per-language statistical summaries & per-region calibration CSVs
     per_language_summaries: Dict[str, List[Dict[str, Any]]] = {}
@@ -986,6 +1193,32 @@ def analyze_blind_responses(
                 f"| `{rr['participant_id']}` | `{rr['ui_language']}` | {rr['total_votes']} | {rr['a_wins']} | {rr['b_wins']} | {rr['ties']} | {rr['a_win_rate_pct']:.1f}% | {al_str} |"
             )
 
+    report_lines.extend([
+        "",
+        "## Rater Bias Diagnostics & Asymmetric QC Split",
+        "",
+        (
+            f"- Gold Eval Trials (`>=2` unanimous or `>=2/3` arbitrated): **{qc_summary['gold_eval_trials']}** | "
+            f"Train-Only Trials (`single decisive` / `decisive+tie`): **{qc_summary['train_only_trials']}** | "
+            f"Needs 3rd-Rater Arbitration: **{qc_summary['needs_arbitration_trials']}** | "
+            f"Dropped Tie: **{qc_summary['dropped_tie_trials']}** | "
+            f"Dropped Conflict-Tie: **{qc_summary['dropped_conflict_tie_trials']}** | "
+            f"Flagged Raters: **{qc_summary['flagged_raters']}**"
+        ),
+    ])
+    if per_rater_summaries:
+        report_lines.extend([
+            "",
+            "| Rater ID | L/R Clicks | Slot L% | Tie% | Median Bias | Centered Disagreement | Flags |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
+        ])
+        for rr in per_rater_summaries:
+            cd_str = f"{rr['centered_disagreement_mean']:.3f}" if rr["centered_disagreement_mean"] is not None else "N/A"
+            fl_str = ", ".join(rr["bias_flags"]) if rr["bias_flags"] else "-"
+            report_lines.append(
+                f"| `{rr['participant_id']}` | {rr['raw_left_clicks']}/{rr['raw_right_clicks']} | {rr['raw_slot_bias_rate']:.1f}% | {rr['tie_rate_pct']:.1f}% | {rr['median_signed_bias']:+.3f} | {cd_str} | {fl_str} |"
+            )
+
     if per_language_summaries:
         report_lines.extend(["", "## Regional / Language Breakdown", ""])
         for rl, rows_rl in per_language_summaries.items():
@@ -1016,12 +1249,17 @@ def analyze_blind_responses(
         "krippendorff_alpha": krippendorff_alpha,
         "inter_rater_agreement_pct": inter_rater_agreement_pct,
         "agreement_level": agreement_level,
+        "qc_summary": qc_summary,
+        "arbitration_queue": arbitration_queue,
         "per_rater_summaries": per_rater_summaries,
         "pair_summaries": pair_summaries,
         "elo_ranking": bt_out["elo_ranking"],
         "per_language_summaries": per_language_summaries,
         "regional_calibrate_csvs": regional_calib_csvs,
         "calibrate_csv": str(calib_csv),
+        "gold_eval_csv": str(gold_eval_csv),
+        "train_cleaned_csv": str(train_cleaned_csv),
+        "arbitration_queue_json": str(arbitration_queue_json),
         "report_md": str(md_path),
     }
     json_path = out_root / "blind_analysis.json"

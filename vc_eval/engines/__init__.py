@@ -15,7 +15,7 @@ from .base import BaseEnginePlugin, EngineSpec, EvalStageContext, LANGUAGE_LABEL
 
 _PLUGINS_CACHE: Optional[List[BaseEnginePlugin]] = None
 
-# v0.46.0 Clean 3-Tier Engine Architecture (11 Core Elite + 3 On-Demand Specialty + 7 Archived Legacy = 21)
+# v0.68.0 Clean 3-Tier Engine Architecture (11 Core Elite + 4 On-Demand Specialty + 7 Archived Legacy = 22)
 CORE_ENGINE_KEYS = frozenset({
     "utmos",
     "distillmos",
@@ -33,6 +33,7 @@ SPECIALTY_ENGINE_KEYS = frozenset({
     "singmos",
     "sing_pitch",
     "aasist3",
+    "voicejudge",
 })
 LEGACY_ENGINE_KEYS = frozenset({
     "wavlm_sv",

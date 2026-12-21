@@ -56,6 +56,7 @@ def _build_registry() -> Dict[str, Dict[str, Any]]:
             "source_type": s.source_type,
             "repo_id": s.repo_id,
             "hf_dir_name": cs.get("hf_dir_name", ""),
+            "sub_hf_dirs": list(cs.get("sub_hf_dirs", [])),
             "key_file": cs.get("key_file", ""),
             "weight_file": cs.get("weight_file", ""),
             "gh_repo": cs.get("gh_repo", s.repo_id),
@@ -476,6 +477,26 @@ def _download_hf_engine_weights(key: str, spec: Dict[str, Any], endpoint: Option
                     max_workers=4,
                     endpoint=endpoint,
                 )
+    elif key == "voicejudge":
+        from .metrics_voicejudge import VOICEJUDGE_DIM_REPOS, VOICEJUDGE_PUBLIC_DIMS, VOICEJUDGE_SSL_REPO
+
+        snapshot_download(
+            repo_id=VOICEJUDGE_SSL_REPO,
+            cache_dir=hf_cache,
+            local_files_only=False,
+            allow_patterns=["config.json", "pytorch_model.bin", "model.safetensors", "preprocessor_config.json"],
+            max_workers=4,
+            endpoint=endpoint,
+        )
+        for dim in VOICEJUDGE_PUBLIC_DIMS:
+            snapshot_download(
+                repo_id=VOICEJUDGE_DIM_REPOS[dim],
+                cache_dir=hf_cache,
+                local_files_only=False,
+                allow_patterns=["config.json", "model.pt"],
+                max_workers=4,
+                endpoint=endpoint,
+            )
     elif key in {"whisper", "qwen3_asr"}:
         snapshot_download(
             repo_id=spec["repo_id"],
@@ -787,6 +808,10 @@ def _collect_engine_cache_paths(key: str, spec: Dict[str, Any], cache_root: Path
             p = cache_root / "huggingface" / "hub" / hfd
             if p.exists():
                 paths.append(p)
+        for sub_hfd in spec.get("sub_hf_dirs") or []:
+            sp = cache_root / "huggingface" / "hub" / str(sub_hfd).strip()
+            if sp.exists():
+                paths.append(sp)
         if key == "whisper":
             p_turbo = cache_root / "huggingface" / "hub" / "models--openai--whisper-large-v3-turbo"
             if p_turbo.exists():

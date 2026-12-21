@@ -3090,7 +3090,7 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.net_env import get_dnsmos_pro_weight_path, inspect_models_status
 
         plugins = get_all_plugins(force_reload=True)
-        self.assertEqual(len(plugins), 21)
+        self.assertEqual(len(plugins), 22)
         keys = {p.spec.key for p in plugins}
         for k in ("distillmos", "dnsmos_pro", "speech_bert", "redimnet2", "qwen3_asr", "aasist3"):
             self.assertIn(k, keys)
@@ -3817,7 +3817,7 @@ class TestVCEvalCore(unittest.TestCase):
                 # Switching engines to Fast 5 refreshes tooltip active engine count immediately
                 win.tab_compare._select_preset("fast")
                 app.processEvents()
-                self.assertIn("5/21", win.btn_weight_pill.toolTip())
+                self.assertIn("5/22", win.btn_weight_pill.toolTip())
 
                 # 3-Tab ScoringRulesAndWeightsDialog live sync back into MainWindow TopBar pill
                 dlg = gui_mod.ScoringRulesAndWeightsDialog(
@@ -5141,7 +5141,7 @@ class TestVCEvalCore(unittest.TestCase):
 
         # 1. Auto-discovery & presets (21 total engines)
         plugins = get_all_plugins(force_reload=True)
-        self.assertEqual(len(plugins), 21)
+        self.assertEqual(len(plugins), 22)
         for key in ("redimnet2", "qwen3_asr", "aasist3"):
             self.assertIsNotNone(get_plugin(key))
 
@@ -5729,10 +5729,10 @@ class TestVCEvalCore(unittest.TestCase):
             purge_legacy_model_caches,
         )
 
-        # 1. Exact disjoint 11 + 3 + 7 = 21 tier partition
+        # 1. Exact disjoint 11 + 4 + 7 = 22 tier partition
         all_keys = {p.spec.key for p in get_all_plugins(force_reload=True)}
         self.assertEqual(len(CORE_ENGINE_KEYS), 11)
-        self.assertEqual(len(SPECIALTY_ENGINE_KEYS), 3)
+        self.assertEqual(len(SPECIALTY_ENGINE_KEYS), 4)
         self.assertEqual(len(LEGACY_ENGINE_KEYS), 7)
         self.assertFalse(CORE_ENGINE_KEYS & SPECIALTY_ENGINE_KEYS)
         self.assertFalse(CORE_ENGINE_KEYS & LEGACY_ENGINE_KEYS)
@@ -5846,13 +5846,13 @@ class TestVCEvalCore(unittest.TestCase):
                 cmp_tab = CompareTab(copy.deepcopy(cfg_c))
                 self.assertTrue(hasattr(cmp_tab, "sec_legacy_engines"))
                 self.assertFalse(cmp_tab.sec_legacy_engines._expanded)
-                self.assertEqual(len(cmp_tab.engine_checks), 21)
+                self.assertEqual(len(cmp_tab.engine_checks), 22)
                 cmp_tab.close()
 
                 env_tab = EnvModelsTab(copy.deepcopy(cfg_c))
                 self.assertEqual(set(env_tab._flt_btns.keys()), {"all", "core", "flagship", "legacy", "missing"})
                 self.assertIn("(11)", env_tab._flt_btns["core"].text())
-                self.assertIn("(3)", env_tab._flt_btns["flagship"].text())
+                self.assertIn("(4)", env_tab._flt_btns["flagship"].text())
                 self.assertIn("(7)", env_tab._flt_btns["legacy"].text())
                 self.assertTrue(hasattr(env_tab, "btn_purge_legacy"))
                 env_tab._set_model_filter("legacy")
@@ -6378,25 +6378,25 @@ class TestVCEvalCore(unittest.TestCase):
                     mock.patch.object(tab_env_mod, "inspect_legacy_cache_reclaimable", return_value={"total_mb": 0.0, "entries": []}),
                 ):
                     tab = tab_env_mod.EnvModelsTab(copy.deepcopy(self.cfg))
-                    # Default view shows ONLY Active 14 (11 Core + 3 Specialty), excluding 7 archived legacy
+                    # Default view shows ONLY Active 15 (11 Core + 4 Specialty), excluding 7 archived legacy
                     vis_default = sum(1 for r in range(tab.table.rowCount()) if not tab.table.isRowHidden(r))
-                    self.assertEqual(vis_default, 14)
-                    self.assertIn("(14)", tab._flt_btns["all"].text())
+                    self.assertEqual(vis_default, 15)
+                    self.assertIn("(15)", tab._flt_btns["all"].text())
                     self.assertIn("(0)", tab._flt_btns["missing"].text())  # Archived legacy never inflates Missing!
                     self.assertFalse(tab.btn_purge_legacy.isVisible())  # Auto-hidden when 0 MB reclaimable!
                     self.assertFalse(tab.chk_lang_only.isVisible())
 
-                    # Tier sorting: Core (0..10) -> Specialty (11..13) -> Legacy (14..20)
+                    # Tier sorting: Core (0..10) -> Specialty (11..14) -> Legacy (15..21)
                     tiers = [t for (_k, t, _r) in tab._model_row_meta]
                     self.assertEqual(tiers[:11], ["core"] * 11)
-                    self.assertEqual(tiers[11:14], ["specialty"] * 3)
-                    self.assertEqual(tiers[14:], ["legacy"] * 7)
+                    self.assertEqual(tiers[11:15], ["specialty"] * 4)
+                    self.assertEqual(tiers[15:], ["legacy"] * 7)
 
                     # Switch to Archived Legacy: shows 7 rows with deprecated badges & replacement tooltips, NEVER Pending!
                     tab._set_model_filter("legacy")
                     vis_leg = sum(1 for r in range(tab.table.rowCount()) if not tab.table.isRowHidden(r))
                     self.assertEqual(vis_leg, 7)
-                    for row_i in range(14, 21):
+                    for row_i in range(15, 22):
                         k_i, _t, rdy_i = tab._model_row_meta[row_i]
                         st_item = tab.table.item(row_i, 3)
                         ver_item = tab.table.item(row_i, 4)

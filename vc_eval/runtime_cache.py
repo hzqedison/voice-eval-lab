@@ -41,6 +41,7 @@ REFERENCE_FREE_PLUGINS = frozenset({
     "audiobox",
     "authenticity",
     "aasist3",
+    "voicejudge",
     "scoreq",
     "dnsmos",
     "dnsmos_pro",

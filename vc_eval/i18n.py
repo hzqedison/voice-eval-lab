@@ -577,6 +577,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.meta_redimnet2_src": "Src ReDimNet2 <b>{v:.3f}</b>",
         "diag.meta_redimnet2_tgt": "Target ReDimNet2 <b>{v:.3f}</b>",
         "diag.meta_aasist3": "AASIST3 Bonafide <b>{v:.1f}%</b>",
+        "diag.meta_voicejudge": "VoiceJudge({mode}) <b>{v:+.2f}</b>",
         "diag.meta_auth": "Human Auth <b>{v:.1f}%</b>",
         "diag.meta_f0corr": "F0 Prosody <b>{v:.3f}</b>",
         "diag.meta_emo": "Emotion <b>{v}</b>",
@@ -984,6 +985,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         # v0.32.0 Flagship / VoIP / Regional / Self-Evolution / Analytics
         "cmp.preset_flagship": "Flagship",
         "cmp.whisper_tier_lbl": "Whisper Tier:",
+        "cmp.vj_mode_label": "VoiceJudge Mode:",
+        "cmp.vj_mode_win6s": "6s Active Windows (Recommended)",
+        "cmp.vj_mode_full": "Full Clip (Upstream Original)",
         "cmp.whisper_small": "whisper-small (Fast)",
         "cmp.whisper_turbo": "large-v3-turbo (High-Acc)",
         "cmp.voip_lbl": "VoIP Link:",
@@ -1287,6 +1291,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "stage.tip_redimnet2": "ReDimNet2-B6 (ONNX) is extracting channel/VoIP-robust speaker embeddings for de-ID & target match...",
         "stage.tip_qwen3_asr": "Qwen3-ASR 0.6B is transcribing across 30+ languages & 22 Chinese dialects to catch subtle omissions...",
         "stage.tip_aasist3": "Spectra-AASIST3 (KAN-AASIST ONNX) is scanning for next-gen neural vocoder & diffusion artifacts...",
+        "stage.tip_voicejudge": "ASLP-lab VoiceJudge is evaluating 5 Chinese perceptual dimensions (naturalness, intelligibility, expressiveness, pauses)...",
         # Summary / Scoring
         "sum.tie": "Tie: {a} ({sa:.3f}) vs {b} ({sb:.3f}) within tolerance",
         "sum.win": "Best Overall: {a} ({sa:.3f}), ahead of #2 {b} by +{diff:.3f}",
@@ -1688,6 +1693,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.meta_redimnet2_src": "原声(ReDimNet2) <b>{v:.3f}</b>",
         "diag.meta_redimnet2_tgt": "目标音色(ReDimNet2) <b>{v:.3f}</b>",
         "diag.meta_aasist3": "AASIST3 真人度 <b>{v:.1f}%</b>",
+        "diag.meta_voicejudge": "VoiceJudge({mode}) <b>{v:+.2f}</b>",
         "diag.meta_auth": "AI拟真度 <b>{v:.1f}%</b>",
         "diag.meta_f0corr": "F0 韵律 <b>{v:.3f}</b>",
         "diag.meta_emo": "情感 <b>{v}</b>",
@@ -2088,6 +2094,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wiz.s4_ana_row": "<b>{sys_a} vs {sys_b}</b>: {a_wins} 胜 / {b_wins} 负 / {ties} 平 | {sys_a} 净胜率 <b>{win_rate:.1f}%</b> · <code>p={pval:.4f}</code> · {sig}",
         "cmp.preset_flagship": "旗舰全开",
         "cmp.whisper_tier_lbl": "Whisper 档:",
+        "cmp.vj_mode_label": "VoiceJudge 模式:",
+        "cmp.vj_mode_win6s": "6s 活跃窗（推荐·省显存）",
+        "cmp.vj_mode_full": "原版整段 Full（与官方一致）",
         "cmp.whisper_small": "small (轻量)",
         "cmp.whisper_turbo": "large-v3-turbo (高精)",
         "cmp.voip_lbl": "VoIP 链路:",
@@ -2391,6 +2400,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "stage.tip_redimnet2": "ReDimNet2-B6 (ONNX) 正在提取抗压缩/跨语种声纹，校验去原声彻底度与目标音色还原...",
         "stage.tip_qwen3_asr": "Qwen3-ASR 0.6B 正在执行 30 语种 + 22 方言高精度转写，排查混读与细微吞字...",
         "stage.tip_aasist3": "Spectra-AASIST3 (KAN-AASIST ONNX) 正在深扫新一代神经声码器与扩散合成伪影...",
+        "stage.tip_voicejudge": "ASLP-lab VoiceJudge 正在评估中文 5 维听感（自然度/清晰度/表现力/标点停顿/句内停顿）...",
         "sum.tie": "综合打平：{a}（{sa:.3f}）与 {b}（{sb:.3f}）难分高下",
         "sum.win": "综合最佳：{a}（{sa:.3f} 分），领先第 2 名 {b} +{diff:.3f} 分",
         "sum.single": "单样本评测：{a} 综合得分 {sa:.3f} / 5.0",
@@ -2788,6 +2798,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.meta_redimnet2_src": "原音 ReDimNet2 <b>{v:.3f}</b>",
         "diag.meta_redimnet2_tgt": "目標 ReDimNet2 <b>{v:.3f}</b>",
         "diag.meta_aasist3": "AASIST3 肉声度 <b>{v:.1f}%</b>",
+        "diag.meta_voicejudge": "VoiceJudge({mode}) <b>{v:+.2f}</b>",
         "diag.meta_auth": "肉声自然率 <b>{v:.1f}%</b>",
         "diag.meta_f0corr": "F0 韻律相関 <b>{v:.3f}</b>",
         "diag.meta_emo": "感情 <b>{v}</b>",
@@ -3185,6 +3196,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.preset_flagship": "最高精度",
         "cmp.whisper_tier_lbl": "Whisper:",
         "cmp.whisper_small": "whisper-small (高速)",
+        "cmp.vj_mode_label": "VoiceJudge モード:",
+        "cmp.vj_mode_win6s": "6秒アクティブ窓（推奨）",
+        "cmp.vj_mode_full": "フル尺（公式オリジナル）",
         "cmp.whisper_turbo": "large-v3-turbo (高精度)",
         "cmp.voip_lbl": "VoIP回線:",
         "cmp.voip_none": "オフ (原音WAV)",
@@ -3487,6 +3501,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "stage.tip_redimnet2": "ReDimNet2-B6 (ONNX) が耐圧縮・多言語話者埋め込みで脱話者と目標一致を検証中...",
         "stage.tip_qwen3_asr": "Qwen3-ASR 0.6B が 30言語＋22方言で高精度文字起こしと語落ちを検証中...",
         "stage.tip_aasist3": "Spectra-AASIST3 (KAN-AASIST ONNX) が最新ニューラルボコーダの合成痕跡を解析中...",
+        "stage.tip_voicejudge": "ASLP-lab VoiceJudge が中国語5次元知覚スコア（自然度・明瞭度・表現力・ポーズ）を評価中...",
         "sum.tie": "引き分け：{a}（{sa:.3f}）と {b}（{sb:.3f}）は僅差",
         "sum.win": "総合1位：{a}（{sa:.3f}）、2位 {b} に +{diff:.3f} リード",
         "sum.single": "単独評価：{a} 総合スコア {sa:.3f} / 5.0",
@@ -3884,6 +3899,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.meta_redimnet2_src": "원본 ReDimNet2 <b>{v:.3f}</b>",
         "diag.meta_redimnet2_tgt": "목표 ReDimNet2 <b>{v:.3f}</b>",
         "diag.meta_aasist3": "AASIST3 육성도 <b>{v:.1f}%</b>",
+        "diag.meta_voicejudge": "VoiceJudge({mode}) <b>{v:+.2f}</b>",
         "diag.meta_auth": "육성 자연도 <b>{v:.1f}%</b>",
         "diag.meta_f0corr": "F0 운율 상관 <b>{v:.3f}</b>",
         "diag.meta_emo": "감정 <b>{v}</b>",
@@ -4281,6 +4297,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.preset_flagship": "플래그십",
         "cmp.whisper_tier_lbl": "Whisper:",
         "cmp.whisper_small": "whisper-small (고속)",
+        "cmp.vj_mode_label": "VoiceJudge 모드:",
+        "cmp.vj_mode_win6s": "6초 활성 창 (권장)",
+        "cmp.vj_mode_full": "전체 길이 (원본 방식)",
         "cmp.whisper_turbo": "large-v3-turbo (고정밀)",
         "cmp.voip_lbl": "VoIP링크:",
         "cmp.voip_none": "끄기 (무손실 WAV)",
@@ -4583,6 +4602,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "stage.tip_redimnet2": "ReDimNet2-B6 (ONNX)가 압축·소음 강인 화자 성문으로 원본 제거 및 목표 일치를 검증 중...",
         "stage.tip_qwen3_asr": "Qwen3-ASR 0.6B가 30개 언어와 22개 방언을 고정밀 전사해 발음 누락을 검출 중...",
         "stage.tip_aasist3": "Spectra-AASIST3 (KAN-AASIST ONNX)가 최신 뉴럴 보코더 합성 아티팩트를 스캔 중...",
+        "stage.tip_voicejudge": "ASLP-lab VoiceJudge가 중국어 5차원 지각 점수(자연스러움·명료도·표현력·휴지)를 평가 중...",
         "sum.tie": "무승부: {a} ({sa:.3f}) vs {b} ({sb:.3f}) 오차 범위 내",
         "sum.win": "종합 1위: {a} ({sa:.3f}점), 2위 {b} 대비 +{diff:.3f}점 앞섬",
         "sum.single": "단일 샘플 평가: {a} 종합 점수 {sa:.3f} / 5.0",
@@ -4657,6 +4677,7 @@ ENGINE_EN_META: Dict[str, Tuple[str, str, str]] = {
     "redimnet2": ("ReDimNet2-B6", "Global · 2026", "PalabraAI / WeSpeaker · VoIP-Robust Speaker ONNX"),
     "qwen3_asr": ("Qwen3-ASR 0.6B", "Flagship · 30+ Langs", "Alibaba Qwen · 30+ Langs & 22 Dialects ASR"),
     "aasist3": ("Spectra-AASIST3", "Flagship · ASVspoof5", "Lab260 · XLS-R + KAN-AASIST Vocoder Artifact ONNX"),
+    "voicejudge": ("VoiceJudge ZH-5D", "ZH Specialty", "ASLP-lab · Chinese 5-Dim Reward & Pairwise/GRPO Judge"),
 }
 
 ENGINE_JA_META: Dict[str, Tuple[str, str, str]] = {
@@ -4681,6 +4702,7 @@ ENGINE_JA_META: Dict[str, Tuple[str, str, str]] = {
     "redimnet2": ("ReDimNet2-B6", "全言語・2026", "PalabraAI / WeSpeaker · 耐圧縮話者声紋 ONNX"),
     "qwen3_asr": ("Qwen3-ASR 0.6B", "最高精度・30+言語", "Alibaba Qwen · 30言語＋22方言 ASR"),
     "aasist3": ("Spectra-AASIST3", "最高精度・ASVspoof5", "Lab260 · XLS-R + KAN-AASIST ボコーダ真贋 ONNX"),
+    "voicejudge": ("VoiceJudge 中国語5次元", "中国語専用", "ASLP-lab · 中国語5次元知覚・A/B・GRPO 評価モデル"),
 }
 
 ENGINE_KO_META: Dict[str, Tuple[str, str, str]] = {
@@ -4705,6 +4727,7 @@ ENGINE_KO_META: Dict[str, Tuple[str, str, str]] = {
     "redimnet2": ("ReDimNet2-B6", "글로벌·2026", "PalabraAI / WeSpeaker · 압축 강인 성문 ONNX"),
     "qwen3_asr": ("Qwen3-ASR 0.6B", "플래그십·30+언어", "Alibaba Qwen · 30언어+22방언 ASR"),
     "aasist3": ("Spectra-AASIST3", "플래그십·ASVspoof5", "Lab260 · XLS-R + KAN-AASIST 보코더 진위 ONNX"),
+    "voicejudge": ("VoiceJudge 중국어 5D", "중국어 전용", "ASLP-lab · 중국어 5차원 보상 및 A/B·GRPO 평가 모델"),
 }
 
 
@@ -4732,6 +4755,7 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "redimnet2": ("ReDimNet2", "PalabraAI / WeSpeaker ReDimNet2-B6 ONNX: VoIP/noise-robust timbre stability, de-ID & target speaker match."),
         "qwen3_asr": ("Qwen3-ASR", "Alibaba Qwen3-ASR 0.6B: 30+ global languages & 22 Chinese dialects WER/CER clarity score."),
         "aasist3": ("AASIST3", "Lab260 Spectra-AASIST3 (ASVspoof 5 KAN-AASIST ONNX): next-gen neural vocoder / diffusion artifact detector."),
+        "voicejudge": ("VoiceJudge ZH", "ASLP-lab VoiceJudge Chinese 5-dim perceptual reward reference (default weight 0; supports win6s & full modes)."),
     },
     "ja": {
         "utmos": ("UTMOSv2", "VoiceMOS 自然さスコア（4秒窓平均）。低いほど電子音・合成感が強い。"),
@@ -4756,6 +4780,7 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "redimnet2": ("ReDimNet2", "ReDimNet2-B6 (ONNX)：VoIP圧縮や雑音に強い次世代話者安定性・原音除去・目標声質一致。"),
         "qwen3_asr": ("Qwen3-ASR", "Alibaba Qwen3-ASR 0.6B：30+言語・22方言の統合高精度明瞭度スコア（WER/CER）。"),
         "aasist3": ("AASIST3", "Spectra-AASIST3 (ONNX)：ASVspoof 5 世代のニューラルボコーダ/拡散合成偽影検出。"),
+        "voicejudge": ("VoiceJudge ZH", "ASLP-lab VoiceJudge 中国語5次元リファレンス（既定重み0・win6s/full切替対応）。"),
     },
     "ko": {
         "utmos": ("UTMOSv2", "VoiceMOS 자연스러움 점수(4초 창 평균). 낮을수록 기계음/합성감이 강함."),
@@ -4780,6 +4805,7 @@ SCORE_COL_META: Dict[str, Dict[str, Tuple[str, str]]] = {
         "redimnet2": ("ReDimNet2", "ReDimNet2-B6 (ONNX): VoIP 압축·소음 강인 차세대 화자 안정성·원본 분리·목표 음색 일치."),
         "qwen3_asr": ("Qwen3-ASR", "Alibaba Qwen3-ASR 0.6B: 30개 이상 언어 및 22개 방언 통합 명료도 점수(WER/CER)."),
         "aasist3": ("AASIST3", "Spectra-AASIST3 (ONNX): ASVspoof 5 세대 뉴럴 보코더/디퓨전 합성 아티팩트 판별."),
+        "voicejudge": ("VoiceJudge ZH", "ASLP-lab VoiceJudge 중국어 5차원 참고 점수(기본 가중치 0 · win6s/full 지원)."),
     },
 }
 

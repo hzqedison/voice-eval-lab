@@ -1,0 +1,136 @@
+"""Plugin 22: ASLP-lab/VoiceJudge Chinese 5-dimension reward model & pairwise/GRPO group voting."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from ..metrics_voicejudge import (
+    VOICEJUDGE_DIM_HF_DIRS,
+    VOICEJUDGE_PUBLIC_DIMS,
+    VOICEJUDGE_SSL_HF_DIR,
+    VOICEJUDGE_SSL_REPO,
+    normalize_voicejudge_mode,
+    normalize_voicejudge_to_mos5,
+    pairwise_compare,
+    score_group_votes,
+)
+from ..scoring import SampleEvalResult
+from .base import BaseEnginePlugin, EngineSpec, EvalStageContext, ScoreColumn
+
+
+class VoiceJudgePlugin(BaseEnginePlugin):
+    spec = EngineSpec(
+        key="voicejudge",
+        name="VoiceJudge 中文5维",
+        desc="ASLP-lab 中文5维语音评价与 A/B 胜负奖惩模型 (HuBERT + 5×TransformerHead)",
+        org="ASLP-lab (NWPU)",
+        upstream_repo="ASLP-lab/VoiceJudge",
+        order=44,
+        default_enabled=False,
+        languages=("zh", "yue"),
+        language_badge="中文专精",
+        source_type="huggingface",
+        source_label="中文5维感知奖惩模型（HuggingFace · ~394 MB）",
+        repo_id=VOICEJUDGE_SSL_REPO,
+        cache_spec={
+            "hf_dir_name": VOICEJUDGE_SSL_HF_DIR,
+            "glob": "*.bin",
+            "alt_glob": "*.safetensors",
+            "sub_hf_dirs": [VOICEJUDGE_DIM_HF_DIRS[d] for d in VOICEJUDGE_PUBLIC_DIMS],
+        },
+        score_columns=(
+            ScoreColumn(
+                key="voicejudge",
+                header="VoiceJudge中文",
+                group="naturalness",
+                sub_weight_key="g1_voicejudge",
+                default_sub_weight=0.0,
+                tooltip=(
+                    "ASLP-lab VoiceJudge 中文5维感知参考分（自然度/清晰度/表现力/标点停顿/句内停顿，"
+                    "默认权重 0 不扰动既有 G1–G4 总分，支持 6s 活跃窗与 Full 原版整段模式）。"
+                ),
+            ),
+        ),
+        presets=(),
+        supports_cuda=True,
+        supports_mps=True,
+    )
+
+    def run_stage(self, ctx: EvalStageContext) -> None:
+        from ..metrics_voicejudge import VoiceJudgeMetric
+        from ..runtime_cache import acquire_cached_model, get_cache_mode_from_ctx
+
+        rt = (ctx.cfg or {}).get("runtime") or {}
+        vj_mode = normalize_voicejudge_mode(rt.get("voicejudge_mode", "win6s"))
+        device_str = ctx.effective_device(self.spec)
+        on_gpu = device_str.startswith("cuda") or device_str == "mps"
+        cache_key = f"voicejudge|{device_str}|fp32"
+
+        with acquire_cached_model(
+            cache_key,
+            lambda: VoiceJudgeMetric(
+                device=device_str,
+                mode=vj_mode,
+                local_files_only=True,
+            ),
+            est_mb=950,
+            on_gpu=on_gpu,
+            mode=get_cache_mode_from_ctx(ctx),
+            gpu_device=device_str if on_gpu else "",
+        ) as m:
+            for a, r in zip(ctx.audios, ctx.results):
+                ctx.check_cancel()
+                out = m.evaluate(a.waveform_16k, mode=vj_mode)
+                tl = out.pop("_timeline", [])
+                r.raw_metrics.update(out)
+                if tl:
+                    r.timelines["voicejudge"] = list(tl)
+
+        # Cross-sample original VoiceJudge capabilities: GRPO graded group votes & order-invariant Pairwise Δ
+        valid_results = [r for r in ctx.results if r.raw_metrics.get("vj_avg5") is not None]
+        if len(valid_results) >= 2:
+            avg_scores = [float(r.raw_metrics["vj_avg5"]) for r in valid_results]
+            avg_votes, _ = score_group_votes(avg_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
+            nat_scores = [float(r.raw_metrics.get("vj_naturalness", 0.0)) for r in valid_results]
+            nat_votes, _ = score_group_votes(nat_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
+
+            for r, v_avg, v_nat in zip(valid_results, avg_votes, nat_votes):
+                r.raw_metrics["vj_group_vote"] = round(float(v_avg), 4)
+                r.raw_metrics["vj_group_vote_nat"] = round(float(v_nat), 4)
+
+            # Reference sample: prefer source clip if present; otherwise highest vj_avg5 candidate
+            src_cands = [r for r in valid_results if r.is_source]
+            ref = src_cands[0] if src_cands else max(valid_results, key=lambda x: float(x.raw_metrics["vj_avg5"]))
+            ref_avg = float(ref.raw_metrics["vj_avg5"])
+            ref_label = str(ref.name or ("source" if ref.is_source else "leader"))
+
+            for r in valid_results:
+                cmp_res = pairwise_compare(float(r.raw_metrics["vj_avg5"]), ref_avg, tie_tau=0.05)
+                r.raw_metrics["vj_delta_vs_ref"] = round(float(cmp_res["delta"]), 4)
+                r.raw_metrics["vj_winner_vs_ref"] = cmp_res["winner"]
+                r.raw_metrics["vj_ref_label"] = ref_label
+                for d in VOICEJUDGE_PUBLIC_DIMS:
+                    rv = ref.raw_metrics.get(f"vj_{d}")
+                    cv = r.raw_metrics.get(f"vj_{d}")
+                    if rv is not None and cv is not None:
+                        r.raw_metrics[f"vj_delta_{d}"] = round(float(cv) - float(rv), 4)
+
+    def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
+        avg5 = result.raw_metrics.get("vj_avg5")
+        if avg5 is None:
+            return {"voicejudge": None}
+        return {"voicejudge": round(normalize_voicejudge_to_mos5(float(avg5)), 4)}
+
+    def check_diagnostics(self, result: SampleEvalResult) -> List[str]:
+        m = result.raw_metrics
+        out: List[str] = []
+        nat = m.get("vj_naturalness")
+        intg = m.get("vj_intelligibility")
+        isp = m.get("vj_in_sentence_pause")
+        if nat is not None and float(nat) < -0.5:
+            out.append(f"VoiceJudge 中文自然度偏低 (naturalness={float(nat):+.2f}，可能存在合成腔调或韵律生硬)")
+        if intg is not None and float(intg) < -0.5:
+            out.append(f"VoiceJudge 中文清晰度偏低 (intelligibility={float(intg):+.2f}，建议排查吞字或含糊发声)")
+        if isp is not None and float(isp) < -0.5:
+            out.append(f"VoiceJudge 中文句内停顿异常 (in_sentence_pause={float(isp):+.2f}，可能存在生硬断句或卡顿)")
+        return out

@@ -1539,6 +1539,26 @@ _ENGINE_CATALOG_META: Dict[str, Dict[str, Any]] = {
         "replaced_by": "",
         "evolution_reason": {"zh": "", "en": ""},
     },
+    "voicejudge": {
+        "org": "ASLP-lab (NWPU)",
+        "venue_badge": {"zh": "中文 5 维 + A/B 奖惩", "en": "ZH 5-Dim Reward Judge"},
+        "headline": {
+            "zh": "基于中文 HuBERT 与 5×TransformerHead 的中文 5 维感知与 A/B 胜负奖惩模型",
+            "en": "Shared Chinese HuBERT + 5×TransformerHead perceptual reward model with order-invariant A/B & GRPO voting",
+        },
+        "superpower": {
+            "zh": "同时输出自然度、清晰度、表现力、标点停顿与句内停顿 5 维参考分，以及零顺序偏置的 Pairwise Δ 和 GRPO 组内相对投票；默认权重 0 不扰动主榜总分。",
+            "en": "Scores naturalness, intelligibility, expressiveness, punctuation pause, and intra-sentence pause in one shared SSL pass with order-invariant pairwise Δ and GRPO group votes.",
+        },
+        "pain_point": {
+            "zh": "专补常规 MOS 在中文句内异常断句、机械韵律与无参考原声对比上的盲区，支持 6s 活跃窗与 Full 原版整段模式切换。",
+            "en": "Catches Chinese unnatural cadence, awkward intra-sentence pauses, and subtle VC defects via 6s active-windowed or upstream full-clip mode.",
+        },
+        "metrics_output": ["vj_avg5", "vj_naturalness", "vj_intelligibility", "vj_expressiveness", "vj_punctuation_pause", "vj_in_sentence_pause", "vj_group_vote"],
+        "accel_tag": "PyTorch GPU/CPU",
+        "replaced_by": "",
+        "evolution_reason": {"zh": "", "en": ""},
+    },
     "nisqa_tts": {
         "org": "TU Berlin (Gabriel Mittag)",
         "venue_badge": {"zh": "已归档 · 历史兼容", "en": "Archived · Legacy"},

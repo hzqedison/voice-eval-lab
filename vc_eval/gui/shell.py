@@ -196,6 +196,7 @@ _ENGINE_LOGO_CANONICAL_KEYS = (
     "emotion",
     "redimnet2",
     "aasist3",
+    "voicejudge",
     "whisper",
     "speech_bert",
     "authenticity",
@@ -231,6 +232,8 @@ _ENGINE_LOGO_ALIASES: Dict[str, str] = {
     "singmos_mos": "singmos",
     "singmos_pro": "singmos",
     "aasist3_score": "aasist3",
+    "voicejudge_score": "voicejudge",
+    "voicejudge_avg5": "voicejudge",
     "authenticity_score": "authenticity",
     "ai_authenticity": "authenticity",
     "qwen3_asr_cer": "qwen3_asr",
@@ -382,6 +385,14 @@ def _build_engine_logo_svg(norm_key: str, theme_norm: str) -> str:
             "<path d='M12 2.4L19.6 5.6v5.6c0 4.8-3.2 8.4-7.6 9.8-4.4-1.4-7.6-5-7.6-9.8V5.6L12 2.4Z' fill='#8B5CF6'/>"
             "<path d='M7.5 12h2.2l1.4-3.6 2 7.2 1.4-3.6h2' fill='none' stroke='#F472B6' "
             "stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/>"
+        )
+    elif norm_key == "voicejudge":
+        # ASLP-lab / VoiceJudge 5-dimension precision reward balance mark
+        svg_body = (
+            "<rect x='2' y='2' width='20' height='20' rx='5.5' fill='#312E81' stroke='#818CF8' stroke-width='1.2'/>"
+            "<path d='M6 16.5v-4.5M9 16.5v-7.5M12 16.5v-10M15 16.5v-6M18 16.5v-8.5' "
+            "stroke='#FBBF24' stroke-width='1.9' stroke-linecap='round'/>"
+            "<circle cx='12' cy='5.2' r='1.2' fill='#A5B4FC'/>"
         )
     elif norm_key == "whisper":
         # OpenAI geometric floral knot

@@ -701,6 +701,16 @@ def build_ai_debug_markdown(
             )
         elif rm.get("auth_real_prob") is not None:
             extra_v18.append(f"AI拟真度 `{float(rm['auth_real_prob']) * 100:.1f}%` (最低 `{float(rm.get('auth_real_min', rm['auth_real_prob'])) * 100:.1f}%`)")
+        if rm.get("vj_avg5") is not None:
+            vj_parts = [f"mode=`{rm.get('vj_mode', 'win6s')}`", f"avg5=`{float(rm['vj_avg5']):+.3f}`"]
+            for dk in ("naturalness", "intelligibility", "expressiveness", "punctuation_pause", "in_sentence_pause"):
+                if rm.get(f"vj_{dk}") is not None:
+                    vj_parts.append(f"{dk}=`{float(rm[f'vj_{dk}']):+.2f}`")
+            if rm.get("vj_delta_vs_ref") is not None:
+                vj_parts.append(f"ΔvsRef=`{float(rm['vj_delta_vs_ref']):+.2f}` ({rm.get('vj_winner_vs_ref', '')})")
+            if rm.get("vj_group_vote") is not None:
+                vj_parts.append(f"GRPO=`{float(rm['vj_group_vote']):+.3f}`")
+            extra_v18.append("VoiceJudge " + " ".join(vj_parts))
         if rm.get("redimnet2_consistency_mean") is not None:
             extra_v18.append(f"ReDimNet2一致性 `{float(rm['redimnet2_consistency_mean']):.3f}`")
         if rm.get("redimnet2_src_sim") is not None:

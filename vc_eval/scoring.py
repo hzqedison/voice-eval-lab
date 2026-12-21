@@ -137,6 +137,7 @@ METRIC_TOOLTIPS: Dict[str, str] = {
     "Audiobox": "Meta 2025 开源音频美学模型 PQ/CE（已归档旧版）。",
     "AI拟真": "MelodyMachine Wav2Vec2 鉴伪模型（已归档旧版，建议启用 Spectra-AASIST3）。",
     "AASIST3鉴伪": "Spectra-AASIST3（ASVspoof 5 XLS-R + KAN 图注意力）：专抓新型声码器伪影与合成感。",
+    "VoiceJudge中文": "ASLP-lab VoiceJudge 中文5维感知参考分（自然度/清晰度/表现力/标点停顿/句内停顿），默认权重 0 不扰动 G1–G4 总分。",
     "SCOREQ": "NeurIPS 对比学习音质评估（ONNX），跨域/跨语种泛化极稳，专抓传统回归 MOS 漏检的变声伪影。",
     "NISQA v2": "德国 TUB 多维通信音质模型，综合抗发闷(COL)、防卡顿(DIS)、抗底噪(NOI)与总分。",
     "DNSMOS": "微软实时语音通信降噪标准 (ITU-T P.835)，综合人声质量 SIG 与背景降噪 BAK。",
@@ -267,6 +268,7 @@ _DEFAULT_SINGING_SUB_WEIGHTS: Dict[str, float] = {
     "g1_nisqa_tts": 0.00,
     "g1_authenticity": 0.00,
     "g1_aasist3": 0.00,
+    "g1_voicejudge": 0.00,
     "g4_sing_pitch": 0.50,
     "g4_redimnet2": 0.22,
     "g4_campp": 0.18,
@@ -284,6 +286,7 @@ def _merge_singing_subweights(sw: Dict[str, Any], cfg: dict) -> None:
     else:
         sing_sw.setdefault("g1_distillmos", 0.08)
         sing_sw.setdefault("g1_aasist3", 0.00)
+        sing_sw.setdefault("g1_voicejudge", 0.00)
         sing_sw.setdefault("g4_redimnet2", 0.22)
     sw.update(sing_sw)
 
@@ -663,6 +666,11 @@ def compute_scores(
         g2 = _weighted_avg(group_parts["acoustic"])
         g1_spread, g2_spread = 0.0, 0.0
         g1_outliers, g2_outliers = [], []
+
+    # Solo VoiceJudge fallback: when NO weighted G1 engine is active, use VoiceJudge reference score
+    # so standalone VoiceJudge GUI runs produce a clean valid score without altering weighted ensembles.
+    if g1 is None and eng_scores.get("voicejudge") is not None:
+        g1 = float(eng_scores["voicejudge"])
 
     # G3 intelligibility: unify ASR accuracy (0.60) with acoustic vocal clarity SIG/STOI/MidHNR (0.40)
     asr_g3 = _weighted_avg(group_parts["intelligibility"])

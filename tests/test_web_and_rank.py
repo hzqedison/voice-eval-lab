@@ -496,10 +496,10 @@ class TestWebAndRank(unittest.TestCase):
                 eng_cat = json.loads(raw.decode("utf-8"))
                 self.assertTrue(eng_cat["ok"])
                 self.assertEqual(eng_cat["summary"]["core"], 11)
-                self.assertEqual(eng_cat["summary"]["specialty"], 3)
+                self.assertEqual(eng_cat["summary"]["specialty"], 4)
                 self.assertEqual(eng_cat["summary"]["legacy"], 7)
-                self.assertEqual(eng_cat["summary"]["total"], 21)
-                self.assertEqual(len(eng_cat["engines"]), 21)
+                self.assertEqual(eng_cat["summary"]["total"], 22)
+                self.assertEqual(len(eng_cat["engines"]), 22)
                 self.assertEqual(len(eng_cat["groups"]), 4)
                 self.assertGreaterEqual(len(eng_cat["veto_rules"]), 10)
                 legacy_items = [e for e in eng_cat["engines"] if e.get("tier") == "legacy"]
@@ -631,7 +631,7 @@ class TestWebAndRank(unittest.TestCase):
             self.assertEqual(data["mode"], "static")
             self.assertEqual(len(data["scenarios"]), 4)
             self.assertEqual(data["rank_audit"]["passed"], 12)
-            self.assertEqual(data["engines_catalog"]["summary"]["total"], 21)
+            self.assertEqual(data["engines_catalog"]["summary"]["total"], 22)
             self.assertGreaterEqual(len(data["engines_catalog"]["veto_rules"]), 10)
             for sc in data["scenarios"]:
                 self.assertTrue((out_dir / sc["source"]["audio_url"]).is_file())
@@ -694,7 +694,7 @@ class TestWebAndRank(unittest.TestCase):
 
         app = QApplication.instance() or QApplication([])
         plugins = get_all_plugins()
-        self.assertEqual(len(plugins), 21)
+        self.assertEqual(len(plugins), 22)
 
         # 1. All 21 canonical keys + metric aliases render crisp 2x HiDPI SVG pixmaps/icons & hit cache
         for theme in ("light", "dark"):
@@ -744,7 +744,7 @@ class TestWebAndRank(unittest.TestCase):
 
         # 4. CompareTab EnginePickerDialog + _render_engine_breakdown_table icons
         cmp_tab = CompareTab(copy.deepcopy(self.cfg))
-        self.assertEqual(len(cmp_tab.engine_checks), 21)
+        self.assertEqual(len(cmp_tab.engine_checks), 22)
         for k, cb in cmp_tab.engine_checks.items():
             self.assertEqual(cb.iconSize(), QSize(18, 18))
             self.assertFalse(cb.icon().isNull(), f"Missing icon on EnginePickerDialog checkbox {k}")
