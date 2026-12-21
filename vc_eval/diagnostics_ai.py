@@ -703,7 +703,7 @@ def build_ai_debug_markdown(
             extra_v18.append(f"AI拟真度 `{float(rm['auth_real_prob']) * 100:.1f}%` (最低 `{float(rm.get('auth_real_min', rm['auth_real_prob'])) * 100:.1f}%`)")
         if rm.get("vj_avg5") is not None:
             vj_parts = [f"mode=`{rm.get('vj_mode', 'win6s')}`", f"avg5=`{float(rm['vj_avg5']):+.3f}`"]
-            for dk in ("naturalness", "intelligibility", "expressiveness", "punctuation_pause", "in_sentence_pause"):
+            for dk in ("naturalness", "intelligibility", "expressiveness", "punctuation_pause", "in_sentence_pause", "custom_vc"):
                 if rm.get(f"vj_{dk}") is not None:
                     vj_parts.append(f"{dk}=`{float(rm[f'vj_{dk}']):+.2f}`")
             if rm.get("vj_delta_vs_ref") is not None:

@@ -108,6 +108,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=list(VOICEJUDGE_PUBLIC_DIMS),
         help="Subset of public dimensions to evaluate.",
     )
+    p.add_argument("--custom-head", type=Path, default=None, help="Optional trained custom VC head directory or model.pt.")
+    p.add_argument("--only-custom", action="store_true", help="Score ONLY with --custom-head (skip public 5 heads).")
     p.add_argument("--device", choices=("auto", "cuda", "mps", "cpu"), default="auto", help="Inference device.")
     p.add_argument("--cache-dir", type=Path, default=None, help="Override HuggingFace hub cache directory.")
     p.add_argument("--download", action="store_true", help="Allow downloading missing VoiceJudge weights.")
@@ -123,13 +125,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not args.compare and not args.audios:
         parser.error("请至少传入 1 个音频路径，或使用 --compare AUDIO_A AUDIO_B。")
 
+    if args.only_custom and args.custom_head is None:
+        parser.error("--only-custom 需要同时传入 --custom-head PATH。")
+
+    custom_heads = None
+    active_dims: List[str] = [] if args.only_custom else list(args.dims)
+    if args.custom_head is not None:
+        custom_heads = {"custom_vc": args.custom_head}
+        active_dims.append("custom_vc")
+
     local_files_only = (not args.download) or bool(args.offline)
     metric = VoiceJudgeMetric(
         device=args.device,
-        dimensions=tuple(args.dims),
+        dimensions=() if args.only_custom else tuple(args.dims),
         mode=args.mode,
         local_files_only=local_files_only,
         cache_dir=args.cache_dir,
+        custom_heads=custom_heads,
     )
 
     if args.compare:
@@ -141,7 +153,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         payload["scores_a"]["name"] = pa.name
         payload["scores_b"]["path"] = str(pb)
         payload["scores_b"]["name"] = pb.name
-        _print_compare_table(payload, pa.name, pb.name, args.dims)
+        _print_compare_table(payload, pa.name, pb.name, active_dims)
         if args.out is not None:
             _write_output(args.out, payload)
             print(f"\n已导出报告: {args.out}")
@@ -175,7 +187,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             items.append(it)
         payload = {"mode": args.mode, "items": items}
 
-    _print_single_table(payload["items"], args.dims)
+    _print_single_table(payload["items"], active_dims)
     if args.group_votes and "avg5_stats" in payload:
         st = payload["avg5_stats"]
         print(

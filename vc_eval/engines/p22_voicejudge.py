@@ -62,9 +62,19 @@ class VoiceJudgePlugin(BaseEnginePlugin):
 
         rt = (ctx.cfg or {}).get("runtime") or {}
         vj_mode = normalize_voicejudge_mode(rt.get("voicejudge_mode", "win6s"))
+        custom_head_raw = str(rt.get("voicejudge_custom_head", "") or "").strip()
+        custom_heads = None
+        ch_tag = "none"
+        if custom_head_raw:
+            from pathlib import Path
+
+            ch_path = Path(custom_head_raw)
+            if ch_path.exists():
+                custom_heads = {"custom_vc": ch_path}
+                ch_tag = str(ch_path.resolve())
         device_str = ctx.effective_device(self.spec)
         on_gpu = device_str.startswith("cuda") or device_str == "mps"
-        cache_key = f"voicejudge|{device_str}|fp32"
+        cache_key = f"voicejudge|{device_str}|fp32|{ch_tag}"
 
         with acquire_cached_model(
             cache_key,
@@ -72,6 +82,7 @@ class VoiceJudgePlugin(BaseEnginePlugin):
                 device=device_str,
                 mode=vj_mode,
                 local_files_only=True,
+                custom_heads=custom_heads,
             ),
             est_mb=950,
             on_gpu=on_gpu,
@@ -114,6 +125,15 @@ class VoiceJudgePlugin(BaseEnginePlugin):
                     cv = r.raw_metrics.get(f"vj_{d}")
                     if rv is not None and cv is not None:
                         r.raw_metrics[f"vj_delta_{d}"] = round(float(cv) - float(rv), 4)
+                if ref.raw_metrics.get("vj_custom_vc") is not None and r.raw_metrics.get("vj_custom_vc") is not None:
+                    r.raw_metrics["vj_delta_custom_vc"] = round(
+                        float(r.raw_metrics["vj_custom_vc"]) - float(ref.raw_metrics["vj_custom_vc"]), 4
+                    )
+            if all(r.raw_metrics.get("vj_custom_vc") is not None for r in valid_results):
+                c_scores = [float(r.raw_metrics["vj_custom_vc"]) for r in valid_results]
+                c_votes, _ = score_group_votes(c_scores, vote_mode="graded", vote_tau=0.8, vote_deadzone=0.1)
+                for r, cv in zip(valid_results, c_votes):
+                    r.raw_metrics["vj_group_vote_custom"] = round(float(cv), 4)
 
     def normalize_scores(self, result: SampleEvalResult, cfg: dict) -> Dict[str, Optional[float]]:
         avg5 = result.raw_metrics.get("vj_avg5")

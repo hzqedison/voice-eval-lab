@@ -105,6 +105,7 @@ def _solve_bt_thetas(
     pair_indices: List[Tuple[int, int, str]],
     n_items: int,
     components: Optional[List[List[int]]] = None,
+    pair_weights: Optional[Sequence[float]] = None,
 ) -> np.ndarray:
     """Solve ML Davidson Bradley-Terry latent strengths theta (component zero-centered) with tie parameter nu."""
     if n_items <= 1 or not pair_indices:
@@ -112,6 +113,11 @@ def _solve_bt_thetas(
 
     has_ties = any(w == "TIE" for _, _, w in pair_indices)
     comps = components if components is not None else _find_connected_components(n_items, pair_indices)
+    pw_arr = (
+        np.asarray(pair_weights, dtype=np.float64)
+        if (pair_weights is not None and len(pair_weights) == len(pair_indices))
+        else np.ones(len(pair_indices), dtype=np.float64)
+    )
 
     def nll(params: np.ndarray) -> float:
         theta = params[:n_items]
@@ -120,23 +126,26 @@ def _solve_bt_thetas(
         loss = 0.02 * float(np.sum(theta * theta))
         if has_ties:
             loss += 0.01 * eta * eta
-        for ia, ib, w in pair_indices:
+        for p_i, (ia, ib, w) in enumerate(pair_indices):
+            wt = float(pw_arr[p_i])
+            if wt <= 0.0:
+                continue
             d = float(np.clip(theta[ia] - theta[ib], -12.0, 12.0))
             half_d = 0.5 * d
             if has_ties:
                 log_z = float(np.logaddexp(np.logaddexp(half_d, -half_d), eta))
                 if w == "A":
-                    loss += log_z - half_d
+                    loss += wt * (log_z - half_d)
                 elif w == "B":
-                    loss += log_z + half_d
+                    loss += wt * (log_z + half_d)
                 else:  # Davidson tie likelihood P(TIE) = exp(eta) / Z
-                    loss += log_z - eta
+                    loss += wt * (log_z - eta)
             else:
                 log_z = float(np.logaddexp(0.0, d))
                 if w == "A":
-                    loss += log_z - d
+                    loss += wt * (log_z - d)
                 else:
-                    loss += log_z
+                    loss += wt * log_z
         return loss
 
     x0 = np.zeros(n_items + (1 if has_ties else 0), dtype=np.float64)
@@ -155,6 +164,7 @@ def fit_bradley_terry_elo(
     n_bootstrap: int = 120,
     seed: int = 42,
     cluster_ids: Optional[List[str]] = None,
+    pair_weights: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
     """Convert pairwise A/B/TIE listening votes into a Davidson Bradley-Terry Elo ranking with cluster-aware 95% CIs."""
     items: List[str] = []
@@ -162,6 +172,7 @@ def fit_bradley_terry_elo(
     stats: Dict[str, Dict[str, int]] = defaultdict(lambda: {"wins": 0, "losses": 0, "ties": 0})
     encoded: List[Tuple[int, int, str]] = []
     enc_clusters: List[str] = []
+    enc_weights: List[float] = []
 
     for v_idx, (sa, sb, w) in enumerate(votes):
         na, nb = str(sa).strip(), str(sb).strip()
@@ -176,6 +187,11 @@ def fit_bradley_terry_elo(
         if wu not in ("A", "B", "TIE"):
             wu = "TIE"
         encoded.append((ia, ib, wu))
+        enc_weights.append(
+            float(pair_weights[v_idx])
+            if (pair_weights is not None and v_idx < len(pair_weights) and np.isfinite(float(pair_weights[v_idx])))
+            else 1.0
+        )
         if cluster_ids is not None and v_idx < len(cluster_ids):
             enc_clusters.append(str(cluster_ids[v_idx]))
         else:
@@ -197,7 +213,7 @@ def fit_bradley_terry_elo(
     comps = _find_connected_components(n_items, encoded)
     is_connected = len(comps) == 1
     elo_scale = 400.0 / math.log(10.0)
-    theta = _solve_bt_thetas(encoded, n_items, components=comps)
+    theta = _solve_bt_thetas(encoded, n_items, components=comps, pair_weights=enc_weights)
     elos = 1500.0 + elo_scale * theta
 
     # Cluster-aware Bootstrap CIs (prevents multi-rater/multi-pair correlation underestimating SE)
@@ -213,11 +229,13 @@ def fit_bradley_terry_elo(
         for b_i in range(n_bootstrap):
             picked_cl = rng.integers(0, n_cl, size=n_cl)
             sub: List[Tuple[int, int, str]] = []
+            sub_w: List[float] = []
             for cl_i in picked_cl:
                 for e_pos in cluster_buckets[unique_clusters[int(cl_i)]]:
                     sub.append(encoded[e_pos])
+                    sub_w.append(enc_weights[e_pos])
             sub_comps = _find_connected_components(n_items, sub)
-            b_th = _solve_bt_thetas(sub, n_items, components=sub_comps)
+            b_th = _solve_bt_thetas(sub, n_items, components=sub_comps, pair_weights=sub_w)
             boot_elos[b_i] = 1500.0 + elo_scale * b_th
     else:
         boot_elos[:] = elos
@@ -348,21 +366,36 @@ def _symmetrized_oof_rank_correlations(
     return res
 
 
-def _fit_weights_simplex(X: np.ndarray, y: np.ndarray, w0: np.ndarray, reg_lambda: float = 0.08) -> np.ndarray:
+def _fit_weights_simplex(
+    X: np.ndarray,
+    y: np.ndarray,
+    w0: np.ndarray,
+    reg_lambda: float = 0.08,
+    sample_weights: Optional[np.ndarray] = None,
+) -> np.ndarray:
     non_tie = y != 0
     if np.sum(non_tie) < 2:
         return w0.copy()
     X_fit, y_fit = X[non_tie], y[non_tie]
     tie_mask = y == 0
     X_tie = X[tie_mask] if np.any(tie_mask) else None
+    sw_all = (
+        np.asarray(sample_weights, dtype=np.float64)
+        if (sample_weights is not None and len(sample_weights) == len(y))
+        else np.ones(len(y), dtype=np.float64)
+    )
+    sw_nt = np.maximum(1e-6, sw_all[non_tie])
+    sw_nt_sum = float(np.sum(sw_nt))
+    sw_tie = np.maximum(1e-6, sw_all[tie_mask]) if np.any(tie_mask) else None
+    sw_tie_sum = float(np.sum(sw_tie)) if sw_tie is not None else 1.0
 
     def loss_fn(w: np.ndarray) -> float:
         logits = y_fit * (X_fit @ w) * 4.0
-        loss = float(np.mean(np.logaddexp(0.0, -logits)))
-        if X_tie is not None and len(X_tie) > 0:
+        loss = float(np.sum(sw_nt * np.logaddexp(0.0, -logits)) / sw_nt_sum)
+        if X_tie is not None and len(X_tie) > 0 and sw_tie is not None:
             # Ordinal/Davidson tie margin loss encourages TIE pairs to stay near score parity
             tie_diffs = np.abs(X_tie @ w) * 4.0
-            loss += 0.35 * float(np.mean(np.logaddexp(0.0, tie_diffs - 0.5)))
+            loss += 0.35 * float(np.sum(sw_tie * np.logaddexp(0.0, tie_diffs - 0.5)) / sw_tie_sum)
         return loss + reg_lambda * float(np.sum((w - w0) ** 2))
 
     res = minimize(
@@ -375,19 +408,66 @@ def _fit_weights_simplex(X: np.ndarray, y: np.ndarray, w0: np.ndarray, reg_lambd
     return _project_simplex_bounded(res.x if np.all(np.isfinite(res.x)) else w0, lo=0.05, hi=0.55, decimals=3)
 
 
+def _compute_group_macro_acc(hits: Sequence[bool], groups: Sequence[str]) -> float:
+    buckets: Dict[str, List[float]] = defaultdict(list)
+    for h, g in zip(hits, groups):
+        buckets[str(g)].append(100.0 if h else 0.0)
+    if not buckets:
+        return 100.0
+    return round(float(np.mean([float(np.mean(v)) for v in buckets.values()])), 1)
+
+
 def _cross_validate_weights(
     X: np.ndarray,
     y: np.ndarray,
     w0: np.ndarray,
     groups: Optional[List[str]] = None,
+    sample_weights: Optional[np.ndarray] = None,
+    is_intra_flags: Optional[Sequence[bool]] = None,
 ) -> Tuple[float, float, float, float]:
     """Group-aware Leave-One-Group-Out / K-Fold CV returning `(cv_before_acc, cv_after_acc, oof_srcc_before, oof_srcc_after)`."""
+    details = _cross_validate_weights_detailed(
+        X, y, w0, groups=groups, sample_weights=sample_weights, is_intra_flags=is_intra_flags
+    )
+    return (
+        details["cv_before_acc"],
+        details["cv_after_acc"],
+        details["oof_srcc_before"],
+        details["oof_srcc_after"],
+    )
+
+
+def _cross_validate_weights_detailed(
+    X: np.ndarray,
+    y: np.ndarray,
+    w0: np.ndarray,
+    groups: Optional[List[str]] = None,
+    sample_weights: Optional[np.ndarray] = None,
+    is_intra_flags: Optional[Sequence[bool]] = None,
+) -> Dict[str, Any]:
+    """Detailed group-aware CV with `inter/intra` split and equal-group Macro accuracy."""
     n = len(y)
+    sw_all = (
+        np.asarray(sample_weights, dtype=np.float64)
+        if (sample_weights is not None and len(sample_weights) == n)
+        else np.ones(n, dtype=np.float64)
+    )
     if n < 4 or np.sum(y != 0) < 3:
-        acc0 = _alignment(X @ w0, y, margin=0.03) * 100.0
-        w_all = _fit_weights_simplex(X, y, w0)
-        acc1 = _alignment(X @ w_all, y, margin=0.03) * 100.0
-        return round(acc0, 1), round(acc1, 1), 0.0, 0.0
+        acc0 = round(_alignment(X @ w0, y, margin=0.03) * 100.0, 1)
+        w_all = _fit_weights_simplex(X, y, w0, sample_weights=sw_all)
+        acc1 = round(_alignment(X @ w_all, y, margin=0.03) * 100.0, 1)
+        return {
+            "cv_before_acc": acc0,
+            "cv_after_acc": acc1,
+            "oof_srcc_before": 0.0,
+            "oof_srcc_after": 0.0,
+            "macro_cv_before_acc": acc0,
+            "macro_cv_after_acc": acc1,
+            "intra_cv_before_acc": None,
+            "intra_cv_after_acc": None,
+            "inter_cv_before_acc": None,
+            "inter_cv_after_acc": None,
+        }
 
     if groups is not None and len(groups) == n:
         uniq_g = sorted(set(groups))
@@ -396,21 +476,38 @@ def _cross_validate_weights(
 
     n_groups = len(uniq_g)
     if n_groups < 2:
-        acc0 = _alignment(X @ w0, y, margin=0.03) * 100.0
-        w_all = _fit_weights_simplex(X, y, w0)
-        acc1 = _alignment(X @ w_all, y, margin=0.03) * 100.0
-        return round(acc0, 1), round(acc1, 1), 0.0, 0.0
+        acc0 = round(_alignment(X @ w0, y, margin=0.03) * 100.0, 1)
+        w_all = _fit_weights_simplex(X, y, w0, sample_weights=sw_all)
+        acc1 = round(_alignment(X @ w_all, y, margin=0.03) * 100.0, 1)
+        return {
+            "cv_before_acc": acc0,
+            "cv_after_acc": acc1,
+            "oof_srcc_before": 0.0,
+            "oof_srcc_after": 0.0,
+            "macro_cv_before_acc": acc0,
+            "macro_cv_after_acc": acc1,
+            "intra_cv_before_acc": None,
+            "intra_cv_after_acc": None,
+            "inter_cv_before_acc": None,
+            "inter_cv_after_acc": None,
+        }
 
     n_folds = n_groups if n_groups <= 25 else 5
     grp_to_fold = {g: (gi % n_folds) for gi, g in enumerate(uniq_g)}
     if groups is not None and len(groups) == n:
         fold_ids = np.array([grp_to_fold[g] for g in groups], dtype=np.int64)
+        eff_groups = [str(g) for g in groups]
     else:
         fold_ids = np.arange(n) % n_folds
+        eff_groups = [str(i) for i in range(n)]
 
-    before_hits = 0
-    after_hits = 0
-    total_dec = 0
+    before_hits_list: List[bool] = []
+    after_hits_list: List[bool] = []
+    hit_groups: List[str] = []
+    intra_b: List[bool] = []
+    intra_a: List[bool] = []
+    inter_b: List[bool] = []
+    inter_a: List[bool] = []
     oof_b = np.zeros(n, dtype=np.float64)
     oof_a = np.zeros(n, dtype=np.float64)
 
@@ -419,7 +516,7 @@ def _cross_validate_weights(
         trn_m = ~val_m
         if not np.any(val_m) or not np.any(trn_m):
             continue
-        w_fold = _fit_weights_simplex(X[trn_m], y[trn_m], w0)
+        w_fold = _fit_weights_simplex(X[trn_m], y[trn_m], w0, sample_weights=sw_all[trn_m])
         for i in np.flatnonzero(val_m):
             s0 = float(X[i] @ w0)
             s1 = float(X[i] @ w_fold)
@@ -427,24 +524,49 @@ def _cross_validate_weights(
             oof_a[i] = s1
             if y[i] == 0:
                 continue
-            total_dec += 1
             pred0 = 1 if s0 > 0.03 else (-1 if s0 < -0.03 else 0)
             pred1 = 1 if s1 > 0.03 else (-1 if s1 < -0.03 else 0)
-            if pred0 == y[i]:
-                before_hits += 1
-            if pred1 == y[i]:
-                after_hits += 1
+            h0 = bool(pred0 == y[i])
+            h1 = bool(pred1 == y[i])
+            before_hits_list.append(h0)
+            after_hits_list.append(h1)
+            hit_groups.append(eff_groups[i])
+            if is_intra_flags is not None and i < len(is_intra_flags):
+                if is_intra_flags[i]:
+                    intra_b.append(h0)
+                    intra_a.append(h1)
+                else:
+                    inter_b.append(h0)
+                    inter_a.append(h1)
 
-    if total_dec == 0:
-        return 100.0, 100.0, 0.0, 0.0
+    if not before_hits_list:
+        return {
+            "cv_before_acc": 100.0,
+            "cv_after_acc": 100.0,
+            "oof_srcc_before": 0.0,
+            "oof_srcc_after": 0.0,
+            "macro_cv_before_acc": 100.0,
+            "macro_cv_after_acc": 100.0,
+            "intra_cv_before_acc": None,
+            "intra_cv_after_acc": None,
+            "inter_cv_before_acc": None,
+            "inter_cv_after_acc": None,
+        }
+    total_dec = len(before_hits_list)
     oof_sr_b = _symmetrized_oof_rank_correlations(oof_b[y != 0], y[y != 0].astype(float))["srcc"] if np.sum(y != 0) >= 3 else 0.0
     oof_sr_a = _symmetrized_oof_rank_correlations(oof_a[y != 0], y[y != 0].astype(float))["srcc"] if np.sum(y != 0) >= 3 else 0.0
-    return (
-        round(before_hits / total_dec * 100.0, 1),
-        round(after_hits / total_dec * 100.0, 1),
-        round(float(oof_sr_b), 4),
-        round(float(oof_sr_a), 4),
-    )
+    return {
+        "cv_before_acc": round(sum(before_hits_list) / total_dec * 100.0, 1),
+        "cv_after_acc": round(sum(after_hits_list) / total_dec * 100.0, 1),
+        "oof_srcc_before": round(float(oof_sr_b), 4),
+        "oof_srcc_after": round(float(oof_sr_a), 4),
+        "macro_cv_before_acc": _compute_group_macro_acc(before_hits_list, hit_groups),
+        "macro_cv_after_acc": _compute_group_macro_acc(after_hits_list, hit_groups),
+        "intra_cv_before_acc": round(sum(intra_b) / len(intra_b) * 100.0, 1) if intra_b else None,
+        "intra_cv_after_acc": round(sum(intra_a) / len(intra_a) * 100.0, 1) if intra_a else None,
+        "inter_cv_before_acc": round(sum(inter_b) / len(inter_b) * 100.0, 1) if inter_b else None,
+        "inter_cv_after_acc": round(sum(inter_a) / len(inter_a) * 100.0, 1) if inter_a else None,
+    }
 
 
 def load_vote_bank(bank_path: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -531,7 +653,7 @@ def load_evolution_history(log_path: Optional[Path] = None) -> List[Dict[str, An
 
 def evolve_alignment_profile(
     eval_records: List[dict],
-    votes: List[Tuple[str, str, str]],
+    votes: Iterable[Any],
     cfg: dict,
     region: str = "global",
     persist: bool = False,
@@ -539,29 +661,34 @@ def evolve_alignment_profile(
     evolution_log_path: Optional[Path] = None,
     inter_rater_kappa: Optional[float] = None,
     inter_rater_ac2: Optional[float] = None,
+    margin_scale: float = 25.0,
 ) -> Dict[str, Any]:
     """Full self-evolving alignment fit: Davidson BT Elo + Group-CV OOF Gate + Engine Correlations."""
     lookup = _build_lookup(eval_records)
     from vc_eval.engines import get_score_columns
 
+    rich_votes = parse_rich_votes(votes)
     engine_cols = [(c.key, f"eng_{c.key}", c.header) for c in get_score_columns()]
     X_diffs: List[List[float]] = []
     ys: List[int] = []
     cv_groups: List[str] = []
+    cv_explicit_flags: List[bool] = []
+    cv_intra_flags: List[bool] = []
+    margins: List[Optional[float]] = []
+    base_weights: List[float] = []
     eng_diffs: Dict[str, List[float]] = {k: [] for k, _, _ in engine_cols}
     matched_votes: List[Tuple[str, str, str]] = []
     matched_recs: Dict[str, dict] = {}
 
-    for sa, sb, winner in votes:
+    for vd in rich_votes:
+        sa, sb, w_up = vd["a"], vd["b"], vd["winner"]
         ra = lookup.get(sa) or lookup.get(Path(sa).name)
         rb = lookup.get(sb) or lookup.get(Path(sb).name)
         if ra is None or rb is None:
             continue
-        w_up = str(winner).strip().upper()
         y_val = 1 if w_up == "A" else (-1 if w_up == "B" else 0)
         ys.append(y_val)
         val_a = []
-        val_b = []
         for _, col, _ in DIM_COLS:
             va_r, vb_r = ra.get(col), rb.get(col)
             if va_r is not None and not pd.isna(va_r) and vb_r is not None and not pd.isna(vb_r):
@@ -577,7 +704,12 @@ def evolve_alignment_profile(
                 eng_diffs[k].append(np.nan)
         na, nb = str(ra.get("name") or sa), str(rb.get("name") or sb)
         matched_votes.append((na, nb, w_up))
-        cv_groups.append(f"{min(na, nb)}||{max(na, nb)}")
+        gk, is_exp, is_intra = _infer_pair_group(vd, ra, rb, na, nb)
+        cv_groups.append(gk)
+        cv_explicit_flags.append(is_exp)
+        cv_intra_flags.append(is_intra)
+        margins.append(vd.get("margin"))
+        base_weights.append(float(vd.get("weight", 1.0)))
         matched_recs[na] = ra
         matched_recs[nb] = rb
 
@@ -586,6 +718,9 @@ def evolve_alignment_profile(
 
     X = np.array(X_diffs, dtype=np.float64)
     y = np.array(ys, dtype=np.int64)
+    sample_weights = compute_pair_confidence_weights(margins, base_weights=base_weights, margin_scale=margin_scale)
+    margin_weighted = any(m is not None for m in margins)
+    cv_split_mode = "prompt_speaker_group" if any(cv_explicit_flags) else "pair_disjoint"
     is_singing = str((cfg.get("runtime", {}) if isinstance(cfg, dict) else {}).get("content_type", "speech")).lower() == "singing"
     w_src = (
         {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
@@ -606,14 +741,18 @@ def evolve_alignment_profile(
             eng_accs[label] = round(_alignment(arr[mask], y[mask], margin=0.02) * 100.0, 1)
 
     before_acc = round(_alignment(X @ w0, y, margin=0.03) * 100.0, 1)
-    w_opt = _fit_weights_simplex(X, y, w0)
+    w_opt = _fit_weights_simplex(X, y, w0, sample_weights=sample_weights)
     after_acc = round(_alignment(X @ w_opt, y, margin=0.03) * 100.0, 1)
-    cv_before_acc, cv_after_acc, oof_srcc_before, oof_srcc_after = _cross_validate_weights(
-        X, y, w0, groups=cv_groups
+    cv_det = _cross_validate_weights_detailed(
+        X, y, w0, groups=cv_groups, sample_weights=sample_weights, is_intra_flags=cv_intra_flags if any(cv_explicit_flags) else None
     )
+    cv_before_acc = cv_det["cv_before_acc"]
+    cv_after_acc = cv_det["cv_after_acc"]
+    oof_srcc_before = cv_det["oof_srcc_before"]
+    oof_srcc_after = cv_det["oof_srcc_after"]
 
     # Davidson Bradley-Terry Elo & correlation vs objective score
-    bt = fit_bradley_terry_elo(matched_votes, n_bootstrap=100, seed=42)
+    bt = fit_bradley_terry_elo(matched_votes, n_bootstrap=100, seed=42, pair_weights=sample_weights.tolist())
     elo_map = bt["elo_map"]
     bt_connected = bool(bt.get("is_connected", True))
     sample_names = sorted(matched_recs.keys())
@@ -685,6 +824,15 @@ def evolve_alignment_profile(
             (cv_after_acc > cv_before_acc + 0.5)
             or (cv_after_acc >= cv_before_acc and has_oof_srcc and oof_srcc_after > oof_srcc_before + 0.015)
         )
+        if (
+            promoted
+            and cv_split_mode == "prompt_speaker_group"
+            and cv_det["macro_cv_after_acc"] < cv_det["macro_cv_before_acc"] - 0.5
+        ):
+            promoted = False
+            promotion_blocked_reason = (
+                f"Macro group CV regressed ({cv_det['macro_cv_before_acc']:.1f}% -> {cv_det['macro_cv_after_acc']:.1f}%)"
+            )
     rel_metric = inter_rater_ac2 if inter_rater_ac2 is not None else inter_rater_kappa
     rel_name = "Gwet's AC2" if inter_rater_ac2 is not None else "Fleiss' Kappa"
     if rel_metric is not None and float(rel_metric) < 0.21:
@@ -704,6 +852,14 @@ def evolve_alignment_profile(
         "cv_after_acc": cv_after_acc,
         "cv_srcc_before": oof_srcc_before,
         "cv_srcc_after": oof_srcc_after,
+        "cv_split_mode": cv_split_mode,
+        "macro_cv_before_acc": cv_det["macro_cv_before_acc"],
+        "macro_cv_after_acc": cv_det["macro_cv_after_acc"],
+        "intra_cv_before_acc": cv_det["intra_cv_before_acc"],
+        "intra_cv_after_acc": cv_det["intra_cv_after_acc"],
+        "inter_cv_before_acc": cv_det["inter_cv_before_acc"],
+        "inter_cv_after_acc": cv_det["inter_cv_after_acc"],
+        "margin_weighted": margin_weighted,
         "srcc_before": corr_before["srcc"],
         "srcc_after": corr_after["srcc"],
         "ktau_before": corr_before["ktau"],
@@ -726,7 +882,7 @@ def evolve_alignment_profile(
     }
 
     if persist:
-        added = append_votes_to_bank(eval_records, votes, region=region, source="calibration", bank_path=vote_bank_path)
+        added = append_votes_to_bank(eval_records, matched_votes, region=region, source="calibration", bank_path=vote_bank_path)
         log_p = Path(evolution_log_path or DEFAULT_EVOLUTION_LOG_PATH)
         hist = load_evolution_history(log_p)
         hist.append({
@@ -881,14 +1037,42 @@ def _normalize_eval_record(rec: Any) -> dict:
     return out
 
 
-def _normalize_votes(votes: Iterable[Any]) -> List[Tuple[str, str, str]]:
-    """Accept `(a, b, winner)` tuples or dict records `{a, b, winner}`."""
-    out: List[Tuple[str, str, str]] = []
+def parse_rich_votes(votes: Iterable[Any]) -> List[Dict[str, Any]]:
+    """Parse legacy 3-tuple `(a, b, winner)` OR rich vote dicts with optional `margin`, `weight`, and `group_id`."""
+    out: List[Dict[str, Any]] = []
     for item in votes or []:
+        margin: Optional[float] = None
+        weight: float = 1.0
+        group_id: str = ""
         if isinstance(item, dict):
-            sa = str(item.get("a") or item.get("a_name") or item.get("left") or "").strip()
-            sb = str(item.get("b") or item.get("b_name") or item.get("right") or "").strip()
-            w = str(item.get("winner") or item.get("vote") or "TIE").strip().upper()
+            sa = str(item.get("a") or item.get("a_name") or item.get("left") or item.get("audio_a") or "").strip()
+            sb = str(item.get("b") or item.get("b_name") or item.get("right") or item.get("audio_b") or "").strip()
+            w = str(item.get("winner") or item.get("vote") or item.get("label") or "TIE").strip().upper()
+            for mk in ("margin", "score_diff", "mushra_diff"):
+                mv = item.get(mk)
+                if mv is not None and str(mv).strip() != "":
+                    try:
+                        fv = float(mv)
+                        if math.isfinite(fv):
+                            margin = fv
+                            break
+                    except (TypeError, ValueError):
+                        pass
+            for wk in ("weight", "confidence"):
+                wv = item.get(wk)
+                if wv is not None and str(wv).strip() != "":
+                    try:
+                        fv = float(wv)
+                        if math.isfinite(fv) and fv > 0.0:
+                            weight = fv
+                            break
+                    except (TypeError, ValueError):
+                        pass
+            for gk in ("group_id", "prompt_id", "speaker_id", "clip_id", "round_id"):
+                gv = item.get(gk)
+                if gv is not None and str(gv).strip() != "":
+                    group_id = str(gv).strip()
+                    break
         elif isinstance(item, (list, tuple)) and len(item) >= 3:
             sa = str(item[0]).strip()
             sb = str(item[1]).strip()
@@ -902,8 +1086,76 @@ def _normalize_votes(votes: Iterable[Any]) -> List[Tuple[str, str, str]]:
         elif w not in ("A", "B", "TIE"):
             w = "TIE"
         if sa and sb and sa != sb:
-            out.append((sa, sb, w))
+            out.append({
+                "a": sa,
+                "b": sb,
+                "winner": w,
+                "margin": margin,
+                "weight": float(weight),
+                "group_id": group_id,
+            })
     return out
+
+
+def compute_pair_confidence_weights(
+    margins: Sequence[Optional[float]],
+    base_weights: Optional[Sequence[float]] = None,
+    margin_scale: float = 25.0,
+) -> np.ndarray:
+    """Compute bounded confidence weights `[0.25, 2.5]` from optional MUSHRA/continuous margins.
+
+    Legacy binary votes (`margin is None`) keep exact base weight `1.0` for bit-exact compatibility.
+    """
+    n = len(margins)
+    out = np.ones(n, dtype=np.float64)
+    scale = max(float(margin_scale), 1e-6)
+    for i, m in enumerate(margins):
+        bw = float(base_weights[i]) if (base_weights is not None and i < len(base_weights)) else 1.0
+        if not math.isfinite(bw) or bw <= 0.0:
+            bw = 1.0
+        if m is None:
+            out[i] = float(np.clip(bw, 0.25, 2.5))
+        else:
+            mv = abs(float(m)) if math.isfinite(float(m)) else 0.0
+            conf = 0.5 + 1.5 * min(1.0, mv / scale)
+            out[i] = float(np.clip(bw * conf, 0.25, 2.5))
+    return out
+
+
+def load_blind_qc_votes_csv(csv_path: Path) -> List[Dict[str, Any]]:
+    """Load `blind_votes_train_cleaned.csv` or `blind_votes_gold_eval.csv` into rich vote dicts."""
+    p = Path(csv_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Blind QC CSV not found: {p}")
+    df = pd.read_csv(p, encoding="utf-8-sig")
+    raw_rows = df.where(pd.notna(df), None).to_dict(orient="records")
+    return parse_rich_votes(raw_rows)
+
+
+def _infer_pair_group(
+    vote_dict: Dict[str, Any],
+    ra: dict,
+    rb: dict,
+    na: str,
+    nb: str,
+) -> Tuple[str, bool, bool]:
+    """Return `(cv_group_key, is_explicit_group, is_intra_group)`."""
+    explicit_g = str(vote_dict.get("group_id") or "").strip()
+    if explicit_g:
+        return f"grp::{explicit_g}", True, True
+    for k in ("prompt_id", "speaker_id", "clip_id", "group"):
+        ga = str(ra.get(k) or "").strip()
+        gb = str(rb.get(k) or "").strip()
+        if ga and gb and k != "group":
+            if ga == gb:
+                return f"{k}::{ga}", True, True
+            return f"{k}::{min(ga, gb)}||{max(ga, gb)}", True, False
+    return f"{min(na, nb)}||{max(na, nb)}", False, False
+
+
+def _normalize_votes(votes: Iterable[Any]) -> List[Tuple[str, str, str]]:
+    """Accept `(a, b, winner)` tuples or dict records `{a, b, winner}`."""
+    return [(v["a"], v["b"], v["winner"]) for v in parse_rich_votes(votes)]
 
 
 def _resolve_base_weights(cfg: Optional[dict]) -> Tuple[np.ndarray, Dict[str, float], bool]:
@@ -1244,6 +1496,7 @@ def _fit_perceptual_weights_with_rank_loss(
     pair_indices: Optional[List[Tuple[int, int]]] = None,
     rank_sample_idxs: Optional[List[int]] = None,
     bottleneck_max_samples: Optional[np.ndarray] = None,
+    sample_weights: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Optimize 4-group simplex weights with pairwise margin + smooth rank-correlation + L2 shrinkage."""
     non_tie = y != 0
@@ -1252,6 +1505,15 @@ def _fit_perceptual_weights_with_rank_loss(
     X_fit, y_fit = X[non_tie], y[non_tie]
     tie_mask = y == 0
     X_tie = X[tie_mask] if np.any(tie_mask) else None
+    sw_all = (
+        np.asarray(sample_weights, dtype=np.float64)
+        if (sample_weights is not None and len(sample_weights) == len(y))
+        else np.ones(len(y), dtype=np.float64)
+    )
+    sw_nt = np.maximum(1e-6, sw_all[non_tie])
+    sw_nt_sum = float(np.sum(sw_nt))
+    sw_tie = np.maximum(1e-6, sw_all[tie_mask]) if np.any(tie_mask) else None
+    sw_tie_sum = float(np.sum(sw_tie)) if sw_tie is not None else 1.0
 
     use_prod_pairs = (
         pair_indices is not None
@@ -1314,16 +1576,16 @@ def _fit_perceptual_weights_with_rank_loss(
         if use_prod_pairs and s_all is not None and pair_a_nt is not None and pair_b_nt is not None:
             diffs_nt = s_all[pair_a_nt] - s_all[pair_b_nt]
             logits = (y_fit * diffs_nt - 0.04) * 5.0
-            loss = float(np.mean(np.logaddexp(0.0, -logits)))
-            if pair_a_t is not None and pair_b_t is not None and len(pair_a_t) > 0:
+            loss = float(np.sum(sw_nt * np.logaddexp(0.0, -logits)) / sw_nt_sum)
+            if pair_a_t is not None and pair_b_t is not None and len(pair_a_t) > 0 and sw_tie is not None:
                 tie_diffs = np.abs(s_all[pair_a_t] - s_all[pair_b_t]) * 4.0
-                loss += 0.35 * float(np.mean(np.logaddexp(0.0, tie_diffs - 0.5)))
+                loss += 0.35 * float(np.sum(sw_tie * np.logaddexp(0.0, tie_diffs - 0.5)) / sw_tie_sum)
         else:
             logits = (y_fit * (X_fit @ w) - 0.04) * 5.0
-            loss = float(np.mean(np.logaddexp(0.0, -logits)))
-            if X_tie is not None and len(X_tie) > 0:
+            loss = float(np.sum(sw_nt * np.logaddexp(0.0, -logits)) / sw_nt_sum)
+            if X_tie is not None and len(X_tie) > 0 and sw_tie is not None:
                 tie_diffs = np.abs(X_tie @ w) * 4.0
-                loss += 0.35 * float(np.mean(np.logaddexp(0.0, tie_diffs - 0.5)))
+                loss += 0.35 * float(np.sum(sw_tie * np.logaddexp(0.0, tie_diffs - 0.5)) / sw_tie_sum)
 
         # 2. Smooth rank-concordance + correlation loss against human Elo
         if use_rank and rank_pairs and s_all is not None:
@@ -1354,9 +1616,10 @@ def optimize_perceptual_rank_profile(
     eval_records: List[Any],
     cfg: Optional[dict] = None,
     l2_lambda: float = 0.08,
+    margin_scale: float = 25.0,
 ) -> Dict[str, Any]:
     """Optimize 4-group weights with pairwise margin + Kendall/Spearman rank loss, L2 shrinkage & Group-CV gate."""
-    norm_votes = _normalize_votes(votes)
+    rich_votes = parse_rich_votes(votes)
     norm_recs = [_normalize_eval_record(r) for r in (eval_records or [])]
     lookup = _build_lookup(norm_recs)
     w0, old_weights, is_singing = _resolve_base_weights(cfg)
@@ -1364,10 +1627,15 @@ def optimize_perceptual_rank_profile(
     X_rows: List[List[float]] = []
     ys: List[int] = []
     cv_groups: List[str] = []
+    cv_explicit_flags: List[bool] = []
+    cv_intra_flags: List[bool] = []
+    margins: List[Optional[float]] = []
+    base_weights: List[float] = []
     matched_votes: List[Tuple[str, str, str]] = []
     matched_recs: Dict[str, dict] = {}
 
-    for sa, sb, w_up in norm_votes:
+    for vd in rich_votes:
+        sa, sb, w_up = vd["a"], vd["b"], vd["winner"]
         ra = lookup.get(sa) or lookup.get(Path(sa).name)
         rb = lookup.get(sb) or lookup.get(Path(sb).name)
         if ra is None or rb is None:
@@ -1384,7 +1652,12 @@ def optimize_perceptual_rank_profile(
                 row_d.append(0.0)
         X_rows.append(row_d)
         matched_votes.append((na, nb, w_up))
-        cv_groups.append(f"{min(na, nb)}||{max(na, nb)}")
+        gk, is_exp, is_intra = _infer_pair_group(vd, ra, rb, na, nb)
+        cv_groups.append(gk)
+        cv_explicit_flags.append(is_exp)
+        cv_intra_flags.append(is_intra)
+        margins.append(vd.get("margin"))
+        base_weights.append(float(vd.get("weight", 1.0)))
         matched_recs[na] = ra
         matched_recs[nb] = rb
 
@@ -1393,7 +1666,10 @@ def optimize_perceptual_rank_profile(
 
     X = np.array(X_rows, dtype=np.float64)
     y = np.array(ys, dtype=np.int64)
-    bt = fit_bradley_terry_elo(matched_votes, n_bootstrap=0, seed=42)
+    sample_weights = compute_pair_confidence_weights(margins, base_weights=base_weights, margin_scale=margin_scale)
+    margin_weighted = any(m is not None for m in margins)
+    cv_split_mode = "prompt_speaker_group" if any(cv_explicit_flags) else "pair_disjoint"
+    bt = fit_bradley_terry_elo(matched_votes, n_bootstrap=0, seed=42, pair_weights=sample_weights.tolist())
     elo_map = bt["elo_map"]
     sample_names = sorted(matched_recs.keys())
     human_elo = np.array([elo_map.get(nm, 1500.0) for nm in sample_names], dtype=np.float64)
@@ -1424,6 +1700,7 @@ def optimize_perceptual_rank_profile(
         human_elo=human_elo, reg_lambda=float(l2_lambda),
         pair_indices=all_pair_indices,
         bottleneck_max_samples=bmax_samples,
+        sample_weights=sample_weights,
     )
 
     def _eval_profile(wv: np.ndarray) -> Dict[str, Any]:
@@ -1458,6 +1735,12 @@ def optimize_perceptual_rank_profile(
     if len(y) < 3 or n_decisive < 2 or n_groups < 2:
         cv_before_acc = before_stats["pairwise_agreement_pct"]
         cv_after_acc = after_stats["pairwise_agreement_pct"]
+        macro_cv_before_acc = cv_before_acc
+        macro_cv_after_acc = cv_after_acc
+        intra_cv_before_acc = None
+        intra_cv_after_acc = None
+        inter_cv_before_acc = None
+        inter_cv_after_acc = None
         cv_ktau_before = before_stats["kendall_tau"]
         cv_ktau_after = after_stats["kendall_tau"]
         cv_srcc_before = before_stats["spearman_rho"]
@@ -1467,9 +1750,13 @@ def optimize_perceptual_rank_profile(
     else:
         grp_to_fold = {g: (gi % n_folds) for gi, g in enumerate(uniq_g)}
         fold_ids = np.array([grp_to_fold[g] for g in cv_groups], dtype=np.int64)
-        before_hits = 0
-        after_hits = 0
-        total_dec = 0
+        before_hits_list: List[bool] = []
+        after_hits_list: List[bool] = []
+        hit_groups: List[str] = []
+        intra_b: List[bool] = []
+        intra_a: List[bool] = []
+        inter_b: List[bool] = []
+        inter_a: List[bool] = []
         oof_b: List[float] = []
         oof_a: List[float] = []
         oof_y: List[float] = []
@@ -1482,7 +1769,8 @@ def optimize_perceptual_rank_profile(
             trn_idxs = np.flatnonzero(trn_m)
             trn_votes = [matched_votes[idx] for idx in trn_idxs]
             trn_pair_indices = [all_pair_indices[idx] for idx in trn_idxs]
-            bt_f = fit_bradley_terry_elo(trn_votes, n_bootstrap=0, seed=42)
+            trn_weights = sample_weights[trn_m]
+            bt_f = fit_bradley_terry_elo(trn_votes, n_bootstrap=0, seed=42, pair_weights=trn_weights.tolist())
             # Only include samples actually observed in training fold votes so unseen validation
             # samples are never assigned a bogus Elo=1500 anchor in rank loss.
             trn_elo_map = bt_f["elo_map"]
@@ -1500,11 +1788,11 @@ def optimize_perceptual_rank_profile(
                 pair_indices=trn_pair_indices,
                 rank_sample_idxs=rank_idxs_trn,
                 bottleneck_max_samples=bmax_samples,
+                sample_weights=trn_weights,
             )
             for idx in np.flatnonzero(val_m):
                 if y[idx] == 0:
                     continue
-                total_dec += 1
                 na, nb, _wu = matched_votes[idx]
                 ra_v, rb_v = matched_recs[na], matched_recs[nb]
                 # Use full production scoring (with missing-dim renormalization, bottleneck drag & De-ID gate cap)
@@ -1513,13 +1801,28 @@ def optimize_perceptual_rank_profile(
                 oof_b.append(s0)
                 oof_a.append(s1)
                 oof_y.append(float(y[idx]))
-                if (s0 > 0.0 and y[idx] > 0) or (s0 < 0.0 and y[idx] < 0):
-                    before_hits += 1
-                if (s1 > 0.0 and y[idx] > 0) or (s1 < 0.0 and y[idx] < 0):
-                    after_hits += 1
+                h0 = bool((s0 > 0.0 and y[idx] > 0) or (s0 < 0.0 and y[idx] < 0))
+                h1 = bool((s1 > 0.0 and y[idx] > 0) or (s1 < 0.0 and y[idx] < 0))
+                before_hits_list.append(h0)
+                after_hits_list.append(h1)
+                hit_groups.append(cv_groups[idx])
+                if any(cv_explicit_flags):
+                    if cv_intra_flags[idx]:
+                        intra_b.append(h0)
+                        intra_a.append(h1)
+                    else:
+                        inter_b.append(h0)
+                        inter_a.append(h1)
 
-        cv_before_acc = round((before_hits / total_dec * 100.0) if total_dec > 0 else 100.0, 2)
-        cv_after_acc = round((after_hits / total_dec * 100.0) if total_dec > 0 else 100.0, 2)
+        total_dec = len(before_hits_list)
+        cv_before_acc = round((sum(before_hits_list) / total_dec * 100.0) if total_dec > 0 else 100.0, 2)
+        cv_after_acc = round((sum(after_hits_list) / total_dec * 100.0) if total_dec > 0 else 100.0, 2)
+        macro_cv_before_acc = _compute_group_macro_acc(before_hits_list, hit_groups)
+        macro_cv_after_acc = _compute_group_macro_acc(after_hits_list, hit_groups)
+        intra_cv_before_acc = round(sum(intra_b) / len(intra_b) * 100.0, 1) if intra_b else None
+        intra_cv_after_acc = round(sum(intra_a) / len(intra_a) * 100.0, 1) if intra_a else None
+        inter_cv_before_acc = round(sum(inter_b) / len(inter_b) * 100.0, 1) if inter_b else None
+        inter_cv_after_acc = round(sum(inter_a) / len(inter_a) * 100.0, 1) if inter_a else None
         c_oof_b = _symmetrized_oof_rank_correlations(oof_b, oof_y)
         c_oof_a = _symmetrized_oof_rank_correlations(oof_a, oof_y)
         cv_ktau_before, cv_ktau_after = c_oof_b["ktau"], c_oof_a["ktau"]
@@ -1537,6 +1840,9 @@ def optimize_perceptual_rank_profile(
         elif cv_after_acc < cv_before_acc:
             promoted = False
             cv_blocked_reason = f"Group-CV agreement regressed ({cv_before_acc:.1f}% -> {cv_after_acc:.1f}%)"
+        elif cv_split_mode == "prompt_speaker_group" and macro_cv_after_acc < macro_cv_before_acc - 0.5:
+            promoted = False
+            cv_blocked_reason = f"Macro group CV regressed ({macro_cv_before_acc:.1f}% -> {macro_cv_after_acc:.1f}%)"
         elif (cv_after_acc > cv_before_acc + 0.5) or (
             cv_after_acc >= cv_before_acc
             and (
@@ -1573,8 +1879,16 @@ def optimize_perceptual_rank_profile(
         "after": after_stats,
         "cv_gate": {
             "n_folds": n_folds,
+            "cv_split_mode": cv_split_mode,
             "cv_before_acc": cv_before_acc,
             "cv_after_acc": cv_after_acc,
+            "macro_cv_before_acc": macro_cv_before_acc,
+            "macro_cv_after_acc": macro_cv_after_acc,
+            "intra_cv_before_acc": intra_cv_before_acc,
+            "intra_cv_after_acc": intra_cv_after_acc,
+            "inter_cv_before_acc": inter_cv_before_acc,
+            "inter_cv_after_acc": inter_cv_after_acc,
+            "margin_weighted": margin_weighted,
             "cv_ktau_before": cv_ktau_before,
             "cv_ktau_after": cv_ktau_after,
             "cv_srcc_before": cv_srcc_before,

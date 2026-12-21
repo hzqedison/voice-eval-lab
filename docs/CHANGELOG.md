@@ -9,6 +9,24 @@
 
 ---
 
+## [v0.69.0] - 2026-12-22
+
+### Anti-Leakage Macro CV Aligner, 6-Defect Waveform Probe Gate & 6.8 MB Custom VC Head Trainer
+- **Pillar 1 — Anti-Leakage Prompt/Speaker Macro CV & MUSHRA Continuous Margin Weighting (`vc_eval/human_aligner.py`)**:
+  - Added `parse_rich_votes()`, `compute_pair_confidence_weights()` (bounded `[0.25, 2.5]`; legacy binary votes keep exact `1.0`), and `load_blind_qc_votes_csv()` for direct ingestion of `blind_votes_train_cleaned.csv` / `blind_votes_gold_eval.csv`.
+  - Threaded optional `sample_weights` / `pair_weights` into `fit_bradley_terry_elo()`, `_fit_weights_simplex()`, and `_fit_perceptual_weights_with_rank_loss()`.
+  - Added anti-leakage `prompt_speaker_group` CV splitting (graceful fallback to `pair_disjoint`), `intra_cv_*`, `inter_cv_*`, `macro_cv_*` telemetry, `margin_weighted` flag, and a Macro CV regression guard in `evolve_alignment_profile()` and `optimize_perceptual_rank_profile()`.
+- **Pillar 2 — Controlled 6-Defect Waveform Probe Regression Gate (`vc_eval/waveform_probes.py`, `scripts/tools/run_waveform_probes.py`)**:
+  - Added a standalone, 100% torchless waveform probe suite (keeping `rank_audit.py` 12/12 untouched) with a deterministic 48 kHz clean speech synthesizer and 6 controlled defect injectors (`metallic_comb`, `vocoder_buzz`, `chunk_stutter`, `narrowband_muffle`, `hard_clipping`, `intra_sentence_pause`).
+  - Runs all 7 production DSP extractors from `vc_eval/engine.py` + `compute_scores()` (`6/6 PASS`) with optional real-WAV (`--wav`) and Layer-2 neural (`--with-engines voicejudge`) verification.
+- **Pillar 3 — Complete 6.8 MB Custom VC `TransformerHead` Trainer & Seamless Loading (`vc_eval/voicejudge_trainer.py`, `scripts/tools/train_voicejudge_head.py`, `vc_eval/metrics_voicejudge.py`, `vc_eval/engines/p22_voicejudge.py`, `scripts/tools/voicejudge_eval.py`)**:
+  - Added lazy-torch training pipeline extracting frozen Chinese HuBERT layers `(8, 12)` once per unique audio, splitting strictly by prompt/speaker group, training with margin-weighted Bradley-Terry pairwise logistic loss + cosine LR, saving `weights_only=True` `model.pt` (~6.8 MB) + `config.json` + `training_report.json`, and verifying strict reload.
+  - Added `custom_heads` shared-SSL inference in `VoiceJudgeMetric`, `runtime.voicejudge_custom_head` in `config.yaml` & `VoiceJudgePlugin` (with cache-key isolation + delta & GRPO votes), `--custom-head` / `--only-custom` CLI flags in `voicejudge_eval.py`, and GUI/AI diagnostic telemetry display.
+- **Tests (`tests/test_aligner_and_probes.py`)**:
+  - Added end-to-end offline tests for all 3 pillars (Macro CV & margin weighting, 6/6 torchless waveform probes, custom head train → `weights_only=True` reload → inference & plugin integration).
+
+---
+
 ## [v0.68.0] - 2026-12-22
 
 ### VoiceJudge Chinese 5-Dim Specialty Engine (#22), Standalone CLI & Blind QC Upgrades

@@ -1916,6 +1916,7 @@ class CompareTab(QWidget):
                     ("expressiveness", "表现力" if get_ui_language() == "zh" else "Exp"),
                     ("punctuation_pause", "标点停顿" if get_ui_language() == "zh" else "Punct"),
                     ("in_sentence_pause", "句内停顿" if get_ui_language() == "zh" else "InSent"),
+                    ("custom_vc", "专属头" if get_ui_language() == "zh" else "CustomVC"),
                 ]
                 _vj_pills = []
                 for _dk, _dl in _vj_dims:

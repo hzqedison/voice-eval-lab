@@ -16,6 +16,7 @@ runtime:
   enable_eval_cache: true # 样本内容 SHA-256 评测结果缓存（跨轮对比 0ms 跳过重复计算）
   parallel_cpu_gpu: true  # 开启 CUDA 或 macOS Apple Silicon MPS 时，ONNX(DirectML/ANE/OpenVINO)/CPU 引擎后台并发重叠执行
   voicejudge_mode: "win6s" # VoiceJudge 推理模式: win6s(默认6s活跃窗·省显存抗静音漂移) | full(原版整段推理)
+  voicejudge_custom_head: "" # 可选：自定义微调的 6.8MB 变声专属打分头目录路径（如 models_cache/custom_heads/vc_custom）
   engines:
     # --- 核心精锐 11 引擎（默认开启，总计约 4.96 GB，覆盖全球 30+ 语种与 22 中文方言）---
     utmos: true           # 1. UTMOSv2（东大 VoiceMOS 自然度行业金标 · 多语）

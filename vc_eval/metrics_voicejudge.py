@@ -430,6 +430,7 @@ class VoiceJudgeMetric:
         precision_mode: str = "fp32",
         ssl_model: Any = None,
         heads: Optional[Dict[str, Any]] = None,
+        custom_heads: Optional[Dict[str, Any]] = None,
     ):
         import torch
 
@@ -437,17 +438,28 @@ class VoiceJudgeMetric:
         self.device_str = _resolve_device_str(device)
         self.device = torch.device(self.device_str)
         self.mode = normalize_voicejudge_mode(mode)
-        self.dimensions: Tuple[str, ...] = tuple(dimensions)
-        for d in self.dimensions:
+        self.public_dimensions: Tuple[str, ...] = tuple(dimensions)
+        for d in self.public_dimensions:
             if d not in VOICEJUDGE_DIM_REPOS:
                 raise ValueError(
                     f"Unsupported VoiceJudge dimension {d!r}. Public dimensions: {VOICEJUDGE_PUBLIC_DIMS}"
                 )
+        self.custom_head_names: Tuple[str, ...] = tuple((custom_heads or {}).keys())
+        self.dimensions: Tuple[str, ...] = self.public_dimensions + self.custom_head_names
 
         if ssl_model is not None and heads is not None:
             self.ssl = ssl_model.to(self.device).float().eval()
             self.ssl.requires_grad_(False)
-            self.heads = {d: heads[d].to(self.device).float().eval() for d in self.dimensions}
+            self.heads = {d: heads[d].to(self.device).float().eval() for d in self.public_dimensions}
+            ssl_hidden = int(getattr(getattr(self.ssl, "config", None), "hidden_size", 768))
+            for cname, cspec in (custom_heads or {}).items():
+                if isinstance(cspec, (str, Path)):
+                    cp = Path(cspec)
+                    cdir = cp.parent if cp.is_file() else cp
+                    h = load_voicejudge_head_from_dir(cdir, ssl_hidden_size_fallback=ssl_hidden)
+                else:
+                    h = cspec
+                self.heads[cname] = h.to(self.device).float().eval()
             return
 
         from transformers import AutoModel
@@ -465,10 +477,18 @@ class VoiceJudgeMetric:
 
         ssl_hidden = int(getattr(getattr(self.ssl, "config", None), "hidden_size", 768))
         loaded_heads: Dict[str, Any] = {}
-        for d in self.dimensions:
+        for d in self.public_dimensions:
             h_dir = _resolve_dim_head_dir(d, hf_hub, local_files_only=local_files_only)
             h = load_voicejudge_head_from_dir(h_dir, ssl_hidden_size_fallback=ssl_hidden)
             loaded_heads[d] = h.to(self.device).float().eval()
+        for cname, cspec in (custom_heads or {}).items():
+            if isinstance(cspec, (str, Path)):
+                cp = Path(cspec)
+                cdir = cp.parent if cp.is_file() else cp
+                h = load_voicejudge_head_from_dir(cdir, ssl_hidden_size_fallback=ssl_hidden)
+            else:
+                h = cspec
+            loaded_heads[cname] = h.to(self.device).float().eval()
         self.heads = loaded_heads
 
     def move_to_device(self, target_device: str) -> None:
@@ -536,6 +556,7 @@ class VoiceJudgeMetric:
             "vj_mode": eff_mode,
             "vj_n_windows": len(segments),
         }
+        avg_dims = self.public_dimensions if self.public_dimensions else self.dimensions
         dim_means: List[float] = []
         dim_p20s: List[float] = []
         for d in self.dimensions:
@@ -544,8 +565,9 @@ class VoiceJudgeMetric:
             dp = _compute_p20(vals)
             out[f"vj_{d}"] = round(dm, 4)
             out[f"vj_{d}_p20"] = round(dp, 4)
-            dim_means.append(dm)
-            dim_p20s.append(dp)
+            if d in avg_dims:
+                dim_means.append(dm)
+                dim_p20s.append(dp)
 
         avg5 = float(np.mean(dim_means)) if dim_means else 0.0
         avg5_p20 = float(np.mean(dim_p20s)) if dim_p20s else 0.0
