@@ -582,7 +582,7 @@ def load_vote_bank(bank_path: Optional[Path] = None) -> List[Dict[str, Any]]:
 
 def append_votes_to_bank(
     eval_records: List[dict],
-    votes: List[Tuple[str, str, str]],
+    votes: Iterable[Any],
     region: str = "global",
     source: str = "blind",
     bank_path: Optional[Path] = None,
@@ -604,7 +604,8 @@ def append_votes_to_bank(
     }
     added = 0
     now_iso = datetime.now().isoformat(timespec="seconds")
-    for sa, sb, winner in votes:
+    for vd in parse_rich_votes(votes):
+        sa, sb, winner = vd["a"], vd["b"], vd["winner"]
         ra = lookup.get(sa) or lookup.get(Path(sa).name)
         rb = lookup.get(sb) or lookup.get(Path(sb).name)
         if ra is None or rb is None:
@@ -908,7 +909,7 @@ def evolve_alignment_profile(
 
 def suggest_active_blind_pairs(
     eval_records: List[dict],
-    existing_votes: Optional[Iterable[Tuple[str, str, str]]] = None,
+    existing_votes: Optional[Iterable[Any]] = None,
     top_k: int = 8,
 ) -> List[Dict[str, Any]]:
     """Rank unvoted audio pairs by G1-G4 group-balanced disagreement, Fisher information (non-zero delta) & artifact tension."""
@@ -918,7 +919,8 @@ def suggest_active_blind_pairs(
 
     seen_pairs = set()
     if existing_votes:
-        for a, b, _w in existing_votes:
+        for vd in parse_rich_votes(existing_votes):
+            a, b = vd["a"], vd["b"]
             seen_pairs.add(tuple(sorted([str(a), str(b)])))
             seen_pairs.add(tuple(sorted([Path(str(a)).name, Path(str(b)).name])))
 

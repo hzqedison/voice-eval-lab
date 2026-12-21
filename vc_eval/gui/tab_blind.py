@@ -854,16 +854,17 @@ class BlindCalibrationTab(QWidget):
             built_trials = []
             for idx_u, utt in enumerate(aligned_list[:15], start=1):
                 cands = [(p, sn) for sn, p in sorted((utt.get("systems") or {}).items())]
-                built_trials.append(
-                    build_mushra_trial(
-                        cands,
-                        source_path=utt.get("source_path"),
-                        work_dir=self._ensure_mushra_tmp_dir(),
-                        seed=None,
-                        trial_id=f"PK{idx_u:02d}",
-                        include_mid_anchor=self.chk_mid_anchor.isChecked(),
-                    )
+                tr_built = build_mushra_trial(
+                    cands,
+                    source_path=utt.get("source_path"),
+                    work_dir=self._ensure_mushra_tmp_dir(),
+                    seed=None,
+                    trial_id=f"PK{idx_u:02d}",
+                    include_mid_anchor=self.chk_mid_anchor.isChecked(),
                 )
+                if utt.get("utterance_id"):
+                    tr_built["utterance_id"] = str(utt["utterance_id"])
+                built_trials.append(tr_built)
             self._init_mushra_trials(built_trials)
             self.txt_cal.setHtml(
                 f"<p style='color:#137333;font-weight:600;'>{tr('blind.pack_imported_dirs', n=len(built_trials), sys=len(pk.get('system_names') or []))}</p>"
@@ -885,18 +886,34 @@ class BlindCalibrationTab(QWidget):
             )
             return pk
 
-        # A/B votes CSV/JSON
-        raw_votes = pk.get("votes") or []
-        self.trials = [
-            {
-                "left_path": a,
-                "left_name": Path(a).name,
-                "right_path": b,
-                "right_name": Path(b).name,
-                "vote": w,
-            }
-            for a, b, w in raw_votes
-        ]
+        # A/B votes CSV/JSON (preserve rich margin / confidence_weight / prompt group_id when present)
+        rich_votes = pk.get("rich_votes") or []
+        if rich_votes:
+            self.trials = [
+                {
+                    "left_path": rv["a"],
+                    "left_name": Path(rv["a"]).name,
+                    "right_path": rv["b"],
+                    "right_name": Path(rv["b"]).name,
+                    "vote": rv["winner"],
+                    "margin": rv.get("margin"),
+                    "weight": float(rv.get("weight", 1.0)),
+                    "group_id": str(rv.get("group_id") or ""),
+                }
+                for rv in rich_votes
+            ]
+        else:
+            raw_votes = pk.get("votes") or []
+            self.trials = [
+                {
+                    "left_path": a,
+                    "left_name": Path(a).name,
+                    "right_path": b,
+                    "right_name": Path(b).name,
+                    "vote": w,
+                }
+                for a, b, w in raw_votes
+            ]
         self.cur_idx = 0
         self.set_eval_mode("ab")
         self._refresh_trials_table(revealed=False)
@@ -1494,7 +1511,26 @@ class BlindCalibrationTab(QWidget):
             return
 
         voted = [t for t in self.trials if t["vote"] is not None]
-        votes_tuples = [(t["left_path"], t["right_path"], t["vote"]) for t in voted]
+        has_rich_meta = any(
+            t.get("margin") is not None
+            or str(t.get("group_id") or "").strip()
+            or abs(float(t.get("weight", 1.0)) - 1.0) > 1e-6
+            for t in voted
+        )
+        if has_rich_meta:
+            votes_tuples: List[Any] = [
+                {
+                    "a": t["left_path"],
+                    "b": t["right_path"],
+                    "winner": t["vote"],
+                    "margin": t.get("margin"),
+                    "weight": float(t.get("weight", 1.0)),
+                    "group_id": str(t.get("group_id") or ""),
+                }
+                for t in voted
+            ]
+        else:
+            votes_tuples = [(t["left_path"], t["right_path"], t["vote"]) for t in voted]
 
         # Human win summary
         win_counts: Dict[str, int] = {}

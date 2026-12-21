@@ -68,7 +68,8 @@ def _print_single_table(items: Sequence[Dict[str, Any]], dims: Sequence[str]) ->
     hdr_dims = "  ".join(f"{VOICEJUDGE_DIM_LABELS_ZH.get(d, d):>8}" for d in dims)
     has_vote = any("vj_group_vote" in it for it in items)
     extra = "  GRPO投票" if has_vote else ""
-    avg_hdr = "自定义头" if list(dims) == ["custom_vc"] else "均分5维"
+    pub_cnt = sum(1 for d in dims if d in VOICEJUDGE_PUBLIC_DIMS)
+    avg_hdr = "自定义头" if pub_cnt == 0 else f"均分{pub_cnt}维"
     print(f"{'音频':<30} {'模式':<6} {avg_hdr:>8}  {hdr_dims}{extra}")
     print("-" * (50 + 10 * len(dims) + (10 if has_vote else 0)))
     for it in items:
@@ -84,7 +85,8 @@ def _print_compare_table(res: Dict[str, Any], name_a: str, name_b: str, dims: Se
     print(f"B: {name_b}")
     print(f"{'维度':<14} {'A':>9} {'B':>9} {'Δ(A-B)':>10}  {'胜方'}")
     print("-" * 52)
-    avg_lbl = "自定义头" if list(dims) == ["custom_vc"] else "5维均值"
+    pub_cnt = sum(1 for d in dims if d in VOICEJUDGE_PUBLIC_DIMS)
+    avg_lbl = "自定义头" if pub_cnt == 0 else f"{pub_cnt}维均值"
     for key in list(dims) + ["avg5"]:
         lbl = avg_lbl if key == "avg5" else VOICEJUDGE_DIM_LABELS_ZH.get(key, key)
         c = res["comparisons"][key]

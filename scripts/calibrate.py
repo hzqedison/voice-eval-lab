@@ -55,7 +55,6 @@ def main() -> None:
     ac2_val = None
     if args.blind_analysis:
         import json
-        from pathlib import Path
 
         ba_obj = json.loads(Path(args.blind_analysis).read_text(encoding="utf-8"))
         if ba_obj.get("fleiss_kappa") is not None:

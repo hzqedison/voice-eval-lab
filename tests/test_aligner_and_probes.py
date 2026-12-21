@@ -572,6 +572,240 @@ class TestAlignerProbesAndCustomHead(unittest.TestCase):
         finally:
             set_ui_language("zh")
 
+    def test_v0692_deep_audit_bugfixes(self) -> None:
+        """Regression suite for v0.69.2 fixes: calibrate.py CLI UnboundLocalError, rich-vote pack/bank/active,
+        MUSHRA web CSV margin+utterance_id, non-model.pt custom head & config.json fingerprint,
+        HF_HUB_OFFLINE forwarding, trainer Path/empty-layer guards, and ai_judge cross-scene common scoping.
+        """
+        import json
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        from unittest import mock
+
+        import soundfile as sf
+
+        from vc_eval.ai_judge import report as aij_report
+        from vc_eval.blind_web import analyze_mushra_web_results
+        from vc_eval.engines.p22_voicejudge import VoiceJudgePlugin, voicejudge_custom_head_fingerprint
+        from vc_eval.human_aligner import append_votes_to_bank, suggest_active_blind_pairs
+        from vc_eval.metrics_voicejudge import VoiceJudgeMetric, load_voicejudge_head_from_dir
+        from vc_eval.mushra import import_real_competitor_pack
+        from vc_eval.voicejudge_trainer import train_custom_vc_head
+        from vc_eval.waveform_probes import inject_defect, synthesize_clean_speech_probe
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+
+            # 1. scripts/calibrate.py CLI subprocess without --blind-analysis (must NOT raise UnboundLocalError)
+            eval_csv = td / "eval.csv"
+            eval_csv.write_text(
+                "name,dim_naturalness,dim_acoustic,dim_intelligibility,dim_stability\n"
+                "s1_a.wav,4.4,4.2,4.3,4.2\n"
+                "s1_b.wav,3.2,3.1,3.4,3.3\n"
+                "s2_a.wav,4.3,4.1,4.2,4.1\n"
+                "s2_b.wav,3.0,3.2,3.1,3.0\n",
+                encoding="utf-8",
+            )
+            blind_csv = td / "blind_votes_train_cleaned.csv"
+            blind_csv.write_text(
+                "sample_a,sample_b,human_winner,trial_id,sys_a,sys_b,consensus_tier,confidence_weight,votes_a,votes_b,votes_tie,stem\n"
+                "s1_a.wav,s1_b.wav,A,T01,ours,bad,gold_eval,1.0,2,0,0,utt01\n"
+                "s2_b.wav,s2_a.wav,B,T02,bad,ours,train_only,0.5,0,1,0,utt02\n",
+                encoding="utf-8-sig",
+            )
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "calibrate.py"),
+                    "--eval-csv",
+                    str(eval_csv),
+                    "--blind-csv",
+                    str(blind_csv),
+                    "--out",
+                    str(td / "cal_out.yaml"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(proc.returncode, 0, msg=f"calibrate.py failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
+            self.assertIn("2", proc.stdout)
+
+            # 2. import_real_competitor_pack: rich-vote JSON (no KeyError: 0) & CSV rich_votes preservation
+            vj_json = td / "rich_votes.json"
+            vj_json.write_text(
+                json.dumps({"votes": [{"a": "s1_a.wav", "b": "s1_b.wav", "winner": "A", "margin": 22.5, "group_id": "utt01"}]}),
+                encoding="utf-8",
+            )
+            pk_json = import_real_competitor_pack(vj_json)
+            self.assertEqual(pk_json["kind"], "votes_json")
+            self.assertEqual(len(pk_json["rich_votes"]), 1)
+            self.assertAlmostEqual(pk_json["rich_votes"][0]["margin"], 22.5)
+            self.assertEqual(pk_json["rich_votes"][0]["group_id"], "utt01")
+
+            pk_csv = import_real_competitor_pack(blind_csv)
+            self.assertEqual(pk_csv["kind"], "votes_csv")
+            self.assertEqual(len(pk_csv["rich_votes"]), 2)
+            self.assertAlmostEqual(pk_csv["rich_votes"][1]["weight"], 0.5)
+            self.assertEqual(pk_csv["rich_votes"][0]["group_id"], "utt01")
+
+            # 3. analyze_mushra_web_responses preserves margin & utterance_id in mushra_calib_votes.csv
+            key_p = td / "mushra_key_secret.json"
+            key_p.write_text(
+                json.dumps(
+                    {
+                        "format": "mushra_bs1534_v1",
+                        "title": "Test",
+                        "trials": [
+                            {
+                                "trial_id": "M01",
+                                "utt_key": "prompt_42",
+                                "stimuli": [
+                                    {"id": "S1", "blind_label": "S1", "system": "ours", "path": "s1_a.wav", "is_anchor": False, "is_reference": False},
+                                    {"id": "S2", "blind_label": "S2", "system": "comp", "path": "s1_b.wav", "is_anchor": False, "is_reference": False},
+                                    {"id": "S3", "blind_label": "S3", "system": "__ANCHOR_3500HZ__", "path": "anch.wav", "is_anchor": True, "is_reference": False},
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            sub_p = td / "listener1.json"
+            sub_p.write_text(
+                json.dumps({"ratings": [{"trial_id": "M01", "scores": {"S1": 90, "S2": 58, "S3": 20}}]}),
+                encoding="utf-8",
+            )
+            m_ana = analyze_mushra_web_results(str(key_p), [str(sub_p)], out_dir=str(td / "m_out"))
+            pk_mushra = import_real_competitor_pack(m_ana["analysis_json"])
+            self.assertEqual(len(pk_mushra["rich_votes"]), 1)
+            self.assertAlmostEqual(pk_mushra["rich_votes"][0]["margin"], 32.0)
+            self.assertEqual(pk_mushra["rich_votes"][0]["group_id"], "prompt_42")
+
+            # 4. append_votes_to_bank & suggest_active_blind_pairs accept rich vote dicts without ValueError
+            recs = [
+                {"name": "s1_a.wav", "path": str(td / "s1_a.wav"), "dim_naturalness": 4.4, "dim_acoustic": 4.2, "dim_intelligibility": 4.3, "dim_stability": 4.2},
+                {"name": "s1_b.wav", "path": str(td / "s1_b.wav"), "dim_naturalness": 3.2, "dim_acoustic": 3.1, "dim_intelligibility": 3.4, "dim_stability": 3.3},
+                {"name": "s2_a.wav", "path": str(td / "s2_a.wav"), "dim_naturalness": 4.0, "dim_acoustic": 3.9, "dim_intelligibility": 4.0, "dim_stability": 3.9},
+            ]
+            added = append_votes_to_bank(recs, pk_json["rich_votes"], bank_path=td / "vote_bank.json")
+            self.assertEqual(added, 1)
+            sugg = suggest_active_blind_pairs(recs, existing_votes=pk_json["rich_votes"], top_k=5)
+            self.assertTrue(all({p["left_name"], p["right_name"]} != {"s1_a.wav", "s1_b.wav"} for p in sugg))
+
+            # 5. Non-model.pt custom head file loading + config.json fingerprint invalidation + trainer Path/empty guards
+            wav_a = synthesize_clean_speech_probe(duration_sec=1.5, sr=16000, seed=7)
+            wav_b = inject_defect(wav_a, 16000, "hard_clipping", seed=7)
+            pa, pb = td / "pa.wav", td / "pb.wav"
+            sf.write(str(pa), wav_a, 16000)
+            sf.write(str(pb), wav_b, 16000)
+            dummy_ssl = _make_fake_ssl(hidden_size=16, num_layers=5)
+            with self.assertRaises(ValueError):
+                train_custom_vc_head(
+                    pairs=[{"audio_a": pa, "audio_b": pb, "winner": "A", "margin": 10.0, "weight": 1.0, "group_id": "g1"}],
+                    out_dir=td / "bad_layers",
+                    epochs=1,
+                    device="cpu",
+                    ssl_layer_indices=(),
+                    ssl_model=dummy_ssl,
+                )
+            # Path objects in pairs must not raise KeyError
+            tr_dir = td / "custom_head"
+            rep_t = train_custom_vc_head(
+                pairs=[{"audio_a": pa, "audio_b": pb, "winner": "A", "margin": 15.0, "weight": 1.0, "group_id": "g1"}],
+                out_dir=tr_dir,
+                epochs=2,
+                device="cpu",
+                ssl_layer_indices=(1, 3),
+                dim=16,
+                layers=1,
+                ffn_dim=32,
+                num_heads=4,
+                ssl_model=dummy_ssl,
+            )
+            self.assertTrue(rep_t["ok"])
+            # Rename model.pt -> custom_vc_v2.pt and load directly by filename
+            renamed_pt = tr_dir / "custom_vc_v2.pt"
+            (tr_dir / "model.pt").rename(renamed_pt)
+            h_loaded = load_voicejudge_head_from_dir(renamed_pt, ssl_hidden_size_fallback=16)
+            self.assertIsNotNone(h_loaded)
+            fp1 = voicejudge_custom_head_fingerprint({"runtime": {"voicejudge_custom_head": str(renamed_pt)}})
+            (tr_dir / "config.json").write_text(
+                (tr_dir / "config.json").read_text(encoding="utf-8") + "\n ", encoding="utf-8"
+            )
+            fp2 = voicejudge_custom_head_fingerprint({"runtime": {"voicejudge_custom_head": str(renamed_pt)}})
+            self.assertNotEqual(fp1, fp2)
+            # Load via VoiceJudgeMetric custom_heads pointing directly to custom_vc_v2.pt
+            vj_m = VoiceJudgeMetric(
+                device="cpu",
+                dimensions=(),
+                ssl_model=dummy_ssl,
+                heads={},
+                custom_heads={"custom_vc": renamed_pt},
+            )
+            out_custom = vj_m.evaluate(wav_a)
+            self.assertIn("vj_custom_vc", out_custom)
+
+            # 6. VoiceJudgePlugin respects HF_HUB_OFFLINE instead of hardcoding local_files_only=True
+            seen_lfo: list = []
+
+            class _StubVJ:
+                def __init__(self, **kw):
+                    seen_lfo.append(kw.get("local_files_only"))
+
+                def evaluate(self, _wav, mode="win6s"):
+                    return {"vj_mode": mode, "vj_avg5": 1.0, "vj_naturalness": 1.0, "_timeline": []}
+
+            from vc_eval.audio_io import AudioData
+            from vc_eval.engines.base import EvalStageContext
+            from vc_eval.scoring import SampleEvalResult
+
+            ctx_stub = EvalStageContext(
+                cfg={"runtime": {"voicejudge_mode": "win6s", "model_cache_mode": "off"}},
+                device="cpu",
+                seed=42,
+                language="zh",
+                eval_items=[{"path": str(pa), "name": "pa"}],
+                audios=[AudioData(path=str(pa), name="pa", waveform_16k=wav_a, waveform_orig=wav_a, orig_sr=16000, duration_sec=1.5, wav16k_path=str(pa), wav48k_path=str(pa))],
+                results=[SampleEvalResult(name="pa", group="vc", path=str(pa))],
+                audio_by_resolved={},
+                check_cancel=lambda: None,
+                emit=lambda _m: None,
+            )
+            with mock.patch("vc_eval.metrics_voicejudge.VoiceJudgeMetric", _StubVJ):
+                with mock.patch.dict(os.environ, {"HF_HUB_OFFLINE": "0"}):
+                    VoiceJudgePlugin().run_stage(ctx_stub)
+                with mock.patch.dict(os.environ, {"HF_HUB_OFFLINE": "1"}):
+                    VoiceJudgePlugin().run_stage(ctx_stub)
+            self.assertEqual(seen_lfo, [False, True])
+
+            # 7. ai_judge/report.py scopes common dimensions & export lookup per (group, scene)
+            w_keys = list(aij_report.WEIGHTS.keys())
+            s_chat = {k: (None if idx == len(w_keys) - 1 else 5) for idx, k in enumerate(w_keys)}
+            s_sing = {k: 2 for k in w_keys}
+            s_rows = [
+                {
+                    "trial": "t1", "parent": "", "group": "g1", "scene": "chat", "kind": "single", "control": "",
+                    "labels": ["A"], "model": "m",
+                    "result": {"scores": s_chat, "defects": []},
+                },
+                {
+                    "trial": "t2", "parent": "", "group": "g1", "scene": "sing", "kind": "single", "control": "",
+                    "labels": ["A"], "model": "m",
+                    "result": {"scores": s_sing, "defects": []},
+                },
+            ]
+            aij_out = td / "aij_out"
+            aij_out.mkdir()
+            aij_report.export(s_rows, aij_out)
+            rep_csv_txt = (aij_out / "report.csv").read_text(encoding="utf-8-sig")
+            # chat scene has score 100.0 (N/C/A/T=5), sing scene has score 25.0 (all=2); must not overwrite each other
+            self.assertIn(",100.0,", rep_csv_txt)
+            self.assertIn(",25.0,", rep_csv_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

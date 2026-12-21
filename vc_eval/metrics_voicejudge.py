@@ -374,16 +374,25 @@ def _resolve_ssl_dir(hf_hub: Path, local_files_only: bool) -> Path:
 
 
 def load_voicejudge_head_from_dir(ckpt_dir: Path, ssl_hidden_size_fallback: int = 768):
-    """Load a single released VoiceJudge dimension head strictly with `weights_only=True`."""
+    """Load a single VoiceJudge dimension head strictly with `weights_only=True`.
+
+    Accepts either a checkpoint directory containing `model.pt` + `config.json`, or an
+    explicit `.pt`/`.pth`/`.bin` weight file path alongside a sibling `config.json`.
+    """
     import torch
 
     _, VoiceJudgeHead = _build_head_classes()
-    cfg_json = ckpt_dir / "config.json"
-    weight_file = ckpt_dir / "model.pt"
+    p = Path(ckpt_dir)
+    if p.is_file() or p.suffix.lower() in (".pt", ".pth", ".bin"):
+        weight_file = p
+        cfg_json = p.parent / "config.json"
+    else:
+        weight_file = p / "model.pt"
+        cfg_json = p / "config.json"
     if not weight_file.is_file():
-        raise FileNotFoundError(f"Missing model.pt in {ckpt_dir}")
+        raise FileNotFoundError(f"Missing weight file {weight_file.name} in {weight_file.parent}")
     if not cfg_json.is_file():
-        raise FileNotFoundError(f"Missing config.json in {ckpt_dir}")
+        raise FileNotFoundError(f"Missing config.json in {cfg_json.parent}")
 
     raw_cfg = json.loads(cfg_json.read_text(encoding="utf-8"))
     mcfg = raw_cfg.get("model", raw_cfg)
@@ -454,12 +463,6 @@ class VoiceJudgeMetric:
         if not self.dimensions:
             raise ValueError("VoiceJudgeMetric requires at least one public dimension or custom head.")
 
-        def _resolve_custom_dir(spec: Any) -> Path:
-            cp = Path(spec)
-            if cp.is_file() or cp.suffix.lower() in (".pt", ".pth", ".bin"):
-                return cp.parent
-            return cp
-
         if ssl_model is not None and heads is not None:
             self.ssl = ssl_model.to(self.device).float().eval()
             self.ssl.requires_grad_(False)
@@ -467,14 +470,16 @@ class VoiceJudgeMetric:
             ssl_hidden = int(getattr(getattr(self.ssl, "config", None), "hidden_size", 768))
             for cname, cspec in (custom_heads or {}).items():
                 if isinstance(cspec, (str, Path)):
-                    h = load_voicejudge_head_from_dir(_resolve_custom_dir(cspec), ssl_hidden_size_fallback=ssl_hidden)
+                    h = load_voicejudge_head_from_dir(Path(cspec), ssl_hidden_size_fallback=ssl_hidden)
                 else:
                     h = cspec
                 self.heads[cname] = h.to(self.device).float().eval()
             return
 
+        from .net_env import configure_local_model_cache
         from transformers import AutoModel
 
+        configure_local_model_cache()
         hf_hub = _default_hf_cache_dir(cache_dir)
         ssl_dir = _resolve_ssl_dir(hf_hub, local_files_only=local_files_only)
         ssl = AutoModel.from_pretrained(
@@ -494,7 +499,7 @@ class VoiceJudgeMetric:
             loaded_heads[d] = h.to(self.device).float().eval()
         for cname, cspec in (custom_heads or {}).items():
             if isinstance(cspec, (str, Path)):
-                h = load_voicejudge_head_from_dir(_resolve_custom_dir(cspec), ssl_hidden_size_fallback=ssl_hidden)
+                h = load_voicejudge_head_from_dir(Path(cspec), ssl_hidden_size_fallback=ssl_hidden)
             else:
                 h = cspec
             loaded_heads[cname] = h.to(self.device).float().eval()

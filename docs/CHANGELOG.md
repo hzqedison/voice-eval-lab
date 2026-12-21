@@ -9,6 +9,27 @@
 
 ---
 
+## [v0.69.2] - 2026-12-22
+
+### Deep Audit Follow-Up Bugfixes (CLI Calibrator Crash, VoiceJudge Auto-Download & Custom `.pt` Loading, Full Rich-Vote Propagation)
+- **CLI Calibrator Crash Fix (`scripts/calibrate.py`)**:
+  - Fixed `UnboundLocalError` on `Path(args.blind_csv)` when invoking `scripts/calibrate.py --eval-csv ... --blind-csv ...` without `--blind-analysis` (caused by a redundant shadowing `from pathlib import Path` inside `if args.blind_analysis:`).
+- **VoiceJudge Auto-Download, Cache Config & Custom `.pt` Weight Loading (`vc_eval/engines/p22_voicejudge.py`, `vc_eval/metrics_voicejudge.py`, `scripts/tools/voicejudge_eval.py`)**:
+  - Fixed `VoiceJudgePlugin.run_stage()` unconditionally hardcoding `local_files_only=True` (breaking on-demand HuggingFace downloads and `engine.py` online retry fallback); now respects `HF_HUB_OFFLINE` and calls `configure_local_model_cache()` inside `VoiceJudgeMetric.__init__`.
+  - Fixed `load_voicejudge_head_from_dir()` and `VoiceJudgeMetric` so passing a renamed `.pt`/`.pth`/`.bin` custom head file (not literally named `model.pt`) loads that exact weight file alongside sibling `config.json`, and updated `voicejudge_custom_head_fingerprint()` to also hash `config.json` stat.
+  - Updated `scripts/tools/voicejudge_eval.py` table headers to reflect actual evaluated public dimension counts when `--dims` selects a subset.
+- **Complete MUSHRA & Blind QC Rich-Vote Propagation (`vc_eval/mushra.py`, `vc_eval/blind_web.py`, `vc_eval/human_aligner.py`, `vc_eval/gui/tab_blind.py`)**:
+  - Fixed `import_real_competitor_pack()` crashing with `KeyError: 0` on rich-vote JSON dicts and silently dropping `margin`/`confidence_weight`/`stem` on CSV packs (`blind_votes_train_cleaned.csv` / `mushra_calib_votes.csv`).
+  - Fixed `analyze_mushra_web_results()` to forward `utt_key`/`utterance_id` and write `margin` + `utterance_id` columns into `mushra_calib_votes.csv`; prioritized `utterance_id`/`utt_key`/`stem` before `trial_id` in `_collect_mushra_axis()`.
+  - Fixed `append_votes_to_bank()` and `suggest_active_blind_pairs()` crashing (`ValueError: too many values to unpack`) when passed rich vote dicts, and preserved rich vote metadata (`margin`, `weight`, `group_id`, `utterance_id`) across GUI `BlindCalibrationTab` pack imports.
+- **Trainer & AI Judge Hardening (`vc_eval/voicejudge_trainer.py`, `vc_eval/ai_judge/report.py`)**:
+  - Added upfront empty `ssl_layer_indices` validation and consistent `str(...)` path normalization (preventing `KeyError` on `Path` objects) in `voicejudge_trainer.py`.
+  - Completed `(group, scene)` scoping in `vc_eval/ai_judge/report.py` `summarize()` and `export()` so single-clip common scores across different scenes never overwrite each other in `report.csv` / `report.md`.
+- **Tests (`tests/test_aligner_and_probes.py`)**:
+  - Added `test_v0692_deep_audit_bugfixes` verifying `scripts/calibrate.py` CLI subprocess execution, rich-vote JSON/CSV pack import, `analyze_mushra_web_results()` margin/utterance CSV round-trip, `append_votes_to_bank`/`suggest_active_blind_pairs` rich votes, non-`model.pt` custom head loading & `config.json` fingerprint invalidation, `HF_HUB_OFFLINE` forwarding, trainer `Path`/empty-layer guards, and cross-scene `ai_judge/report.py` export.
+
+---
+
 ## [v0.69.1] - 2026-12-22
 
 ### Deep Audit Bugfix & Stability Hardening (VoiceJudge Cache/Standby, Blind QC CSV/MUSHRA Wiring, Trainer Memory & GUI i18n)

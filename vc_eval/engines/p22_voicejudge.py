@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -40,10 +41,17 @@ def voicejudge_custom_head_fingerprint(cfg: Optional[dict]) -> str:
     if not p.exists():
         return "none"
     target = p if p.is_file() else (p / "model.pt")
+    cfg_file = target.parent / "config.json"
+    parts: List[str] = []
     if target.is_file():
         st = target.stat()
-        return f"{target.resolve()}|{st.st_size}|{st.st_mtime_ns}"
-    return str(p.resolve())
+        parts.append(f"{target.resolve()}|{st.st_size}|{st.st_mtime_ns}")
+    else:
+        parts.append(str(p.resolve()))
+    if cfg_file.is_file():
+        cst = cfg_file.stat()
+        parts.append(f"cfg:{cst.st_size}:{cst.st_mtime_ns}")
+    return "|".join(parts)
 
 
 def strip_voicejudge_batch_metrics(raw_metrics: Dict[str, Any]) -> Dict[str, Any]:
@@ -152,12 +160,13 @@ class VoiceJudgePlugin(BaseEnginePlugin):
         on_gpu = device_str.startswith("cuda") or device_str == "mps"
         cache_key = f"voicejudge|{device_str}|fp32|{ch_tag}"
 
+        offline_only = os.environ.get("HF_HUB_OFFLINE", "").strip().lower() in ("1", "true", "yes")
         with acquire_cached_model(
             cache_key,
             lambda: VoiceJudgeMetric(
                 device=device_str,
                 mode=vj_mode,
-                local_files_only=True,
+                local_files_only=offline_only,
                 custom_heads=custom_heads,
             ),
             est_mb=950,

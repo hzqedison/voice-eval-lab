@@ -186,6 +186,8 @@ def extract_frozen_hubert_features(
     ssl_model.to(dev).float().eval()
     ssl_model.requires_grad_(False)
     indices = tuple(int(i) for i in ssl_layer_indices)
+    if not indices:
+        raise ValueError("ssl_layer_indices must contain at least one hidden layer index.")
 
     feats: Dict[str, List[Dict[int, Any]]] = {}
     unique_paths = list(dict.fromkeys(str(p) for p in audio_paths))
@@ -251,8 +253,8 @@ def _eval_split(
     hit_groups: List[str] = []
     with torch.inference_mode():
         for i, p in enumerate(pairs):
-            ra = _score_cached_audio(head, feats[p["audio_a"]], device)
-            rb = _score_cached_audio(head, feats[p["audio_b"]], device)
+            ra = _score_cached_audio(head, feats[str(p["audio_a"])], device)
+            rb = _score_cached_audio(head, feats[str(p["audio_b"])], device)
             diff = ra - rb
             w_up = p["winner"]
             wt = float(pair_weights[i])
@@ -309,6 +311,8 @@ def train_custom_vc_head(
 
     if not pairs:
         raise ValueError("Cannot train custom VC head with empty pair list.")
+    if not tuple(ssl_layer_indices):
+        raise ValueError("ssl_layer_indices must contain at least one hidden layer index.")
 
     random.seed(int(seed))
     np.random.seed(int(seed))
@@ -318,7 +322,7 @@ def train_custom_vc_head(
     dev_str = _resolve_device_str(device)
     dev = torch.device(dev_str)
 
-    all_paths = [p["audio_a"] for p in pairs] + [p["audio_b"] for p in pairs]
+    all_paths = [str(p["audio_a"]) for p in pairs] + [str(p["audio_b"]) for p in pairs]
     missing_paths = [ap for ap in dict.fromkeys(str(p) for p in all_paths) if not Path(ap).is_file()]
     if missing_paths:
         sample = ", ".join(missing_paths[:5])
@@ -394,8 +398,8 @@ def train_custom_vc_head(
         for idx in order:
             p = trn_pairs[idx]
             wt = float(trn_weights[idx])
-            ra = _score_cached_audio(head, feats[p["audio_a"]], dev)
-            rb = _score_cached_audio(head, feats[p["audio_b"]], dev)
+            ra = _score_cached_audio(head, feats[str(p["audio_a"])], dev)
+            rb = _score_cached_audio(head, feats[str(p["audio_b"])], dev)
             diff = ra - rb
             w_up = p["winner"]
             if w_up == "A":

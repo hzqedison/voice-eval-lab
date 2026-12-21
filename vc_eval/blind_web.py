@@ -1635,6 +1635,7 @@ def analyze_mushra_web_results(
                 continue
             per_trial_enriched.append({
                 "trial_id": tid,
+                "utterance_id": str(smeta.get("utt_key") or smeta.get("utterance_id") or smeta.get("stem") or tid),
                 "stimuli": smeta["stimuli"],
                 "scores": rt.get("scores") or {},
                 "timbre_scores": rt.get("timbre_scores") or {},
@@ -1655,10 +1656,22 @@ def analyze_mushra_web_results(
     out_root = Path(out_dir).resolve() if out_dir else key_path.parent
     out_root.mkdir(parents=True, exist_ok=True)
     calib_csv = out_root / "mushra_calib_votes.csv"
+    rich_votes = conv.get("rich_votes") or []
     with open(calib_csv, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["sample_a", "sample_b", "human_winner"])
-        w.writerows(conv["votes"])
+        w.writerow(["sample_a", "sample_b", "human_winner", "margin", "utterance_id"])
+        if rich_votes:
+            for rv in rich_votes:
+                w.writerow([
+                    rv["a"],
+                    rv["b"],
+                    rv["winner"],
+                    rv.get("margin", ""),
+                    rv.get("group_id", ""),
+                ])
+        else:
+            for a_p, b_p, hw in conv["votes"]:
+                w.writerow([a_p, b_p, hw, "", ""])
 
     res = {
         "total_participants": len(payloads),

@@ -225,7 +225,9 @@ def _collect_mushra_axis(
         scores_map: Dict[str, float] = tr.get(score_field) or {}
         if not scores_map:
             continue
-        utt_id = str(tr.get("utterance_id") or tr.get("trial_id") or tr.get("stem") or "").strip()
+        utt_id = str(
+            tr.get("utterance_id") or tr.get("utt_key") or tr.get("stem") or tr.get("trial_id") or ""
+        ).strip()
         candidates: List[Tuple[str, str, float]] = []
         for st in tr.get("stimuli") or []:
             if st.get("is_anchor") or st.get("is_reference"):
@@ -373,28 +375,39 @@ def import_real_competitor_pack(pack_path: str | Path) -> Dict[str, Any]:
             }
         if isinstance(obj, dict) and "calibrate_csv" in obj and Path(str(obj["calibrate_csv"])).is_file():
             return import_real_competitor_pack(obj["calibrate_csv"])
-        if isinstance(obj, dict) and isinstance(obj.get("votes"), list):
-            votes = [(str(v[0]), str(v[1]), str(v[2])) for v in obj["votes"] if len(v) >= 3]
+        if isinstance(obj, dict) and (isinstance(obj.get("rich_votes"), list) or isinstance(obj.get("votes"), list)):
+            from .human_aligner import parse_rich_votes
+
+            raw_src = obj.get("rich_votes") if isinstance(obj.get("rich_votes"), list) else obj.get("votes")
+            rich_parsed = parse_rich_votes(raw_src or [])
+            votes = [(rv["a"], rv["b"], rv["winner"]) for rv in rich_parsed]
             return {
                 "kind": "votes_json",
                 "path": str(p),
                 "votes": votes,
                 "votes_by_system": votes,
+                "rich_votes": rich_parsed,
             }
         raise ValueError(f"Unrecognized JSON listening format in {p}")
 
-    # Case 2: CSV blind votes (`sample_a,sample_b,human_winner`)
+    # Case 2: CSV blind votes (`sample_a,sample_b,human_winner` + optional margin/weight/stem)
     if p.is_file() and p.suffix.lower() == ".csv":
-        votes_csv: List[Tuple[str, str, str]] = []
+        from .human_aligner import parse_rich_votes
+
+        raw_rows: List[Dict[str, Any]] = []
         with open(p, "r", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
             for row in reader:
-                sa = (row.get("sample_a") or "").strip()
-                sb = (row.get("sample_b") or "").strip()
-                hw = (row.get("human_winner") or "").strip()
-                if sa and sb and hw:
-                    votes_csv.append((sa, sb, hw))
-        return {"kind": "votes_csv", "path": str(p), "votes": votes_csv, "votes_by_system": votes_csv}
+                raw_rows.append(dict(row))
+        rich_parsed = parse_rich_votes(raw_rows)
+        votes_csv: List[Tuple[str, str, str]] = [(rv["a"], rv["b"], rv["winner"]) for rv in rich_parsed]
+        return {
+            "kind": "votes_csv",
+            "path": str(p),
+            "votes": votes_csv,
+            "votes_by_system": votes_csv,
+            "rich_votes": rich_parsed,
+        }
 
     # Case 3: Structured directory (`ours/`, `competitor_a/`, optional `source/`)
     if p.is_dir():

@@ -117,14 +117,14 @@ def summarize(rows, *, single_tie_tau: float = 6.25):
         elif not control:
             major += sum(d["severity"] != "minor" for d in result.get("defects", []))
             if row["kind"] == "single":
-                groups.setdefault(row["group"], []).append(row)
+                groups.setdefault((row["group"], row["scene"]), []).append(row)
     comparison = []
-    for group, items in groups.items():
+    for (group, scene_name), items in groups.items():
         visible = {k for k in WEIGHTS if all(r["result"]["scores"][k] is not None for r in items)}
         for r in items:
             total, coverage = score(r["result"]["scores"], visible)
             comparison.append(
-                dict(group=group, scene=r["scene"], clip=r["labels"][0], score=total, coverage=coverage)
+                dict(group=group, scene=scene_name, clip=r["labels"][0], score=total, coverage=coverage)
             )
     decisive_pos = pos_counts["raw_a"] + pos_counts["raw_b"]
     position_bias = dict(
@@ -238,7 +238,7 @@ def export(rows, out, tasks=None, *, single_tie_tau: float = 6.25):
     )
     csvfile = io.StringIO(newline="")
     writer = csv.writer(csvfile)
-    common = {(x["group"], x["clip"]): x for x in stats["common"]}
+    common = {(x["group"], x["scene"], x["clip"]): x for x in stats["common"]}
     writer.writerow(
         [
             "trial",
@@ -281,7 +281,7 @@ def export(rows, out, tasks=None, *, single_tie_tau: float = 6.25):
         scores = res.get("scores", {})
         total, coverage = score(scores)
         joint = (
-            common.get((r["group"], r["labels"][0]), {})
+            common.get((r["group"], r["scene"], r["labels"][0]), {})
             if r["kind"] == "single" and not r["control"]
             else {}
         )
