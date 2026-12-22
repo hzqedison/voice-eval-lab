@@ -1828,7 +1828,8 @@ class VCEvalMainWindow(QMainWindow):
             w = BatchTab(
                 self.cfg,
                 get_engines_fn=self.tab_compare.get_selected_engines,
-                get_weights_fn=self.tab_compare.get_current_weights,
+                get_weights_fn=self.tab_compare.get_speech_weights,
+                get_singing_weights_fn=self.tab_compare.get_singing_weights,
                 get_language_fn=self.tab_compare.get_language,
                 get_content_type_fn=self.tab_compare.get_content_type,
                 get_voip_profile_fn=self.tab_compare.get_voip_profile,

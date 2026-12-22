@@ -57,7 +57,9 @@ from .runtime_cache import (
     get_eval_cache,
     get_model_cache,
 )
-from .scoring import SampleEvalResult, compute_scores
+from .scoring import SampleEvalResult, compute_scores, normalize_content_type
+
+SINGING_ONLY_ENGINES = frozenset({"singmos", "sing_pitch"})
 
 configure_macos_mps_env()
 configure_local_model_cache()
@@ -184,14 +186,14 @@ class SerialMultiEngineEvaluator:
                 self.engines[key] = bool(lang_defaults.get(key, plugin.spec.default_enabled))
 
         # Safety guard: never run Chinese-only ASR on non-Chinese audio even if accidentally left checked
-        if self.language != "zh" and self.engines.get("asr", False):
+        if self.language not in ("zh", "zh-tw") and self.engines.get("asr", False):
             self.engines["asr"] = False
 
         # Compatibility guard: fall back cleanly from Qwen3-ASR when torch/transformers or Intel Mac lacks support
         if self.engines.get("qwen3_asr", False) and not is_qwen3_asr_supported():
             self.engines["qwen3_asr"] = False
             if not self.engines.get("asr", False) and not self.engines.get("whisper", False):
-                if self.language == "zh":
+                if self.language in ("zh", "zh-tw"):
                     self.engines["asr"] = True
                 else:
                     self.engines["whisper"] = True
@@ -207,6 +209,7 @@ class SerialMultiEngineEvaluator:
         cancel_event: Optional[threading.Event] = None,
         include_source_baseline: bool = True,
         event_cb: Optional[Callable[[Dict[str, object]], None]] = None,
+        precomputed_source_refs: Optional[Dict[str, SampleEvalResult]] = None,
     ) -> List[SampleEvalResult]:
         set_deterministic(self.seed)
         enable_fast_math_backends(self.precision_mode)
@@ -233,8 +236,14 @@ class SerialMultiEngineEvaluator:
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError("用户已取消评测任务")
 
-        # Mode 1 shared source baseline auto-prepend
-        eval_items = [dict(it) for it in items]
+        # Mode 1 shared source baseline auto-prepend + per-item content_type normalization
+        default_item_ct = "singing" if self.content_type == "singing" else "speech"
+        eval_items = []
+        for it in items:
+            item_copy = dict(it)
+            item_copy["content_type"] = normalize_content_type(item_copy.get("content_type"), default=default_item_ct)
+            eval_items.append(item_copy)
+
         if include_source_baseline:
             src_paths = {
                 str(Path(str(it["source_path"])).resolve())
@@ -246,6 +255,8 @@ class SerialMultiEngineEvaluator:
                 sp = next(iter(src_paths))
                 if sp not in existing_paths:
                     first_it = eval_items[0]
+                    non_src_cts = {it["content_type"] for it in eval_items if not it.get("is_source")}
+                    src_ct = "singing" if non_src_cts == {"singing"} else "speech"
                     eval_items.insert(
                         0,
                         {
@@ -257,10 +268,22 @@ class SerialMultiEngineEvaluator:
                             "source_path": None,
                             "target_path": None,
                             "is_source": True,
+                            "content_type": src_ct,
                         },
                     )
 
-        active_plugins = [p for p in get_all_plugins() if self.engines.get(p.spec.key, False)]
+        has_singing = any(it.get("content_type") == "singing" for it in eval_items)
+        all_plugins = get_all_plugins()
+        active_plugins = []
+        for p in all_plugins:
+            pkey = p.spec.key
+            if pkey in SINGING_ONLY_ENGINES:
+                if has_singing or self.engines.get(pkey, False):
+                    active_plugins.append(p)
+            elif self.engines.get(pkey, False):
+                active_plugins.append(p)
+        if any(not self._status_map.get(p.spec.key, False) for p in active_plugins):
+            configure_hf_mirror(self.mirror_mode)
         total_steps = max(1, len(active_plugins) + 2)
         # Apple Silicon shares one unified RAM/GPU pool; running 3 heavy engines concurrently
         # thrash-allocates swap. Keep CUDA+CPU overlap on discrete VRAM while serializing MPS safely.
@@ -347,6 +370,7 @@ class SerialMultiEngineEvaluator:
                     path=a.path,
                     group=str(it.get("group") or a.name),
                     is_source=bool(it.get("is_source", False)),
+                    content_type=str(it.get("content_type") or default_item_ct),
                 )
                 r.dsp = compute_dsp_stats(a, edge_window_sec=edge_w)
                 if voip_meta:
@@ -580,9 +604,14 @@ class SerialMultiEngineEvaluator:
                 miss_indices: List[int] = []
                 hits = 0
                 cache_keys: Dict[int, str] = {}
+                eligible_set = (
+                    {i for i, it in enumerate(eval_items) if it.get("content_type") == "singing"}
+                    if (pkey in SINGING_ONLY_ENGINES and has_singing)
+                    else set(range(len(eval_items)))
+                )
                 src_first_order = (
-                    [i for i in range(len(eval_items)) if results[i].is_source]
-                    + [i for i in range(len(eval_items)) if not results[i].is_source]
+                    [i for i in range(len(eval_items)) if i in eligible_set and results[i].is_source]
+                    + [i for i in range(len(eval_items)) if i in eligible_set and not results[i].is_source]
                 )
                 for i_item in src_first_order:
                     if eval_cache is not None:
@@ -672,6 +701,7 @@ class SerialMultiEngineEvaluator:
                         path=orig_r.path,
                         group=orig_r.group,
                         is_source=orig_r.is_source,
+                        content_type=orig_r.content_type,
                         dsp=dict(orig_r.dsp),
                     )
                     sub_shadows.append(sh)
@@ -933,8 +963,59 @@ class SerialMultiEngineEvaluator:
             _emit(98, f"汇总 {total_active} 引擎指标并计算加权综合评分...")
             _emit_event({"type": "stage_scoring", "pct": 98})
             src_by_path = {str(Path(x.path).resolve()): x for x in results if x.is_source and x.path}
+            if precomputed_source_refs:
+                for k_sp, sr_val in precomputed_source_refs.items():
+                    src_by_path.setdefault(str(k_sp), sr_val)
+            # In batch mode (include_source_baseline=False), compute lightweight DSP baselines for paired source files
+            # so per-clip defect attribution & penalty symmetry work identically to Mode 1!
+            paired_src_paths = {
+                str(Path(str(it["source_path"])).resolve())
+                for it in eval_items
+                if it.get("source_path") and not it.get("is_source")
+            }
+            for sp_res in paired_src_paths:
+                if sp_res in src_by_path:
+                    continue
+                src_a = audio_by_resolved.get(sp_res)
+                if src_a is None:
+                    continue
+                sr_obj = SampleEvalResult(name=src_a.name, path=src_a.path, group="原声基准", is_source=True)
+                sr_obj.dsp = compute_dsp_stats(src_a, edge_window_sec=edge_w)
+                sr_obj.dsp.update(compute_spectral_profile(src_a.waveform_16k, src_a.waveform_orig, src_a.orig_sr))
+                c_dsp, c_tl = compute_vocal_clarity_profile(src_a.waveform_16k)
+                sr_obj.dsp.update(c_dsp)
+                if c_tl:
+                    sr_obj.timelines["clarity"] = c_tl
+                m_dsp, m_ev = compute_metallic_vocoder_profile(src_a.waveform_16k)
+                sr_obj.dsp.update(m_dsp)
+                if m_ev:
+                    sr_obj.timelines["metallic"] = m_ev
+                pf_dsp, p_ev = compute_pitch_and_formant_profile(src_a.waveform_16k)
+                sr_obj.dsp.update(pf_dsp)
+                if p_ev:
+                    sr_obj.timelines["pitch_glitches"] = p_ev
+                ck_dsp, ck_ev = compute_streaming_glitch_profile(src_a.waveform_16k)
+                sr_obj.dsp.update(ck_dsp)
+                if ck_ev:
+                    sr_obj.timelines["clicks"] = ck_ev
+                src_by_path[sp_res] = sr_obj
+
             unique_src_ref = next(iter(src_by_path.values())) if len(src_by_path) == 1 else None
-            for it, r in zip(eval_items, results):
+            # Score source baselines FIRST so source.total_score is ready for relative_to_source calculation
+            scored_pairs = list(zip(eval_items, results))
+            for it, r in scored_pairs:
+                if not r.is_source:
+                    continue
+                r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
+                r.dsp["eval_cache_hits"] = dict(stage_cache_hits)
+                if stage_rss_mb:
+                    r.dsp["eval_stage_rss_mb"] = dict(stage_rss_mb)
+                r.dsp["accelerator_summary"] = str(self.accel_info.get("summary_badge") or self.device)
+                r.dsp["precision_mode"] = self.precision_mode
+                compute_scores(r, self.cfg, source_ref=None)
+            for it, r in scored_pairs:
+                if r.is_source:
+                    continue
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
                 r.dsp["eval_cache_hits"] = dict(stage_cache_hits)
                 if stage_rss_mb:
@@ -942,7 +1023,14 @@ class SerialMultiEngineEvaluator:
                 r.dsp["accelerator_summary"] = str(self.accel_info.get("summary_badge") or self.device)
                 r.dsp["precision_mode"] = self.precision_mode
                 sp_it = str(Path(str(it["source_path"])).resolve()) if it.get("source_path") else None
-                eff_src_ref = src_by_path.get(sp_it) if sp_it else unique_src_ref
+                it_ct = str(it.get("content_type") or "speech")
+                eff_src_ref = (
+                    (src_by_path.get(f"{sp_it}::{it_ct}") or src_by_path.get(sp_it))
+                    if sp_it
+                    else unique_src_ref
+                )
+                if sp_it:
+                    r.dsp["paired_source_stem"] = Path(sp_it).stem.strip().lower()
                 compute_scores(r, self.cfg, source_ref=eff_src_ref)
             tot_s = round(sum(stage_timings.values()), 1)
             tot_hits = sum(stage_cache_hits.values())

@@ -119,6 +119,13 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "stability": 0.20,
 }
 
+DEFAULT_SINGING_WEIGHTS: Dict[str, float] = {
+    "naturalness": 0.35,
+    "acoustic": 0.25,
+    "intelligibility": 0.10,
+    "stability": 0.30,
+}
+
 WEIGHT_PRESETS: List[Tuple[str, Dict[str, float]]] = [
     ("balanced", {"naturalness": 0.30, "acoustic": 0.30, "intelligibility": 0.20, "stability": 0.20}),
     ("entertainment", {"naturalness": 0.40, "acoustic": 0.20, "intelligibility": 0.15, "stability": 0.25}),
@@ -162,6 +169,8 @@ class AppSessionState:
 
     active_weights: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     weight_source: str = "default"  # default | preset:balanced | preset:entertainment | preset:gaming | manual | blind | saved
+    active_singing_weights: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SINGING_WEIGHTS))
+    singing_weight_source: str = "preset:singing"
     output_device_id: Optional[str] = None
     blind_trials: List[dict] = field(default_factory=list)
     blind_cur_idx: int = 0

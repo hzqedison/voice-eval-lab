@@ -69,14 +69,16 @@ from ..scoring import (
     SampleEvalResult,
     assign_grade,
     build_actionable_recommendations,
+    classify_relative_to_source,
     compare_pair,
     generate_plain_summary,
+    get_result_content_type,
     recompute_all,
 )
 from .battle_card import render_comparison_card_pixmap
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
 from .eval_stage import FluidWaveProgressBar, LiveEvalStageWidget
-from .session import DEFAULT_WEIGHTS, WEIGHT_PRESET_MAP
+from .session import DEFAULT_SINGING_WEIGHTS, DEFAULT_WEIGHTS, WEIGHT_PRESET_MAP
 from .shell import AcousticScoreSeal, make_engine_logo_icon, make_studio_icon
 from .styles import get_current_theme, get_theme_tokens
 from .widgets import (
@@ -131,9 +133,30 @@ class CompareTab(QWidget):
         self._syncing_selection = False
         self._rank_display_rows: List[SampleEvalResult] = []
         self._weight_source: str = self._infer_initial_weight_source(self.cfg.get("weights", {}))
+        self._speech_weights: Dict[str, float] = self._normalize_weight_dict(
+            self.cfg.get("weights") or DEFAULT_WEIGHTS
+        )
+        self._singing_weights: Dict[str, float] = self._normalize_weight_dict(
+            self.cfg.get("singing_weights") or DEFAULT_SINGING_WEIGHTS
+        )
+        self._singing_weight_source: str = (
+            "saved"
+            if any(abs(self._singing_weights.get(k, v) - v) > 1e-3 for k, v in DEFAULT_SINGING_WEIGHTS.items())
+            else "preset:singing"
+        )
+        self._editing_weight_domain: str = "speech"
 
         self._build_ui()
         self._set_mode(1)
+
+    @staticmethod
+    def _normalize_weight_dict(weights: dict) -> Dict[str, float]:
+        keys = ("naturalness", "acoustic", "intelligibility", "stability")
+        raw = {k: max(0.0, float(weights.get(k, 0.25))) for k in keys}
+        tot = sum(raw.values())
+        if tot <= 0:
+            return {k: 0.25 for k in keys}
+        return {k: round(v / tot, 4) for k, v in raw.items()}
 
     @staticmethod
     def _infer_initial_weight_source(weights: dict) -> str:
@@ -247,6 +270,7 @@ class CompareTab(QWidget):
 
         # 3. Multi Audio Drop List (content-fitted table height + stretch below)
         self.vc_list = MultiAudioDropList()
+        self.vc_list.set_default_content_type(init_ctype)
         self.vc_list.play_requested.connect(self.play_requested.emit)
         self.vc_list.sample_selected.connect(self._on_sidebar_sample_selected)
         self.vc_list.changed.connect(self._sync_blind_bridge_card)
@@ -719,7 +743,7 @@ class CompareTab(QWidget):
         self.tbl_rank.setIconSize(QSize(14, 14))
         self.tbl_rank.setMinimumHeight(102)
         self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for col, w in [(0, 78), (2, 58), (3, 78), (4, 74), (5, 72), (6, 74), (7, 72), (8, 120)]:
+        for col, w in [(0, 78), (2, 58), (3, 78), (4, 74), (5, 72), (6, 74), (7, 72), (8, 136)]:
             self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
             self.tbl_rank.setColumnWidth(col, w)
         self.tbl_rank.itemSelectionChanged.connect(self._on_rank_row_selected)
@@ -950,6 +974,36 @@ class CompareTab(QWidget):
         wh_row.addWidget(self.btn_weights_guide)
         wl.addLayout(wh_row)
 
+        # Dual-Domain Weight Editor Switcher (Speech Weights vs Singing Weights)
+        wdom_wrap = QFrame()
+        wdom_wrap.setObjectName("SegmentedWrap")
+        wdom_wrap.setFixedHeight(34)
+        wdom_lay = QHBoxLayout(wdom_wrap)
+        wdom_lay.setContentsMargins(3, 3, 3, 3)
+        wdom_lay.setSpacing(2)
+        self.btn_w_dom_speech = QPushButton(tr("cmp.w_dom_speech"))
+        self.btn_w_dom_speech.setObjectName("ModeBtn")
+        self.btn_w_dom_speech.setFixedHeight(28)
+        self.btn_w_dom_speech.setCheckable(True)
+        self.btn_w_dom_speech.setChecked(True)
+        self.btn_w_dom_singing = QPushButton(tr("cmp.w_dom_singing"))
+        self.btn_w_dom_singing.setObjectName("ModeBtn")
+        self.btn_w_dom_singing.setFixedHeight(28)
+        self.btn_w_dom_singing.setCheckable(True)
+        self.w_dom_group = QButtonGroup(self)
+        self.w_dom_group.addButton(self.btn_w_dom_speech, 0)
+        self.w_dom_group.addButton(self.btn_w_dom_singing, 1)
+        self.btn_w_dom_speech.clicked.connect(lambda: self.set_weight_edit_domain("speech"))
+        self.btn_w_dom_singing.clicked.connect(lambda: self.set_weight_edit_domain("singing"))
+        wdom_lay.addWidget(self.btn_w_dom_speech, 1)
+        wdom_lay.addWidget(self.btn_w_dom_singing, 1)
+        wl.addWidget(wdom_wrap)
+
+        lbl_wdom_hint = QLabel(tr("cmp.w_dom_hint"))
+        lbl_wdom_hint.setObjectName("SubHint")
+        lbl_wdom_hint.setWordWrap(True)
+        wl.addWidget(lbl_wdom_hint)
+
         lbl_presets = QLabel(tr("cmp.w_presets_lbl"))
         lbl_presets.setObjectName("SectionTitle")
         wl.addWidget(lbl_presets)
@@ -1004,7 +1058,7 @@ class CompareTab(QWidget):
         self.weight_sliders: Dict[str, QSlider] = {}
         self.weight_labels: Dict[str, QLabel] = {}
         self._weight_desc_labels: Dict[str, tuple[QLabel, str, str]] = {}
-        cur_w = self.cfg.get("weights", {})
+        cur_w = self._speech_weights
         for key, label, desc in GROUP_META:
             row = QHBoxLayout()
             g_lbl = tr(f"grp.{key}")
@@ -1233,11 +1287,12 @@ class CompareTab(QWidget):
     def _on_content_type_changed(self) -> None:
         ctype = self.get_content_type()
         self.cfg.setdefault("runtime", {})["content_type"] = ctype
+        if hasattr(self, "vc_list"):
+            self.vc_list.set_default_content_type(ctype)
         self._select_preset("singing" if ctype == "singing" else "all")
-        if ctype == "singing":
-            self.apply_preset("singing")
-        elif self._weight_source == "preset:singing":
-            self.apply_preset("balanced")
+        if hasattr(self, "btn_w_dom_speech"):
+            self.set_weight_edit_domain(ctype)
+        self.weights_changed.emit(self.get_current_weights(), self.get_weight_source())
 
     def _on_language_changed(self) -> None:
         lang = self.get_language()
@@ -1261,34 +1316,67 @@ class CompareTab(QWidget):
         self._sync_asr_routing_ui()
         self._sync_engine_count_label()
 
+    def set_weight_edit_domain(self, domain: str) -> None:
+        dom = "singing" if str(domain or "").strip().lower() == "singing" else "speech"
+        self._editing_weight_domain = dom
+        if hasattr(self, "btn_w_dom_speech") and hasattr(self, "btn_w_dom_singing"):
+            self.btn_w_dom_speech.setChecked(dom == "speech")
+            self.btn_w_dom_singing.setChecked(dom == "singing")
+        active_w = self._singing_weights if dom == "singing" else self._speech_weights
+        self._updating_sliders = True
+        try:
+            for k, sl in self.weight_sliders.items():
+                val = int(round(float(active_w.get(k, 0.25)) * 100))
+                sl.setValue(val)
+                if k in self.weight_labels:
+                    self.weight_labels[k].setText(f"{float(active_w.get(k, 0.25))*100:.0f}%")
+        finally:
+            self._updating_sliders = False
+        self._refresh_weight_source_badge()
+
+    def get_speech_weights(self) -> Dict[str, float]:
+        return dict(self._speech_weights)
+
+    def get_singing_weights(self) -> Dict[str, float]:
+        return dict(self._singing_weights)
+
     def get_current_weights(self) -> Dict[str, float]:
+        return dict(self._singing_weights) if self._editing_weight_domain == "singing" else dict(self._speech_weights)
+
+    def _read_sliders_normalized(self) -> Dict[str, float]:
         raw = {k: max(0, sl.value()) for k, sl in self.weight_sliders.items()}
         total = sum(raw.values())
         if total <= 0:
             return {k: 0.25 for k in raw}
         return {k: round(v / total, 4) for k, v in raw.items()}
 
-    def apply_external_weights(self, new_weights: Dict[str, float], source: str = "blind") -> None:
-        self._updating_sliders = True
-        try:
-            for k, sl in self.weight_sliders.items():
-                if k in new_weights:
-                    sl.setValue(int(round(float(new_weights[k]) * 100)))
-        finally:
-            self._updating_sliders = False
-        self._weight_source = source
+    def apply_external_weights(self, new_weights: Dict[str, float], source: str = "blind", domain: Optional[str] = None) -> None:
+        dom = (
+            ("singing" if str(domain).strip().lower() == "singing" else "speech")
+            if domain is not None
+            else ("singing" if source == "preset:singing" else self._editing_weight_domain)
+        )
+        norm_in = self._normalize_weight_dict(new_weights)
+        if dom == "singing":
+            self._singing_weights = norm_in
+            self._singing_weight_source = source
+        else:
+            self._speech_weights = norm_in
+            self._weight_source = source
+        self.set_weight_edit_domain(dom)
         self._on_weight_slider_changed(from_external=True)
 
     def apply_preset(self, preset_key: str) -> None:
         weights = WEIGHT_PRESET_MAP.get(preset_key)
         if weights is not None:
-            self.apply_external_weights(weights, source=f"preset:{preset_key}")
+            dom = "singing" if preset_key == "singing" else "speech"
+            self.apply_external_weights(weights, source=f"preset:{preset_key}", domain=dom)
 
     def get_weight_source(self) -> str:
-        return self._weight_source
+        return self._singing_weight_source if self._editing_weight_domain == "singing" else self._weight_source
 
     def _refresh_weight_source_badge(self) -> None:
-        src = self._weight_source
+        src = self.get_weight_source()
         tok = get_theme_tokens(get_current_theme())
         key_map = {
             "default": ("cmp.w_src_default", tok["inset"], tok["ink_sub"]),
@@ -1329,36 +1417,58 @@ class CompareTab(QWidget):
     def _on_weight_slider_changed(self, *_args, from_external: bool = False) -> None:
         if self._updating_sliders:
             return
-        if not from_external:
-            self._weight_source = "manual"
+        norm = self._read_sliders_normalized()
+        if self._editing_weight_domain == "singing":
+            self._singing_weights = dict(norm)
+            if not from_external:
+                self._singing_weight_source = "manual"
+        else:
+            self._speech_weights = dict(norm)
+            if not from_external:
+                self._weight_source = "manual"
         self._refresh_weight_source_badge()
-        norm = self.get_current_weights()
         for k, lbl in self.weight_labels.items():
             lbl.setText(f"{norm[k]*100:.0f}%")
         if self.results:
-            recompute_all(self.results, self.cfg, weights_override=norm)
+            recompute_all(
+                self.results,
+                self.cfg,
+                weights_override=self._speech_weights,
+                singing_weights_override=self._singing_weights,
+            )
             self._render_results()
-        self.weights_changed.emit(norm, self._weight_source)
+        self.weights_changed.emit(self.get_current_weights(), self.get_weight_source())
 
     def _save_weights_to_config(self) -> None:
-        norm = self.get_current_weights()
-        self.cfg["weights"] = norm
+        norm_sp = self.get_speech_weights()
+        norm_sg = self.get_singing_weights()
+        self.cfg["weights"] = norm_sp
+        self.cfg["singing_weights"] = norm_sg
         cfg_path = ROOT_DIR / "config.yaml"
         with open(cfg_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(self.cfg, f, allow_unicode=True, sort_keys=False)
         self._weight_source = "saved"
+        self._singing_weight_source = "saved"
         self._refresh_weight_source_badge()
-        self.weights_saved.emit(norm)
-        self.weights_changed.emit(norm, self._weight_source)
+        self.weights_saved.emit(norm_sp)
+        self.weights_changed.emit(self.get_current_weights(), self.get_weight_source())
         QMessageBox.information(self, tr("cmp.msg_saved_title"), tr("cmp.msg_saved_body", name=cfg_path.name))
 
     def _reset_default_weights(self) -> None:
-        self.apply_external_weights(dict(DEFAULT_WEIGHTS), source="default")
+        if self._editing_weight_domain == "singing":
+            self.apply_external_weights(dict(DEFAULT_SINGING_WEIGHTS), source="preset:singing", domain="singing")
+        else:
+            self.apply_external_weights(dict(DEFAULT_WEIGHTS), source="default", domain="speech")
 
     def recompute_after_rules_changed(self) -> None:
         """Recompute & re-render immediately when De-ID Gate or penalty rules change in Rules Dialog."""
         if self.results:
-            recompute_all(self.results, self.cfg, weights_override=self.get_current_weights())
+            recompute_all(
+                self.results,
+                self.cfg,
+                weights_override=self.get_speech_weights(),
+                singing_weights_override=self.get_singing_weights(),
+            )
             self._render_results()
 
     def get_selected_engines(self) -> Dict[str, bool]:
@@ -1422,8 +1532,8 @@ class CompareTab(QWidget):
     def start_eval(self) -> None:
         if self._worker_running(self.worker):
             return
-        vc_items = self.vc_list.get_items()
-        if not vc_items:
+        vc_items_typed = self.vc_list.get_items_with_types()
+        if not vc_items_typed:
             QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("cmp.msg_need_sample"))
             return
         src_path = self.source_card.file_path if self.current_mode == 1 else None
@@ -1458,13 +1568,20 @@ class CompareTab(QWidget):
                 "source_path": src_path,
                 "target_path": target_ref_path,
                 "is_source": False,
+                "content_type": ctype,
             }
-            for p, name in vc_items
+            for p, name, ctype in vc_items_typed
         ]
 
+        has_singing = any(ct == "singing" for _, _, ct in vc_items_typed)
+        has_speech = any(ct != "singing" for _, _, ct in vc_items_typed)
+        eff_run_ct = "mixed" if (has_singing and has_speech) else ("singing" if has_singing else "speech")
+
         run_cfg = copy.deepcopy(self.cfg)
-        run_cfg["weights"] = self.get_current_weights()
+        run_cfg["weights"] = self.get_speech_weights()
+        run_cfg["singing_weights"] = self.get_singing_weights()
         run_cfg.setdefault("runtime", {})["language"] = self.get_language()
+        run_cfg.setdefault("runtime", {})["content_type"] = eff_run_ct
         run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile()
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model()
         run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode()
@@ -1485,7 +1602,8 @@ class CompareTab(QWidget):
         active_specs = [
             {"key": p.spec.key, "name": p.spec.name, "desc": p.spec.desc, "cuda": bool(p.spec.supports_cuda)}
             for p in get_all_plugins()
-            if selected.get(p.spec.key, False)
+            if (p.spec.key in {"singmos", "sing_pitch"} and has_singing)
+            or (p.spec.key not in {"singmos", "sing_pitch"} and selected.get(p.spec.key, False))
         ]
         sample_cnt = len(items) + (1 if src_path else 0)
         self.eval_stage.start_run(active_specs, sample_count=sample_cnt, has_prev_results=bool(self.results))
@@ -1561,7 +1679,8 @@ class CompareTab(QWidget):
         if save_history and results:
             try:
                 run_cfg = copy.deepcopy(self.cfg)
-                run_cfg["weights"] = self.get_current_weights()
+                run_cfg["weights"] = self.get_speech_weights()
+                run_cfg["singing_weights"] = self.get_singing_weights()
                 save_run_to_history(
                     results,
                     run_cfg,
@@ -1612,10 +1731,15 @@ class CompareTab(QWidget):
         self.lbl_bullets.setToolTip(("  ·  ".join(bullets_all) + end_punc) if bullets_all else "")
 
         fair_warns = [fw for fw in summary.get("fairness_warnings", []) if fw.get("severity") == "warning"]
+        low_src_note = summary.get("source_quality_note")
         if fair_warns:
             extra_n = f" (+{len(fair_warns) - 1})" if len(fair_warns) > 1 else ""
             self.lbl_fairness_banner.setText(f"! {fair_warns[0]['message']}{extra_n}")
             self.lbl_fairness_banner.setToolTip("\n".join(fw["message"] for fw in fair_warns) + "\n→ " + fair_warns[0]["advice"])
+            self.lbl_fairness_banner.setVisible(True)
+        elif low_src_note:
+            self.lbl_fairness_banner.setText(f"ℹ {low_src_note}")
+            self.lbl_fairness_banner.setToolTip(str(low_src_note))
             self.lbl_fairness_banner.setVisible(True)
         else:
             self.lbl_fairness_banner.setVisible(False)
@@ -1649,6 +1773,8 @@ class CompareTab(QWidget):
         sidebar_rank_map = {}
         dark_pal = ["#6382FF", "#34D399", "#60A5FA", "#F87171", "#8178FF", "#2DD4BF", "#FBBF24", "#9CA3AF"]
         pal = dark_pal if is_dark else GOOGLE_PALETTE
+        all_cts_disp = {get_result_content_type(r, self.cfg) for r in display_rows if not r.is_source}
+        show_ct_badge = len(all_cts_disp) > 1 or ("singing" in all_cts_disp)
         for row_idx, r in enumerate(display_rows):
             rank_num = row_idx - len(src_rows) + 1
             rank_str = tr("cmp.rank_source") if r.is_source else f"#{rank_num}"
@@ -1659,13 +1785,13 @@ class CompareTab(QWidget):
             grade_letter, grade_desc, g_fg, g_bg = assign_grade(r.total_score)
             g_fg, g_bg = grade_colors.get(grade_letter, (g_fg, g_bg))
 
+            rel_info = None
             if src_ref is not None:
                 if r.is_source:
                     delta_txt = tr("cmp.delta_base_src")
                 else:
-                    delta_val = r.total_score - src_ref.total_score
-                    pct_val = (r.total_score / max(0.01, src_ref.total_score)) * 100.0
-                    delta_txt = f"{delta_val:+.3f} ({pct_val:.0f}%)"
+                    rel_info = r.relative_to_source or classify_relative_to_source(r.total_score, src_ref.total_score)
+                    delta_txt = f"{tr(rel_info['label_key'])} ({rel_info['delta']:+.3f})"
             elif top_ref is not None:
                 if r is top_ref:
                     delta_txt = tr("cmp.delta_base_top")
@@ -1680,7 +1806,13 @@ class CompareTab(QWidget):
             gate_badge = (
                 tr("cmp.deid_badge_g2") if gate_st == "G2_SEVERE" else tr("cmp.deid_badge_g1")
             ) if is_gated else ""
-            disp_name = f"{r.name}  [{gate_badge}]" if is_gated else r.name
+            r_ct = get_result_content_type(r, self.cfg)
+            ct_prefix = (
+                f"[{tr('cmp.type_badge_singing') if r_ct == 'singing' else tr('cmp.type_badge_speech')}] "
+                if (show_ct_badge and not r.is_source)
+                else ""
+            )
+            disp_name = f"{ct_prefix}{r.name}  [{gate_badge}]" if is_gated else f"{ct_prefix}{r.name}"
 
             vals = [
                 rank_str,
@@ -1715,9 +1847,28 @@ class CompareTab(QWidget):
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
-                    item.setForeground(QColor(g_fg))
-                    item.setBackground(QColor(g_bg))
-                    gtip = tr("cmp.grade_tip", g=grade_letter, desc=tr(f"grade.{grade_letter}"))
+                    if (
+                        rel_info is not None
+                        and rel_info.get("source_low_quality")
+                        and rel_info.get("tier") in ("enhanced", "preserved", "mild_loss")
+                        and grade_letter == "C"
+                    ):
+                        if rel_info.get("tier") == "mild_loss":
+                            item.setForeground(QColor(tok["gold"]))
+                            item.setBackground(QColor(tok["gold_soft"]))
+                        else:
+                            item.setForeground(QColor(tok["ink_sub"]))
+                            item.setBackground(QColor(tok["inset"]))
+                        gtip = tr(
+                            "rel.low_src_grade_tip",
+                            src=rel_info["source_score"],
+                            tier=tr(rel_info["label_key"]),
+                            delta=rel_info["delta"],
+                        )
+                    else:
+                        item.setForeground(QColor(g_fg))
+                        item.setBackground(QColor(g_bg))
+                        gtip = tr("cmp.grade_tip", g=grade_letter, desc=tr(f"grade.{grade_letter}"))
                     if is_gated and raw_tot is not None:
                         gtip += "\n" + tr("cmp.deid_cap_tip", code=gate_st[:2], cap=r.total_score, raw=float(raw_tot))
                     item.setToolTip(gtip)
@@ -1737,9 +1888,18 @@ class CompareTab(QWidget):
                         item.setForeground(QColor(tok["gold"]))
                         item.setBackground(QColor(tok["gold_soft"]))
                         item.setToolTip(tr("cmp.src_tip"))
-                    elif src_ref is not None:
-                        dv = r.total_score - src_ref.total_score
-                        item.setForeground(QColor(tok["emerald"] if dv >= -0.05 else (tok["gold"] if dv >= -0.25 else tok["crimson"])))
+                    elif rel_info is not None:
+                        col_key = str(rel_info.get("color") or "accent")
+                        item.setForeground(QColor(tok.get(col_key, tok["accent"])))
+                        item.setToolTip(
+                            tr(
+                                "rel.tip_fmt",
+                                src=rel_info["source_score"],
+                                tier=tr(rel_info["label_key"]),
+                                delta=rel_info["delta"],
+                                pct=rel_info["retention_pct"],
+                            )
+                        )
                 elif r.is_source:
                     item.setBackground(QColor(tok["gold_soft"]))
                 elif dim_keys[c] is not None and src_ref is not None:
@@ -1821,7 +1981,18 @@ class CompareTab(QWidget):
                 gb_lbl = tr("cmp.deid_badge_g2") if gate_st_d == "G2_SEVERE" else tr("cmp.deid_badge_g1")
                 raw_part = f" (raw {float(raw_tot_d):.3f})" if raw_tot_d is not None else ""
                 gate_pill_d = f" &nbsp;<span style='background:{gb_bg};color:{gb_fg};padding:2px 8px;border-radius:10px;font-size:11.5px;font-weight:700;'>{html_lib.escape(gb_lbl + raw_part)}</span>"
-            html_parts.append(f"<h3 style='color:{tok['ink']};margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge}{gate_pill_d} &nbsp;<span style='color:{tok['accent']};font-family:Consolas,monospace;'>{r.total_score:.4f}</span></h3>")
+            rel_pill_d = ""
+            if not r.is_source and src_ref is not None:
+                rel_d = r.relative_to_source or classify_relative_to_source(r.total_score, src_ref.total_score)
+                rc_k = str(rel_d.get("color") or "accent")
+                rc_fg = tok.get(rc_k, tok["accent"])
+                rc_bg = tok.get(f"{rc_k}_soft", tok["accent_soft"])
+                rel_pill_d = (
+                    f" &nbsp;<span style='background:{rc_bg};color:{rc_fg};padding:2px 8px;"
+                    f"border-radius:10px;font-size:11.5px;font-weight:600;'>"
+                    f"{html_lib.escape(tr('rel.pill_fmt', tier=tr(rel_d['label_key']), delta=rel_d['delta']))}</span>"
+                )
+            html_parts.append(f"<h3 style='color:{tok['ink']};margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge}{rel_pill_d}{gate_pill_d} &nbsp;<span style='color:{tok['accent']};font-family:Consolas,monospace;'>{r.total_score:.4f}</span></h3>")
             m = r.raw_metrics
             dsp = r.dsp
             meta_items = [
@@ -1970,18 +2141,53 @@ class CompareTab(QWidget):
                 )
                 html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.diff_label')}</b> {diff_html}</p>")
 
-            anoms = detect_timeline_anomalies(r, content_type=self.get_content_type())
-            loc_diags = localize_diagnostics(r.diagnostics) if r.diagnostics else []
-            if loc_diags:
-                d_li = "".join(f"<li style='color:{tok['crimson']};'>{html_lib.escape(str(d))}</li>" for d in loc_diags)
-                html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.alerts_label')}</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
+            r_ct_d = get_result_content_type(r, self.cfg)
+            anoms = detect_timeline_anomalies(
+                r,
+                content_type=r_ct_d,
+                source_ref=None if r.is_source else src_ref,
+            )
+            attr_d = r.defect_attribution if (not r.is_source and isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source")) else None
+            has_any_alert = False
+            if attr_d is not None:
+                m_iss = attr_d.get("model_issues") or []
+                m_imp = attr_d.get("model_improved") or []
+                s_inh = attr_d.get("source_inherited") or []
+                if m_iss:
+                    has_any_alert = True
+                    m_msgs = localize_diagnostics([str(x.get("message", "")) for x in m_iss])
+                    d_li = "".join(f"<li style='color:{tok['crimson']};'>{html_lib.escape(str(d))}</li>" for d in m_msgs)
+                    html_parts.append(f"<p style='color:{tok['crimson']};margin-bottom:2px;'><b>{tr('diag.model_issues_label')}</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
+                if m_imp:
+                    p_li = "".join(f"<li style='color:{tok['emerald']};'>{html_lib.escape(str(x.get('message', '')))}</li>" for x in m_imp)
+                    html_parts.append(f"<p style='color:{tok['emerald']};margin-bottom:2px;'><b>{tr('diag.model_improved_label')}</b></p><ul style='margin-top:2px;'>{p_li}</ul>")
+                if s_inh:
+                    has_any_alert = True
+                    s_li = "".join(f"<li style='color:{tok['ink_sub']};'>{html_lib.escape(str(x.get('message', '')))}</li>" for x in s_inh)
+                    html_parts.append(f"<p style='color:{tok['ink_sub']};margin-bottom:2px;'><b>{tr('diag.source_inherited_label')}</b></p><ul style='margin-top:2px;'>{s_li}</ul>")
+            else:
+                loc_diags = localize_diagnostics(r.diagnostics) if r.diagnostics else []
+                if loc_diags:
+                    has_any_alert = True
+                    d_li = "".join(f"<li style='color:{tok['crimson']};'>{html_lib.escape(str(d))}</li>" for d in loc_diags)
+                    html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.alerts_label')}</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
             if anoms:
-                li = "".join(
-                    f"<li style='color:{tok['gold']};'><code>{html_lib.escape(str(a['time_range']))}</code> <b>{html_lib.escape(str(a['type']))}</b> ({html_lib.escape(str(a['value']))}) — {html_lib.escape(str(a['hint']))}</li>"
-                    for a in anoms
-                )
-                html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.anoms_label')}</b></p><ul style='margin-top:2px;'>{li}</ul>")
-            if not r.diagnostics and not anoms:
+                li_items = []
+                for a in anoms:
+                    is_src_anom = a.get("origin") == "source_inherited"
+                    a_col = tok["ink_sub"] if is_src_anom else tok["gold"]
+                    a_tag = (
+                        f" <span style='background:{tok['inset']};color:{tok['ink_sub']};padding:1px 6px;border-radius:6px;font-size:11px;'>"
+                        f"{html_lib.escape(tr('diag.anom_src_tag'))}</span>"
+                        if is_src_anom
+                        else ""
+                    )
+                    li_items.append(
+                        f"<li style='color:{a_col};'><code>{html_lib.escape(str(a['time_range']))}</code> "
+                        f"<b>{html_lib.escape(str(a['type']))}</b>{a_tag} ({html_lib.escape(str(a['value']))}) — {html_lib.escape(str(a['hint']))}</li>"
+                    )
+                html_parts.append(f"<p style='color:{tok['ink']};'><b>{tr('diag.anoms_label')}</b></p><ul style='margin-top:2px;'>{''.join(li_items)}</ul>")
+            if not has_any_alert and not anoms:
                 html_parts.append(f"<p style='color:{tok['emerald']};'>{tr('diag.clean')}</p>")
             html_parts.append(f"<hr style='border:none;border-top:1px solid {tok['hairline']};'>")
         self.txt_diag.setHtml("".join(html_parts))

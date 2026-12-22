@@ -127,7 +127,15 @@ def build_interactive_html_report(
     voip = str(cfg.get("runtime", {}).get("voip_profile", "none"))
     src_rows = [r for r in results if r.is_source]
     vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
-    ctype = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
+    from .scoring import get_result_content_type
+
+    all_cts = {get_result_content_type(r, cfg) for r in (src_rows + vc_ranked)}
+    if len(all_cts) > 1:
+        sp_n = sum(1 for r in vc_ranked if get_result_content_type(r, cfg) != "singing")
+        sg_n = sum(1 for r in vc_ranked if get_result_content_type(r, cfg) == "singing")
+        ctype = f"mixed ({sp_n} speech + {sg_n} singing)"
+    else:
+        ctype = next(iter(all_cts)) if all_cts else str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
     summary = generate_plain_summary(results, cfg)
     all_plugins = get_all_plugins()
     all_rows = src_rows + vc_ranked
@@ -218,6 +226,8 @@ def build_interactive_html_report(
                 for sn in sys_names
             )
             mat_rows.append(f"<tr><td><i>Bucket:{html_lib.escape(bkt)}</i></td>{cs}</tr>")
+        has_mixed_dom = bool(batch_analytics.get("has_mixed_domains"))
+        has_src_base = bool(batch_analytics.get("has_source_baseline"))
         pareto_rows = []
         for s in batch_analytics.get("system_summary", []):
             lat_s = f"{s['avg_latency_ms']:.1f}ms ({s['latency_grade']})" if s.get("avg_latency_ms") is not None else "-"
@@ -229,9 +239,21 @@ def build_interactive_html_report(
             deid_s = f"<span class='gate-pill {'gate-g2' if g2c else ('gate-g1' if g1c else 'gate-pass')}'>{g1c} G1 / {g2c} G2</span>"
             s8_p = s.get("s8_hallucination_pct")
             s8_s = f"{float(s8_p):.1f}%" if s8_p is not None else "-"
+            dom_cells = ""
+            if has_mixed_dom:
+                sp_m = f"{float(s['speech_mean_score']):.3f}" if s.get("speech_mean_score") is not None else "-"
+                sg_m = f"{float(s['singing_mean_score']):.3f}" if s.get("singing_mean_score") is not None else "-"
+                dom_cells = f"<td>{sp_m}</td><td>{sg_m}</td>"
+            rel_cell = ""
+            if has_src_base:
+                if s.get("avg_retention_pct") is not None and s.get("rel_tier"):
+                    t_lbl = html_lib.escape(tr(f"rel.tier_{s['rel_tier']}"))
+                    rel_cell = f"<td>{t_lbl} {float(s['avg_retention_pct']):.0f}% ({float(s['avg_delta_vs_source']):+.2f})</td>"
+                else:
+                    rel_cell = "<td>-</td>"
             pareto_rows.append(
                 f"<tr><td>#{s['rank']}</td><td><b>{html_lib.escape(s['system'])}</b>{star}</td>"
-                f"<td>{s['count']}</td><td>{g4_s}</td><td><b>{s['total_score']:.4f}</b></td>"
+                f"<td>{s['count']}</td><td>{g4_s}</td>{dom_cells}<td><b>{s['total_score']:.4f}</b></td>{rel_cell}"
                 f"<td>{deid_s}</td><td>{s8_s}</td><td>{lat_s}</td><td>{cpu_s}</td></tr>"
             )
         sig_html = ""
@@ -280,10 +302,12 @@ def build_interactive_html_report(
                 "<table><thead><tr><th>System</th><th>S8 Clips</th><th>Voiced Halluc %</th><th>False Trigger</th><th>Peak dBFS</th><th>Status</th></tr></thead>"
                 f"<tbody>{s8_rows}</tbody></table>"
             )
+        dom_hdrs = "<th>Speech Mean</th><th>Singing Mean</th>" if has_mixed_dom else ""
+        rel_hdr = "<th>vs Source</th>" if has_src_base else ""
         batch_html = f"""
         <div class="card">
           <h2>Batch Matrix, Gate Audit &amp; Pareto Perf</h2>
-          <table><thead><tr><th>Rank</th><th>System</th><th>Clips</th><th>G4 Stab</th><th>Total</th><th>De-ID Gate</th><th>S8 Halluc</th><th>Latency</th><th>CPU</th></tr></thead>
+          <table><thead><tr><th>Rank</th><th>System</th><th>Clips</th><th>G4 Stab</th>{dom_hdrs}<th>Total</th>{rel_hdr}<th>De-ID Gate</th><th>S8 Halluc</th><th>Latency</th><th>CPU</th></tr></thead>
           <tbody>{''.join(pareto_rows)}</tbody></table>
           <h3 style="margin-top:14px;">Condition / Language / Bucket Breakdown</h3>
           <table><thead><tr><th>Slice</th>{''.join(f'<th>{html_lib.escape(sn)}</th>' for sn in sys_names)}</tr></thead>
@@ -296,20 +320,44 @@ def build_interactive_html_report(
     # Embedded A/B audio deck + clickable anomaly jump pills
     audition_cards: List[str] = []
     if embed_audio:
+        src_ref_html = src_rows[0] if src_rows else None
         for idx, r in enumerate((src_rows[:1] + vc_ranked[:5])):
             uri = _encode_audio_data_uri(r.path, max_sec=max_embed_sec) if r.path else None
-            anoms = detect_timeline_anomalies(r, content_type=ctype)[:6]
+            r_ct = get_result_content_type(r, cfg)
+            anoms = detect_timeline_anomalies(
+                r,
+                content_type=r_ct,
+                source_ref=None if r.is_source else src_ref_html,
+            )[:6]
             aid = f"aud_{idx}"
             pills = "".join(
                 f"<button class='anom-btn' onclick=\"seekPlay('{aid}', {float(a.get('start_sec', 0.0)):.2f})\">"
-                f"⚠ {float(a.get('start_sec', 0.0)):.1f}s · {html_lib.escape(str(a.get('type', ''))[:24])}</button>"
+                f"{'ℹ' if a.get('origin') == 'source_inherited' else '⚠'} {float(a.get('start_sec', 0.0)):.1f}s · {html_lib.escape(str(a.get('type', ''))[:24])}</button>"
                 for a in anoms
             )
             audio_tag = f"<audio id='{aid}' controls preload='none' src='{uri}'></audio>" if uri else "<em>Audio file not embedded</em>"
-            diags = "".join(f"<li>{html_lib.escape(d)}</li>" for d in (r.diagnostics or [])[:4])
+            attr_h = r.defect_attribution if (not r.is_source and isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source")) else None
+            if attr_h is not None:
+                m_li = "".join(
+                    f"<li><b>[Model]</b> {html_lib.escape(str(x.get('message', '')))}</li>"
+                    for x in (attr_h.get("model_issues") or [])[:4]
+                )
+                s_li = "".join(
+                    f"<li class='muted'>[Source] {html_lib.escape(str(x.get('message', '')))}</li>"
+                    for x in (attr_h.get("source_inherited") or [])[:3]
+                )
+                diags = m_li + s_li
+            else:
+                diags = "".join(f"<li>{html_lib.escape(d)}</li>" for d in (r.diagnostics or [])[:4])
+            rel_h = r.relative_to_source if isinstance(r.relative_to_source, dict) else None
+            rel_badge_h = (
+                f" <span class='pill'>{html_lib.escape(tr(rel_h['label_key']))} ({rel_h['delta']:+.3f})</span>"
+                if rel_h
+                else ""
+            )
             audition_cards.append(
                 f"<div class='aud-card'>"
-                f"<div class='aud-head'><b>{html_lib.escape(r.name)}</b> <span class='pill'>{r.grade} · {r.total_score:.3f}</span></div>"
+                f"<div class='aud-head'><b>{html_lib.escape(r.name)}</b> <span class='pill'>{r.grade} · {r.total_score:.3f}</span>{rel_badge_h}</div>"
                 f"{audio_tag}"
                 f"<div class='anom-row'>{pills}</div>"
                 + (f"<ul class='diag-list'>{diags}</ul>" if diags else "")

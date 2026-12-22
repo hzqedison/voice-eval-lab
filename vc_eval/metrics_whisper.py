@@ -50,17 +50,23 @@ WHISPER_LANG_MAP = {
     "id": "indonesian",
     "vi": "vietnamese",
     "th": "thai",
+    "tr": "turkish",
     "ar": "arabic",
     "zh": "chinese",
+    "zh-tw": "chinese",
     "global": None,
 }
 
-CJK_LANGS = {"zh", "yue", "ja", "ko", "th"}
+CJK_LANGS = {"zh", "zh-tw", "yue", "ja", "ko", "th"}
 
 
 def _norm_words(text: str, language: str = "en") -> List[str]:
-    norm = unicodedata.normalize("NFKC", text or "").lower()
     lang = (language or "").lower()
+    raw_txt = text or ""
+    if lang == "tr":
+        # Turkish dotted/dotless I normalization before lowercasing
+        raw_txt = raw_txt.replace("\u0130", "i").replace("I", "\u0131")
+    norm = unicodedata.normalize("NFKC", raw_txt).lower()
     if lang == "ru":
         # Russian orthography treats ё and е identically in casual speech/ASR transcripts
         norm = norm.replace("ё", "е")

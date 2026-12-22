@@ -19,9 +19,10 @@ from ..scoring import SampleEvalResult
 
 # Language Profiles supported across GUI, CLI, and AI diagnostics
 LANGUAGE_PROFILES: List[Tuple[str, str, str]] = [
-    ("zh", "中文 (zh)", "Qwen3-ASR 0.6B 中文+22方言识别（字错率 CER）+ 11 核心精锐引擎"),
+    ("zh", "中文 (zh)", "Qwen3-ASR 0.6B 中文+22方言识别（字错率 CER）+ 声调语言组自然度权重"),
+    ("zh-tw", "繁体中文 (zh-tw)", "Qwen3-ASR 0.6B 繁中/国语识别（字错率 CER）+ 声调语言组自然度权重"),
     ("en", "英语 (en)", "Qwen3-ASR 0.6B 英语识别（词错率 WER）+ 全球核心精锐引擎"),
-    ("yue", "粤语 (yue)", "Qwen3-ASR 0.6B 原生粤语字错率 CER + 全球核心精锐引擎"),
+    ("yue", "粤语 (yue)", "Qwen3-ASR 0.6B 原生粤语字错率 CER + 声调语言组自然度权重"),
     ("ru", "俄语 (ru)", "Qwen3-ASR 0.6B 俄语识别（西里尔词错率 WER，支持 ё/е 归一化）+ 全球引擎"),
     ("pt", "葡萄牙语 / 巴西 (pt)", "Qwen3-ASR 0.6B 葡语识别（拉丁变音词错率 WER）+ 全球引擎"),
     ("es", "西班牙语 (es)", "Qwen3-ASR 0.6B 西语识别（词错率 WER）+ 全球引擎"),
@@ -31,7 +32,8 @@ LANGUAGE_PROFILES: List[Tuple[str, str, str]] = [
     ("de", "德语 (de)", "Qwen3-ASR 0.6B 德语识别（词错率 WER）+ 全球引擎"),
     ("id", "印尼语 (id)", "Qwen3-ASR 0.6B 印尼语识别（词错率 WER）+ 全球引擎"),
     ("vi", "越南语 (vi)", "Qwen3-ASR 0.6B 越南语识别（声调词错率 WER）+ 全球引擎"),
-    ("th", "泰语 (th)", "Qwen3-ASR 0.6B 泰语识别（无空格字错率 CER）+ 全球引擎"),
+    ("th", "泰语 (th)", "Qwen3-ASR 0.6B 泰语识别（无空格字错率 CER）+ 声调语言组自然度权重"),
+    ("tr", "土耳其语 (tr)", "Qwen3-ASR 0.6B 土耳其语识别（词错率 WER，含 İ/ı 规范化）+ 欧亚多语自然度权重"),
     ("ar", "阿拉伯语 (ar)", "Qwen3-ASR 0.6B 阿拉伯语识别（词错率 WER）+ 全球引擎"),
     ("global", "海外多语 / 混读 (global)", "Qwen3-ASR 0.6B 自动语种识别（30+ 语种 / 22 方言）+ 全部核心引擎"),
 ]

@@ -51,6 +51,13 @@ weights:
   intelligibility: 0.20   # G3: 清晰度与不吞字（Qwen3-ASR 0.6B 多语方言 + 声学清脆度 SIG+STOI+MidHNR）
   stability: 0.20         # G4: 音色稳定、去原声/目标匹配、韵律与情感保真（CAM++ + ReDimNet2 + F0 + emotion2vec+）
 
+# 歌声/翻唱 4 大能力组综合权重（混合评测或唱歌样本生效，默认 35/25/10/30）
+singing_weights:
+  naturalness: 0.35
+  acoustic: 0.25
+  intelligibility: 0.10
+  stability: 0.30
+
 # 组内多项目融合子权重
 sub_weights:
   # G1 自然度组（5 方交叉印证；AI 拟真作为轻量辅助参考与告警，防止对中文实时变声过饱和刷分）
@@ -83,6 +90,25 @@ sub_weights:
   g4_emotion: 0.15
   g4_prosody: 0.15
   g4_sing_pitch: 0.40
+
+# 4 大声学语族群 G1 自然度子权重（说话模式生效；英语 en 保持上方默认权重不变）
+sub_weights_by_lang_group:
+  # 1. 声调语言组（简体中文/繁体中文/粤语/泰语/越南语）：强跨语/中文主导，防止英文模型误杀声调与口语
+  tonal:
+    g1_distillmos: 0.55
+    g1_utmos: 0.20
+    g1_scoreq: 0.15
+    g1_voicejudge: 0.30   # 仅在中文/繁中/粤语且用户勾选 VoiceJudge 引擎时生效
+  # 2. 日韩非声调组（日语/韩语）：东亚均衡
+  east_asian_jk:
+    g1_distillmos: 0.38
+    g1_utmos: 0.30
+    g1_scoreq: 0.18
+  # 3. 欧亚非英语组（俄语/葡萄牙语/土耳其语及西/法/德/阿/印尼等）：多语均衡
+  euro_eurasian:
+    g1_distillmos: 0.35
+    g1_utmos: 0.28
+    g1_scoreq: 0.25
 
 # 歌声/翻唱领域显式子权重（突出 SingMOS-Pro 与宽域音准主导权，抑制纯说话模型与归档旧引擎干扰）
 sub_weights_singing:

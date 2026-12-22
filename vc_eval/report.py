@@ -14,7 +14,7 @@ from rich.table import Table
 from .diagnostics_ai import build_ai_debug_markdown, build_ai_debug_payload
 from .html_report import build_interactive_html_report
 from .i18n import get_ui_language, localize_diagnostics, resolve_speech_language, tr
-from .scoring import GROUP_META, SampleEvalResult, compare_pair, generate_plain_summary
+from .scoring import GROUP_META, SampleEvalResult, compare_pair, generate_plain_summary, get_result_content_type, resolve_domain_weights
 
 
 def _fmt(v: Any, digits: int = 3) -> str:
@@ -126,12 +126,16 @@ def build_markdown_report(
     src_rows = [r for r in results if r.is_source]
     vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
     summary = generate_plain_summary(results, cfg)
-    ctype = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
-    w = (
-        {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
-        if ctype == "singing"
-        else cfg.get("weights", {})
-    )
+    all_cts = {get_result_content_type(r, cfg) for r in (src_rows + vc_ranked)}
+    has_mixed_ct = len(all_cts) > 1
+    if has_mixed_ct:
+        sp_n = sum(1 for r in vc_ranked if get_result_content_type(r, cfg) != "singing")
+        sg_n = sum(1 for r in vc_ranked if get_result_content_type(r, cfg) == "singing")
+        ctype = f"mixed ({sp_n} speech + {sg_n} singing)"
+        w = resolve_domain_weights(cfg, "speech")
+    else:
+        ctype = next(iter(all_cts)) if all_cts else str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
+        w = resolve_domain_weights(cfg, ctype)
     lang = resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto")))
     voip = str(cfg.get("runtime", {}).get("voip_profile", "none"))
     if is_zh:
@@ -385,6 +389,7 @@ def export_artifacts(
             "name": r.name,
             "group": r.group,
             "is_source": r.is_source,
+            "content_type": get_result_content_type(r, cfg),
             "path": r.path,
             "total_score": r.total_score,
         }
@@ -400,6 +405,14 @@ def export_artifacts(
         rec["asr_text"] = r.asr_text
         rec["asr_diff"] = " | ".join(r.asr_diff)
         rec["diagnostics"] = " | ".join(r.diagnostics)
+        if isinstance(r.relative_to_source, dict):
+            rec["rel_tier"] = r.relative_to_source.get("tier", "")
+            rec["delta_vs_source"] = r.relative_to_source.get("delta")
+            rec["retention_pct"] = r.relative_to_source.get("retention_pct")
+        if isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source"):
+            rec["model_issues"] = " | ".join(x.get("message", "") for x in (r.defect_attribution.get("model_issues") or []))
+            rec["source_inherited_issues"] = " | ".join(x.get("message", "") for x in (r.defect_attribution.get("source_inherited") or []))
+            rec["model_improved"] = " | ".join(x.get("message", "") for x in (r.defect_attribution.get("model_improved") or []))
         records.append(rec)
 
     with open(json_path, "w", encoding="utf-8") as f:

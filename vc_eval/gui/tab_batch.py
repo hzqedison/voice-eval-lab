@@ -27,6 +27,7 @@ matplotlib.rcParams["axes.unicode_minus"] = False
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -57,7 +58,14 @@ from ..engine import ROOT_DIR
 from ..i18n import tr
 from ..net_env import open_in_file_manager
 from ..report import export_artifacts
-from ..scoring import SampleEvalResult, assign_grade
+from ..scoring import (
+    DEFAULT_SINGING_WEIGHTS,
+    SampleEvalResult,
+    assign_grade,
+    get_result_content_type,
+    infer_sample_content_type,
+    normalize_content_type,
+)
 from .shell import StudioPageHeader
 from .styles import get_current_theme, get_theme_tokens
 from .widgets import AUDIO_EXTS, HoverGuideButton
@@ -66,6 +74,8 @@ from .workers import EvalWorker
 
 class FolderDropList(QFrame):
     """Drop multiple system folders (each folder = one product/version)."""
+
+    changed = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -128,14 +138,17 @@ class FolderDropList(QFrame):
         btn_d.setObjectName("MiniBtn")
         btn_d.clicked.connect(lambda _=False, path_str=str(p): self._remove_path(path_str))
         self.table.setCellWidget(row, 3, btn_d)
+        self.changed.emit()
 
     def clear_all(self) -> None:
         self.table.setRowCount(0)
+        self.changed.emit()
 
     def _remove_path(self, path_str: str) -> None:
         for r in range(self.table.rowCount()):
             if self.table.item(r, 2).text() == path_str:
                 self.table.removeRow(r)
+                self.changed.emit()
                 return
 
     def get_systems(self) -> List[Tuple[str, str]]:
@@ -203,12 +216,16 @@ class BatchTab(QWidget):
         get_voip_profile_fn=None,
         get_whisper_model_fn=None,
         get_voicejudge_mode_fn=None,
+        get_singing_weights_fn=None,
     ) -> None:
         super().__init__(parent)
         self.setProperty("pageRoot", True)
         self.cfg = cfg
         self.get_engines_fn = get_engines_fn
         self.get_weights_fn = get_weights_fn
+        self.get_singing_weights_fn = get_singing_weights_fn or (
+            lambda: dict(self.cfg.get("singing_weights") or DEFAULT_SINGING_WEIGHTS)
+        )
         self.get_language_fn = get_language_fn or (lambda: "zh")
         self.get_content_type_fn = get_content_type_fn or (lambda: "speech")
         self.get_voip_profile_fn = get_voip_profile_fn or (lambda: "none")
@@ -222,6 +239,8 @@ class BatchTab(QWidget):
         self._last_html_path: str = ""
         self._last_workbook_path: str = ""
         self._last_analytics: Optional[Dict[str, Any]] = None
+        self._clip_type_overrides: Dict[str, str] = {}
+        self._resolved_clip_types: Dict[str, str] = {}
         self._ckpt_path: Path = ROOT_DIR / "results" / ".batch_checkpoint.jsonl"
         self._build_ui()
         self._refresh_resume_state()
@@ -249,7 +268,64 @@ class BatchTab(QWidget):
 
         self.folder_list = FolderDropList()
         self.folder_list.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        self.folder_list.changed.connect(self._refresh_clip_type_table)
         lay.addWidget(self.folder_list)
+
+        # Unified Per-Clip Speech / Singing Type Panel (synced across all product folders)
+        self.clip_type_card = QFrame()
+        self.clip_type_card.setObjectName("Card")
+        ct_lay = QVBoxLayout(self.clip_type_card)
+        ct_lay.setContentsMargins(14, 10, 14, 10)
+        ct_lay.setSpacing(6)
+
+        ct_hdr = QHBoxLayout()
+        ct_hdr.setSpacing(6)
+        self.lbl_clip_types = QLabel(tr("batch.clip_types_title", total=0, speech=0, singing=0))
+        self.lbl_clip_types.setObjectName("SectionTitle")
+        self.chk_auto_singing = QCheckBox(tr("batch.chk_auto_singing"))
+        self.chk_auto_singing.setChecked(True)
+        self.chk_auto_singing.setToolTip(tr("batch.chk_auto_singing_tip"))
+        self.chk_auto_singing.toggled.connect(self._refresh_clip_type_table)
+        self.btn_sel_singing = QPushButton(tr("batch.btn_sel_singing"))
+        self.btn_sel_singing.setObjectName("MiniBtn")
+        self.btn_sel_singing.clicked.connect(lambda: self._apply_checked_clip_type("singing"))
+        self.btn_sel_speech = QPushButton(tr("batch.btn_sel_speech"))
+        self.btn_sel_speech.setObjectName("MiniBtn")
+        self.btn_sel_speech.clicked.connect(lambda: self._apply_checked_clip_type("speech"))
+        self.btn_all_speech = QPushButton(tr("batch.btn_all_speech"))
+        self.btn_all_speech.setObjectName("MiniBtn")
+        self.btn_all_speech.clicked.connect(lambda: self._apply_all_clip_type("speech"))
+        self.btn_all_singing = QPushButton(tr("batch.btn_all_singing"))
+        self.btn_all_singing.setObjectName("MiniBtn")
+        self.btn_all_singing.clicked.connect(lambda: self._apply_all_clip_type("singing"))
+        ct_hdr.addWidget(self.lbl_clip_types, 1)
+        ct_hdr.addWidget(self.chk_auto_singing)
+        ct_hdr.addWidget(self.btn_sel_singing)
+        ct_hdr.addWidget(self.btn_sel_speech)
+        ct_hdr.addWidget(self.btn_all_speech)
+        ct_hdr.addWidget(self.btn_all_singing)
+        ct_lay.addLayout(ct_hdr)
+
+        self.lbl_clip_empty = QLabel(tr("batch.clip_types_empty"))
+        self.lbl_clip_empty.setObjectName("SubHint")
+        self.lbl_clip_empty.setWordWrap(True)
+        ct_lay.addWidget(self.lbl_clip_empty)
+
+        self.tbl_clip_types = QTableWidget(0, 5)
+        self.tbl_clip_types.setProperty("frameless", True)
+        self.tbl_clip_types.setHorizontalHeaderLabels(tr("batch.clip_hdrs").split("|"))
+        self.tbl_clip_types.verticalHeader().setVisible(False)
+        self.tbl_clip_types.verticalHeader().setDefaultSectionSize(32)
+        self.tbl_clip_types.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        for ci_c, w_c in ((0, 36), (2, 72), (3, 88), (4, 82)):
+            self.tbl_clip_types.horizontalHeader().setSectionResizeMode(ci_c, QHeaderView.Fixed)
+            self.tbl_clip_types.setColumnWidth(ci_c, w_c)
+        self.tbl_clip_types.setAlternatingRowColors(True)
+        self.tbl_clip_types.setMinimumHeight(88)
+        self.tbl_clip_types.setMaximumHeight(184)
+        self.tbl_clip_types.setVisible(False)
+        ct_lay.addWidget(self.tbl_clip_types)
+        lay.addWidget(self.clip_type_card)
 
         # Optional Source Dir & Texts TSV
         self.opt_card = QFrame()
@@ -264,6 +340,7 @@ class BatchTab(QWidget):
         lbl_src.setMinimumWidth(88)
         self.inp_src_dir = QLineEdit()
         self.inp_src_dir.setPlaceholderText(tr("batch.ph_src_dir"))
+        self.inp_src_dir.textChanged.connect(self._refresh_clip_type_table)
         btn_s = QPushButton(tr("batch.btn_pick_dir"))
         btn_s.setObjectName("MiniBtn")
         btn_s.clicked.connect(self._pick_src_dir)
@@ -276,6 +353,7 @@ class BatchTab(QWidget):
         lbl_txt.setMinimumWidth(88)
         self.inp_texts = QLineEdit()
         self.inp_texts.setPlaceholderText(tr("batch.ph_texts"))
+        self.inp_texts.textChanged.connect(self._refresh_clip_type_table)
         btn_t = QPushButton(tr("batch.btn_pick_file"))
         btn_t.setObjectName("MiniBtn")
         btn_t.clicked.connect(self._pick_texts)
@@ -472,6 +550,28 @@ class BatchTab(QWidget):
         sl.addWidget(self.tbl_sig, 1)
         self.res_tabs.addTab(tab_sig, tr("batch.tab_sig"))
 
+        # Tab 5: Per-Clip Scores, Relative Retention & 3-Bucket Defect Attribution
+        tab_clips = QWidget()
+        cl_lay = QVBoxLayout(tab_clips)
+        cl_lay.setContentsMargins(6, 6, 6, 6)
+        cl_lay.setSpacing(6)
+        self.lbl_clips_hint = QLabel(tr("batch.clips_empty"))
+        self.lbl_clips_hint.setObjectName("SubHint")
+        self.lbl_clips_hint.setWordWrap(True)
+        self.tbl_clips = QTableWidget(0, 9)
+        self.tbl_clips.setHorizontalHeaderLabels(tr("batch.clips_hdrs").split("|"))
+        self.tbl_clips.verticalHeader().setVisible(False)
+        self.tbl_clips.verticalHeader().setDefaultSectionSize(36)
+        self.tbl_clips.setSelectionBehavior(QTableWidget.SelectRows)
+        self.tbl_clips.setAlternatingRowColors(True)
+        self.tbl_clips.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        for ci_cl, w_cl in ((0, 128), (2, 54), (3, 56), (4, 58), (5, 142)):
+            self.tbl_clips.horizontalHeader().setSectionResizeMode(ci_cl, QHeaderView.Fixed)
+            self.tbl_clips.setColumnWidth(ci_cl, w_cl)
+        cl_lay.addWidget(self.lbl_clips_hint)
+        cl_lay.addWidget(self.tbl_clips, 1)
+        self.res_tabs.addTab(tab_clips, tr("batch.tab_clips"))
+
         lay.addWidget(self.res_tabs, 1)
         self._page_scroll.setWidget(page_host)
 
@@ -485,19 +585,253 @@ class BatchTab(QWidget):
         if f:
             self.inp_texts.setText(f)
 
-    def _load_text_map(self, path: str) -> Dict[str, str]:
+    def _load_text_and_type_maps(self, path: str) -> Tuple[Dict[str, str], Dict[str, str]]:
         p = Path(path)
         if not p.is_file():
-            return {}
+            return {}, {}
         sep = "\t" if p.suffix.lower() == ".tsv" else ","
-        df = pd.read_csv(p, sep=sep, header=None)
-        m = {}
+        try:
+            df = pd.read_csv(p, sep=sep, header=None)
+        except Exception:
+            return {}, {}
+        txt_m: Dict[str, str] = {}
+        type_m: Dict[str, str] = {}
         for _, row in df.iterrows():
-            if len(row) >= 2 and pd.notna(row[0]) and pd.notna(row[1]):
-                k, v = str(row[0]).strip(), str(row[1]).strip()
-                m[k] = v
-                m[Path(k).stem] = v
-        return m
+            if len(row) >= 1 and pd.notna(row[0]):
+                k = str(row[0]).strip().replace("\\", "/")
+                if not k:
+                    continue
+                if len(row) >= 2 and pd.notna(row[1]):
+                    v = str(row[1]).strip()
+                    if v:
+                        txt_m[k] = v
+                        txt_m[Path(k).name] = v
+                        txt_m[Path(k).stem] = v
+                if len(row) >= 3 and pd.notna(row[2]):
+                    raw_ct = str(row[2]).strip()
+                    if raw_ct:
+                        ct = normalize_content_type(raw_ct, default="speech")
+                        type_m[k] = ct
+                        type_m[Path(k).name] = ct
+                        type_m[Path(k).stem] = ct
+        return txt_m, type_m
+
+    def _load_text_map(self, path: str) -> Dict[str, str]:
+        txt_m, _ = self._load_text_and_type_maps(path)
+        return txt_m
+
+    def _resolve_clip_type_with_source(
+        self,
+        rel: str,
+        tsv_types: Optional[Dict[str, str]] = None,
+    ) -> Tuple[str, str]:
+        if rel in self._clip_type_overrides:
+            return self._clip_type_overrides[rel], "manual"
+        if tsv_types:
+            p_rel = Path(rel)
+            explicit = tsv_types.get(rel) or tsv_types.get(p_rel.name) or tsv_types.get(p_rel.stem)
+            if explicit:
+                return normalize_content_type(explicit, default="speech"), "tsv"
+        auto_on = bool(self.chk_auto_singing.isChecked()) if hasattr(self, "chk_auto_singing") else True
+        inferred = infer_sample_content_type(rel, auto_detect=auto_on)
+        if inferred == "singing":
+            return "singing", "auto"
+        return "speech", "default"
+
+    @staticmethod
+    def _build_source_index(src_dir: str) -> Tuple[Dict[str, str], List[Tuple[str, str]]]:
+        """Build exact lookup map plus longest-first `(stem_lower, resolved_path)` list for prefixed VC filenames."""
+        src_map: Dict[str, str] = {}
+        stem_entries: Dict[str, str] = {}
+        sd = (src_dir or "").strip()
+        if sd and Path(sd).is_dir():
+            sd_root = Path(sd).resolve()
+            for f in sorted(sd_root.rglob("*")):
+                if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
+                    rel = str(f.relative_to(sd_root)).replace("\\", "/")
+                    res_p = str(f.resolve())
+                    src_map[rel] = res_p
+                    src_map.setdefault(f.name, res_p)
+                    src_map.setdefault(f.stem, res_p)
+                    stem_low = f.stem.strip().lower()
+                    if stem_low:
+                        stem_entries.setdefault(stem_low, res_p)
+        stems_desc = sorted(stem_entries.items(), key=lambda kv: len(kv[0]), reverse=True)
+        return src_map, stems_desc
+
+    @staticmethod
+    def _match_source_path(
+        rel: str,
+        fname: str,
+        fstem: str,
+        src_map: Dict[str, str],
+        stems_desc: List[Tuple[str, str]],
+    ) -> Optional[str]:
+        """Match VC clip to its source file via exact rel/name/stem first, then boundary-delimited suffix/token."""
+        direct = src_map.get(rel) or src_map.get(fname) or src_map.get(fstem)
+        if direct:
+            return direct
+        if not stems_desc:
+            return None
+        vc_low = (fstem or "").strip().lower()
+        if not vc_low:
+            return None
+        seps = {"_", "-", " ", "/", ".", "(", "[", "（", "【"}
+        for s_low, s_path in stems_desc:
+            if len(s_low) < 2:
+                continue
+            if vc_low == s_low:
+                return s_path
+            if vc_low.endswith(s_low):
+                prev_ch = vc_low[len(vc_low) - len(s_low) - 1]
+                if prev_ch in seps:
+                    return s_path
+            idx = vc_low.find(s_low)
+            if idx >= 0:
+                left_ok = (idx == 0) or (vc_low[idx - 1] in seps)
+                end_i = idx + len(s_low)
+                right_ok = (end_i == len(vc_low)) or (vc_low[end_i] in seps)
+                if left_ok and right_ok:
+                    return s_path
+        return None
+
+    def _refresh_clip_type_table(self, *_args) -> None:
+        if not hasattr(self, "tbl_clip_types"):
+            return
+        systems = self.folder_list.get_systems()
+        clip_sys_counts: Dict[str, int] = {}
+        for _sys_name, folder in systems:
+            f_root = Path(folder).resolve()
+            if not f_root.is_dir():
+                continue
+            seen_in_sys = set()
+            for f in sorted(f_root.rglob("*")):
+                if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
+                    rel = str(f.relative_to(f_root)).replace("\\", "/")
+                    if rel not in seen_in_sys:
+                        seen_in_sys.add(rel)
+                        clip_sys_counts[rel] = clip_sys_counts.get(rel, 0) + 1
+
+        txt_path = self.inp_texts.text().strip() if hasattr(self, "inp_texts") else ""
+        _, tsv_types = self._load_text_and_type_maps(txt_path) if txt_path else ({}, {})
+        src_dir_str = self.inp_src_dir.text().strip() if hasattr(self, "inp_src_dir") else ""
+        src_map, stems_desc = self._build_source_index(src_dir_str)
+        has_src_dir = bool(src_map)
+
+        rels = sorted(clip_sys_counts.keys())
+        self._resolved_clip_types.clear()
+        self.tbl_clip_types.blockSignals(True)
+        self.tbl_clip_types.setRowCount(len(rels))
+        n_sp = 0
+        n_sg = 0
+        n_paired_src = 0
+        src_label_map = {
+            "default": tr("batch.src_default"),
+            "auto": tr("batch.src_auto"),
+            "tsv": tr("batch.src_tsv"),
+            "manual": tr("batch.src_manual"),
+        }
+        tot_sys = max(1, len(systems))
+        for r_idx, rel in enumerate(rels):
+            ct, src_k = self._resolve_clip_type_with_source(rel, tsv_types=tsv_types)
+            self._resolved_clip_types[rel] = ct
+            if ct == "singing":
+                n_sg += 1
+            else:
+                n_sp += 1
+            p_rel = Path(rel)
+            matched_src = self._match_source_path(rel, p_rel.name, p_rel.stem, src_map, stems_desc) if has_src_dir else None
+            if matched_src:
+                n_paired_src += 1
+
+            chk_it = QTableWidgetItem("")
+            chk_it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable | Qt.ItemIsSelectable)
+            chk_it.setCheckState(Qt.Unchecked)
+            chk_it.setData(Qt.UserRole, rel)
+            self.tbl_clip_types.setItem(r_idx, 0, chk_it)
+
+            rel_it = QTableWidgetItem(rel)
+            rel_it.setFlags(rel_it.flags() & ~Qt.ItemIsEditable)
+            rel_it.setToolTip(f"{rel}\n→ 原声: {Path(matched_src).name}" if matched_src else rel)
+            self.tbl_clip_types.setItem(r_idx, 1, rel_it)
+
+            cnt_it = QTableWidgetItem(f"{clip_sys_counts[rel]}/{tot_sys}")
+            cnt_it.setFlags(cnt_it.flags() & ~Qt.ItemIsEditable)
+            cnt_it.setTextAlignment(Qt.AlignCenter)
+            self.tbl_clip_types.setItem(r_idx, 2, cnt_it)
+
+            cmb = QComboBox()
+            cmb.addItem(tr("drop.type_speech"), "speech")
+            cmb.addItem(tr("drop.type_singing"), "singing")
+            cmb.setCurrentIndex(1 if ct == "singing" else 0)
+            cmb.setStyleSheet("padding: 1px 6px; font-size: 12px;")
+            cmb.currentIndexChanged.connect(lambda _i=0, key=rel, c=cmb: self._on_clip_row_type_changed(key, c))
+            self.tbl_clip_types.setCellWidget(r_idx, 3, cmb)
+
+            src_txt = src_label_map.get(src_k, src_k)
+            if has_src_dir:
+                src_txt = f"{src_txt} · ✓" if matched_src else f"{src_txt} · ✗"
+            src_it = QTableWidgetItem(src_txt)
+            src_it.setFlags(src_it.flags() & ~Qt.ItemIsEditable)
+            src_it.setTextAlignment(Qt.AlignCenter)
+            if matched_src:
+                src_it.setToolTip(str(matched_src))
+            self.tbl_clip_types.setItem(r_idx, 4, src_it)
+
+        self.tbl_clip_types.blockSignals(False)
+        hdr_title = tr("batch.clip_types_title", total=len(rels), speech=n_sp, singing=n_sg)
+        if has_src_dir and rels:
+            hdr_title += f" · 原声配对 {n_paired_src}/{len(rels)}"
+        self.lbl_clip_types.setText(hdr_title)
+        has_rows = len(rels) > 0
+        self.tbl_clip_types.setVisible(has_rows)
+        self.lbl_clip_empty.setVisible(not has_rows)
+
+    def _on_clip_row_type_changed(self, rel: str, cmb: QComboBox) -> None:
+        ct = normalize_content_type(cmb.currentData(), default="speech")
+        self._clip_type_overrides[rel] = ct
+        self._resolved_clip_types[rel] = ct
+        for r in range(self.tbl_clip_types.rowCount()):
+            it0 = self.tbl_clip_types.item(r, 0)
+            if it0 and it0.data(Qt.UserRole) == rel:
+                src_it = self.tbl_clip_types.item(r, 4)
+                if src_it:
+                    src_it.setText(tr("batch.src_manual"))
+                break
+        n_sg = sum(1 for v in self._resolved_clip_types.values() if v == "singing")
+        n_tot = len(self._resolved_clip_types)
+        self.lbl_clip_types.setText(tr("batch.clip_types_title", total=n_tot, speech=n_tot - n_sg, singing=n_sg))
+
+    def _apply_checked_clip_type(self, content_type: str) -> None:
+        ct = normalize_content_type(content_type, default="speech")
+        changed = False
+        for r in range(self.tbl_clip_types.rowCount()):
+            it0 = self.tbl_clip_types.item(r, 0)
+            if it0 and it0.checkState() == Qt.Checked:
+                rel = str(it0.data(Qt.UserRole) or "")
+                if rel:
+                    self._clip_type_overrides[rel] = ct
+                    changed = True
+        if changed:
+            self._refresh_clip_type_table()
+
+    def _apply_all_clip_type(self, content_type: str) -> None:
+        ct = normalize_content_type(content_type, default="speech")
+        for r in range(self.tbl_clip_types.rowCount()):
+            it0 = self.tbl_clip_types.item(r, 0)
+            if it0:
+                rel = str(it0.data(Qt.UserRole) or "")
+                if rel:
+                    self._clip_type_overrides[rel] = ct
+        self._refresh_clip_type_table()
+
+    def set_clip_type(self, rel: str, content_type: str) -> None:
+        """Programmatically set a clip's speech/singing type across all systems."""
+        self._clip_type_overrides[str(rel).replace("\\", "/")] = normalize_content_type(content_type, default="speech")
+        self._refresh_clip_type_table()
+
+    def get_clip_types(self) -> Dict[str, str]:
+        return dict(self._resolved_clip_types)
 
     def _refresh_resume_state(self) -> None:
         if not self._ckpt_path.is_file():
@@ -569,18 +903,10 @@ class BatchTab(QWidget):
             QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("batch.msg_need_dir"))
             return
 
-        src_map: Dict[str, str] = {}
-        sd = self.inp_src_dir.text().strip()
-        if sd and Path(sd).is_dir():
-            sd_root = Path(sd).resolve()
-            for f in sorted(sd_root.rglob("*")):
-                if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
-                    rel = str(f.relative_to(sd_root)).replace("\\", "/")
-                    src_map[rel] = str(f.resolve())
-                    src_map.setdefault(f.name, str(f.resolve()))
-                    src_map.setdefault(f.stem, str(f.resolve()))
+        src_map, stems_desc = self._build_source_index(self.inp_src_dir.text().strip())
 
-        txt_map = self._load_text_map(self.inp_texts.text().strip()) if self.inp_texts.text().strip() else {}
+        txt_path = self.inp_texts.text().strip()
+        txt_map, tsv_types = self._load_text_and_type_maps(txt_path) if txt_path else ({}, {})
         hw = self.inp_hw.text().strip() or None
 
         items: List[Dict[str, Optional[str]]] = []
@@ -589,6 +915,10 @@ class BatchTab(QWidget):
             for f in sorted(f_root.rglob("*")):
                 if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
                     rel = str(f.relative_to(f_root)).replace("\\", "/")
+                    item_ct = self._resolved_clip_types.get(rel)
+                    if not item_ct:
+                        item_ct, _ = self._resolve_clip_type_with_source(rel, tsv_types=tsv_types)
+                    matched_src = self._match_source_path(rel, f.name, f.stem, src_map, stems_desc)
                     items.append(
                         {
                             "path": str(f.resolve()),
@@ -596,9 +926,10 @@ class BatchTab(QWidget):
                             "group": sys_name,
                             "ref_text": txt_map.get(rel) or txt_map.get(f.name) or txt_map.get(f.stem),
                             "hotwords": hw,
-                            "source_path": src_map.get(rel) or src_map.get(f.name) or src_map.get(f.stem),
+                            "source_path": matched_src,
                             "target_path": None,
                             "is_source": False,
+                            "content_type": item_ct,
                         }
                     )
 
@@ -607,11 +938,14 @@ class BatchTab(QWidget):
             return
 
         lang = self.get_language_fn()
-        ctype = self.get_content_type_fn()
+        has_singing = any(it.get("content_type") == "singing" for it in items)
+        has_speech = any(it.get("content_type") != "singing" for it in items)
+        ctype = "mixed" if (has_singing and has_speech) else ("singing" if has_singing else "speech")
         raw_voip = str(self.cmb_voip.currentData() or "follow_compare")
         voip_p = str(self.get_voip_profile_fn() or "none") if raw_voip == "follow_compare" else raw_voip
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
+        run_cfg["singing_weights"] = self.get_singing_weights_fn()
         run_cfg.setdefault("runtime", {})["language"] = lang
         run_cfg.setdefault("runtime", {})["content_type"] = ctype
         run_cfg.setdefault("runtime", {})["voip_profile"] = voip_p
@@ -662,6 +996,7 @@ class BatchTab(QWidget):
 
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg["weights"] = self.get_weights_fn()
+        run_cfg["singing_weights"] = self.get_singing_weights_fn()
         if getattr(self, "_last_batch_runtime", None):
             run_cfg.setdefault("runtime", {}).update(self._last_batch_runtime)
         else:
@@ -700,6 +1035,41 @@ class BatchTab(QWidget):
             encoding="utf-8-sig",
         )
 
+        has_mixed_dom = bool(analytics.get("has_mixed_domains"))
+        has_src_base = bool(analytics.get("has_source_baseline"))
+        base_hdrs = tr("batch.sum_hdrs_mixed").split("|") if has_mixed_dom else tr("batch.sum_hdrs_v3").split("|")
+        # Build non-clipping header layout: insert "vs Source" right after Total when paired sources exist
+        if has_src_base:
+            sum_hdrs = base_hdrs[:-1] + [tr("batch.col_vs_src"), base_hdrs[-1]]
+        else:
+            sum_hdrs = list(base_hdrs)
+
+        self.tbl_sum.setColumnCount(len(sum_hdrs))
+        self.tbl_sum.setHorizontalHeaderLabels(sum_hdrs)
+        hdr = self.tbl_sum.horizontalHeader()
+        for ci in range(len(sum_hdrs)):
+            hdr.setSectionResizeMode(ci, QHeaderView.Fixed)
+        hdr.setSectionResizeMode(1, QHeaderView.Stretch)  # Product / Version stretches cleanly
+        # Explicit non-clipping widths (2-decimal dims fit 58px cleanly, rank fits 74px)
+        col_widths: Dict[int, int] = {0: 74, 2: 56, 3: 58, 4: 58, 5: 58, 6: 58}
+        cur_c = 7
+        if has_mixed_dom:
+            col_widths[cur_c] = 68
+            col_widths[cur_c + 1] = 68
+            cur_c += 2
+        col_widths[cur_c] = 74  # Total
+        cur_c += 1
+        rel_col_idx: Optional[int] = None
+        if has_src_base:
+            rel_col_idx = cur_c
+            col_widths[cur_c] = 152
+            cur_c += 1
+        gate_col_idx = cur_c
+        col_widths[gate_col_idx] = 104
+        for ci_f, w_f in col_widths.items():
+            self.tbl_sum.setColumnWidth(ci_f, w_f)
+
+        tok = get_theme_tokens(get_current_theme())
         self.tbl_sum.setRowCount(len(summary_rows))
         for i, row in enumerate(summary_rows):
             lat_s = (
@@ -724,26 +1094,54 @@ class BatchTab(QWidget):
                 tr("batch.rank_fmt", n=row["rank"]),
                 str(row["system"]),
                 str(int(row["count"])),
-                f"{row['dim_naturalness']:.3f}" if row.get("dim_naturalness") is not None else "-",
-                f"{row['dim_acoustic']:.3f}" if row.get("dim_acoustic") is not None else "-",
-                f"{row['dim_intelligibility']:.3f}" if row.get("dim_intelligibility") is not None else "-",
-                f"{row['dim_stability']:.3f}" if row.get("dim_stability") is not None else "-",
-                f"{row['total_score']:.4f}",
-                gate_perf_str,
+                f"{row['dim_naturalness']:.2f}" if row.get("dim_naturalness") is not None else "-",
+                f"{row['dim_acoustic']:.2f}" if row.get("dim_acoustic") is not None else "-",
+                f"{row['dim_intelligibility']:.2f}" if row.get("dim_intelligibility") is not None else "-",
+                f"{row['dim_stability']:.2f}" if row.get("dim_stability") is not None else "-",
             ]
+            if has_mixed_dom:
+                vals.extend([
+                    f"{row['speech_mean_score']:.3f}" if row.get("speech_mean_score") is not None else "-",
+                    f"{row['singing_mean_score']:.3f}" if row.get("singing_mean_score") is not None else "-",
+                ])
+            vals.append(f"{row['total_score']:.3f}")
+            if has_src_base:
+                if row.get("avg_retention_pct") is not None and row.get("rel_tier"):
+                    t_lbl = tr(f"rel.tier_{row['rel_tier']}")
+                    vals.append(f"{t_lbl} {float(row['avg_retention_pct']):.0f}% ({float(row['avg_delta_vs_source']):+.2f})")
+                else:
+                    vals.append("-")
+            vals.append(gate_perf_str)
             for c, txt in enumerate(vals):
                 it = QTableWidgetItem(txt)
                 it.setFlags(it.flags() & ~Qt.ItemIsEditable)
                 it.setTextAlignment(Qt.AlignCenter if c != 1 else (Qt.AlignVCenter | Qt.AlignLeft))
-                if c == 8 and (g2c > 0 or row.get("s8_pass_clean") is False):
+                if rel_col_idx is not None and c == rel_col_idx and row.get("rel_tier"):
+                    rc_k = str(row.get("rel_color") or "accent")
+                    it.setForeground(QColor(tok.get(rc_k, tok["accent"])))
+                    f_rel = it.font()
+                    f_rel.setBold(True)
+                    it.setFont(f_rel)
+                    it.setToolTip(
+                        tr(
+                            "batch.sys_rel_tip",
+                            src=float(row.get("avg_source_score") or 0.0),
+                            ret=float(row.get("avg_retention_pct") or 0.0),
+                            delta=float(row.get("avg_delta_vs_source") or 0.0),
+                            m_cnt=int(row.get("model_issue_count") or 0),
+                            s_cnt=int(row.get("source_inherited_count") or 0),
+                        )
+                    )
+                elif c == gate_col_idx and (g2c > 0 or row.get("s8_pass_clean") is False):
                     it.setForeground(QColor("#C5221F"))
-                elif c == 8 and g1c > 0:
+                elif c == gate_col_idx and g1c > 0:
                     it.setForeground(QColor("#B06000"))
                 self.tbl_sum.setItem(i, c, it)
 
         self._populate_matrix_tab(analytics)
         self._render_pareto_tab(analytics)
         self._populate_sig_tab(analytics)
+        self._populate_clip_details_tab(results)
         self._update_batch_kpi_card(analytics)
         self._refresh_resume_state()
         b_sum = getattr(self, "_last_batch_summary", {}) or {}
@@ -811,6 +1209,10 @@ class BatchTab(QWidget):
     def _populate_matrix_tab(self, analytics: dict) -> None:
         sys_names = [s["system"] for s in analytics.get("system_summary", [])]
         rows: List[Tuple[str, Dict[str, float]]] = []
+        if analytics.get("has_mixed_domains"):
+            for dom, mp in (analytics.get("domain_matrix") or {}).items():
+                dom_lbl = tr("cmp.type_badge_singing") if dom == "singing" else tr("cmp.type_badge_speech")
+                rows.append((f"Domain:{dom_lbl}", mp))
         for cond, mp in (analytics.get("condition_matrix") or {}).items():
             if cond != "Other" or len(analytics.get("condition_matrix", {})) == 1:
                 rows.append((f"Cond:{cond}", mp))
@@ -847,6 +1249,76 @@ class BatchTab(QWidget):
                         it.setForeground(QColor(tok["crimson"]))
                 self.tbl_matrix.setItem(ri, ci, it)
 
+    def _populate_clip_details_tab(self, results: List[SampleEvalResult]) -> None:
+        if not hasattr(self, "tbl_clips"):
+            return
+        vcs = [r for r in (results or []) if not r.is_source]
+        self.lbl_clips_hint.setVisible(len(vcs) == 0)
+        tok = get_theme_tokens(get_current_theme())
+        self.tbl_clips.setRowCount(len(vcs))
+        for ri, r in enumerate(vcs):
+            clip_name = str(r.name or "")
+            if r.group and clip_name.startswith(f"{r.group}/"):
+                clip_name = clip_name[len(r.group) + 1 :]
+            r_ct = get_result_content_type(r, self.cfg)
+            ct_lbl = tr("cmp.type_badge_singing") if r_ct == "singing" else tr("cmp.type_badge_speech")
+
+            rel = r.relative_to_source if isinstance(r.relative_to_source, dict) else None
+            src_s = f"{float(rel['source_score']):.2f}" if (rel and rel.get("source_score") is not None) else "-"
+            rel_s = (
+                f"{tr(rel['label_key'])} {float(rel['retention_pct']):.0f}% ({float(rel['delta']):+.2f})"
+                if rel
+                else "-"
+            )
+
+            attr = r.defect_attribution if isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source") else None
+            if attr is not None:
+                m_msgs = [str(x.get("message", "")) for x in (attr.get("model_issues") or [])]
+                s_msgs = [str(x.get("message", "")) for x in (attr.get("source_inherited") or [])]
+                p_msgs = [str(x.get("message", "")) for x in (attr.get("model_improved") or [])]
+            else:
+                m_msgs = [str(d) for d in (r.diagnostics or [])]
+                s_msgs = []
+                p_msgs = []
+
+            m_txt = f"{len(m_msgs)}项: {m_msgs[0][:28]}" if m_msgs else "无"
+            s_txt = f"{len(s_msgs)}项: {s_msgs[0][:24]}" if s_msgs else "-"
+            p_txt = f"{len(p_msgs)}项: {p_msgs[0][:24]}" if p_msgs else "-"
+
+            row_vals = [
+                str(r.group),
+                clip_name,
+                ct_lbl,
+                src_s,
+                f"{r.total_score:.3f}",
+                rel_s,
+                m_txt,
+                s_txt,
+                p_txt,
+            ]
+            for ci, txt in enumerate(row_vals):
+                it = QTableWidgetItem(txt)
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                it.setTextAlignment(Qt.AlignCenter if ci in (2, 3, 4, 5) else (Qt.AlignVCenter | Qt.AlignLeft))
+                if ci == 5 and rel is not None:
+                    rc_k = str(rel.get("color") or "accent")
+                    it.setForeground(QColor(tok.get(rc_k, tok["accent"])))
+                    f_b = it.font()
+                    f_b.setBold(True)
+                    it.setFont(f_b)
+                elif ci == 6 and m_msgs:
+                    it.setForeground(QColor(tok["crimson"]))
+                    it.setToolTip("\n".join(m_msgs))
+                elif ci == 7 and s_msgs:
+                    it.setForeground(QColor(tok["ink_sub"]))
+                    it.setToolTip("\n".join(s_msgs))
+                elif ci == 8 and p_msgs:
+                    it.setForeground(QColor(tok["emerald"]))
+                    it.setToolTip("\n".join(p_msgs))
+                elif ci == 1:
+                    it.setToolTip(str(r.path or r.name))
+                self.tbl_clips.setItem(ri, ci, it)
+
     def _update_batch_kpi_card(self, analytics: dict) -> None:
         if not hasattr(self, "batch_kpi_card"):
             return
@@ -860,10 +1332,15 @@ class BatchTab(QWidget):
         fail_g2 = sum(int(r.get("deid_g2_count") or 0) for r in sys_sum)
         s8_fail = any(r.get("s8_pass_clean") is False for r in sys_sum)
         gate_txt = "PASS" if (fail_g2 == 0 and not s8_fail) else f"G2:{fail_g2}"
+        if top.get("rel_tier") and top.get("avg_retention_pct") is not None:
+            rel_t_lbl = tr(f"rel.tier_{top['rel_tier']}")
+            top_badge = f"{rel_t_lbl} {float(top['avg_retention_pct']):.0f}% · {top.get('system', '-')}"
+        else:
+            top_badge = f"{g_letter} · {top.get('system', '-')}"
         vals = [
             f"{len(sys_sum)} / {tot_clips}",
             f"{float(top.get('total_score') or 0.0):.3f}",
-            f"{g_letter} · {top.get('system', '-')}",
+            top_badge,
             gate_txt,
         ]
         tok = get_theme_tokens(get_current_theme())

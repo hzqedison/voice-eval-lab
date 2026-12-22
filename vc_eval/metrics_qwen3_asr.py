@@ -21,6 +21,7 @@ QWEN3_ASR_REPO_ID = "Qwen/Qwen3-ASR-0.6B-hf"
 
 QWEN3_LANG_MAP: Dict[str, Optional[str]] = {
     "zh": "Chinese",
+    "zh-tw": "Chinese",
     "en": "English",
     "ja": "Japanese",
     "ko": "Korean",
@@ -34,6 +35,7 @@ QWEN3_LANG_MAP: Dict[str, Optional[str]] = {
     "id": "Indonesian",
     "vi": "Vietnamese",
     "th": "Thai",
+    "tr": "Turkish",
     "ar": "Arabic",
     "global": None,
 }
@@ -185,7 +187,7 @@ class Qwen3ASRMetric:
         hyp = self.transcribe(waveform_16k, language=language, hotwords=hotwords)
         err_rate: Optional[float] = None
         diffs: List[str] = []
-        kind = "CER" if (language or "zh").lower() in {"zh", "yue", "ja", "ko", "th"} else "WER"
+        kind = "CER" if (language or "zh").lower() in {"zh", "zh-tw", "yue", "ja", "ko", "th"} else "WER"
         if ref_text and ref_text.strip():
             err_rate, diffs, kind = compute_wer_or_cer_diff(ref_text, hyp, language=language)
         return {

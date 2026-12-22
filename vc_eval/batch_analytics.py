@@ -15,7 +15,12 @@ import numpy as np
 import pandas as pd
 from scipy.stats import wilcoxon
 
-from .scoring import SampleEvalResult
+from .scoring import (
+    SampleEvalResult,
+    classify_relative_to_source,
+    get_result_content_type,
+    normalize_content_type,
+)
 
 KNOWN_LANGS = ("zh", "en", "ru", "pt", "es", "ja", "ko", "fr", "de", "id", "vi", "th", "ar")
 
@@ -65,6 +70,9 @@ def parse_sample_metadata(name: str, path: str = "") -> Dict[str, str]:
 
 def _paired_clip_key(r: SampleEvalResult) -> str:
     """Canonical clip stem used to pair identical test utterances across compared systems."""
+    paired_src = str((r.dsp or {}).get("paired_source_stem") or "").strip().lower()
+    if paired_src:
+        return paired_src
     nm = str(r.name or "").replace("\\", "/").strip()
     grp = str(r.group or "").strip()
     if grp and nm.lower().startswith(grp.lower() + "/"):
@@ -246,6 +254,7 @@ def build_batch_analytics(
     by_lang_sys: Dict[tuple, List[float]] = defaultdict(list)
     by_gen_sys: Dict[tuple, List[float]] = defaultdict(list)
     by_bucket_sys: Dict[tuple, List[float]] = defaultdict(list)
+    by_domain_sys: Dict[tuple, List[float]] = defaultdict(list)
     s8_by_sys: Dict[str, List[SampleEvalResult]] = defaultdict(list)
 
     for r in vcs:
@@ -260,6 +269,8 @@ def build_batch_analytics(
         by_lang_sys[(meta["language"], r.group)].append(r.total_score)
         by_gen_sys[(meta["gender"], r.group)].append(r.total_score)
         by_bucket_sys[(meta["bucket"], r.group)].append(r.total_score)
+        dom = get_result_content_type(r)
+        by_domain_sys[(dom, r.group)].append(r.total_score)
 
     def _mean_dim(rows: List[SampleEvalResult], dim: str) -> Optional[float]:
         vals = [float(x.dim_scores[dim]) for x in rows if x.dim_scores.get(dim) is not None]
@@ -282,10 +293,58 @@ def build_batch_analytics(
             fsecs_s = [float((r.dsp or {}).get("false_trigger_sec", 0.0)) for r in s8_rows]
             s8_vpct = round(float(np.mean(vpcts_s)), 2)
             s8_pass = bool(s8_vpct < 2.0 and float(np.mean(fsecs_s)) < 0.20)
+        speech_dom_rows = [r for r in speech_rows if get_result_content_type(r) != "singing"]
+        singing_dom_rows = [r for r in speech_rows if get_result_content_type(r) == "singing"]
+        speech_mean_score = (
+            round(float(np.mean([r.total_score for r in speech_dom_rows])), 4) if speech_dom_rows else None
+        )
+        singing_mean_score = (
+            round(float(np.mean([r.total_score for r in singing_dom_rows])), 4) if singing_dom_rows else None
+        )
+        model_iss_cnt = sum(
+            len((r.defect_attribution or {}).get("model_issues") or [])
+            for r in speech_rows
+            if isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source")
+        )
+        src_inh_cnt = sum(
+            len((r.defect_attribution or {}).get("source_inherited") or [])
+            for r in speech_rows
+            if isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source")
+        )
+        rel_rows = [
+            r.relative_to_source
+            for r in speech_rows
+            if isinstance(r.relative_to_source, dict) and r.relative_to_source.get("source_score") is not None
+        ]
+        if rel_rows:
+            avg_src_score = round(float(np.mean([float(x["source_score"]) for x in rel_rows])), 4)
+            avg_delta_src = round(float(np.mean([float(x["delta"]) for x in rel_rows])), 4)
+            avg_ret_pct = round(float(np.mean([float(x["retention_pct"]) for x in rel_rows])), 1)
+            rel_agg = classify_relative_to_source(avg_src_score + avg_delta_src, avg_src_score)
+            rel_tier_sys = str(rel_agg["tier"])
+            rel_color_sys = str(rel_agg["color"])
+        else:
+            avg_src_score = None
+            avg_delta_src = None
+            avg_ret_pct = None
+            rel_tier_sys = ""
+            rel_color_sys = ""
+
         summary.append({
             "system": grp,
             "count": len(speech_rows),
             "speech_count": len(speech_rows),
+            "speech_domain_count": len(speech_dom_rows),
+            "singing_domain_count": len(singing_dom_rows),
+            "speech_mean_score": speech_mean_score,
+            "singing_mean_score": singing_mean_score,
+            "avg_source_score": avg_src_score,
+            "avg_delta_vs_source": avg_delta_src,
+            "avg_retention_pct": avg_ret_pct,
+            "rel_tier": rel_tier_sys,
+            "rel_color": rel_color_sys,
+            "model_issue_count": model_iss_cnt,
+            "source_inherited_count": src_inh_cnt,
             "s8_count": len(s8_rows),
             "s8_only": len(speech_rows) == 0 and len(s8_rows) > 0,
             "s8_hallucination_pct": s8_vpct,
@@ -349,8 +408,15 @@ def build_batch_analytics(
         seed=42,
     )
 
+    domain_matrix = _pivot(by_domain_sys, ["speech", "singing"])
+    has_mixed_domains = ("speech" in domain_matrix) and ("singing" in domain_matrix)
+    has_source_baseline = any(s.get("avg_retention_pct") is not None for s in summary)
+
     return {
         "system_summary": summary,
+        "has_mixed_domains": has_mixed_domains,
+        "has_source_baseline": has_source_baseline,
+        "domain_matrix": domain_matrix,
         "condition_matrix": _pivot(by_cond_sys, ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "Other"]),
         "language_matrix": _pivot(by_lang_sys),
         "gender_matrix": _pivot(by_gen_sys, ["M", "F", "U"]),
@@ -383,6 +449,7 @@ def export_batch_analytics_files(
     sys_names = [s["system"] for s in analytics.get("system_summary", [])]
     rows: List[Dict[str, Any]] = []
     for axis_name, mat_key in (
+        ("Domain", "domain_matrix"),
         ("Condition", "condition_matrix"),
         ("Language", "language_matrix"),
         ("Gender", "gender_matrix"),
@@ -438,6 +505,7 @@ def sample_result_from_dict(d: Dict[str, Any]) -> SampleEvalResult:
         path=str(d.get("path") or ""),
         group=str(d.get("group") or "default"),
         is_source=bool(d.get("is_source", False)),
+        content_type=str(d.get("content_type") or ""),
         grade=str(d.get("grade") or "B"),
         dsp=dict(d.get("dsp") or {}),
         raw_metrics=dict(d.get("raw_metrics") or {}),
@@ -448,14 +516,17 @@ def sample_result_from_dict(d: Dict[str, Any]) -> SampleEvalResult:
         asr_text=str(d.get("asr_text") or ""),
         asr_diff=list(d.get("asr_diff") or []),
         diagnostics=list(d.get("diagnostics") or []),
+        relative_to_source=dict(d["relative_to_source"]) if isinstance(d.get("relative_to_source"), dict) else None,
+        defect_attribution=dict(d["defect_attribution"]) if isinstance(d.get("defect_attribution"), dict) else None,
     )
 
 
 def batch_item_key(item: Dict[str, Any]) -> str:
-    """Stable unique key identifying an item within a batch job."""
+    """Stable unique key identifying an item within a batch job (domain-sensitive)."""
     grp = str(item.get("group") or "").strip()
     path = str(Path(str(item.get("path") or "")).resolve()) if item.get("path") else str(item.get("name") or "")
-    return f"{grp}::{path}"
+    ct = normalize_content_type(item.get("content_type"), default="speech")
+    return f"{grp}::{path}::singing" if ct == "singing" else f"{grp}::{path}"
 
 
 def compute_batch_config_sig(cfg: dict, selected_engines: Optional[Dict[str, bool]]) -> str:
@@ -468,7 +539,9 @@ def compute_batch_config_sig(cfg: dict, selected_engines: Optional[Dict[str, boo
         "whisper_model": str(rt.get("whisper_model", "small")),
         "precision_mode": str(rt.get("precision_mode", "fast_fp16")),
         "weights": cfg.get("weights", {}) if isinstance(cfg, dict) else {},
+        "singing_weights": cfg.get("singing_weights", {}) if isinstance(cfg, dict) else {},
         "sub_weights": cfg.get("sub_weights", {}) if isinstance(cfg, dict) else {},
+        "sub_weights_by_lang_group": cfg.get("sub_weights_by_lang_group", {}) if isinstance(cfg, dict) else {},
         "sub_weights_singing": cfg.get("sub_weights_singing", {}) if isinstance(cfg, dict) else {},
         "singing": cfg.get("singing", {}) if isinstance(cfg, dict) else {},
         "deid_gate": cfg.get("deid_gate", {}) if isinstance(cfg, dict) else {},
@@ -623,6 +696,7 @@ def export_batch_excel_workbook(
     sys_names = [s["system"] for s in sum_rows]
     slice_rows: List[Dict[str, Any]] = []
     for axis_name, mat_key in (
+        ("Domain", "domain_matrix"),
         ("Condition", "condition_matrix"),
         ("Language", "language_matrix"),
         ("Gender", "gender_matrix"),
@@ -646,14 +720,21 @@ def export_batch_excel_workbook(
     for r in results:
         meta = parse_sample_metadata(r.name, r.path)
         dsp = r.dsp or {}
+        attr = r.defect_attribution if isinstance(r.defect_attribution, dict) else {}
+        rel_s = r.relative_to_source if isinstance(r.relative_to_source, dict) else {}
         rec: Dict[str, Any] = {
             "name": r.name,
             "system": r.group,
+            "content_type": get_result_content_type(r),
             "condition": meta["condition"],
             "language": meta["language"],
             "gender": meta["gender"],
             "grade": r.grade,
             "total_score": r.total_score,
+            "rel_tier": rel_s.get("tier", ""),
+            "delta_vs_source": rel_s.get("delta"),
+            "model_issues_n": len(attr.get("model_issues") or []) if attr.get("has_source") else None,
+            "source_inherited_n": len(attr.get("source_inherited") or []) if attr.get("has_source") else None,
             "deid_gate": dsp.get("deid_gate_status", ""),
             "chunk_pumping_index": dsp.get("chunk_pumping_index"),
             "cpps_db": dsp.get("cpps_db"),

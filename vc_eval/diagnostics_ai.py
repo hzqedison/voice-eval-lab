@@ -343,7 +343,11 @@ def compute_vocal_clarity_profile(
     return dsp_out, clarity_tl
 
 
-def detect_timeline_anomalies(result: SampleEvalResult, content_type: str = "speech") -> List[Dict[str, Any]]:
+def detect_timeline_anomalies(
+    result: SampleEvalResult,
+    content_type: str = "speech",
+    source_ref: Optional[SampleEvalResult] = None,
+) -> List[Dict[str, Any]]:
     """Extract exact timestamped dips from sliding-window UTMOSv2, SCOREQ, SingMOS, SingPitch, AASIST3 & speaker timelines."""
     from .i18n import get_ui_language
 
@@ -562,6 +566,19 @@ def detect_timeline_anomalies(result: SampleEvalResult, content_type: str = "spe
         })
 
     anomalies.sort(key=lambda x: x["start_sec"])
+    if source_ref is not None and not result.is_source:
+        src_anoms = detect_timeline_anomalies(source_ref, content_type=content_type, source_ref=None)
+        for a in anomalies:
+            a_st = float(a.get("start_sec", 0.0))
+            a_en = float(a.get("end_sec", a_st))
+            a_type = str(a.get("type", ""))
+            inherited = any(
+                (str(sa.get("type", "")) == a_type)
+                and (float(sa.get("start_sec", 0.0)) <= a_en + 1.2)
+                and (float(sa.get("end_sec", 0.0)) >= a_st - 1.2)
+                for sa in src_anoms
+            )
+            a["origin"] = "source_inherited" if inherited else "model_introduced"
     return anomalies
 
 
@@ -591,15 +608,23 @@ def build_ai_debug_payload(
             "raw_metric_deltas": raw_deltas,
         }
 
-    ctype_ai = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
+    from .scoring import get_result_content_type
+
+    all_cts = {get_result_content_type(r, cfg) for r in (src_rows + vc_ranked)}
+    ctype_ai = "mixed" if len(all_cts) > 1 else (next(iter(all_cts)) if all_cts else str(cfg.get("runtime", {}).get("content_type", "speech")).lower())
+    src_ref_main = src_rows[0] if src_rows else None
     samples_data = []
     for r in src_rows + vc_ranked:
+        r_ct = get_result_content_type(r, cfg)
         samples_data.append({
             "name": r.name,
             "path": r.path,
             "is_source": r.is_source,
+            "content_type": r_ct,
             "grade": r.grade,
             "total_score": r.total_score,
+            "relative_to_source": r.relative_to_source,
+            "defect_attribution": r.defect_attribution,
             "group_scores": r.dim_scores,
             "per_engine_normalized_scores": r.engine_scores,
             "raw_objective_metrics": r.raw_metrics,
@@ -607,7 +632,11 @@ def build_ai_debug_payload(
             "asr_transcription": r.asr_text,
             "asr_phoneme_diff": r.asr_diff,
             "diagnostics_alerts": r.diagnostics,
-            "timestamped_anomalies": detect_timeline_anomalies(r, content_type=ctype_ai),
+            "timestamped_anomalies": detect_timeline_anomalies(
+                r,
+                content_type=r_ct,
+                source_ref=None if r.is_source else src_ref_main,
+            ),
             "timelines": r.timelines,
         })
 
@@ -762,10 +791,34 @@ def build_ai_debug_markdown(
             lines.append(f"- **ASR 转写**：`{s['asr_transcription']}`")
         if s["asr_phoneme_diff"]:
             lines.append(f"- **ASR 逐字吞错**：`{' ; '.join(s['asr_phoneme_diff'])}`")
+        rel_info = s.get("relative_to_source")
+        if isinstance(rel_info, dict):
+            lines.append(
+                f"- **相对原声表现**：`{rel_info.get('tier')}` | Δ=`{float(rel_info.get('delta', 0.0)):+.4f}` "
+                f"(保持率 `{float(rel_info.get('retention_pct', 0.0)):.1f}%`，原声基准 `{float(rel_info.get('source_score', 0.0)):.4f}`)"
+            )
+        attr_info = s.get("defect_attribution")
+        if isinstance(attr_info, dict) and attr_info.get("has_source"):
+            m_iss = attr_info.get("model_issues") or []
+            s_inh = attr_info.get("source_inherited") or []
+            m_imp = attr_info.get("model_improved") or []
+            if m_iss:
+                lines.append("- **需模型优化（变声新引入/恶化）**：")
+                for it_m in m_iss:
+                    lines.append(f"  - [{it_m.get('category', 'model_introduced')}] {it_m.get('message', '')}")
+            if m_imp:
+                lines.append("- **变声正向改善（优于原声）**：")
+                for it_p in m_imp:
+                    lines.append(f"  - {it_p.get('message', '')}")
+            if s_inh:
+                lines.append("- **原声自带问题（非变声模型锅，仅供参考）**：")
+                for it_s in s_inh:
+                    lines.append(f"  - {it_s.get('message', '')}")
         if s["timestamped_anomalies"]:
             lines.append("- **秒级异常时间点清单（研发可直接按秒复听）**：")
             for a in s["timestamped_anomalies"]:
-                lines.append(f"  - `{a['time_range']}` | **{a['type']}** | 数值=`{a['value']}` | {a['hint']}")
+                org_tag = " [原声同位置已存在]" if a.get("origin") == "source_inherited" else ""
+                lines.append(f"  - `{a['time_range']}` | **{a['type']}**{org_tag} | 数值=`{a['value']}` | {a['hint']}")
         else:
             lines.append("- **秒级异常时间点清单**：无显著滑窗异常低谷。")
         lines.append("")

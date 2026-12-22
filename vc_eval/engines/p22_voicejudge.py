@@ -114,7 +114,7 @@ class VoiceJudgePlugin(BaseEnginePlugin):
         upstream_repo="ASLP-lab/VoiceJudge",
         order=44,
         default_enabled=False,
-        languages=("zh", "yue"),
+        languages=("zh", "zh-tw", "yue"),
         language_badge="中文专精",
         source_type="huggingface",
         source_label="中文5维感知奖惩模型（HuggingFace · ~394 MB）",

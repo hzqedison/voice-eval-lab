@@ -172,7 +172,7 @@ def get_default_engines_for_language(
             in_preset = k in CORE_ENGINE_KEYS
 
         if k == "asr":
-            lang_ok = lang == "zh"
+            lang_ok = lang in ("zh", "zh-tw")
         else:
             lang_ok = p.spec.supports_language(lang)
         # Fast screen preset skips slow ASR models to guarantee ~3-5s turnaround
@@ -189,7 +189,7 @@ def get_default_engines_for_language(
             qwen3_ok = _is_qwen3_asr_supported_no_torch()
         if not qwen3_ok:
             out["qwen3_asr"] = False
-            if lang == "zh":
+            if lang in ("zh", "zh-tw"):
                 out["asr"] = True
             else:
                 out["whisper"] = True

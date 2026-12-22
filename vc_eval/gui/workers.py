@@ -75,22 +75,78 @@ class EvalWorker(QThread):
             if done_n and pending_items:
                 self.progress.emit(int(done_n * 100 / total_n), f"Resumed checkpoint ({done_n}/{total_n})...")
 
+            from pathlib import Path
+
+            # Pre-evaluate unique paired source files ONCE (cached across runs) so every batch clip
+            # gets full relative-to-source retention % + complete neural/DSP 3-bucket defect attribution.
+            precomputed_src_refs = {}
+            src_keys_order = []
+            src_items_to_eval = []
+            for it_p in pending_items:
+                sp_raw = it_p.get("source_path")
+                if not sp_raw:
+                    continue
+                sp_res = str(Path(str(sp_raw)).resolve())
+                if not Path(sp_res).is_file():
+                    continue
+                it_ct = str(it_p.get("content_type") or "speech").strip().lower() or "speech"
+                key_ct = f"{sp_res}::{it_ct}"
+                if key_ct not in src_keys_order:
+                    src_keys_order.append(key_ct)
+                    src_items_to_eval.append(
+                        {
+                            "path": sp_res,
+                            "name": f"原声基准 ({Path(sp_res).stem})",
+                            "group": "原声基准",
+                            "ref_text": it_p.get("ref_text"),
+                            "hotwords": it_p.get("hotwords"),
+                            "source_path": None,
+                            "target_path": None,
+                            "is_source": True,
+                            "content_type": it_ct,
+                        }
+                    )
+            if src_items_to_eval:
+                self.progress.emit(3, f"评估 {len(src_items_to_eval)} 条配对原声基准（用于计算保持率与缺陷归因）...")
+                try:
+                    src_results = evaluator.evaluate_items(
+                        src_items_to_eval,
+                        progress_cb=lambda sp_pct, sp_msg: self.progress.emit(
+                            min(12, 3 + int(sp_pct * 0.09)),
+                            f"[原声基准] {sp_msg}",
+                        ),
+                        cancel_event=self.cancel_event,
+                        include_source_baseline=False,
+                        event_cb=lambda ev: self.stage_event.emit(ev),
+                    )
+                    for key_ct, sr_obj in zip(src_keys_order, src_results):
+                        precomputed_src_refs[key_ct] = sr_obj
+                        sp_only = key_ct.split("::", 1)[0]
+                        precomputed_src_refs.setdefault(sp_only, sr_obj)
+                except InterruptedError:
+                    raise
+                except Exception:
+                    precomputed_src_refs = {}
+
             all_results = list(done_results)
+            base_start_pct = 12 if precomputed_src_refs else 2
+            pct_span = 98 - base_start_pct
             for idx_p, item in enumerate(pending_items, start=done_n + 1):
                 if self.cancel_event.is_set():
                     raise InterruptedError("Evaluation cancelled by user (checkpoint saved).")
                 item_label = str(item.get("name") or item.get("path") or idx_p)
-                base_pct = int(((idx_p - 1) / total_n) * 95) + 2
+                base_pct = base_start_pct + int(((idx_p - 1) / total_n) * pct_span)
                 try:
                     sub_res = evaluator.evaluate_items(
                         [item],
-                        progress_cb=lambda sub_p, sub_m, bp=base_pct, tn=total_n, lbl=item_label, i=idx_p: self.progress.emit(
-                            min(98, bp + int(sub_p / tn * 0.95)),
+                        progress_cb=lambda sub_p, sub_m, bp=base_pct, tn=total_n, span=pct_span, lbl=item_label, i=idx_p: self.progress.emit(
+                            min(98, bp + int(sub_p / tn * (span / 100.0))),
                             f"[{i}/{tn}] {lbl} · {sub_m}",
                         ),
                         cancel_event=self.cancel_event,
                         include_source_baseline=False,
                         event_cb=lambda ev: self.stage_event.emit(ev),
+                        precomputed_source_refs=precomputed_src_refs or None,
                     )
                     if sub_res:
                         store.record_ok(batch_item_key(item), sub_res[0])

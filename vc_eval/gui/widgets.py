@@ -1103,11 +1103,12 @@ class SingleAudioDropCard(QFrame):
 
 
 class MultiAudioDropList(QFrame):
-    """Clean drag-and-drop list for multiple candidate audio clips."""
+    """Clean drag-and-drop list for multiple candidate audio clips with per-sample Speech/Singing type."""
 
     play_requested = Signal(str, str)
     changed = Signal()
     sample_selected = Signal(str, str)
+    content_types_changed = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -1115,6 +1116,8 @@ class MultiAudioDropList(QFrame):
         self.setAcceptDrops(True)
         self._paths: List[str] = []
         self._rank_order_map: Dict[str, Tuple[int, str, str]] = {}
+        self._default_content_type: str = "speech"
+        self._content_types: Dict[str, str] = {}
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 8, 10, 8)
@@ -1135,7 +1138,7 @@ class MultiAudioDropList(QFrame):
         hdr1.addWidget(self.btn_clear)
 
         hdr2 = QHBoxLayout()
-        hdr2.setSpacing(5)
+        hdr2.setSpacing(4)
         self.btn_extract_vid = QPushButton(tr("drop.extract_video"))
         self.btn_extract_vid.setObjectName("MiniBtn")
         self.btn_extract_vid.setToolTip(tr("drop.extract_tip"))
@@ -1145,20 +1148,41 @@ class MultiAudioDropList(QFrame):
         self.btn_sort_rank.setToolTip(tr("drop.sort_rank_tip"))
         self.btn_sort_rank.setEnabled(False)
         self.btn_sort_rank.clicked.connect(self.sort_by_rank)
-        for _hb in (self.btn_extract_vid, self.btn_add, self.btn_sort_rank, self.btn_clear):
-            _hb.setStyleSheet("padding: 3px 8px;")
+        self.btn_all_speech = QPushButton(tr("drop.all_speech"))
+        self.btn_all_speech.setObjectName("MiniBtn")
+        self.btn_all_speech.setToolTip(tr("drop.all_speech_tip"))
+        self.btn_all_speech.clicked.connect(lambda: self.set_all_content_type("speech"))
+        self.btn_all_singing = QPushButton(tr("drop.all_singing"))
+        self.btn_all_singing.setObjectName("MiniBtn")
+        self.btn_all_singing.setToolTip(tr("drop.all_singing_tip"))
+        self.btn_all_singing.clicked.connect(lambda: self.set_all_content_type("singing"))
+        for _hb in (
+            self.btn_extract_vid,
+            self.btn_add,
+            self.btn_sort_rank,
+            self.btn_all_speech,
+            self.btn_all_singing,
+            self.btn_clear,
+        ):
+            _hb.setStyleSheet("padding: 3px 6px;")
         hdr2.addWidget(self.btn_extract_vid)
         hdr2.addWidget(self.btn_sort_rank)
         hdr2.addStretch(1)
+        hdr2.addWidget(self.btn_all_speech)
+        hdr2.addWidget(self.btn_all_singing)
 
-        self.table = QTableWidget(0, 3)
+        self.table = QTableWidget(0, 4)
         self.table.setProperty("frameless", True)
-        self.table.setHorizontalHeaderLabels([tr("drop.col_name"), tr("drop.col_play"), tr("drop.col_del")])
+        self.table.setHorizontalHeaderLabels(
+            [tr("drop.col_name"), tr("drop.col_type"), tr("drop.col_play"), tr("drop.col_del")]
+        )
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
-        self.table.setColumnWidth(1, 52)
-        self.table.setColumnWidth(2, 42)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Fixed)
+        self.table.setColumnWidth(1, 66)
+        self.table.setColumnWidth(2, 44)
+        self.table.setColumnWidth(3, 36)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setAlternatingRowColors(True)
@@ -1238,7 +1262,52 @@ class MultiAudioDropList(QFrame):
         if added:
             self.changed.emit()
 
-    def _append_row(self, path: str, display_name: str) -> None:
+    def set_default_content_type(self, content_type: str) -> None:
+        self._default_content_type = "singing" if str(content_type or "").strip().lower() == "singing" else "speech"
+
+    def set_all_content_type(self, content_type: str) -> None:
+        ct = "singing" if str(content_type or "").strip().lower() == "singing" else "speech"
+        changed = False
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, 0)
+            cmb = self.table.cellWidget(r, 1)
+            if it:
+                p = str(it.data(Qt.UserRole) or "")
+                if self._content_types.get(p) != ct:
+                    self._content_types[p] = ct
+                    changed = True
+            if isinstance(cmb, QComboBox):
+                target_idx = 1 if ct == "singing" else 0
+                if cmb.currentIndex() != target_idx:
+                    cmb.blockSignals(True)
+                    cmb.setCurrentIndex(target_idx)
+                    cmb.blockSignals(False)
+                    changed = True
+        if changed:
+            self.content_types_changed.emit()
+
+    def set_row_content_type(self, path: str, content_type: str) -> None:
+        ct = "singing" if str(content_type or "").strip().lower() == "singing" else "speech"
+        res_target = str(Path(path).resolve()) if path else ""
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, 0)
+            if it and str(Path(str(it.data(Qt.UserRole) or "")).resolve()) == res_target:
+                p = str(it.data(Qt.UserRole) or "")
+                self._content_types[p] = ct
+                cmb = self.table.cellWidget(r, 1)
+                if isinstance(cmb, QComboBox):
+                    cmb.blockSignals(True)
+                    cmb.setCurrentIndex(1 if ct == "singing" else 0)
+                    cmb.blockSignals(False)
+                self.content_types_changed.emit()
+                return
+
+    def _on_row_type_changed(self, path: str, cmb: QComboBox) -> None:
+        ct = str(cmb.currentData() or "speech")
+        self._content_types[path] = ct
+        self.content_types_changed.emit()
+
+    def _append_row(self, path: str, display_name: str, content_type: Optional[str] = None) -> None:
         row = self.table.rowCount()
         self.table.insertRow(row)
         item = QTableWidgetItem(display_name)
@@ -1246,15 +1315,29 @@ class MultiAudioDropList(QFrame):
         item.setData(Qt.UserRole, path)
         self.table.setItem(row, 0, item)
 
+        ct = (
+            ("singing" if str(content_type).strip().lower() == "singing" else "speech")
+            if content_type
+            else self._content_types.get(path, self._default_content_type)
+        )
+        self._content_types[path] = ct
+        cmb_t = QComboBox()
+        cmb_t.addItem(tr("drop.type_speech"), "speech")
+        cmb_t.addItem(tr("drop.type_singing"), "singing")
+        cmb_t.setCurrentIndex(1 if ct == "singing" else 0)
+        cmb_t.setStyleSheet("padding: 1px 4px; font-size: 11.5px;")
+        cmb_t.currentIndexChanged.connect(lambda _i=0, p=path, c=cmb_t: self._on_row_type_changed(p, c))
+        self.table.setCellWidget(row, 1, cmb_t)
+
         btn_p = QPushButton(tr("drop.listen"))
         btn_p.setObjectName("CellBtn")
         btn_p.clicked.connect(lambda _=False, p=path: self._play_by_path(p))
-        self.table.setCellWidget(row, 1, btn_p)
+        self.table.setCellWidget(row, 2, btn_p)
 
         btn_d = QPushButton("×")
         btn_d.setObjectName("CellBtn")
         btn_d.clicked.connect(lambda _=False, p=path: self._remove_by_path(p))
-        self.table.setCellWidget(row, 2, btn_d)
+        self.table.setCellWidget(row, 3, btn_d)
 
     def _play_by_path(self, path: str) -> None:
         for r in range(self.table.rowCount()):
@@ -1270,6 +1353,7 @@ class MultiAudioDropList(QFrame):
                 self.table.removeRow(r)
                 if path in self._paths:
                     self._paths.remove(path)
+                self._content_types.pop(path, None)
                 self._rank_order_map.pop(str(Path(path).resolve()), None)
                 self.btn_sort_rank.setEnabled(bool(self._rank_order_map and self.table.rowCount() > 1))
                 self._sync_count()
@@ -1324,18 +1408,18 @@ class MultiAudioDropList(QFrame):
 
     def sort_by_rank(self) -> None:
         """Reorder sidebar candidates by the latest evaluation rank (#1 first)."""
-        items = self.get_items()
+        items = self.get_items_with_types()
         if not items or not self._rank_order_map:
             return
         items_sorted = sorted(
             items,
-            key=lambda pn: self._rank_order_map.get(str(Path(pn[0]).resolve()), (999999, "", ""))[0],
+            key=lambda pnt: self._rank_order_map.get(str(Path(pnt[0]).resolve()), (999999, "", ""))[0],
         )
         self.table.blockSignals(True)
         self.table.setRowCount(0)
-        self._paths = [p for p, _n in items_sorted]
-        for p, n in items_sorted:
-            self._append_row(p, n)
+        self._paths = [p for p, _n, _t in items_sorted]
+        for p, n, t in items_sorted:
+            self._append_row(p, n, content_type=t)
         self.table.blockSignals(False)
         self.set_rank_badges(self._rank_order_map)
 
@@ -1349,9 +1433,22 @@ class MultiAudioDropList(QFrame):
                 out.append((p, name))
         return out
 
+    def get_items_with_types(self) -> List[Tuple[str, str, str]]:
+        out: List[Tuple[str, str, str]] = []
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, 0)
+            if it:
+                p = str(it.data(Qt.UserRole))
+                name = it.text().strip() or Path(p).stem
+                cmb = self.table.cellWidget(r, 1)
+                ct = str(cmb.currentData() or "speech") if isinstance(cmb, QComboBox) else self._content_types.get(p, "speech")
+                out.append((p, name, ct))
+        return out
+
     def clear(self) -> None:
         self.table.setRowCount(0)
         self._paths.clear()
+        self._content_types.clear()
         self._rank_order_map.clear()
         self.btn_sort_rank.setEnabled(False)
         self._sync_count()

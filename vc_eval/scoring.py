@@ -5,9 +5,111 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import math
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+
+DEFAULT_SPEECH_WEIGHTS: Dict[str, float] = {
+    "naturalness": 0.30,
+    "acoustic": 0.30,
+    "intelligibility": 0.20,
+    "stability": 0.20,
+}
+
+DEFAULT_SINGING_WEIGHTS: Dict[str, float] = {
+    "naturalness": 0.35,
+    "acoustic": 0.25,
+    "intelligibility": 0.10,
+    "stability": 0.30,
+}
+
+_SINGING_ALIASES = frozenset({"singing", "sing", "song", "cover", "vocal_sing", "唱歌", "歌声", "翻唱", "清唱", "歌唱"})
+_SPEECH_ALIASES = frozenset({"speech", "talk", "speak", "voice", "说话", "人声", "语音", "对白", "朗读"})
+_SINGING_DIR_RE = re.compile(
+    r"^(?:sing|singing|song|songs|cover|covers|vocal[_-]?sing|music[_-]?sing|acapella|唱歌|歌声|翻唱|清唱|歌唱)$",
+    re.IGNORECASE,
+)
+_SINGING_TOKEN_RE = re.compile(
+    r"(?:^|[\s/_.\-\(\)\[\]])(?:sing|singing|song|songs|cover|acapella)(?:$|[\s/_.\-\(\)\[\]0-9])",
+    re.IGNORECASE,
+)
+_SINGING_CJK_RE = re.compile(r"(?:唱歌|歌声|翻唱|清唱|歌唱)")
+
+
+def normalize_content_type(value: Any, default: str = "speech") -> str:
+    """Normalize arbitrary content type label to `'speech'` or `'singing'`."""
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return "singing" if str(default or "speech").strip().lower() in _SINGING_ALIASES else "speech"
+    if raw in _SINGING_ALIASES:
+        return "singing"
+    if raw in _SPEECH_ALIASES:
+        return "speech"
+    return "singing" if str(default or "speech").strip().lower() in _SINGING_ALIASES else "speech"
+
+
+def infer_sample_content_type(
+    name: str,
+    path: str = "",
+    explicit: Optional[str] = None,
+    auto_detect: bool = True,
+) -> str:
+    """Infer `'speech'` (default) or `'singing'` from explicit tag, directory segment, or filename keyword."""
+    if explicit is not None and str(explicit).strip():
+        return normalize_content_type(explicit, default="speech")
+    if not auto_detect:
+        return "speech"
+
+    norm_name = str(name or "").replace("\\", "/")
+    norm_path = str(path or "").replace("\\", "/")
+    candidates = [s for s in (norm_name, norm_path) if s]
+    for cand in candidates:
+        parts = [p for p in cand.split("/") if p]
+        for seg in parts[:-1]:
+            if _SINGING_DIR_RE.match(seg.strip()):
+                return "singing"
+        stem = Path(parts[-1]).stem if parts else ""
+        if _SINGING_TOKEN_RE.search(stem) or _SINGING_CJK_RE.search(stem):
+            return "singing"
+    return "speech"
+
+
+def get_result_content_type(result: "SampleEvalResult", cfg: Optional[dict] = None) -> str:
+    """Return effective `'speech'` or `'singing'` domain for a SampleEvalResult with full legacy fallback."""
+    raw = str(getattr(result, "content_type", "") or "").strip().lower()
+    if raw:
+        return normalize_content_type(raw, default="speech")
+    rt_ct = str(((cfg or {}).get("runtime") or {}).get("content_type", "speech")).strip().lower()
+    return "singing" if rt_ct in _SINGING_ALIASES else "speech"
+
+
+def resolve_domain_weights(
+    cfg: dict,
+    content_type: str,
+    weights_override: Optional[Dict[str, float]] = None,
+    singing_weights_override: Optional[Dict[str, float]] = None,
+) -> Dict[str, float]:
+    """Resolve 4-group weights for a specific sample domain (`speech` vs `singing`)."""
+    ctype = normalize_content_type(content_type, default="speech")
+    if ctype == "singing":
+        if singing_weights_override is not None:
+            return dict(singing_weights_override)
+        cfg_sw = cfg.get("singing_weights") if isinstance(cfg, dict) else None
+        if isinstance(cfg_sw, dict) and cfg_sw:
+            return dict(cfg_sw)
+        # Legacy single-domain compatibility: caller passed weights_override while runtime.content_type == "singing"
+        rt_ct = str(((cfg or {}).get("runtime") or {}).get("content_type", "speech")).strip().lower()
+        if weights_override is not None and rt_ct == "singing":
+            return dict(weights_override)
+        return dict(DEFAULT_SINGING_WEIGHTS)
+    if weights_override is not None:
+        return dict(weights_override)
+    cfg_w = cfg.get("weights") if isinstance(cfg, dict) else None
+    if isinstance(cfg_w, dict) and cfg_w:
+        return dict(cfg_w)
+    return dict(DEFAULT_SPEECH_WEIGHTS)
 
 
 def _clip(val: float, lo: float = 1.0, hi: float = 5.0) -> float:
@@ -45,6 +147,7 @@ def _robust_weighted_avg_with_diag(
     outlier_weight_scale: float = 0.35,
     engine_names: Optional[List[str]] = None,
     exempt_downward_names: Optional[set] = None,
+    exempt_all_names: Optional[set] = None,
 ) -> Tuple[Optional[float], float, List[str]]:
     """Deterministic Robust Consensus Fusion returning `(score, consensus_spread, outlier_engines)`."""
     valid: List[Tuple[int, str, float, float]] = []
@@ -68,6 +171,8 @@ def _robust_weighted_avg_with_diag(
         best_out_pos: Optional[int] = None
         best_dev = 0.0
         for pos, (_idx, nm, _w, fv) in enumerate(valid):
+            if exempt_all_names and nm in exempt_all_names:
+                continue
             if exempt_downward_names and fv < med and nm in exempt_downward_names:
                 continue
             dev = abs(fv - med)
@@ -278,6 +383,61 @@ _DEFAULT_SINGING_SUB_WEIGHTS: Dict[str, float] = {
 }
 
 
+_TONAL_LANGS = frozenset({"zh", "zh-tw", "yue", "th", "vi"})
+_CHINESE_VOICEJUDGE_LANGS = frozenset({"zh", "zh-tw", "yue"})
+_EAST_ASIAN_JK_LANGS = frozenset({"ja", "ko"})
+
+# 4 acoustic language-family G1 naturalness sub-weight profiles (en stays 100% factory baseline)
+_DEFAULT_LANG_GROUP_SUB_WEIGHTS: Dict[str, Dict[str, float]] = {
+    "tonal": {
+        "g1_distillmos": 0.55,
+        "g1_utmos": 0.20,
+        "g1_scoreq": 0.15,
+    },
+    "east_asian_jk": {
+        "g1_distillmos": 0.38,
+        "g1_utmos": 0.30,
+        "g1_scoreq": 0.18,
+    },
+    "euro_eurasian": {
+        "g1_distillmos": 0.35,
+        "g1_utmos": 0.28,
+        "g1_scoreq": 0.25,
+    },
+}
+
+
+def resolve_acoustic_lang_group(language: str) -> str:
+    """Map speech language code to one of 4 acoustic language families (`en` | `tonal` | `east_asian_jk` | `euro_eurasian`)."""
+    code = str(language or "en").strip().lower().replace("_", "-")
+    if code == "en" or code.startswith("en-"):
+        return "en"
+    if code in _TONAL_LANGS or code.startswith("zh-"):
+        return "tonal"
+    if code in _EAST_ASIAN_JK_LANGS:
+        return "east_asian_jk"
+    return "euro_eurasian"
+
+
+def _merge_language_subweights(sw: Dict[str, Any], cfg: dict, eff_lang: str) -> str:
+    """Apply language-family G1 naturalness sub-weights in speech mode; returns resolved acoustic lang group."""
+    grp = resolve_acoustic_lang_group(eff_lang)
+    if grp == "en":
+        return grp
+    cfg_groups = cfg.get("sub_weights_by_lang_group") if isinstance(cfg, dict) else None
+    custom_grp = cfg_groups.get(grp) if isinstance(cfg_groups, dict) else None
+    merged = dict(_DEFAULT_LANG_GROUP_SUB_WEIGHTS.get(grp, {}))
+    if isinstance(custom_grp, dict):
+        merged.update(custom_grp)
+    # Give VoiceJudge real G1 weight ONLY for Chinese/Traditional Chinese/Cantonese (never Thai/Vietnamese)
+    if str(eff_lang or "").strip().lower() in _CHINESE_VOICEJUDGE_LANGS:
+        merged.setdefault("g1_voicejudge", 0.30)
+    else:
+        merged["g1_voicejudge"] = 0.0
+    sw.update(merged)
+    return grp
+
+
 def _merge_singing_subweights(sw: Dict[str, Any], cfg: dict) -> None:
     """Merge singing-domain sub-weights cleanly without legacy archived engine drift."""
     sing_sw = dict(cfg.get("sub_weights_singing") or {})
@@ -310,20 +470,22 @@ def compute_effective_weight_breakdown(
     ctype = str(content_type if content_type is not None else rt.get("content_type", "speech")).lower()
     is_singing = ctype == "singing"
 
+    eff_lang = resolve_speech_language(str(rt.get("language", "auto")))
     sw = dict(cfg.get("sub_weights", {}))
     if is_singing:
         _merge_singing_subweights(sw, cfg)
+    else:
+        _merge_language_subweights(sw, cfg, eff_lang)
 
     raw_w = weights_override if weights_override is not None else cfg.get("weights", {})
     if weights_override is None and is_singing:
-        raw_w = {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
+        raw_w = resolve_domain_weights(cfg, "singing")
 
     groups_order = ("naturalness", "acoustic", "intelligibility", "stability")
     g_raw = {g: max(0.0, float(raw_w.get(g, 0.25))) for g in groups_order}
     g_sum = sum(g_raw.values()) or 1.0
     group_weights = {g: round(g_raw[g] / g_sum, 4) for g in groups_order}
 
-    eff_lang = resolve_speech_language(str(rt.get("language", "auto")))
     lang_defaults = get_default_engines_for_language(eff_lang, preset="all", content_type=ctype)
     cfg_eng = rt.get("engines", {})
     eff_sel: Dict[str, bool] = {}
@@ -408,6 +570,7 @@ class SampleEvalResult:
     path: str
     group: str = "default"
     is_source: bool = False
+    content_type: str = ""  # "" inherits cfg.runtime.content_type ("speech" | "singing")
     grade: str = "B"
     dsp: Dict[str, Any] = field(default_factory=dict)
     raw_metrics: Dict[str, Any] = field(default_factory=dict)
@@ -418,6 +581,384 @@ class SampleEvalResult:
     asr_text: str = ""
     asr_diff: List[str] = field(default_factory=list)
     diagnostics: List[str] = field(default_factory=list)
+    relative_to_source: Optional[Dict[str, Any]] = None
+    defect_attribution: Optional[Dict[str, Any]] = None
+
+
+def classify_relative_to_source(vc_score: float, src_score: float) -> Dict[str, Any]:
+    """Classify a converted sample's score relative to its source audio baseline (Direction 1)."""
+    vc_v = float(vc_score)
+    src_v = float(src_score)
+    delta = round(vc_v - src_v, 4)
+    retention = round((vc_v / max(0.01, src_v)) * 100.0, 1)
+    if delta >= 0.08:
+        tier = "enhanced"
+        color = "emerald"
+    elif retention >= 95.0 and delta >= -0.18:
+        tier = "preserved"
+        color = "accent"
+    elif retention >= 86.0 and delta >= -0.50:
+        tier = "mild_loss"
+        color = "gold"
+    else:
+        tier = "degraded"
+        color = "crimson"
+    return {
+        "delta": delta,
+        "retention_pct": retention,
+        "source_score": round(src_v, 4),
+        "source_low_quality": bool(src_v < 3.50),
+        "tier": tier,
+        "label_key": f"rel.tier_{tier}",
+        "color": color,
+    }
+
+
+def _finite_float(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    try:
+        fv = float(val)
+        return fv if math.isfinite(fv) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def attribute_sample_defects(
+    result: SampleEvalResult,
+    source_ref: Optional[SampleEvalResult],
+    cfg: Optional[dict] = None,
+) -> Dict[str, Any]:
+    """Separate detected defects into model-introduced/worsened, source-inherited, and model-improved."""
+    if source_ref is None or result.is_source:
+        return {
+            "has_source": False,
+            "model_issues": [
+                {"key": f"diag_{idx}", "category": "model_introduced", "message": str(d)}
+                for idx, d in enumerate(result.diagnostics or [])
+            ],
+            "source_inherited": [],
+            "model_improved": [],
+        }
+
+    is_singing = get_result_content_type(result, cfg) == "singing"
+    vd = result.dsp or {}
+    sd = source_ref.dsp or {}
+    vm = result.raw_metrics or {}
+    sm = source_ref.raw_metrics or {}
+
+    model_issues: List[Dict[str, Any]] = []
+    source_inherited: List[Dict[str, Any]] = []
+    model_improved: List[Dict[str, Any]] = []
+
+    # Map diagnostic substring patterns to attribution bucket so every existing diagnostic alert is classified cleanly
+    inherited_matchers: List[str] = []
+    worsened_notes: Dict[str, str] = {}
+
+    def _add_issue(bucket: List[Dict[str, Any]], key: str, category: str, message: str, vc_v=None, src_v=None) -> None:
+        bucket.append({
+            "key": key,
+            "category": category,
+            "message": message,
+            "vc_val": vc_v,
+            "src_val": src_v,
+        })
+
+    # 1. Clipping
+    vc_clip, src_clip = _finite_float(vd.get("clip_pct")), _finite_float(sd.get("clip_pct"))
+    if vc_clip is not None and src_clip is not None:
+        if vc_clip > 0.10:
+            if src_clip > 0.10 and (vc_clip - src_clip) <= 0.15:
+                inherited_matchers.append("削波爆音")
+                _add_issue(
+                    source_inherited,
+                    "clipping",
+                    "source_inherited",
+                    f"削波爆音（原声自带 {src_clip:.2f}% → 变声 {vc_clip:.2f}%，未明显加重）",
+                    vc_clip,
+                    src_clip,
+                )
+            elif src_clip > 0.10:
+                worsened_notes["削波爆音"] = f"原声 {src_clip:.2f}% → 变声加重至 {vc_clip:.2f}%"
+        elif src_clip > 0.25 and vc_clip <= 0.05:
+            _add_issue(
+                model_improved,
+                "clipping",
+                "model_improved",
+                f"修复了原声削波爆音（原声 {src_clip:.2f}% → 变声 {vc_clip:.2f}%）",
+                vc_clip,
+                src_clip,
+            )
+
+    # 2. High-frequency bandwidth / muffled
+    vc_bw, src_bw = _finite_float(vd.get("effective_bw98_hz")), _finite_float(sd.get("effective_bw98_hz"))
+    if vc_bw is not None and src_bw is not None and vc_bw > 0 and src_bw > 0:
+        if vc_bw < 4200.0:
+            if src_bw < 4200.0 and (src_bw - vc_bw) < 400.0:
+                inherited_matchers.append("高频带宽偏窄")
+                _add_issue(
+                    source_inherited,
+                    "bandwidth",
+                    "source_inherited",
+                    f"高频带宽偏窄/发闷（原声自带 {src_bw:.0f} Hz → 变声 {vc_bw:.0f} Hz，属录音设备/输入底子限制）",
+                    vc_bw,
+                    src_bw,
+                )
+            elif src_bw < 4200.0:
+                worsened_notes["高频带宽偏窄"] = f"原声 {src_bw:.0f} Hz → 变声进一步砍至 {vc_bw:.0f} Hz"
+        elif src_bw < 4200.0 and (vc_bw - src_bw) >= 600.0:
+            _add_issue(
+                model_improved,
+                "bandwidth",
+                "model_improved",
+                f"高频明亮度提升（原声 {src_bw:.0f} Hz → 变声 {vc_bw:.0f} Hz）",
+                vc_bw,
+                src_bw,
+            )
+
+    # 3. Mid-high harmonic muddiness (mid_hnr_db)
+    vc_hnr, src_hnr = _finite_float(vd.get("mid_hnr_db")), _finite_float(sd.get("mid_hnr_db"))
+    vc_p20, src_p20 = _finite_float(vd.get("mid_hnr_p20_db")), _finite_float(sd.get("mid_hnr_p20_db"))
+    if vc_hnr is not None and src_hnr is not None:
+        vc_mud = (vc_hnr < -1.5) or (vc_p20 is not None and vc_p20 < -5.5)
+        src_mud = (src_hnr < -1.5) or (src_p20 is not None and src_p20 < -5.5)
+        if vc_mud:
+            if src_mud and (src_hnr - vc_hnr) <= 1.0:
+                inherited_matchers.append("中高频谐波发糊")
+                _add_issue(
+                    source_inherited,
+                    "mid_hnr",
+                    "source_inherited",
+                    f"中高频谐波发糊（原声自带 {src_hnr:+.1f} dB → 变声 {vc_hnr:+.1f} dB）",
+                    vc_hnr,
+                    src_hnr,
+                )
+            elif src_mud:
+                worsened_notes["中高频谐波发糊"] = f"原声 {src_hnr:+.1f} dB → 变声恶化至 {vc_hnr:+.1f} dB"
+        elif src_hnr < -2.0 and (vc_hnr - src_hnr) >= 1.5:
+            _add_issue(
+                model_improved,
+                "mid_hnr",
+                "model_improved",
+                f"中高频清晰度改善（谐噪比原声 {src_hnr:+.1f} dB → 变声 {vc_hnr:+.1f} dB）",
+                vc_hnr,
+                src_hnr,
+            )
+
+    # 4. Wet breathy smear
+    wet_thr = 35.0 if is_singing else 10.0
+    vc_wet, src_wet = _finite_float(vd.get("wet_smear_pct")), _finite_float(sd.get("wet_smear_pct"))
+    vc_wsec = _finite_float(vd.get("wet_smear_sec")) or 0.0
+    if vc_wet is not None and src_wet is not None:
+        if vc_wet >= wet_thr and vc_wsec >= 0.40:
+            if src_wet >= wet_thr and (vc_wet - src_wet) <= 6.0:
+                inherited_matchers.append("湿糊气声")
+                _add_issue(
+                    source_inherited,
+                    "wet_smear",
+                    "source_inherited",
+                    f"句首/换气湿糊气声（原声自带 {src_wet:.1f}% → 变声 {vc_wet:.1f}%）",
+                    vc_wet,
+                    src_wet,
+                )
+            elif src_wet >= wet_thr:
+                worsened_notes["湿糊气声"] = f"原声 {src_wet:.1f}% → 变声加重至 {vc_wet:.1f}%"
+        elif src_wet >= wet_thr + 8.0 and vc_wet < wet_thr:
+            _add_issue(
+                model_improved,
+                "wet_smear",
+                "model_improved",
+                f"抑制了原声气声/痰音涂抹（原声 {src_wet:.1f}% → 变声 {vc_wet:.1f}%）",
+                vc_wet,
+                src_wet,
+            )
+
+    # 5. Peak 0 dBFS limiter
+    peak_thr = -0.15 if is_singing else -0.5
+    vc_pk, src_pk = _finite_float(vd.get("peak_db")), _finite_float(sd.get("peak_db"))
+    if vc_pk is not None and src_pk is not None and vc_pk > peak_thr:
+        if src_pk > peak_thr and (vc_pk - src_pk) <= 0.20:
+            inherited_matchers.append("峰值逼近 0 dBFS")
+            _add_issue(
+                source_inherited,
+                "peak_limit",
+                "source_inherited",
+                f"峰值逼近 0 dBFS（原声自带 {src_pk:.2f} dB → 变声 {vc_pk:.2f} dB）",
+                vc_pk,
+                src_pk,
+            )
+
+    # 6. Metallic / Vocoder buzz
+    metal_thr = 65.0 if is_singing else 48.0
+    buzz_thr = 50.0 if is_singing else 38.0
+    vc_met, src_met = _finite_float(vd.get("metallic_harshness_index")), _finite_float(sd.get("metallic_harshness_index"))
+    vc_buz, src_buz = _finite_float(vd.get("vocoder_buzz_index")), _finite_float(sd.get("vocoder_buzz_index"))
+    if (vc_met is not None and vc_met >= metal_thr) or (vc_buz is not None and vc_buz >= buzz_thr):
+        met_inh = (vc_met is None or vc_met < metal_thr) or (src_met is not None and src_met >= metal_thr - 4.0 and (vc_met - src_met) <= 8.0)
+        buz_inh = (vc_buz is None or vc_buz < buzz_thr) or (src_buz is not None and src_buz >= buzz_thr - 4.0 and (vc_buz - src_buz) <= 8.0)
+        if met_inh and buz_inh:
+            inherited_matchers.append("机械金属感")
+            _add_issue(
+                source_inherited,
+                "metallic",
+                "source_inherited",
+                f"高频尖刺/金属听感（原声自带金属 {src_met or 0:.1f} → 变声 {vc_met or 0:.1f}）",
+                vc_met,
+                src_met,
+            )
+
+    # 7. Clinical CPPS hoarseness (note: scoring.py already suppresses cpps diag when inherited, so record it clearly!)
+    cpps_thr = 8.5 if is_singing else 9.5
+    vc_cpps, src_cpps = _finite_float(vd.get("cpps_db")), _finite_float(sd.get("cpps_db"))
+    if vc_cpps is not None and src_cpps is not None and vc_cpps > 0 and src_cpps > 0:
+        if vc_cpps < cpps_thr and src_cpps < cpps_thr + 1.0 and (src_cpps - vc_cpps) <= 1.2:
+            inherited_matchers.append("临床 CPPS")
+            _add_issue(
+                source_inherited,
+                "cpps",
+                "source_inherited",
+                f"沙哑/气声偏重（原声自带 CPPS {src_cpps:.1f} dB → 变声 {vc_cpps:.1f} dB，属原声嗓音特质）",
+                vc_cpps,
+                src_cpps,
+            )
+        elif src_cpps < cpps_thr and (vc_cpps - src_cpps) >= 1.5:
+            _add_issue(
+                model_improved,
+                "cpps",
+                "model_improved",
+                f"人声谐波周期性增强（CPPS 原声 {src_cpps:.1f} dB → 变声 {vc_cpps:.1f} dB）",
+                vc_cpps,
+                src_cpps,
+            )
+
+    # 8. Background noise (DNSMOS BAK)
+    vc_bak = _finite_float(vm.get("dns_bak") if vm.get("dns_bak") is not None else vm.get("dnsmos_bak"))
+    src_bak = _finite_float(sm.get("dns_bak") if sm.get("dns_bak") is not None else sm.get("dnsmos_bak"))
+    if vc_bak is not None and src_bak is not None:
+        bak_thr = 3.10 if is_singing else 3.45
+        if vc_bak < bak_thr and src_bak < bak_thr + 0.15 and (src_bak - vc_bak) <= 0.25:
+            inherited_matchers.append("背景噪声")
+            inherited_matchers.append("DNSMOS")
+            _add_issue(
+                source_inherited,
+                "dns_bak",
+                "source_inherited",
+                f"环境背景噪声（原声自带 BAK={src_bak:.2f} → 变声 BAK={vc_bak:.2f}）",
+                vc_bak,
+                src_bak,
+            )
+        elif src_bak < 3.20 and (vc_bak - src_bak) >= 0.45:
+            _add_issue(
+                model_improved,
+                "dns_bak",
+                "model_improved",
+                f"背景降噪正向改善（DNSMOS_BAK 原声 {src_bak:.2f} → 变声 {vc_bak:.2f}）",
+                vc_bak,
+                src_bak,
+            )
+
+    # 9. NISQA coloration / discontinuity / noisiness
+    for nk, thr, pat, lbl in (
+        ("nisqa_col", 3.4, "NISQA_col", "人声发闷/频响偏扁"),
+        ("nisqa_dis", 3.6, "NISQA_dis", "断续卡顿"),
+        ("nisqa_noi", 3.5, "NISQA_noi", "背景噪声偏明显"),
+    ):
+        vv, sv = _finite_float(vm.get(nk)), _finite_float(sm.get(nk))
+        if vv is not None and sv is not None:
+            if vv < thr:
+                if sv < thr + 0.15 and (sv - vv) <= 0.25:
+                    inherited_matchers.append(pat)
+                    _add_issue(
+                        source_inherited,
+                        nk,
+                        "source_inherited",
+                        f"{lbl}（原声自带 {nk}={sv:.2f} → 变声 {vv:.2f}）",
+                        vv,
+                        sv,
+                    )
+                elif sv < thr + 0.15:
+                    worsened_notes[pat] = f"原声 {sv:.2f} → 变声恶化至 {vv:.2f}"
+            elif sv < thr - 0.20 and (vv - sv) >= 0.45:
+                _add_issue(
+                    model_improved,
+                    nk,
+                    "model_improved",
+                    f"{lbl}明显改善（{nk} 原声 {sv:.2f} → 变声 {vv:.2f}）",
+                    vv,
+                    sv,
+                )
+
+    # 10. Local naturalness dip (UTMOSv2 min / SingMOS min)
+    for lk, thr, pat, lbl in (
+        ("utmosv2_min", 2.0, "UTMOSv2 最低窗", "局部自然度骤降"),
+        ("singmos_min", 2.0, "SingMOS", "局部歌声自然度骤降"),
+    ):
+        vv, sv = _finite_float(vm.get(lk)), _finite_float(sm.get(lk))
+        if vv is not None and sv is not None and vv < thr:
+            if sv < thr + 0.15 and (sv - vv) <= 0.25:
+                inherited_matchers.append(pat)
+                _add_issue(
+                    source_inherited,
+                    lk,
+                    "source_inherited",
+                    f"{lbl}（原声最低窗已为 {sv:.2f} → 变声 {vv:.2f}）",
+                    vv,
+                    sv,
+                )
+            elif sv < thr + 0.15:
+                worsened_notes[pat] = f"原声最低窗 {sv:.2f} → 变声进一步掉至 {vv:.2f}"
+
+    # 11. Pitch breaks / Clicks / Pumping
+    vc_pgc, src_pgc = _finite_float(vd.get("pitch_glitch_count")), _finite_float(sd.get("pitch_glitch_count"))
+    if vc_pgc is not None and src_pgc is not None and vc_pgc >= 3 and src_pgc >= 3 and (vc_pgc - src_pgc) <= 1:
+        inherited_matchers.append("基频八度跳变")
+        _add_issue(
+            source_inherited,
+            "pitch_glitch",
+            "source_inherited",
+            f"基频跳变/破音（原声自带 {int(src_pgc)} 处 → 变声 {int(vc_pgc)} 处）",
+            vc_pgc,
+            src_pgc,
+        )
+    vc_clk, src_clk = _finite_float(vd.get("chunk_click_count")), _finite_float(sd.get("chunk_click_count"))
+    if vc_clk is not None and src_clk is not None and vc_clk >= 3 and src_clk >= 3 and (vc_clk - src_clk) <= 1:
+        inherited_matchers.append("咔嗒爆音")
+        _add_issue(
+            source_inherited,
+            "chunk_click",
+            "source_inherited",
+            f"咔嗒爆音（原声自带 {int(src_clk)} 处 → 变声 {int(vc_clk)} 处）",
+            vc_clk,
+            src_clk,
+        )
+    vc_pmp, src_pmp = _finite_float(vd.get("chunk_pumping_index")), _finite_float(sd.get("chunk_pumping_index"))
+    if vc_pmp is not None and src_pmp is not None and vc_pmp >= 28.0 and src_pmp >= 28.0 and (vc_pmp - src_pmp) <= 5.0:
+        inherited_matchers.append("流式分块抽搐")
+        _add_issue(
+            source_inherited,
+            "chunk_pumping",
+            "source_inherited",
+            f"能量周期起伏（原声自带 {src_pmp:.1f} → 变声 {vc_pmp:.1f}）",
+            vc_pmp,
+            src_pmp,
+        )
+
+    # Classify every remaining diagnostic in result.diagnostics cleanly into model_issues (unless matched as source_inherited)
+    for idx, diag_msg in enumerate(result.diagnostics or []):
+        msg_s = str(diag_msg)
+        if any(pat in msg_s for pat in inherited_matchers):
+            continue
+        worsened_note = next((note for pat, note in worsened_notes.items() if pat in msg_s), None)
+        cat = "model_worsened" if worsened_note else "model_introduced"
+        final_msg = f"{msg_s}（{worsened_note}）" if worsened_note else msg_s
+        _add_issue(model_issues, f"diag_{idx}", cat, final_msg)
+
+    return {
+        "has_source": True,
+        "model_issues": model_issues,
+        "source_inherited": source_inherited,
+        "model_improved": model_improved,
+    }
 
 
 def compute_scores(
@@ -425,22 +966,41 @@ def compute_scores(
     cfg: dict,
     weights_override: Optional[Dict[str, float]] = None,
     source_ref: Optional[SampleEvalResult] = None,
+    singing_weights_override: Optional[Dict[str, float]] = None,
 ) -> SampleEvalResult:
     """Dynamically compute normalized scores from all registered engine plugins + 4 capability groups."""
     from .engines import get_all_plugins
+    from .i18n import resolve_speech_language
 
     plugins = get_all_plugins()
     m = result.raw_metrics
     sw = dict(cfg.get("sub_weights", {}))
-    content_type = str(cfg.get("runtime", {}).get("content_type", "speech")).lower()
+    content_type = get_result_content_type(result, cfg)
     is_singing = content_type == "singing"
+    eff_lang_score = resolve_speech_language(str((cfg.get("runtime", {}) if isinstance(cfg, dict) else {}).get("language", "auto")))
     if is_singing:
         # Singing domain emphasizes SingMOS-Pro inside G1 and Singing Pitch + ReDimNet2 inside G4
         _merge_singing_subweights(sw, cfg)
+        lang_group = resolve_acoustic_lang_group(eff_lang_score)
+    else:
+        lang_group = _merge_language_subweights(sw, cfg, eff_lang_score)
 
-    w = weights_override if weights_override is not None else cfg.get("weights", {})
-    if weights_override is None and is_singing:
-        w = {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
+    w = resolve_domain_weights(
+        cfg,
+        content_type,
+        weights_override=weights_override,
+        singing_weights_override=singing_weights_override,
+    )
+
+    # Effective per-sample cfg so plugin normalize_scores & check_diagnostics use this sample's domain
+    rt_orig = cfg.get("runtime", {}) if isinstance(cfg, dict) else {}
+    if str(rt_orig.get("content_type", "speech")).strip().lower() == content_type:
+        eff_cfg = cfg
+    else:
+        eff_cfg = dict(cfg) if isinstance(cfg, dict) else {}
+        eff_rt = dict(rt_orig) if isinstance(rt_orig, dict) else {}
+        eff_rt["content_type"] = content_type
+        eff_cfg["runtime"] = eff_rt
 
     # 1. Ask every registered engine plugin to normalize its own score column(s)
     eng_scores: Dict[str, Optional[float]] = {}
@@ -564,7 +1124,7 @@ def compute_scores(
         )
 
     for plugin in plugins:
-        col_vals = plugin.normalize_scores(result, cfg)
+        col_vals = plugin.normalize_scores(result, eff_cfg)
         for col in plugin.spec.score_columns:
             raw_val = col_vals.get(col.key)
             val: Optional[float] = None
@@ -582,7 +1142,7 @@ def compute_scores(
                 group_parts[col.group].append((sub_w, val))
                 group_engine_names[col.group].append(col.key)
         try:
-            diags.extend(plugin.check_diagnostics(result, cfg=cfg))
+            diags.extend(plugin.check_diagnostics(result, cfg=eff_cfg))
         except TypeError:
             diags.extend(plugin.check_diagnostics(result))
 
@@ -644,6 +1204,10 @@ def compute_scores(
         else None
     )
 
+    # On non-English speech, prevent English-trained MOS models (utmos + scoreq) from ganging up
+    # to dampen cross-lingual DistillMOS / Chinese VoiceJudge as "outliers"
+    g1_exempt_all = {"distillmos", "voicejudge"} if ((not is_singing) and lang_group != "en") else None
+
     if ra_enabled:
         g1, g1_spread, g1_outliers = _robust_weighted_avg_with_diag(
             group_parts["naturalness"],
@@ -652,6 +1216,7 @@ def compute_scores(
             outlier_weight_scale=out_scale,
             engine_names=group_engine_names["naturalness"],
             exempt_downward_names=exempt_downward,
+            exempt_all_names=g1_exempt_all,
         )
         g2, g2_spread, g2_outliers = _robust_weighted_avg_with_diag(
             group_parts["acoustic"],
@@ -806,24 +1371,48 @@ def compute_scores(
             bak_pen = min(0.35, (4.05 - dv) * 1.1) if dv < 4.05 else 0.0
     else:
         bak_pen = 0.0
+    src_dsp_ref = (source_ref.dsp or {}) if (source_ref is not None and not result.is_source) else {}
     peak_db = result.dsp.get("peak_db")
+    src_peak_db = _finite_float(src_dsp_ref.get("peak_db"))
     peak_pen_thr = -0.15 if is_singing else -0.8
+    peak_inherited = (
+        src_peak_db is not None
+        and peak_db is not None
+        and src_peak_db > peak_pen_thr
+        and (float(peak_db) - src_peak_db) <= 0.15
+    )
     peak_pen = (
         min(0.18, (float(peak_db) - peak_pen_thr) * 0.25)
-        if (not result.is_source and peak_db is not None and float(peak_db) > peak_pen_thr)
+        if (not result.is_source and not peak_inherited and peak_db is not None and float(peak_db) > peak_pen_thr)
         else 0.0
     )
     # Direct digital hard-clipping distortion penalty (square-wave crackle hurts both G1 & G2)
     clip_pct_v = result.dsp.get("clip_pct")
+    src_clip_pct = _finite_float(src_dsp_ref.get("clip_pct"))
+    clip_inherited = (
+        src_clip_pct is not None
+        and clip_pct_v is not None
+        and math.isfinite(float(clip_pct_v))
+        and src_clip_pct > 0.25
+        and (float(clip_pct_v) - src_clip_pct) <= 0.15
+    )
     clip_pen = (
         min(0.35, (float(clip_pct_v) - 0.25) * 0.14)
-        if (not result.is_source and clip_pct_v is not None and math.isfinite(float(clip_pct_v)) and float(clip_pct_v) > 0.25)
+        if (not result.is_source and not clip_inherited and clip_pct_v is not None and math.isfinite(float(clip_pct_v)) and float(clip_pct_v) > 0.25)
         else 0.0
     )
     # Direct rhythmic streaming chunk-pumping penalty (8-35 Hz stutter audible even when 4s neural mean stays mid-high)
+    src_pump_idx = _finite_float(src_dsp_ref.get("chunk_pumping_index"))
+    pump_inherited = (
+        src_pump_idx is not None
+        and pump_idx is not None
+        and math.isfinite(float(pump_idx))
+        and src_pump_idx >= 28.0
+        and (float(pump_idx) - src_pump_idx) <= 5.0
+    )
     pump_pen = (
         min(0.28, (float(pump_idx) - 28.0) / 42.0 * 0.28)
-        if (not result.is_source and pump_idx is not None and math.isfinite(float(pump_idx)) and float(pump_idx) >= 28.0)
+        if (not result.is_source and not pump_inherited and pump_idx is not None and math.isfinite(float(pump_idx)) and float(pump_idx) >= 28.0)
         else 0.0
     )
     # Clinical CPPS hoarseness / vocoder periodicity collapse penalty (protects naturally breathy source speakers)
@@ -880,20 +1469,32 @@ def compute_scores(
         if s_mos_min is not None and float(s_mos_min) < 2.0:
             sing_pen += min(0.35, (2.0 - float(s_mos_min)) * 0.35)
 
-    # Perceptual veto penalty for #1 human-veto artifacts (relaxed in singing to protect Singer's Formant harmonics)
+    # Perceptual veto penalty for #1 human-veto artifacts (relaxed in singing to protect Singer's Formant harmonics;
+    # when source already carries metallic/buzz artifacts, only penalize worsening above source)
     metal_pen = 0.0
     if not result.is_source:
         m_scale = 0.60 if is_singing else 1.0
-        if metal_idx is not None and float(metal_idx) >= metal_thr:
-            metal_pen += min(0.50 * m_scale, (float(metal_idx) - metal_thr) / max(1.0, 100.0 - metal_thr) * 0.50 * m_scale)
-        if buzz_idx is not None and float(buzz_idx) >= buzz_thr:
-            metal_pen += min(0.60 * m_scale, (float(buzz_idx) - buzz_thr) / max(1.0, 100.0 - buzz_thr) * 0.60 * m_scale)
+        src_metal = _finite_float(src_dsp_ref.get("metallic_harshness_index"))
+        src_buzz = _finite_float(src_dsp_ref.get("vocoder_buzz_index"))
+        eff_metal_base = max(metal_thr, src_metal) if (src_metal is not None and src_metal >= metal_thr - 4.0) else metal_thr
+        eff_buzz_base = max(buzz_thr, src_buzz) if (src_buzz is not None and src_buzz >= buzz_thr - 4.0) else buzz_thr
+        if metal_idx is not None and float(metal_idx) >= eff_metal_base:
+            metal_pen += min(0.50 * m_scale, (float(metal_idx) - eff_metal_base) / max(1.0, 100.0 - metal_thr) * 0.50 * m_scale)
+        if buzz_idx is not None and float(buzz_idx) >= eff_buzz_base:
+            metal_pen += min(0.60 * m_scale, (float(buzz_idx) - eff_buzz_base) / max(1.0, 100.0 - buzz_thr) * 0.60 * m_scale)
     # Match diagnostic contract (pg_pct > 2.5 or pg_cnt >= 3); exempt 650Hz-capped speech YIN breaks in singing mode
+    src_pg_cnt = _finite_float(src_dsp_ref.get("pitch_glitch_count"))
+    pg_inherited = (
+        src_pg_cnt is not None
+        and pg_cnt is not None
+        and src_pg_cnt >= 3
+        and (int(pg_cnt) - int(src_pg_cnt)) <= 1
+    )
     pg_pct_pen = (float(pg_pct) - 2.5) * 0.06 if (pg_pct is not None and float(pg_pct) > 2.5) else 0.0
     pg_cnt_pen = max(0, int(pg_cnt) - 2) * 0.05 if (pg_cnt is not None and int(pg_cnt) >= 3) else 0.0
     pitch_break_pen = (
         min(0.40, max(pg_pct_pen, pg_cnt_pen))
-        if (not is_singing and not result.is_source and (pg_pct_pen > 0.0 or pg_cnt_pen > 0.0))
+        if (not is_singing and not result.is_source and not pg_inherited and (pg_pct_pen > 0.0 or pg_cnt_pen > 0.0))
         else 0.0
     )
     formant_pen = (
@@ -901,9 +1502,16 @@ def compute_scores(
         if (not is_singing and not result.is_source and f_issue in ("pitch_only_shift", "formant_over_shifted", "male_chest_leak"))
         else 0.0
     )
+    src_clk_cnt = _finite_float(src_dsp_ref.get("chunk_click_count"))
+    clk_inherited = (
+        src_clk_cnt is not None
+        and clk_cnt is not None
+        and src_clk_cnt >= 3
+        and (int(clk_cnt) - int(src_clk_cnt)) <= 1
+    )
     click_pen = (
         min(0.30, max(0, int(clk_cnt) - 2) * 0.05)
-        if (not result.is_source and clk_cnt is not None and int(clk_cnt) >= 3)
+        if (not result.is_source and not clk_inherited and clk_cnt is not None and int(clk_cnt) >= 3)
         else 0.0
     )
 
@@ -1193,7 +1801,7 @@ def compute_scores(
             from .i18n import resolve_speech_language
 
             eff_lang_dg = resolve_speech_language(str((cfg.get("runtime", {}) if isinstance(cfg, dict) else {}).get("language", "zh")))
-            if (is_singing or eff_lang_dg not in ("zh", "yue")) and cam_sim is not None and rdm_sim is not None:
+            if (is_singing or eff_lang_dg not in ("zh", "zh-tw", "yue")) and cam_sim is not None and rdm_sim is not None:
                 if float(rdm_sim) < 0.35 and float(cam_sim) < campp_severe:
                     cw_severe = False
                     cw_mild = False
@@ -1238,6 +1846,15 @@ def compute_scores(
 
     result.grade = assign_grade(result.total_score)[0]
     result.diagnostics = diags
+    if source_ref is not None and not result.is_source:
+        result.defect_attribution = attribute_sample_defects(result, source_ref, eff_cfg)
+        if float(getattr(source_ref, "total_score", 0.0) or 0.0) > 0.0:
+            result.relative_to_source = classify_relative_to_source(result.total_score, source_ref.total_score)
+        else:
+            result.relative_to_source = None
+    else:
+        result.defect_attribution = None
+        result.relative_to_source = None
     return result
 
 
@@ -1245,11 +1862,28 @@ def recompute_all(
     results: List[SampleEvalResult],
     cfg: dict,
     weights_override: Optional[Dict[str, float]] = None,
+    singing_weights_override: Optional[Dict[str, float]] = None,
 ) -> List[SampleEvalResult]:
     """Instant in-memory score recomputation when user drags weight sliders or toggles gates."""
     src_ref = next((r for r in results if r.is_source), None)
+    if src_ref is not None:
+        compute_scores(
+            src_ref,
+            cfg,
+            weights_override=weights_override,
+            source_ref=None,
+            singing_weights_override=singing_weights_override,
+        )
     for r in results:
-        compute_scores(r, cfg, weights_override=weights_override, source_ref=src_ref)
+        if r is src_ref:
+            continue
+        compute_scores(
+            r,
+            cfg,
+            weights_override=weights_override,
+            source_ref=src_ref,
+            singing_weights_override=singing_weights_override,
+        )
     return results
 
 
@@ -2113,12 +2747,26 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
             else:
                 deid_txt = tr("sum.deid_risk", sim=eff_sim)
         bullets.append(tr("sum.src_ref", s=s0.total_score, gap=gap, deid=deid_txt))
+        if s0.total_score < 3.50:
+            rel_best = best.relative_to_source or classify_relative_to_source(best.total_score, s0.total_score)
+            rel_lbl = tr(rel_best["label_key"])
+            bullets.append(tr("sum.low_src_note", s=s0.total_score, rel_lbl=rel_lbl, delta=rel_best["delta"]))
 
     for fw in fairness_warnings:
         if fw.get("severity") == "warning":
             bullets.append(tr("fair.bullet_fmt", msg=fw["message"], advice=fw["advice"]))
 
-    if best.diagnostics:
+    attr_best = best.defect_attribution if isinstance(best.defect_attribution, dict) else None
+    if attr_best and attr_best.get("has_source"):
+        m_issues = attr_best.get("model_issues") or []
+        s_inh = attr_best.get("source_inherited") or []
+        if m_issues:
+            bullets.append(tr("sum.alerts", name=best.name, alerts="; ".join(x["message"] for x in m_issues[:3])))
+        elif s_inh:
+            bullets.append(tr("sum.source_only_issues", name=best.name, n=len(s_inh)))
+        else:
+            bullets.append(tr("sum.healthy", name=best.name))
+    elif best.diagnostics:
         bullets.append(tr("sum.alerts", name=best.name, alerts="; ".join(best.diagnostics[:3])))
     else:
         bullets.append(tr("sum.healthy", name=best.name))
@@ -2126,9 +2774,14 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     src_ref = srcs[0] if srcs else None
     peer_ref = ranked[1] if len(ranked) >= 2 else None
     recs = build_actionable_recommendations(best, source=src_ref, peer=peer_ref)
+    low_src_note = None
+    if src_ref is not None and src_ref.total_score < 3.50 and best is not src_ref:
+        rel_b = best.relative_to_source or classify_relative_to_source(best.total_score, src_ref.total_score)
+        low_src_note = tr("sum.low_src_note", s=src_ref.total_score, rel_lbl=tr(rel_b["label_key"]), delta=rel_b["delta"])
     return {
         "headline": headline,
         "bullets": bullets,
         "recommendations": recs,
         "fairness_warnings": fairness_warnings,
+        "source_quality_note": low_src_note,
     }
