@@ -1791,7 +1791,7 @@ class CompareTab(QWidget):
                     delta_txt = tr("cmp.delta_base_src")
                 else:
                     rel_info = r.relative_to_source or classify_relative_to_source(r.total_score, src_ref.total_score)
-                    delta_txt = f"{tr(rel_info['label_key'])} ({rel_info['delta']:+.3f})"
+                    delta_txt = f"{tr(rel_info['label_key'])} ({rel_info['delta']:+.3f} / {rel_info['retention_pct']:.0f}%)"
             elif top_ref is not None:
                 if r is top_ref:
                     delta_txt = tr("cmp.delta_base_top")

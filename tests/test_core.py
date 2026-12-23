@@ -1496,7 +1496,7 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.i18n import UI_LANGUAGES
 
         codes = {c for c, _, _ in LANGUAGE_PROFILES if c != "global"} | {c for c, _ in UI_LANGUAGES}
-        self.assertEqual(codes, {"zh", "yue", "en", "ja", "ko", "ru", "pt", "es", "fr", "de", "id", "vi", "th", "ar"})
+        self.assertEqual(codes, {"zh", "zh-tw", "yue", "en", "ja", "ko", "ru", "pt", "es", "fr", "de", "id", "vi", "th", "tr", "ar"})
 
         readme_codes = {"zh", "en", "ja", "ko", "ru", "pt", "es"}
         readme_files = {
@@ -3472,7 +3472,7 @@ class TestVCEvalCore(unittest.TestCase):
                 app.processEvents()
                 win.tab_batch._populate_matrix_tab(analytics)
                 win.tab_batch._render_pareto_tab(analytics)
-                self.assertEqual(win.tab_batch.res_tabs.count(), 4)
+                self.assertEqual(win.tab_batch.res_tabs.count(), 5)
                 win.tab_wizard.cmb_syn_mode.setCurrentIndex(1)
                 self.assertEqual(win.tab_wizard.cmb_syn_mode.currentData(), "extended")
                 win.player_bar.stop()
@@ -7357,7 +7357,7 @@ class TestVCEvalCore(unittest.TestCase):
                 bt = BatchTab(copy.deepcopy(self.cfg), lambda: {"utmos": True}, lambda: self.cfg["weights"])
                 self.assertGreaterEqual(bt.cmb_voip.findData("discord_32k_loss5"), 0)
                 self.assertEqual(bt.tbl_sum.columnCount(), 9)
-                self.assertEqual(bt.res_tabs.count(), 4)
+                self.assertEqual(bt.res_tabs.count(), 5)
                 bt._populate_sig_tab(analytics)
                 self.assertEqual(bt.tbl_sig.rowCount(), 1)
 
