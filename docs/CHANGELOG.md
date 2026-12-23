@@ -9,6 +9,23 @@
 
 ---
 
+## [v0.70.0] - 2026-12-23
+
+### Mixed Speech/Singing Eval, Relative-to-Source Attribution, 4-Lang-Family G1 Weights & Smart Batch Pairing (PR #2)
+- **Per-Sample Mixed Speech + Singing Evaluation (`vc_eval/engine.py`, `vc_eval/scoring.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/tab_batch.py`, `vc_eval/gui/widgets.py`, `config.yaml`)**:
+  - Merged PR #2 (`nemow0218-dotcom`): added independent per-sample Speech/Singing selectors in Compare (`MultiAudioDropList` 4-column table) and Batch (unified clip manifest + keyword auto-detect + bulk re-tag), dual `weights` / `singing_weights` (`35/25/10/30`), selective engine routing (running `singmos`/`sing_pitch` only on singing clips), domain-split batch summary columns, and checkpoint invalidation on clip-type change.
+- **Relative-to-Source Retention Tiering & 3-Bucket Defect Attribution (`vc_eval/scoring.py`, `vc_eval/diagnostics_ai.py`, `vc_eval/html_report.py`, `vc_eval/report.py`)**:
+  - Added 4-tier relative judgment (`enhanced` / `preserved` / `mild_loss` / `degraded`) with retention %, low-baseline source callouts (`< 3.50`), and softened C-grade badge styling for mild loss on low-quality sources.
+  - Added symmetric penalty exemption and 3-bucket attribution (`model_issues` / `source_inherited` / `model_improved`) with ±1.2s timeline alignment across Compare, Batch Tab 5 (`样本明细与归因`), HTML, JSON, and CSV exports.
+- **4 Acoustic Language-Family G1 Sub-Weights & New Languages (`config.yaml`, `vc_eval/scoring.py`, `vc_eval/metrics_{qwen3_asr,whisper}.py`, `vc_eval/engines/p22_voicejudge.py`)**:
+  - Added `sub_weights_by_lang_group` (`en` factory baseline; `tonal` raising `distillmos` to `0.55` and enabling `g1_voicejudge: 0.30` on `zh`/`zh-tw`/`yue` per product decision **1A**; `east_asian_jk`; `euro_eurasian`), non-English outlier dampening exemptions for `distillmos`/`voicejudge`, and added `zh-tw` (Traditional Chinese) and `tr` (Turkish, with `İ/ı` normalization).
+- **Smart Batch Source Pairing & Pre-Eval Cache (`vc_eval/gui/tab_batch.py`, `vc_eval/gui/workers.py`, `vc_eval/batch_analytics.py`)**:
+  - Supports prefix-tolerant source filename matching, paired source pre-evaluation caching, `paired_source_stem` Wilcoxon pairing, and `vs Source` summary column.
+- **Post-Review Polish & Bug Fixes**:
+  - Auto-collapsed empty Batch `clip_type_card` action controls until folders are added; fixed `_on_clip_row_type_changed` wiping source-pairing counts & `✓ / ✗` badges; localized all new Batch strings across `en / zh / ja / ko`; aligned `tab_compare.py` `active_specs` with `engine.py` singing-routing logic; surfaced visible progress warning when batch source pre-evaluation fails; updated VoiceJudge tooltips and regression tests for `1A`.
+
+---
+
 ## [v0.69.2] - 2026-12-22
 
 ### Deep Audit Follow-Up Bugfixes (CLI Calibrator Crash, VoiceJudge Auto-Download & Custom `.pt` Loading, Full Rich-Vote Propagation)

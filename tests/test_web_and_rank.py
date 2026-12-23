@@ -359,7 +359,9 @@ class TestWebAndRank(unittest.TestCase):
         self.assertIn("metallic", diag_gl.get("coincidence_triggers", []))
         self.assertIn("click", diag_gl.get("coincidence_triggers", []))
         self.assertGreater(diag_gl.get("salience_tail_drop", 0.0), 1.5)
-        self.assertGreater(clean.total_score, glitched.total_score + 0.35)
+        # v0.70.0 tonal (zh) G1 weights raise distillmos (0.55) over English-centric UTMOSv2/SCOREQ;
+        # glitched sample with unchanged distillmos still trails clean by > 0.30 (and > 0.35 in en)
+        self.assertGreater(clean.total_score, glitched.total_score + 0.30)
 
     def test_human_aligner_diagnose_and_optimize_profile(self) -> None:
         # Synthetic records where SampleB has inflated acoustic/nisqa, while human strongly prefers SampleA (naturalness + stability)

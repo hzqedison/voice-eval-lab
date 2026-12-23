@@ -1168,8 +1168,11 @@ class MultiAudioDropList(QFrame):
         hdr2.addWidget(self.btn_extract_vid)
         hdr2.addWidget(self.btn_sort_rank)
         hdr2.addStretch(1)
-        hdr2.addWidget(self.btn_all_speech)
-        hdr2.addWidget(self.btn_all_singing)
+
+        hdr3 = QHBoxLayout()
+        hdr3.setSpacing(4)
+        hdr3.addWidget(self.btn_all_speech, 1)
+        hdr3.addWidget(self.btn_all_singing, 1)
 
         self.table = QTableWidget(0, 4)
         self.table.setProperty("frameless", True)
@@ -1200,6 +1203,7 @@ class MultiAudioDropList(QFrame):
 
         lay.addLayout(hdr1)
         lay.addLayout(hdr2)
+        lay.addLayout(hdr3)
         lay.addWidget(self.table, 0)
         lay.addWidget(self.lbl_empty)
         self._sync_table_height()

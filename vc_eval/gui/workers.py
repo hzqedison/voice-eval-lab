@@ -125,8 +125,9 @@ class EvalWorker(QThread):
                         precomputed_src_refs.setdefault(sp_only, sr_obj)
                 except InterruptedError:
                     raise
-                except Exception:
+                except Exception as exc:
                     precomputed_src_refs = {}
+                    self.progress.emit(12, f"[原声基准] 预评测失败，已回退无保持率模式: {exc}")
 
             all_results = list(done_results)
             base_start_pct = 12 if precomputed_src_refs else 2

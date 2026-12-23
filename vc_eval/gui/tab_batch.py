@@ -241,6 +241,8 @@ class BatchTab(QWidget):
         self._last_analytics: Optional[Dict[str, Any]] = None
         self._clip_type_overrides: Dict[str, str] = {}
         self._resolved_clip_types: Dict[str, str] = {}
+        self._clip_source_matched: Dict[str, Optional[str]] = {}
+        self._clip_has_src_dir: bool = False
         self._ckpt_path: Path = ROOT_DIR / "results" / ".batch_checkpoint.jsonl"
         self._build_ui()
         self._refresh_resume_state()
@@ -324,6 +326,14 @@ class BatchTab(QWidget):
         self.tbl_clip_types.setMinimumHeight(88)
         self.tbl_clip_types.setMaximumHeight(184)
         self.tbl_clip_types.setVisible(False)
+        for _w_ct in (
+            self.chk_auto_singing,
+            self.btn_sel_singing,
+            self.btn_sel_speech,
+            self.btn_all_speech,
+            self.btn_all_singing,
+        ):
+            _w_ct.setVisible(False)
         ct_lay.addWidget(self.tbl_clip_types)
         lay.addWidget(self.clip_type_card)
 
@@ -720,6 +730,8 @@ class BatchTab(QWidget):
 
         rels = sorted(clip_sys_counts.keys())
         self._resolved_clip_types.clear()
+        self._clip_source_matched.clear()
+        self._clip_has_src_dir = has_src_dir
         self.tbl_clip_types.blockSignals(True)
         self.tbl_clip_types.setRowCount(len(rels))
         n_sp = 0
@@ -741,6 +753,7 @@ class BatchTab(QWidget):
                 n_sp += 1
             p_rel = Path(rel)
             matched_src = self._match_source_path(rel, p_rel.name, p_rel.stem, src_map, stems_desc) if has_src_dir else None
+            self._clip_source_matched[rel] = matched_src
             if matched_src:
                 n_paired_src += 1
 
@@ -752,7 +765,9 @@ class BatchTab(QWidget):
 
             rel_it = QTableWidgetItem(rel)
             rel_it.setFlags(rel_it.flags() & ~Qt.ItemIsEditable)
-            rel_it.setToolTip(f"{rel}\n→ 原声: {Path(matched_src).name}" if matched_src else rel)
+            rel_it.setToolTip(
+                f"{rel}\n{tr('batch.tip_paired_src', name=Path(matched_src).name)}" if matched_src else rel
+            )
             self.tbl_clip_types.setItem(r_idx, 1, rel_it)
 
             cnt_it = QTableWidgetItem(f"{clip_sys_counts[rel]}/{tot_sys}")
@@ -781,26 +796,42 @@ class BatchTab(QWidget):
         self.tbl_clip_types.blockSignals(False)
         hdr_title = tr("batch.clip_types_title", total=len(rels), speech=n_sp, singing=n_sg)
         if has_src_dir and rels:
-            hdr_title += f" · 原声配对 {n_paired_src}/{len(rels)}"
+            hdr_title += tr("batch.paired_src_suffix", paired=n_paired_src, total=len(rels))
         self.lbl_clip_types.setText(hdr_title)
         has_rows = len(rels) > 0
         self.tbl_clip_types.setVisible(has_rows)
         self.lbl_clip_empty.setVisible(not has_rows)
+        for _w_ct in (
+            self.chk_auto_singing,
+            self.btn_sel_singing,
+            self.btn_sel_speech,
+            self.btn_all_speech,
+            self.btn_all_singing,
+        ):
+            _w_ct.setVisible(has_rows)
 
     def _on_clip_row_type_changed(self, rel: str, cmb: QComboBox) -> None:
         ct = normalize_content_type(cmb.currentData(), default="speech")
         self._clip_type_overrides[rel] = ct
         self._resolved_clip_types[rel] = ct
+        matched_src = self._clip_source_matched.get(rel)
         for r in range(self.tbl_clip_types.rowCount()):
             it0 = self.tbl_clip_types.item(r, 0)
             if it0 and it0.data(Qt.UserRole) == rel:
                 src_it = self.tbl_clip_types.item(r, 4)
                 if src_it:
-                    src_it.setText(tr("batch.src_manual"))
+                    src_txt = tr("batch.src_manual")
+                    if self._clip_has_src_dir:
+                        src_txt = f"{src_txt} · ✓" if matched_src else f"{src_txt} · ✗"
+                    src_it.setText(src_txt)
                 break
         n_sg = sum(1 for v in self._resolved_clip_types.values() if v == "singing")
         n_tot = len(self._resolved_clip_types)
-        self.lbl_clip_types.setText(tr("batch.clip_types_title", total=n_tot, speech=n_tot - n_sg, singing=n_sg))
+        hdr_title = tr("batch.clip_types_title", total=n_tot, speech=n_tot - n_sg, singing=n_sg)
+        if self._clip_has_src_dir and n_tot > 0:
+            n_paired = sum(1 for k in self._resolved_clip_types if self._clip_source_matched.get(k))
+            hdr_title += tr("batch.paired_src_suffix", paired=n_paired, total=n_tot)
+        self.lbl_clip_types.setText(hdr_title)
 
     def _apply_checked_clip_type(self, content_type: str) -> None:
         ct = normalize_content_type(content_type, default="speech")
@@ -1281,9 +1312,9 @@ class BatchTab(QWidget):
                 s_msgs = []
                 p_msgs = []
 
-            m_txt = f"{len(m_msgs)}项: {m_msgs[0][:28]}" if m_msgs else "无"
-            s_txt = f"{len(s_msgs)}项: {s_msgs[0][:24]}" if s_msgs else "-"
-            p_txt = f"{len(p_msgs)}项: {p_msgs[0][:24]}" if p_msgs else "-"
+            m_txt = tr("batch.clip_issues_fmt", n=len(m_msgs), first=m_msgs[0][:28]) if m_msgs else tr("batch.clip_issues_none")
+            s_txt = tr("batch.clip_issues_fmt", n=len(s_msgs), first=s_msgs[0][:24]) if s_msgs else "-"
+            p_txt = tr("batch.clip_issues_fmt", n=len(p_msgs), first=p_msgs[0][:24]) if p_msgs else "-"
 
             row_vals = [
                 str(r.group),

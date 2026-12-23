@@ -1602,7 +1602,7 @@ class CompareTab(QWidget):
         active_specs = [
             {"key": p.spec.key, "name": p.spec.name, "desc": p.spec.desc, "cuda": bool(p.spec.supports_cuda)}
             for p in get_all_plugins()
-            if (p.spec.key in {"singmos", "sing_pitch"} and has_singing)
+            if (p.spec.key in {"singmos", "sing_pitch"} and (has_singing or selected.get(p.spec.key, False)))
             or (p.spec.key not in {"singmos", "sing_pitch"} and selected.get(p.spec.key, False))
         ]
         sample_cnt = len(items) + (1 if src_path else 0)

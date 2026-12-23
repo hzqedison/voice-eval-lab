@@ -242,7 +242,7 @@ METRIC_TOOLTIPS: Dict[str, str] = {
     "Audiobox": "Meta 2025 开源音频美学模型 PQ/CE（已归档旧版）。",
     "AI拟真": "MelodyMachine Wav2Vec2 鉴伪模型（已归档旧版，建议启用 Spectra-AASIST3）。",
     "AASIST3鉴伪": "Spectra-AASIST3（ASVspoof 5 XLS-R + KAN 图注意力）：专抓新型声码器伪影与合成感。",
-    "VoiceJudge中文": "ASLP-lab VoiceJudge 中文5维感知参考分（自然度/清晰度/表现力/标点停顿/句内停顿），默认权重 0 不扰动 G1–G4 总分。",
+    "VoiceJudge中文": "ASLP-lab VoiceJudge 中文5维感知分（自然度/清晰度/表现力/标点停顿/句内停顿）；中文/繁中/粤语启用时按 0.30 子权重参与 G1 自然度，其他语种权重为 0 仅作参考。",
     "SCOREQ": "NeurIPS 对比学习音质评估（ONNX），跨域/跨语种泛化极稳，专抓传统回归 MOS 漏检的变声伪影。",
     "NISQA v2": "德国 TUB 多维通信音质模型，综合抗发闷(COL)、防卡顿(DIS)、抗底噪(NOI)与总分。",
     "DNSMOS": "微软实时语音通信降噪标准 (ITU-T P.835)，综合人声质量 SIG 与背景降噪 BAK。",

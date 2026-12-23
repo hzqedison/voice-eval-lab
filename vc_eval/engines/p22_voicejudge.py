@@ -133,8 +133,8 @@ class VoiceJudgePlugin(BaseEnginePlugin):
                 sub_weight_key="g1_voicejudge",
                 default_sub_weight=0.0,
                 tooltip=(
-                    "ASLP-lab VoiceJudge 中文5维感知参考分（自然度/清晰度/表现力/标点停顿/句内停顿，"
-                    "默认权重 0 不扰动既有 G1–G4 总分，支持 6s 活跃窗与 Full 原版整段模式）。"
+                    "ASLP-lab VoiceJudge 中文5维感知分（自然度/清晰度/表现力/标点停顿/句内停顿）；"
+                    "中文/繁中/粤语启用时按 0.30 子权重参与 G1 自然度融合，其他语种权重为 0 仅作参考；支持 6s 活跃窗与 Full 原版整段模式。"
                 ),
             ),
         ),

@@ -206,13 +206,27 @@ class TestVoiceJudgePlugin(unittest.TestCase):
             "vj_punctuation_pause": -1.7,
             "vj_in_sentence_pause": -2.0,
         })
-        compute_scores(base, self.cfg)
-        compute_scores(with_vj, self.cfg)
+        # 1. Under English (or zeroed tonal g1_voicejudge), VoiceJudge has ZERO impact on total score
+        cfg_en = copy.deepcopy(self.cfg)
+        cfg_en.setdefault("runtime", {})["language"] = "en"
+        compute_scores(base, cfg_en)
+        compute_scores(with_vj, cfg_en)
         self.assertEqual(base.total_score, with_vj.total_score)
         self.assertEqual(base.dim_scores, with_vj.dim_scores)
         self.assertIsNotNone(with_vj.engine_scores.get("voicejudge"))
 
-        # Solo VoiceJudge run falls back cleanly to g1 = voicejudge
+        # 2. Under Chinese default 1A config (sub_weights_by_lang_group.tonal.g1_voicejudge == 0.30),
+        #    enabling VoiceJudge actively lowers G1 naturalness when its score is low
+        cfg_zh = copy.deepcopy(self.cfg)
+        cfg_zh.setdefault("runtime", {})["language"] = "zh"
+        base_zh = copy.deepcopy(base)
+        vj_zh = copy.deepcopy(with_vj)
+        compute_scores(base_zh, cfg_zh)
+        compute_scores(vj_zh, cfg_zh)
+        self.assertLess(vj_zh.dim_scores["naturalness"], base_zh.dim_scores["naturalness"])
+        self.assertLess(vj_zh.total_score, base_zh.total_score)
+
+        # 3. Solo VoiceJudge run falls back cleanly to g1 = voicejudge
         solo = SampleEvalResult(name="Solo", group="vc", path="s.wav", is_source=False)
         solo.raw_metrics = {"vj_avg5": 1.6, "vj_naturalness": 1.6}
         compute_scores(solo, self.cfg)
