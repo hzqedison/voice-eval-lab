@@ -29,6 +29,12 @@ MAX_HIGHLIGHT_CHARS = 120
 _FILE_LIST_PAREN_RE = re.compile(r"\s*\([^)]*`[^`]+`[^)]*\)")
 _HEADING_LINE_RE = re.compile(r"^\s*#{1,6}\s+")
 _SECTION_RE = re.compile(r"^## \[(v[^\]]+)\].*?(?=^## \[v|\Z)", re.M | re.S)
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_ZH_FALLBACK_HIGHLIGHT = "- \U0001F4CC 新版本已发布，详细更新内容请点击下方「更新详情」查看"
+
+
+def is_chinese_text(text: str, min_chars: int = 6) -> bool:
+    return len(_CJK_RE.findall(str(text or ""))) >= min_chars
 
 
 def format_bjt_now(epoch_seconds: float | None = None) -> str:
@@ -73,10 +79,9 @@ def extract_changelog_section(changelog_text: str, tag: str = "") -> tuple[str, 
 
 
 def _pick_emoji(text: str) -> str:
-    low = text.lower()
-    if any(k in low for k in ("fix", "bug", "crash", "hotfix", "修复")):
+    if any(k in text for k in ("修复", "解决", "崩溃", "异常")):
         return "\U0001F6E0\uFE0F"  # 🛠️
-    if any(k in low for k in ("polish", "ui", "i18n", "layout", "优化")):
+    if any(k in text for k in ("优化", "美化", "界面", "交互", "多语言")):
         return "\U0001F3A8"  # 🎨
     return "\u2728"  # ✨
 
@@ -98,6 +103,9 @@ def _clean_highlight_text(raw: str) -> str:
 
 
 def extract_highlights(body: str, max_items: int = MAX_HIGHLIGHT_ITEMS) -> list[str]:
+    if not is_chinese_text(body):
+        return [_ZH_FALLBACK_HIGHLIGHT]
+
     raw_lines = str(body or "").splitlines()
     top_bullets: list[str] = []
     plain_lines: list[str] = []
@@ -118,7 +126,7 @@ def extract_highlights(body: str, max_items: int = MAX_HIGHLIGHT_ITEMS) -> list[
 
     candidates = top_bullets if top_bullets else plain_lines
     if not candidates:
-        return ["- \U0001F4CC 详见 Release 更新说明"]
+        return [_ZH_FALLBACK_HIGHLIGHT]
 
     shown = candidates[:max_items]
     result = [f"- {_pick_emoji(item)} {item}" for item in shown]
@@ -147,13 +155,15 @@ def build_release_card(
 
     tag_s = str(tag or "").strip()
     name_s = str(name or "").strip()
-    clean_name = re.sub(r"^Voice\s+Eval\s+Lab\s*", "", name_s, flags=re.I).strip()
-    if tag_s and clean_name:
-        label = clean_name if tag_s in clean_name else f"{tag_s} · {clean_name}"
+    clean_name = re.sub(
+        r"^(?:Voice\s+Eval\s+Lab|语音评测实验室)\s*", "", name_s, flags=re.I
+    ).strip()
+    if tag_s and clean_name and tag_s not in clean_name and is_chinese_text(clean_name, min_chars=2):
+        label = f"{tag_s} · {clean_name}"
     else:
         label = tag_s or clean_name or "最新版本"
 
-    title = f"{kw} \u2728 Voice Eval Lab 上新｜{label}"
+    title = f"{kw} \u2728 语音评测实验室上新｜{label}"
     highlights = extract_highlights(body, max_items=MAX_HIGHLIGHT_ITEMS)
 
     rel_url = str(release_url or "").strip()
@@ -164,17 +174,17 @@ def build_release_card(
             else f"https://github.com/{slug}/releases"
         )
 
-    links = [f"\U0001F4E6 [查看 Release]({rel_url})"]
+    links = [f"\U0001F4E6 [更新详情]({rel_url})"]
     if tag_s.startswith("v"):
         links.append(
-            f"\U0001FA9F [Windows 便携版]"
+            f"\U0001FA9F [Win 便携版]"
             f"(https://github.com/{slug}/releases/download/{tag_s}/VoiceEvalLab-{tag_s}-Windows-Portable.zip)"
         )
         links.append(
-            f"\U0001F34E [macOS 版]"
+            f"\U0001F34E [Mac 版]"
             f"(https://github.com/{slug}/releases/download/{tag_s}/VoiceEvalLab-{tag_s}-macOS.zip)"
         )
-    links.append(f"\U0001F310 [Web Arena](https://{owner}.github.io/{repo_name}/)")
+    links.append(f"\U0001F310 [在线体验](https://{owner}.github.io/{repo_name}/)")
 
     ts_bjt = timestamp_bjt if timestamp_bjt is not None else format_bjt_now()
     author_s = str(author or "unknown").strip() or "unknown"
@@ -184,7 +194,7 @@ def build_release_card(
         "\n".join(highlights),
         "---",
         " ｜ ".join(links),
-        "`#VoiceEvalLab` `#版本上新`",
+        "`#语音评测实验室` `#版本上新`",
         f"> \u270D\uFE0F {author_s} · {ts_bjt} (UTC+8)",
     ]
 
@@ -201,60 +211,77 @@ def _resolve_release_context(repo_root: Path) -> dict[str, str]:
     repo_slug = os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO_SLUG
     actor = os.environ.get("GITHUB_ACTOR") or "unknown"
 
+    tag = ""
+    name = ""
+    release_url = ""
+    body = ""
+    author = actor
+
     # 1) Direct env vars from release.yml
     env_tag = (os.environ.get("RELEASE_TAG") or "").strip()
     env_body_file = (os.environ.get("RELEASE_BODY_FILE") or "").strip()
     if env_tag or env_body_file:
-        body = ""
+        tag = env_tag
+        name = (os.environ.get("RELEASE_NAME") or "").strip()
+        release_url = (os.environ.get("RELEASE_URL") or "").strip()
         if env_body_file and Path(env_body_file).is_file():
             body = Path(env_body_file).read_text(encoding="utf-8")
-        return {
-            "repo_slug": repo_slug,
-            "tag": env_tag,
-            "name": (os.environ.get("RELEASE_NAME") or "").strip(),
-            "release_url": (os.environ.get("RELEASE_URL") or "").strip(),
-            "body": body,
-            "author": actor,
-        }
-
-    # 2) GitHub release event payload
-    event_path = (os.environ.get("GITHUB_EVENT_PATH") or "").strip()
-    if event_path and Path(event_path).is_file():
-        try:
-            ev = json.loads(Path(event_path).read_text(encoding="utf-8"))
-        except Exception:
-            ev = {}
-        rel = ev.get("release") if isinstance(ev, dict) else None
+    else:
+        # 2) GitHub release event payload
+        event_path = (os.environ.get("GITHUB_EVENT_PATH") or "").strip()
+        rel = None
+        if event_path and Path(event_path).is_file():
+            try:
+                ev = json.loads(Path(event_path).read_text(encoding="utf-8"))
+            except Exception:
+                ev = {}
+            rel = ev.get("release") if isinstance(ev, dict) else None
         if isinstance(rel, dict):
             rel_author = ""
             if isinstance(rel.get("author"), dict):
                 rel_author = str(rel["author"].get("login") or "").strip()
-            return {
-                "repo_slug": repo_slug,
-                "tag": str(rel.get("tag_name") or "").strip(),
-                "name": str(rel.get("name") or "").strip(),
-                "release_url": str(rel.get("html_url") or "").strip(),
-                "body": str(rel.get("body") or "").strip(),
-                "author": rel_author or actor,
-            }
+            tag = str(rel.get("tag_name") or "").strip()
+            name = str(rel.get("name") or "").strip()
+            release_url = str(rel.get("html_url") or "").strip()
+            body = str(rel.get("body") or "").strip()
+            author = rel_author or actor
+        else:
+            # 3) workflow_dispatch / local --dry-run
+            tag = (os.environ.get("DISPATCH_TAG") or "").strip()
 
-    # 3) Fallback for workflow_dispatch or local --dry-run
-    dispatch_tag = (os.environ.get("DISPATCH_TAG") or "").strip()
-    changelog_path = repo_root / "docs" / "CHANGELOG.md"
-    tag = dispatch_tag
-    body = ""
-    if changelog_path.is_file():
-        cl_text = changelog_path.read_text(encoding="utf-8")
-        found_tag, found_body = extract_changelog_section(cl_text, dispatch_tag)
-        tag = found_tag or dispatch_tag
-        body = found_body
+    # Always prefer Simplified Chinese notes from docs/CHANGELOG_ZH.md
+    if not is_chinese_text(body):
+        zh_path = repo_root / "docs" / "CHANGELOG_ZH.md"
+        zh_tag = ""
+        zh_body = ""
+        if zh_path.is_file():
+            zh_text = zh_path.read_text(encoding="utf-8")
+            zh_tag, zh_body = extract_changelog_section(zh_text, tag)
+        if is_chinese_text(zh_body):
+            tag = tag or zh_tag
+            body = zh_body
+        else:
+            # Only discover latest tag from English CHANGELOG if tag is still empty;
+            # keep body empty so DingTalk renders the Simplified Chinese fallback line.
+            if not tag:
+                en_path = repo_root / "docs" / "CHANGELOG.md"
+                if en_path.is_file():
+                    found_tag, _ = extract_changelog_section(
+                        en_path.read_text(encoding="utf-8"), ""
+                    )
+                    tag = found_tag
+            body = ""
+
+    if not name and tag:
+        name = f"语音评测实验室 {tag}"
+
     return {
         "repo_slug": repo_slug,
         "tag": tag,
-        "name": f"Voice Eval Lab {tag}" if tag else "",
-        "release_url": "",
+        "name": name,
+        "release_url": release_url,
         "body": body,
-        "author": actor,
+        "author": author,
     }
 
 
