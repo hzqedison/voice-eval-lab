@@ -6,6 +6,10 @@ For changes on the [MVC2 evaluation roadmap](docs/mvc2-evaluation/README.md), di
 
 For MVC2 acoustic detector changes, follow the [independent acoustic review protocol](docs/mvc2-evaluation/ACOUSTIC_REVIEW.md). Keep the scope, evidence, coverage gaps and independent rechecks in the audit record.
 
+## Antigravity × Codex Plan Review Protocol
+
+For non-trivial feature designs, architectural changes, multi-file refactors, bugfixes with tradeoffs, or PR merge decisions, **Antigravity** (as Proposer) follows the [Codex plan review protocol](docs/CODEX_PLAN_REVIEW_PROTOCOL.md) and iterates with local read-only **Codex** review until `Status: APPROVED` or `Status: NEED_USER_DECISION`. **Codex** acts strictly as read-only Reviewer and does not recursively invoke itself or edit repository files. When user decisions are required, sync prior context and agreed conclusions in 3–5 sentences before presenting concise options. Keep per-task review drafts in the agent's conversation scratch folder (never commit them to this repository).
+
 ## 0. Mandatory Git Sync & Smart Merge Workflow (Before Every New Iteration!)
 - **Before starting any new version iteration (and immediately after completing an iteration)**:
   1. Run `git fetch --all --prune` and check `git status -sb` + `git log HEAD..origin/main --oneline` (and any active feature/PR branches if present).
