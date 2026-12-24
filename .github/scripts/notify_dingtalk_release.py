@@ -1,0 +1,377 @@
+"""Zero-dependency DingTalk custom bot release notifier for Voice Eval Lab.
+
+Formats a concise, normal-font-size Markdown card (no `#` headings, no `@all`)
+matching the Xiaohongshu-style layout. NEVER prints webhook URL, access_token,
+or signing secret.
+"""
+
+from __future__ import annotations
+
+import base64
+import datetime as _dt
+import hashlib
+import hmac
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+DEFAULT_KEYWORD = "\U0001F449"  # 👉
+DEFAULT_REPO_SLUG = "hzqedison/voice-eval-lab"
+MAX_HIGHLIGHT_ITEMS = 5
+MAX_HIGHLIGHT_CHARS = 120
+
+_FILE_LIST_PAREN_RE = re.compile(r"\s*\([^)]*`[^`]+`[^)]*\)")
+_HEADING_LINE_RE = re.compile(r"^\s*#{1,6}\s+")
+_SECTION_RE = re.compile(r"^## \[(v[^\]]+)\].*?(?=^## \[v|\Z)", re.M | re.S)
+
+
+def format_bjt_now(epoch_seconds: float | None = None) -> str:
+    tz_bjt = _dt.timezone(_dt.timedelta(hours=8))
+    dt = _dt.datetime.fromtimestamp(
+        time.time() if epoch_seconds is None else epoch_seconds, tz=tz_bjt
+    )
+    return dt.strftime("%Y-%m-%d %H:%M")
+
+
+def sign_dingtalk_webhook_url(
+    webhook_url: str, secret: str = "", timestamp_ms: int | None = None
+) -> str:
+    url = str(webhook_url or "").strip()
+    sec = str(secret or "").strip()
+    if not url or not sec:
+        return url
+    ts = str(int(time.time() * 1000) if timestamp_ms is None else int(timestamp_ms))
+    digest = hmac.new(
+        sec.encode("utf-8"), f"{ts}\n{sec}".encode("utf-8"), hashlib.sha256
+    ).digest()
+    sign = urllib.parse.quote_plus(base64.b64encode(digest).decode("utf-8"))
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}timestamp={urllib.parse.quote_plus(ts)}&sign={sign}"
+
+
+def extract_changelog_section(changelog_text: str, tag: str = "") -> tuple[str, str]:
+    text = str(changelog_text or "")
+    target = str(tag or "").strip()
+    if target:
+        pat = re.compile(
+            rf"^## \[{re.escape(target)}\].*?(?=^## \[v|\Z)", re.M | re.S
+        )
+        match = pat.search(text)
+        if match:
+            return target, match.group(0).strip()
+        return target, ""
+    match = _SECTION_RE.search(text)
+    if match:
+        return match.group(1).strip(), match.group(0).strip()
+    return "", ""
+
+
+def _pick_emoji(text: str) -> str:
+    low = text.lower()
+    if any(k in low for k in ("fix", "bug", "crash", "hotfix", "修复")):
+        return "\U0001F6E0\uFE0F"  # 🛠️
+    if any(k in low for k in ("polish", "ui", "i18n", "layout", "优化")):
+        return "\U0001F3A8"  # 🎨
+    return "\u2728"  # ✨
+
+
+def _clean_highlight_text(raw: str) -> str:
+    text = str(raw or "").strip()
+    # Strip trailing parenthetical lists that contain backticked file paths
+    text = _FILE_LIST_PAREN_RE.sub("", text).strip()
+    text = text.rstrip(":：").strip()
+    # Remove wrapping bold markers only when the whole item is bold
+    if text.startswith("**") and text.endswith("**") and text.count("**") == 2:
+        text = text[2:-2].strip()
+    text = text.rstrip(":：").strip()
+    # Collapse internal whitespace
+    text = re.sub(r"\s+", " ", text)
+    if len(text) > MAX_HIGHLIGHT_CHARS:
+        text = text[: MAX_HIGHLIGHT_CHARS - 1].rstrip() + "…"
+    return text
+
+
+def extract_highlights(body: str, max_items: int = MAX_HIGHLIGHT_ITEMS) -> list[str]:
+    raw_lines = str(body or "").splitlines()
+    top_bullets: list[str] = []
+    plain_lines: list[str] = []
+
+    for line in raw_lines:
+        stripped = line.strip()
+        if not stripped or stripped == "---" or _HEADING_LINE_RE.match(line):
+            continue
+        if re.match(r"^[-*]\s+", line):
+            item = re.sub(r"^[-*]\s+", "", line).strip()
+            cleaned = _clean_highlight_text(item)
+            if cleaned:
+                top_bullets.append(cleaned)
+        elif not line.startswith((" ", "\t")):
+            cleaned = _clean_highlight_text(stripped)
+            if cleaned:
+                plain_lines.append(cleaned)
+
+    candidates = top_bullets if top_bullets else plain_lines
+    if not candidates:
+        return ["- \U0001F4CC 详见 Release 更新说明"]
+
+    shown = candidates[:max_items]
+    result = [f"- {_pick_emoji(item)} {item}" for item in shown]
+    if len(candidates) > max_items:
+        result.append("- \U0001F4CC 更多细节请查看完整更新日志")
+    return result
+
+
+def build_release_card(
+    *,
+    repo_slug: str = DEFAULT_REPO_SLUG,
+    tag: str = "",
+    name: str = "",
+    body: str = "",
+    release_url: str = "",
+    author: str = "unknown",
+    timestamp_bjt: str | None = None,
+    keyword: str = DEFAULT_KEYWORD,
+) -> dict:
+    kw = str(keyword or DEFAULT_KEYWORD).strip() or DEFAULT_KEYWORD
+    slug = str(repo_slug or DEFAULT_REPO_SLUG).strip().strip("/")
+    if "/" in slug:
+        owner, repo_name = slug.split("/", 1)
+    else:
+        owner, repo_name = "hzqedison", slug or "voice-eval-lab"
+
+    tag_s = str(tag or "").strip()
+    name_s = str(name or "").strip()
+    clean_name = re.sub(r"^Voice\s+Eval\s+Lab\s*", "", name_s, flags=re.I).strip()
+    if tag_s and clean_name:
+        label = clean_name if tag_s in clean_name else f"{tag_s} · {clean_name}"
+    else:
+        label = tag_s or clean_name or "最新版本"
+
+    title = f"{kw} \u2728 Voice Eval Lab 上新｜{label}"
+    highlights = extract_highlights(body, max_items=MAX_HIGHLIGHT_ITEMS)
+
+    rel_url = str(release_url or "").strip()
+    if not rel_url:
+        rel_url = (
+            f"https://github.com/{slug}/releases/tag/{tag_s}"
+            if tag_s
+            else f"https://github.com/{slug}/releases"
+        )
+
+    links = [f"\U0001F4E6 [查看 Release]({rel_url})"]
+    if tag_s.startswith("v"):
+        links.append(
+            f"\U0001FA9F [Windows 便携版]"
+            f"(https://github.com/{slug}/releases/download/{tag_s}/VoiceEvalLab-{tag_s}-Windows-Portable.zip)"
+        )
+        links.append(
+            f"\U0001F34E [macOS 版]"
+            f"(https://github.com/{slug}/releases/download/{tag_s}/VoiceEvalLab-{tag_s}-macOS.zip)"
+        )
+    links.append(f"\U0001F310 [Web Arena](https://{owner}.github.io/{repo_name}/)")
+
+    ts_bjt = timestamp_bjt if timestamp_bjt is not None else format_bjt_now()
+    author_s = str(author or "unknown").strip() or "unknown"
+
+    blocks = [
+        f"**{title}**",
+        "\n".join(highlights),
+        "---",
+        " ｜ ".join(links),
+        "`#VoiceEvalLab` `#版本上新`",
+        f"> \u270D\uFE0F {author_s} · {ts_bjt} (UTC+8)",
+    ]
+
+    return {
+        "msgtype": "markdown",
+        "markdown": {
+            "title": title,
+            "text": "\n\n".join(blocks),
+        },
+    }
+
+
+def _resolve_release_context(repo_root: Path) -> dict[str, str]:
+    repo_slug = os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO_SLUG
+    actor = os.environ.get("GITHUB_ACTOR") or "unknown"
+
+    # 1) Direct env vars from release.yml
+    env_tag = (os.environ.get("RELEASE_TAG") or "").strip()
+    env_body_file = (os.environ.get("RELEASE_BODY_FILE") or "").strip()
+    if env_tag or env_body_file:
+        body = ""
+        if env_body_file and Path(env_body_file).is_file():
+            body = Path(env_body_file).read_text(encoding="utf-8")
+        return {
+            "repo_slug": repo_slug,
+            "tag": env_tag,
+            "name": (os.environ.get("RELEASE_NAME") or "").strip(),
+            "release_url": (os.environ.get("RELEASE_URL") or "").strip(),
+            "body": body,
+            "author": actor,
+        }
+
+    # 2) GitHub release event payload
+    event_path = (os.environ.get("GITHUB_EVENT_PATH") or "").strip()
+    if event_path and Path(event_path).is_file():
+        try:
+            ev = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        except Exception:
+            ev = {}
+        rel = ev.get("release") if isinstance(ev, dict) else None
+        if isinstance(rel, dict):
+            rel_author = ""
+            if isinstance(rel.get("author"), dict):
+                rel_author = str(rel["author"].get("login") or "").strip()
+            return {
+                "repo_slug": repo_slug,
+                "tag": str(rel.get("tag_name") or "").strip(),
+                "name": str(rel.get("name") or "").strip(),
+                "release_url": str(rel.get("html_url") or "").strip(),
+                "body": str(rel.get("body") or "").strip(),
+                "author": rel_author or actor,
+            }
+
+    # 3) Fallback for workflow_dispatch or local --dry-run
+    dispatch_tag = (os.environ.get("DISPATCH_TAG") or "").strip()
+    changelog_path = repo_root / "docs" / "CHANGELOG.md"
+    tag = dispatch_tag
+    body = ""
+    if changelog_path.is_file():
+        cl_text = changelog_path.read_text(encoding="utf-8")
+        found_tag, found_body = extract_changelog_section(cl_text, dispatch_tag)
+        tag = found_tag or dispatch_tag
+        body = found_body
+    return {
+        "repo_slug": repo_slug,
+        "tag": tag,
+        "name": f"Voice Eval Lab {tag}" if tag else "",
+        "release_url": "",
+        "body": body,
+        "author": actor,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+
+    args = sys.argv[1:] if argv is None else argv
+    dry_run = "--dry-run" in args
+    strict = "--strict" in args
+
+    repo_root = Path.cwd()
+    ctx = _resolve_release_context(repo_root)
+    keyword = os.environ.get("DINGTALK_KEYWORD") or DEFAULT_KEYWORD
+    payload = build_release_card(
+        repo_slug=ctx["repo_slug"],
+        tag=ctx["tag"],
+        name=ctx["name"],
+        body=ctx["body"],
+        release_url=ctx["release_url"],
+        author=ctx["author"],
+        keyword=keyword,
+    )
+
+    if dry_run:
+        print(
+            json.dumps(
+                {"ok": True, "dryRun": True, "payload": payload},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    raw_webhook = (os.environ.get("DINGTALK_WEBHOOK_URL") or "").strip()
+    if not raw_webhook:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "skipped": True,
+                    "reason": "DINGTALK_WEBHOOK_URL secret is not configured; skipping live send.",
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 1 if strict else 0
+
+    signed_url = sign_dingtalk_webhook_url(
+        raw_webhook, os.environ.get("DINGTALK_SECRET") or ""
+    )
+    req = urllib.request.Request(
+        signed_url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            status = getattr(resp, "status", 200)
+            resp_body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        print(
+            json.dumps(
+                {"ok": False, "status": exc.code, "errmsg": "http error"},
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+    except Exception as exc:
+        print(
+            json.dumps(
+                {"ok": False, "error": type(exc).__name__},
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        parsed = json.loads(resp_body) if resp_body else {}
+    except json.JSONDecodeError:
+        parsed = {}
+
+    errcode = parsed.get("errcode", 0)
+    if not (200 <= status < 300) or (isinstance(errcode, int) and errcode != 0):
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "status": status,
+                    "errcode": errcode,
+                    "errmsg": parsed.get("errmsg") or "send failed",
+                },
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "sent": True,
+                "errcode": errcode,
+                "title": payload["markdown"]["title"],
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

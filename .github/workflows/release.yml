@@ -172,3 +172,16 @@ jobs:
             dist_release/VoiceEvalLab-${{ steps.meta.outputs.tag }}-Windows-Portable.zip
             dist_release/VoiceEvalLab-${{ steps.meta.outputs.tag }}-macOS.zip
             dist_release/SHA256SUMS.txt
+
+      - name: Send DingTalk release notification
+        if: success()
+        shell: pwsh
+        env:
+          DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
+          DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+          DINGTALK_KEYWORD: ${{ secrets.DINGTALK_KEYWORD || '👉' }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_NAME: Voice Eval Lab ${{ steps.meta.outputs.tag }}
+          RELEASE_URL: https://github.com/${{ github.repository }}/releases/tag/${{ steps.meta.outputs.tag }}
+          RELEASE_BODY_FILE: dist_release/RELEASE_NOTES.md
+        run: python .github/scripts/notify_dingtalk_release.py
