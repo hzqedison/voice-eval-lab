@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.70.0 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.70.1 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -16,7 +16,7 @@
       "mode.static": "静态离线",
       "theme.light": "Cloud Indigo",
       "theme.dark": "Obsidian",
-      "audit.header_pill": "对齐",
+      "audit.header_pill": "排序回归",
       "transport.play": "播放",
       "transport.pause": "暂停",
       "transport.stop": "停止",
@@ -65,7 +65,12 @@
       "eval.expand_sidebar": "▶ 展开侧栏",
       "eval.demo_notice": "演示数据已就绪 · 拖入您的音频即刻实测",
       "eval.server_notice": "本地推理服务已就绪 · 21 引擎实时实测结果",
-      "eval.static_dsp_notice": "浏览器本地 DSP 预评测模式（无上传 · 含 RMS/削波/频响分析）",
+      "eval.static_dsp_notice": "浏览器本地信号预检模式（无上传 · 仅测量 RMS/峰值/削波/峰均比/频段，不输出听感总分与排名）",
+      "eval.dsp_headline_done": "浏览器本地信号检查完成（仅物理信号指标，不含听感总分与排名）",
+      "eval.dsp_headline_invalid": "检测到无效或静音输入（已拦截，不输出评分与排名）",
+      "eval.cert_blocked_dsp": "浏览器本地信号预检与无效输入不签发评分鉴定证书（需在本地服务端完成多引擎评测）。",
+      "eval.gate_untested": "未检测",
+      "tl.no_measured": "暂无实测时间轴曲线（仅服务端逐帧引擎生成轨迹与异常点）",
       "eval.send_to_blind": "导入双盲校准 →",
       "eval.copy_ai_log": "复制 AI 排障日志",
       "eval.export_cert": "导出鉴定证书 PNG",
@@ -199,7 +204,7 @@
       "engines.pipe_4_t": "鲁棒共识 & Peak-End",
       "engines.pipe_4_s": "离群压降 ×0.35 · 最差尾段共现",
       "engines.pipe_5_t": "四维加权 & S/A/B/C",
-      "engines.pipe_5_s": "0.0000 漂移 · 12/12 听感零逆序",
+      "engines.pipe_5_s": "12 项排序回归通过（受控原型 · 0.0000 漂移）",
       "engines.weight_bar_title": "四维感知加权架构（点击维度过滤下方引擎）",
       "engines.tier_core": "核心精锐 (11)",
       "engines.tier_spec": "专项选装 (3)",
@@ -316,7 +321,8 @@
       "latency.records_unit": "条记录",
       "latency.copy_link": "复制分享链接",
       "nav.share_title": "复制当前页面直达链接",
-      "toast.share_copied": "已复制直达链接：{hash}",
+      "toast.share_copied": "已复制页面直达链接：{hash}（仅指向当前页面，不包含本地录音或评测结果）",
+      "toast.share_copy_failed": "剪贴板写入被拒绝，请手动复制页面链接（仅指向页面，不含本地录音或结果）",
       "latency.mode_wasapi_local": "WASAPI QPC 本机硬件模式",
       "latency.mode_browser_dual": "浏览器本机双路模式",
       "latency.mode_remote_http": "远端 HTTP · 双轨/公网测速",
@@ -342,7 +348,7 @@
       "mode.static": "Static DSP",
       "theme.light": "Cloud Indigo",
       "theme.dark": "Obsidian",
-      "audit.header_pill": "Aligned",
+      "audit.header_pill": "Regression",
       "transport.play": "Play",
       "transport.pause": "Pause",
       "transport.stop": "Stop",
@@ -391,7 +397,12 @@
       "eval.expand_sidebar": "▶ Expand Sidebar",
       "eval.demo_notice": "Demo showcase loaded · Drop your own audio to evaluate live",
       "eval.server_notice": "Live Python 21-Engine Neural + DSP Benchmark Active",
-      "eval.static_dsp_notice": "Browser-Only DSP Pre-Evaluation Mode (Offline · RMS/Clip/Spectrum)",
+      "eval.static_dsp_notice": "Browser-Only Signal Check Mode (Offline · Measures RMS/Peak/Clip/Crest/Bands only; no perceptual score or ranking)",
+      "eval.dsp_headline_done": "Browser Signal Check Complete (Physical measurements only — no perceptual score or winner)",
+      "eval.dsp_headline_invalid": "Invalid or Silent Input Detected (Blocked — no score, grade, or rank issued)",
+      "eval.cert_blocked_dsp": "Browser signal checks and unscored/invalid inputs cannot issue a scored acoustic certificate.",
+      "eval.gate_untested": "Untested",
+      "tl.no_measured": "No measured timeline tracks available (per-frame trajectories require server-side neural evaluation)",
       "eval.send_to_blind": "Send to Blind Cal →",
       "eval.copy_ai_log": "Copy AI Debug Log",
       "eval.export_cert": "Export Certificate PNG",
@@ -525,7 +536,7 @@
       "engines.pipe_4_t": "Consensus & Peak-End",
       "engines.pipe_4_s": "Outlier ×0.35 · Tail Coincidence",
       "engines.pipe_5_t": "4D Score & S/A/B/C",
-      "engines.pipe_5_s": "0.0000 Drift · 12/12 Zero-Inversion",
+      "engines.pipe_5_s": "12/12 Rank Regression Passed (Controlled Prototypes · 0.0000 Drift)",
       "engines.weight_bar_title": "4-Group Perceptual Weight Architecture (Click a group to filter)",
       "engines.tier_core": "Core Elite (11)",
       "engines.tier_spec": "Specialty (3)",
@@ -642,7 +653,8 @@
       "latency.records_unit": "records",
       "latency.copy_link": "Share Link",
       "nav.share_title": "Copy Direct Share Link",
-      "toast.share_copied": "Share link copied: {hash}",
+      "toast.share_copied": "Page link copied: {hash} (page URL only — does not share local audio or results)",
+      "toast.share_copy_failed": "Clipboard blocked — please copy the page link manually (page URL only; no local audio or results shared)",
       "latency.mode_wasapi_local": "WASAPI QPC Local Host",
       "latency.mode_browser_dual": "Browser Local Dual-Mic",
       "latency.mode_remote_http": "Remote HTTP · Dual-WAV / HTTPS",
@@ -668,7 +680,7 @@
       "mode.static": "静的DSP",
       "theme.light": "Cloud Indigo",
       "theme.dark": "Obsidian",
-      "audit.header_pill": "整合",
+      "audit.header_pill": "順位回帰",
       "transport.play": "再生",
       "transport.pause": "一時停止",
       "transport.stop": "停止",
@@ -717,7 +729,12 @@
       "eval.expand_sidebar": "▶ サイドバーを開く",
       "eval.demo_notice": "デモデータ表示中 · 音声をドロップして即座に実測",
       "eval.server_notice": "21エンジン Neural + DSP ローカルサーバー接続中",
-      "eval.static_dsp_notice": "ブラウザ専用 DSP 事前評価モード（ローカル解析）",
+      "eval.static_dsp_notice": "ブラウザ専用信号チェックモード（ローカル計測のみ・聴感総合スコア/順位は非表示）",
+      "eval.dsp_headline_done": "ブラウザ信号チェック完了（物理計測のみ・聴感スコア/順位なし）",
+      "eval.dsp_headline_invalid": "無音または無効な入力を検出（スコア・ランクは付与されません）",
+      "eval.cert_blocked_dsp": "ブラウザ信号チェックや未採点・無効入力ではスコア付き鑑定書を発行しません。",
+      "eval.gate_untested": "未検証",
+      "tl.no_measured": "実測タイムライン曲線がありません（フレーム単位の軌跡はサーバー側評価で生成されます）",
       "eval.send_to_blind": "二重盲検へ送る →",
       "eval.copy_ai_log": "AI 診断ログをコピー",
       "eval.export_cert": "証明書 PNG を出力",
@@ -851,7 +868,7 @@
       "engines.pipe_4_t": "ロバスト合意 & Peak-End",
       "engines.pipe_4_s": "外れ値×0.35 · 尾段共現",
       "engines.pipe_5_t": "4軸重み & S/A/B/C",
-      "engines.pipe_5_s": "0.0000 ドリフト · 12/12",
+      "engines.pipe_5_s": "12項目順位回帰テスト通過（制御プロトタイプ・0.0000ドリフト）",
       "engines.weight_bar_title": "4軸知覚重み付けアーキテクチャ（クリックでフィルタ）",
       "engines.tier_core": "コア精鋭 (11)",
       "engines.tier_spec": "専門拡張 (3)",
@@ -968,7 +985,8 @@
       "latency.records_unit": "件",
       "latency.copy_link": "共有リンク",
       "nav.share_title": "この画面の直リンクをコピー",
-      "toast.share_copied": "リンクをコピーしました: {hash}",
+      "toast.share_copied": "ページリンクをコピーしました: {hash}（ページURLのみで、ローカル音声や結果は共有されません）",
+      "toast.share_copy_failed": "クリップボードへの書き込みが拒否されました。ページリンクを手動コピーしてください（ローカル音声・結果は含まれません）",
       "latency.mode_wasapi_local": "WASAPI QPC ローカル機",
       "latency.mode_browser_dual": "ブラウザ単体デュアル録音",
       "latency.mode_remote_http": "リモート HTTP · 2ch/HTTPS",
@@ -994,7 +1012,7 @@
       "mode.static": "정적DSP",
       "theme.light": "Cloud Indigo",
       "theme.dark": "Obsidian",
-      "audit.header_pill": "정렬",
+      "audit.header_pill": "순위 회귀",
       "transport.play": "재생",
       "transport.pause": "일시정지",
       "transport.stop": "정지",
@@ -1043,7 +1061,12 @@
       "eval.expand_sidebar": "▶ 사이드바 펼치기",
       "eval.demo_notice": "데모 데이터 로드됨 · 오디오를 드롭하여 즉시 평가",
       "eval.server_notice": "로컬 Python 21엔진 신경망 + DSP 서버 활성",
-      "eval.static_dsp_notice": "브라우저 전용 DSP 사전 평가 모드 (로컬 분석)",
+      "eval.static_dsp_notice": "브라우저 전용 신호 점검 모드 (로컬 물리 계측만 표시 · 청감 총점/순위 미출력)",
+      "eval.dsp_headline_done": "브라우저 신호 점검 완료 (물리 계측 전용 · 청감 점수/순위 없음)",
+      "eval.dsp_headline_invalid": "무음 또는 유효하지 않은 입력 감지 (점수·등급·순위 미부여)",
+      "eval.cert_blocked_dsp": "브라우저 신호 점검 또는 미채점/무효 입력에서는 점수 인증서를 발급하지 않습니다.",
+      "eval.gate_untested": "미검증",
+      "tl.no_measured": "실측 타임라인 곡선이 없습니다 (프레임별 궤적은 서버 측 모델 평가에서 생성됩니다)",
       "eval.send_to_blind": "블라인드 교정으로 →",
       "eval.copy_ai_log": "AI 진단 로그 복사",
       "eval.export_cert": "인증서 PNG 내보내기",
@@ -1177,7 +1200,7 @@
       "engines.pipe_4_t": "합의 & Peak-End",
       "engines.pipe_4_s": "이상치 ×0.35 · 꼬리 공현",
       "engines.pipe_5_t": "4축 가중 & S/A/B/C",
-      "engines.pipe_5_s": "0.0000 편차 · 12/12",
+      "engines.pipe_5_s": "12개 순위 회귀 테스트 통과 (제어 프로토타입 · 0.0000 편차)",
       "engines.weight_bar_title": "4차원 지각 가중치 아키텍처 (클릭하여 필터)",
       "engines.tier_core": "핵심 정예 (11)",
       "engines.tier_spec": "전문 확장 (3)",
@@ -1294,7 +1317,8 @@
       "latency.records_unit": "건",
       "latency.copy_link": "링크 복사",
       "nav.share_title": "현재 화면 직접 링크 복사",
-      "toast.share_copied": "공유 링크 복사됨: {hash}",
+      "toast.share_copied": "페이지 링크 복사됨: {hash} (페이지 URL만 복사되며 로컬 오디오·결과는 공유되지 않습니다)",
+      "toast.share_copy_failed": "클립보드 쓰기가 거부되었습니다. 페이지 링크를 수동 복사하세요 (로컬 오디오·결과 미포함)",
       "latency.mode_wasapi_local": "WASAPI QPC 로컬 호스트",
       "latency.mode_browser_dual": "브라우저 로컬 듀얼 마이크",
       "latency.mode_remote_http": "원격 HTTP · 듀얼WAV/HTTPS",
@@ -1497,11 +1521,60 @@
   }
 
   function assignGrade(score) {
-    const v = Number(score) || 0;
+    if (score === null || score === undefined || score === "") return null;
+    const v = Number(score);
+    if (!Number.isFinite(v) || v <= 0) return null;
     if (v >= 4.30) return "S";
     if (v >= 3.85) return "A";
     if (v >= 3.30) return "B";
     return "C";
+  }
+
+  function classifyDeidGate(rawGate) {
+    if (rawGate === null || rawGate === undefined) return "untested";
+    const g = String(rawGate).trim().toUpperCase();
+    if (!g || g === "DSP-PRE" || g === "G_NA" || g === "NA" || g === "N/A" || g === "UNTESTED") return "untested";
+    if (g === "REF") return "ref";
+    if (g === "G_EXEMPT" || g.includes("EXEMPT")) return "exempt";
+    if (g === "G0_PASS" || g === "PASS") return "pass";
+    if (g.includes("G2") || g.includes("G1") || g.includes("FAIL")) return "fail";
+    return "untested";
+  }
+
+  function summarizeDeidGatePass(samples) {
+    const vcOnly = (samples || []).filter((s) => !s.is_source);
+    let pass = 0; let fail = 0; let exempt = 0; let untested = 0;
+    vcOnly.forEach((s) => {
+      const st = classifyDeidGate(s.deid_gate);
+      if (st === "pass") pass++;
+      else if (st === "fail") fail++;
+      else if (st === "exempt") exempt++;
+      else untested++;
+    });
+    const tested = pass + fail;
+    let label = "";
+    if (tested === 0 && exempt === 0) {
+      label = untested > 0 ? t("eval.gate_untested") : "0 / 0";
+    } else {
+      const parts = [];
+      if (tested > 0) parts.push(`${pass} / ${tested}`);
+      if (exempt > 0) parts.push(`EXEMPT ${exempt}`);
+      if (untested > 0) parts.push(`${t("eval.gate_untested")} ${untested}`);
+      label = parts.join(" · ");
+    }
+    return { pass, fail, tested, exempt, untested, label };
+  }
+
+  function isSampleScored(s, evalMode = null) {
+    if (!s) return false;
+    if (evalMode === "browser_dsp" || s.mode === "browser_dsp") return false;
+    if (s.score_valid === false || s.rank_eligible === false) return false;
+    if (s.input_status === "invalid_silence" || s.input_status === "invalid_short_noise") return false;
+    if (s.total_score === null || s.total_score === undefined) return false;
+    const v = Number(s.total_score);
+    if (!Number.isFinite(v) || v <= 0) return false;
+    if (String(s.grade || "").trim().toUpperCase() === "N/A") return false;
+    return true;
   }
 
   function getPaletteColor(idx) {
@@ -1520,18 +1593,27 @@
   }
 
   function renderGradeSealSVG(grade, size = 38, animate = false) {
-    const g = String(grade || "C").trim().toUpperCase().slice(0, 1);
-    const validG = ["S", "A", "B", "C"].includes(g) ? g : "C";
-    const pal = (GRADE_COLORS[state.theme] || GRADE_COLORS.dark)[validG];
+    const g = grade ? String(grade).trim().toUpperCase() : "";
+    const isValid = ["S", "A", "B", "C"].includes(g);
     const half = size / 2;
     const rOut = (size * 0.44).toFixed(2);
     const rIn = (size * 0.35).toFixed(2);
+    if (!isValid) {
+      const fzNa = Math.max(9, Math.round(size * 0.30));
+      return `
+        <svg class="grade-seal-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-label="No Grade">
+          <circle cx="${half}" cy="${half}" r="${rOut}" fill="var(--surface-alt, #F1F3F4)" stroke="var(--hairline, #CBD5E1)" stroke-width="1.4" />
+          <text x="${half}" y="${half + fzNa * 0.35}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${fzNa}" font-weight="700" fill="var(--ink-muted, #64748B)">—</text>
+        </svg>
+      `;
+    }
+    const pal = (GRADE_COLORS[state.theme] || GRADE_COLORS.dark)[g];
     const fz = Math.max(11, Math.round(size * 0.39));
     return `
-      <svg class="grade-seal-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-label="Grade ${validG}">
+      <svg class="grade-seal-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-label="Grade ${g}">
         <circle class="${animate ? "seal-ring-outer" : ""}" cx="${half}" cy="${half}" r="${rOut}" fill="${pal.bg}" stroke="${pal.ring}" stroke-width="1.6" />
         <circle cx="${half}" cy="${half}" r="${rIn}" fill="none" stroke="${pal.fg}" stroke-width="1.1" stroke-dasharray="2.3 2.5" />
-        <text x="${half}" y="${half + fz * 0.35}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${fz}" font-weight="700" fill="${pal.fg}">${validG}</text>
+        <text x="${half}" y="${half + fz * 0.35}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${fz}" font-weight="700" fill="${pal.fg}">${g}</text>
       </svg>
     `;
   }
@@ -2695,7 +2777,25 @@
     const wi = weights.intelligibility / wSum;
     const ws = weights.stability / wSum;
 
+    const evalMode = state.evalResult?.mode || null;
     const updated = samples.map((s) => {
+      const baseGate = String(s._base_deid_gate || s.deid_gate || "G_NA");
+      let effGate = baseGate;
+      if (!s.is_source && deidMode === "mild_beautify" && baseGate !== "DSP-PRE") {
+        effGate = "G_EXEMPT";
+      }
+      // Never restore fake scores on browser DSP signal checks, invalid inputs, or incomplete/failed samples
+      if (evalMode === "browser_dsp" || !isSampleScored(s, evalMode)) {
+        return {
+          ...s,
+          _base_deid_gate: baseGate,
+          deid_gate: effGate,
+          total_score: null,
+          grade: null,
+          rank: null,
+          vs_source_delta: null,
+        };
+      }
       const d = s.dim_scores || {};
       const dims = [
         [wn, d.naturalness],
@@ -2703,10 +2803,20 @@
         [wi, d.intelligibility],
         [ws, d.stability],
       ].filter(([, v]) => v != null && Number.isFinite(Number(v)));
+      if (dims.length < 4) {
+        return {
+          ...s,
+          _base_deid_gate: baseGate,
+          deid_gate: effGate,
+          total_score: null,
+          grade: null,
+          rank: null,
+          vs_source_delta: null,
+          rank_eligible: false,
+        };
+      }
       const activeW = dims.reduce((acc, [w]) => acc + w, 0) || 1;
-      let tot = dims.length
-        ? dims.reduce((acc, [w, v]) => acc + w * Number(v), 0) / activeW
-        : Number(s.total_score || 3.5);
+      let tot = dims.reduce((acc, [w, v]) => acc + w * Number(v), 0) / activeW;
       tot = Number(tot.toFixed(4));
 
       // Mirror vc_eval.scoring.compute_scores() non-compensatory bottleneck drag (max 0.28)
@@ -2724,9 +2834,6 @@
         }
       }
 
-      // Preserve standard-mode De-ID gate across toggles; mild_beautify fully exempts (G_EXEMPT)
-      const baseGate = String(s._base_deid_gate || s.deid_gate || "G_NA");
-      let effGate = baseGate;
       if (!s.is_source) {
         if (deidMode === "mild_beautify") {
           effGate = "G_EXEMPT";
@@ -2739,11 +2846,27 @@
       tot = Number(Math.max(1.0, Math.min(5.0, tot)).toFixed(3));
       return { ...s, _base_deid_gate: baseGate, deid_gate: effGate, total_score: tot, grade: assignGrade(tot) };
     });
-    const src = updated.find((s) => s.is_source);
-    const vcs = updated.filter((s) => !s.is_source).sort((a, b) => b.total_score - a.total_score);
-    vcs.forEach((v, idx) => {
-      v.rank = idx + 1;
-      v.vs_source_delta = src ? Number((v.total_score - src.total_score).toFixed(3)) : v.vs_source_delta;
+    const srcByCt = new Map();
+    updated.filter((s) => s.is_source && isSampleScored(s, evalMode)).forEach((s) => {
+      srcByCt.set(String(s.content_type || "speech"), s);
+    });
+    const scoredVcs = updated.filter((s) => !s.is_source && isSampleScored(s, evalMode));
+    const distinctCts = new Set(scoredVcs.map((v) => String(v.content_type || "speech")));
+    const isMixed = distinctCts.size > 1;
+    const rankSeq = new Map();
+    scoredVcs.sort((a, b) => Number(b.total_score) - Number(a.total_score));
+    scoredVcs.forEach((v) => {
+      const ct = String(v.content_type || "speech");
+      const k = isMixed ? ct : "all";
+      const rk = (rankSeq.get(k) || 0) + 1;
+      rankSeq.set(k, rk);
+      v.rank = rk;
+      const sameSrc = srcByCt.get(ct);
+      v.vs_source_delta = sameSrc ? Number((Number(v.total_score) - Number(sameSrc.total_score)).toFixed(3)) : null;
+    });
+    updated.filter((s) => !s.is_source && !isSampleScored(s, evalMode)).forEach((v) => {
+      v.rank = null;
+      v.vs_source_delta = null;
     });
     return updated;
   }
@@ -2953,7 +3076,7 @@
         grade: c.grade || assignGrade(c.total_score),
         rank: c.rank || idx + 1,
         vs_source_delta: c.vs_source_delta,
-        deid_gate: c.deid_gate || "PASS",
+        deid_gate: c.deid_gate || "G_NA",
         dim_scores: c.dim_scores || {},
         engine_scores: baseEng,
         raw_metrics: c.raw_metrics || {},
@@ -3216,6 +3339,112 @@
     }
   }
 
+  function analyzeBrowserDspChannels(channels, sr = 24000, durationSec = null) {
+    const chList = (Array.isArray(channels) && channels.length ? channels : [new Float32Array(0)])
+      .map((c) => (c && c.length != null ? c : new Float32Array(0)));
+    const n = chList.reduce((mx, c) => Math.max(mx, c.length), 0);
+    const effSr = Math.max(1, Number(sr) || 24000);
+    const dur = durationSec != null && Number.isFinite(Number(durationSec)) ? Number(durationSec) : (n / effSr);
+    if (n === 0) {
+      return {
+        input_status: "invalid_silence",
+        rms_db: -100.0,
+        peak_db: -100.0,
+        clip_pct: 0.0,
+        crest_db: null,
+        active_dur_sec: 0.0,
+        active_ratio_pct: 0.0,
+        unilateral_channel: false,
+        diagnostics: ["Invalid input: empty audio buffer — no score, grade, or rank issued"],
+      };
+    }
+
+    const chRmsList = [];
+    const chPeakList = [];
+    let maxClipped = 0;
+    for (let ci = 0; ci < chList.length; ci++) {
+      const ch = chList[ci];
+      let sq = 0; let pk = 0; let clp = 0;
+      for (let i = 0; i < ch.length; i++) {
+        const s = ch[i]; const a = Math.abs(s);
+        if (a > pk) pk = a;
+        if (a >= 0.985) clp++;
+        sq += s * s;
+      }
+      chRmsList.push(Math.sqrt(sq / Math.max(1, ch.length)));
+      chPeakList.push(pk);
+      if (clp > maxClipped) maxClipped = clp;
+    }
+
+    const peak = Math.max(...chPeakList);
+    const rms = Math.max(...chRmsList);
+    const minChRms = Math.min(...chRmsList);
+    const unilateral = chList.length >= 2 && minChRms < 1e-4 && rms >= 3e-3;
+
+    // 20ms frame activity across ANY channel (so unilateral voice or mid-clip voice is never misclassified as all-silent)
+    const frameLen = Math.max(1, Math.round(effSr * 0.02));
+    const nFrames = Math.max(1, Math.ceil(n / frameLen));
+    let activeFrames = 0;
+    for (let f = 0; f < nFrames; f++) {
+      const s0 = f * frameLen;
+      const s1 = Math.min(n, s0 + frameLen);
+      let frameActive = false;
+      for (let ci = 0; ci < chList.length && !frameActive; ci++) {
+        const ch = chList[ci];
+        const end = Math.min(ch.length, s1);
+        if (end <= s0) continue;
+        let fsq = 0;
+        for (let i = s0; i < end; i++) fsq += ch[i] * ch[i];
+        const frms = Math.sqrt(fsq / Math.max(1, end - s0));
+        if (frms >= 1.5e-3) frameActive = true;
+      }
+      if (frameActive) activeFrames++;
+    }
+    const activeDurSec = Math.min(dur, (activeFrames * frameLen) / effSr);
+    const activeRatioPct = (activeFrames / Math.max(1, nFrames)) * 100;
+
+    const isAllSilent = peak < 1e-4 || rms <= 1e-5;
+    const rmsDb = isAllSilent ? -100.0 : Number(Math.max(-100.0, 20 * Math.log10(rms)).toFixed(1));
+    const peakDb = peak <= 1e-5 ? -100.0 : Number(Math.max(-100.0, 20 * Math.log10(peak)).toFixed(1));
+    const clipPct = Number(((maxClipped / Math.max(1, n)) * 100).toFixed(2));
+    // Guarded crest factor: peak / max(rms, 1e-6), null when silent; invariant to uniform gain attenuation without clipping
+    const crestDb = isAllSilent ? null : Number((20 * Math.log10(peak / Math.max(rms, 1e-6))).toFixed(2));
+
+    let inputStatus = "ok";
+    const diags = [
+      `RMS ${rmsDb.toFixed(1)} dBFS`,
+      `Peak ${peakDb.toFixed(1)} dBFS`,
+      `Clip ${clipPct.toFixed(2)}%`,
+      `Crest ${crestDb != null ? `${crestDb.toFixed(1)} dB` : "—"}`,
+    ];
+    if (isAllSilent || rmsDb <= -70.0) {
+      inputStatus = "invalid_silence";
+      diags.unshift("Invalid input: all-silent / no usable vocal signal (blocked from scoring & ranking)");
+    } else if (activeDurSec < 0.25) {
+      inputStatus = "invalid_short_noise";
+      diags.unshift(`Invalid input: active signal too short (${activeDurSec.toFixed(2)}s < 0.25s) or brief noise burst`);
+    } else if (rmsDb < -42.0) {
+      inputStatus = "low_signal";
+      diags.push("Low signal level (< -42 dBFS) — verify mic gain");
+    }
+    if (unilateral) {
+      diags.push("Unilateral stereo detected: one channel is silent while another carries audio");
+    }
+    if (clipPct > 0.2) diags.push("Clipping detected — reduce output pre-gain");
+
+    return {
+      input_status: inputStatus,
+      rms_db: rmsDb,
+      peak_db: peakDb,
+      clip_pct: clipPct,
+      crest_db: crestDb,
+      active_dur_sec: Number(activeDurSec.toFixed(2)),
+      active_ratio_pct: Number(activeRatioPct.toFixed(1)),
+      unilateral_channel: unilateral,
+      diagnostics: diags,
+    };
+  }
+
   async function computeBrowserDspEval(files, sourceFile) {
     const sharedCtx = transport.ensureContext();
     const ctx = sharedCtx || new (window.AudioContext || window.webkitAudioContext)();
@@ -3224,76 +3453,79 @@
     const analyzeOne = async (file, isSource) => {
       const ab = await file.arrayBuffer();
       const buf = await ctx.decodeAudioData(ab.slice(0));
-      const ch0 = buf.getChannelData(0);
       const sr = buf.sampleRate || 24000;
-      const n = ch0.length;
+      const nCh = Math.max(1, buf.numberOfChannels || 1);
+      const channels = [];
+      for (let ci = 0; ci < nCh; ci++) channels.push(buf.getChannelData(ci));
+      const n = channels[0].length;
+      const sig = analyzeBrowserDspChannels(channels, sr, buf.duration);
 
-      let sq = 0; let peak = 0; let clipped = 0; let zc = 0;
-      for (let i = 0; i < n; i++) {
-        const s = ch0[i]; const a = Math.abs(s);
-        if (a > peak) peak = a;
-        if (a >= 0.985) clipped++;
-        sq += s * s;
-        if (i > 0 && ((s >= 0 && ch0[i - 1] < 0) || (s < 0 && ch0[i - 1] >= 0))) zc++;
+      let lfPct = null; let hfPct = null;
+      if (sig.input_status !== "invalid_silence") {
+        try {
+          const OfflineAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          if (OfflineAC && n > 256) {
+            const runBand = async (type, freq) => {
+              const off = new OfflineAC(1, n, sr);
+              const sNode = off.createBufferSource(); sNode.buffer = buf;
+              const flt = off.createBiquadFilter(); flt.type = type; flt.frequency.value = freq;
+              sNode.connect(flt); flt.connect(off.destination); sNode.start(0);
+              const rendered = await off.startRendering();
+              const d = rendered.getChannelData(0);
+              let e = 0; for (let i = 0; i < d.length; i++) e += d[i] * d[i];
+              return e / Math.max(1, d.length);
+            };
+            // Mix mono energy matching OfflineAudioContext 1-channel downmix
+            let monoSq = 0;
+            for (let i = 0; i < n; i++) {
+              let m = 0;
+              for (let ci = 0; ci < channels.length; ci++) m += channels[ci][i];
+              m /= channels.length;
+              monoSq += m * m;
+            }
+            const totalE = monoSq / Math.max(1, n);
+            if (totalE > 1e-10) {
+              lfPct = Number((((await runBand("lowpass", 180)) / totalE) * 100).toFixed(1));
+              hfPct = Number((((await runBand("highpass", 3200)) / totalE) * 100).toFixed(1));
+            }
+          }
+        } catch (_) {}
       }
-      const rms = Math.sqrt(sq / Math.max(1, n) + 1e-10);
-      const rmsDb = 20 * Math.log10(Math.max(1e-6, rms));
-      const clipPct = (clipped / Math.max(1, n)) * 100;
-      const crestDb = 20 * Math.log10(Math.max(1e-6, peak) / Math.max(1, rms) + 1e-6);
-      const zcr = zc / Math.max(1, n);
 
-      let lfRatio = 0.22; let hfRatio = 0.18;
-      try {
-        const OfflineAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-        if (OfflineAC && n > 256) {
-          const runBand = async (type, freq) => {
-            const off = new OfflineAC(1, n, sr);
-            const sNode = off.createBufferSource(); sNode.buffer = buf;
-            const flt = off.createBiquadFilter(); flt.type = type; flt.frequency.value = freq;
-            sNode.connect(flt); flt.connect(off.destination); sNode.start(0);
-            const rendered = await off.startRendering();
-            const d = rendered.getChannelData(0);
-            let e = 0; for (let i = 0; i < d.length; i++) e += d[i] * d[i];
-            return e / Math.max(1, d.length);
-          };
-          const totalE = sq / Math.max(1, n) + 1e-10;
-          lfRatio = (await runBand("lowpass", 180)) / totalE;
-          hfRatio = (await runBand("highpass", 3200)) / totalE;
-        }
-      } catch (_) {}
-
-      const clipPen = Math.min(1.6, clipPct * 0.85);
-      const lfPen = lfRatio > 0.45 ? Math.min(0.8, (lfRatio - 0.45) * 2.2) : 0;
-      const hfBonus = Math.min(0.45, hfRatio * 1.4);
-      const crestScore = Math.max(1.5, Math.min(4.8, 3.1 + (crestDb - 9) * 0.14));
-
-      const acoustic = Math.max(1.0, Math.min(5.0, 4.15 - clipPen - lfPen + hfBonus * 0.6));
-      const naturalness = Math.max(1.0, Math.min(5.0, 4.05 - clipPen * 0.8 - lfPen * 0.5 + hfBonus * 0.3));
-      const intelligibility = Math.max(1.0, Math.min(5.0, 3.95 + hfBonus - lfPen * 0.7 - (zcr < 0.02 ? 0.35 : 0)));
-      const stability = Math.max(1.0, Math.min(5.0, crestScore - clipPen * 0.5));
-      const total = Number(((naturalness * state.weights.naturalness + acoustic * state.weights.acoustic + intelligibility * state.weights.intelligibility + stability * state.weights.stability)).toFixed(4));
-
-      const diags = [`RMS ${rmsDb.toFixed(1)} dBFS`, `Clip ${clipPct.toFixed(2)}%`, `LF Boom ${(lfRatio * 100).toFixed(1)}%`, `HF Air ${(hfRatio * 100).toFixed(1)}%`];
-      if (clipPct > 0.2) diags.push("Clipping detected — reduce output pre-gain");
-      if (lfRatio > 0.48) diags.push("Low-end muddiness — check 150Hz high-pass");
+      const diags = [...sig.diagnostics];
+      if (lfPct != null) diags.push(`LF (<180Hz) ${lfPct.toFixed(1)}%`);
+      if (hfPct != null) diags.push(`HF (>3.2kHz) ${hfPct.toFixed(1)}%`);
+      if (lfPct != null && lfPct > 48.0) diags.push("Low-end muddiness — check 150Hz high-pass");
 
       return {
         id: `${isSource ? "src" : "smp"}_${file.name}`,
         name: file.name,
         is_source: isSource,
+        mode: "browser_dsp",
+        input_status: sig.input_status,
+        score_valid: false,
+        rank_eligible: false,
         file,
         buffer: buf,
         duration_sec: buf.duration,
-        rms_db: rmsDb,
+        rms_db: sig.rms_db,
         waveform: transport.extractWaveform96(buf),
-        total_score: total,
-        grade: assignGrade(total),
-        dim_scores: { naturalness: Number(naturalness.toFixed(2)), acoustic: Number(acoustic.toFixed(2)), intelligibility: Number(intelligibility.toFixed(2)), stability: Number(stability.toFixed(2)) },
-        engine_scores: {
-          dsp_rms_score: Number(Math.max(1, Math.min(5, 4.2 - Math.abs(rmsDb + 20) * 0.08)).toFixed(2)),
-          dsp_clip_guard: Number(Math.max(1, 5 - clipPct * 1.8).toFixed(2)),
-          dsp_hf_clarity: Number(Math.max(1, Math.min(5, 3.2 + hfRatio * 4.5)).toFixed(2)),
-          dsp_crest_stability: Number(crestScore.toFixed(2)),
+        total_score: null,
+        grade: null,
+        rank: null,
+        vs_source_delta: null,
+        dim_scores: { naturalness: null, acoustic: null, intelligibility: null, stability: null },
+        engine_scores: {},
+        raw_measurements: {
+          rms_db: sig.rms_db,
+          peak_db: sig.peak_db,
+          clip_pct: sig.clip_pct,
+          crest_db: sig.crest_db,
+          lf_pct: lfPct,
+          hf_pct: hfPct,
+          active_dur_sec: sig.active_dur_sec,
+          active_ratio_pct: sig.active_ratio_pct,
+          unilateral_channel: sig.unilateral_channel,
         },
         deid_gate: isSource ? "REF" : "DSP-PRE",
         diagnostics: diags,
@@ -3301,27 +3533,20 @@
     };
 
     const outSamples = [];
-    let srcScore = null;
     if (sourceFile && state.evalCompareMode !== "direct_pk") {
-      const srcRes = await analyzeOne(sourceFile, true);
-      srcScore = srcRes.total_score;
-      outSamples.push(srcRes);
+      outSamples.push(await analyzeOne(sourceFile, true));
     }
     const candidates = [];
     for (const f of files) candidates.push(await analyzeOne(f, false));
-    candidates.sort((a, b) => b.total_score - a.total_score);
-    candidates.forEach((c, idx) => {
-      c.rank = idx + 1;
-      c.vs_source_delta = srcScore != null ? Number((c.total_score - srcScore).toFixed(4)) : null;
-      outSamples.push(c);
-    });
+    candidates.forEach((c) => outSamples.push(c));
+    const hasInvalid = outSamples.some((s) => s.input_status === "invalid_silence" || s.input_status === "invalid_short_noise");
     return {
       isDemo: false,
       mode: "browser_dsp",
       samples: outSamples,
       summary: {
-        headline: candidates[0] ? `Browser DSP Top: ${candidates[0].name} (${candidates[0].total_score.toFixed(3)})` : "Browser DSP Complete",
-        mode_note: "Browser-only Web Audio DSP pre-evaluation (RMS, Clipping, LF Boom, HF Air, Crest Factor).",
+        headline: hasInvalid ? t("eval.dsp_headline_invalid") : t("eval.dsp_headline_done"),
+        mode_note: t("eval.static_dsp_notice"),
       },
     };
     } finally {
@@ -3543,14 +3768,19 @@
 
     const samples = Array.isArray(res.samples) ? res.samples : (Array.isArray(res.results) ? res.results : []);
     if (!samples.length) return;
-    const vcRanked = samples.filter((s) => !s.is_source).sort((a, b) => (a.rank || 99) - (b.rank || 99) || (b.total_score - a.total_score));
-    const lead = vcRanked[0] || samples[0];
+    const isDspOnly = res.mode === "browser_dsp";
+    const isMixedDom = Boolean(res.summary && typeof res.summary === "object" && res.summary.is_mixed_domains);
+    const vcScored = samples
+      .filter((s) => !s.is_source && isSampleScored(s, res.mode))
+      .sort((a, b) => (a.rank || 99) - (b.rank || 99) || (Number(b.total_score) - Number(a.total_score)));
+    const vcAll = samples.filter((s) => !s.is_source);
+    const lead = (!isDspOnly && !isMixedDom) ? (vcScored[0] || null) : null;
     if (state.evalSelectedIdx >= samples.length) state.evalSelectedIdx = 0;
 
     const noticeEl = document.getElementById("evalModeDesc");
     if (noticeEl) {
       if (res.isDemo) noticeEl.textContent = t("eval.demo_notice");
-      else if (res.mode === "browser_dsp") noticeEl.textContent = t("eval.static_dsp_notice");
+      else if (isDspOnly) noticeEl.textContent = t("eval.static_dsp_notice");
       else noticeEl.textContent = t("eval.server_notice");
     }
 
@@ -3559,38 +3789,39 @@
       : (res.summary?.mode_note || "");
     const headlineStr = (res.summary && typeof res.summary === "object" && res.summary.headline)
       ? res.summary.headline
-      : (lead ? `${lead.name} — ${fmtNum(lead.total_score, 3)} (${lead.grade || assignGrade(lead.total_score)})` : "Evaluation Complete");
+      : (lead ? `${lead.name} — ${fmtNum(lead.total_score, 3)} (${lead.grade || assignGrade(lead.total_score) || "—"})` : (isDspOnly ? t("eval.dsp_headline_done") : "Evaluation Complete"));
 
-    document.getElementById("evalLeadSeal").innerHTML = lead ? renderGradeSealSVG(lead.grade || assignGrade(lead.total_score), 56, animateHero) : "";
+    const leadGrade = lead ? (lead.grade || assignGrade(lead.total_score)) : null;
+    document.getElementById("evalLeadSeal").innerHTML = leadGrade ? renderGradeSealSVG(leadGrade, 56, animateHero) : renderGradeSealSVG(null, 56, false);
     const rollingEl = document.getElementById("evalRollingScore");
-    if (animateHero) animateRollingScore(rollingEl, lead ? lead.total_score : 0);
-    else rollingEl.textContent = fmtNum(lead ? lead.total_score : 0, 3);
+    if (lead && isSampleScored(lead, res.mode)) {
+      if (animateHero) animateRollingScore(rollingEl, lead.total_score);
+      else rollingEl.textContent = fmtNum(lead.total_score, 3);
+    } else {
+      rollingEl.textContent = "—";
+    }
 
     document.getElementById("evalResultsHeadline").textContent = headlineStr;
     document.getElementById("evalResultsSub").textContent = summaryStr || `${samples.length} audio tracks analyzed`;
 
-    const leadDims = lead?.dim_scores || {};
+    const leadDims = (lead && !isDspOnly) ? (lead.dim_scores || {}) : {};
     const kpiTopScore = document.getElementById("evalKpiTopScore");
     const kpiCount = document.getElementById("evalKpiCount");
     const kpiGrade = document.getElementById("evalKpiGrade");
     const kpiGate = document.getElementById("evalKpiGatePass");
-    if (kpiTopScore) kpiTopScore.textContent = lead ? fmtNum(lead.total_score, 3) : "0.000";
-    if (kpiCount) kpiCount.textContent = String(vcRanked.length || samples.length);
-    if (kpiGrade) kpiGrade.textContent = lead ? (lead.grade || assignGrade(lead.total_score)) : "—";
+    if (kpiTopScore) kpiTopScore.textContent = lead ? fmtNum(lead.total_score, 3) : "—";
+    if (kpiCount) kpiCount.textContent = String(vcAll.length || samples.length);
+    if (kpiGrade) kpiGrade.textContent = leadGrade || "—";
     if (kpiGate) {
-      const vcOnly = vcRanked.length ? vcRanked : samples;
-      const passCnt = vcOnly.filter((s) => {
-        const g = String(s.deid_gate || "PASS").toUpperCase();
-        return !g.includes("G1") && !g.includes("G2") && !g.includes("FAIL");
-      }).length;
-      kpiGate.textContent = `${passCnt} / ${vcOnly.length}`;
+      const gateSum = summarizeDeidGatePass(samples);
+      kpiGate.textContent = gateSum.label;
     }
     document.getElementById("evalHeroDimPills").innerHTML = [
       [t("col.nat"), leadDims.naturalness],
       [t("col.aco"), leadDims.acoustic],
       [t("col.int"), leadDims.intelligibility],
       [t("col.sta"), leadDims.stability],
-    ].map(([lbl, val]) => `<div class="hero-dim-pill"><span>${esc(lbl)}</span><span class="mono-text">${fmtNum(val, 2)}</span></div>`).join("");
+    ].map(([lbl, val]) => `<div class="hero-dim-pill"><span>${esc(lbl)}</span><span class="mono-text">${val != null ? fmtNum(val, 2) : "—"}</span></div>`).join("");
 
     const fileMap = new Map();
     if (state.evalSourceFile) fileMap.set(state.evalSourceFile.name, state.evalSourceFile);
@@ -3614,7 +3845,7 @@
 
     const hdrRow = document.getElementById("evalScoreHeaderRow");
     const tbody = document.getElementById("evalScoreBody");
-    const extraCols = res.mode === "browser_dsp" ? ["RMS (dBFS)", "Clip %"] : [];
+    const extraCols = isDspOnly ? ["RMS (dBFS)", "Peak (dBFS)", "Clip (%)", "Crest (dB)"] : [];
 
     hdrRow.innerHTML = [
       t("col.rank"), t("col.candidate"), t("col.grade"), t("col.total"),
@@ -3624,28 +3855,40 @@
 
     tbody.innerHTML = samples.map((s, idx) => {
       const dims = s.dim_scores || {};
-      const eng = s.engine_scores || {};
-      const delta = s.vs_source_delta;
+      const rm = s.raw_measurements || {};
+      const scored = isSampleScored(s, res.mode);
+      const delta = scored ? s.vs_source_delta : null;
       const deltaStr = delta == null ? "—" : `${delta >= 0 ? "+" : ""}${fmtNum(delta, 3)}`;
       const deltaCls = delta == null ? "" : (delta >= 0 ? "delta-pos" : "delta-neg");
-      const gate = String(s.deid_gate || "PASS");
-      const gateCls = gate.includes("G2") ? "g2" : (gate.includes("G1") ? "g1" : "pass");
-      const extraCells = res.mode === "browser_dsp"
-        ? `<td class="num">${fmtNum(eng.dsp_rms_score, 2)}</td><td class="num">${fmtNum(eng.dsp_clip_guard, 2)}</td>`
+      const rawGate = s.deid_gate || (s.is_source ? "REF" : "G_NA");
+      const gateType = classifyDeidGate(rawGate);
+      const gateCls = gateType === "fail" ? (String(rawGate).toUpperCase().includes("G2") ? "g2" : "g1") : (gateType === "pass" ? "pass" : "");
+      const extraCells = isDspOnly
+        ? `<td class="num">${rm.rms_db != null ? fmtNum(rm.rms_db, 1) : "—"}</td>`
+          + `<td class="num">${rm.peak_db != null ? fmtNum(rm.peak_db, 1) : "—"}</td>`
+          + `<td class="num">${rm.clip_pct != null ? fmtNum(rm.clip_pct, 2) : "—"}</td>`
+          + `<td class="num">${rm.crest_db != null ? fmtNum(rm.crest_db, 1) : "—"}</td>`
         : "";
       const isSelected = state.evalSelectedIdx === idx;
+      const rankCell = s.is_source
+        ? `<span class="source-pill">SRC</span>`
+        : (scored && s.rank != null ? `<b>#${esc(s.rank)}</b>` : `<span class="mono-text">—</span>`);
+      const effGrade = scored ? (s.grade || assignGrade(s.total_score)) : null;
+      const statusBadge = s.input_status === "invalid_silence"
+        ? ` <span class="gate-pill g2">SILENCE</span>`
+        : (s.input_status === "invalid_short_noise" ? ` <span class="gate-pill g2">SHORT</span>` : (s.input_status === "low_signal" ? ` <span class="gate-pill g1">LOW</span>` : ""));
       return `
         <tr class="${isSelected ? "selected-row" : ""}" data-eval-idx="${idx}" data-eval-key="eval_${idx}">
-          <td>${s.is_source ? `<span class="source-pill">SRC</span>` : `<b>#${esc(s.rank || idx + 1)}</b>`}</td>
-          <td><b>${esc(s.name)}</b></td>
-          <td>${renderGradeSealSVG(s.grade || assignGrade(s.total_score), 28)}</td>
-          <td class="num"><b>${fmtNum(s.total_score, 3)}</b></td>
-          <td class="num">${fmtNum(dims.naturalness, 2)}</td>
-          <td class="num">${fmtNum(dims.acoustic, 2)}</td>
-          <td class="num">${fmtNum(dims.intelligibility, 2)}</td>
-          <td class="num">${fmtNum(dims.stability, 2)}</td>
-          <td class="num ${s.is_source ? "" : deltaCls}">${s.is_source ? "0.000" : deltaStr}</td>
-          <td><span class="gate-pill ${gateCls}">${esc(gate)}</span></td>
+          <td>${rankCell}</td>
+          <td><b>${esc(s.name)}</b>${statusBadge}</td>
+          <td>${renderGradeSealSVG(effGrade, 28)}</td>
+          <td class="num"><b>${scored ? fmtNum(s.total_score, 3) : "—"}</b></td>
+          <td class="num">${dims.naturalness != null ? fmtNum(dims.naturalness, 2) : "—"}</td>
+          <td class="num">${dims.acoustic != null ? fmtNum(dims.acoustic, 2) : "—"}</td>
+          <td class="num">${dims.intelligibility != null ? fmtNum(dims.intelligibility, 2) : "—"}</td>
+          <td class="num">${dims.stability != null ? fmtNum(dims.stability, 2) : "—"}</td>
+          <td class="num ${s.is_source ? "" : deltaCls}">${s.is_source ? (scored ? "0.000" : "—") : deltaStr}</td>
+          <td><span class="gate-pill ${gateCls}">${esc(rawGate)}</span></td>
           ${extraCells}
           <td><button type="button" class="audition-mini-btn" data-play-eval="${idx}">${esc(t("eval.listen_btn"))}</button></td>
         </tr>
@@ -3696,7 +3939,10 @@
 
     const targetSub = document.getElementById("evalInsightsTargetSub");
     if (targetSub && selSample) {
-      targetSub.textContent = `${selSample.name} · ${fmtNum(selSample.total_score, 3)} (${selSample.grade || assignGrade(selSample.total_score)})`;
+      const scoredSel = isSampleScored(selSample, state.evalResult?.mode);
+      targetSub.textContent = scoredSel
+        ? `${selSample.name} · ${fmtNum(selSample.total_score, 3)} (${selSample.grade || assignGrade(selSample.total_score) || "—"})`
+        : `${selSample.name} · ${selSample.raw_measurements ? `RMS ${fmtNum(selSample.raw_measurements.rms_db, 1)} dBFS` : "N/A"}`;
     }
 
     const insightsEl = document.getElementById("evalInsightsList");
@@ -3745,7 +3991,7 @@
       `Consensus Spread: ${rd.consensus_spread != null ? fmtNum(rd.consensus_spread, 3) : "0.210"}`,
       `Outlier Dampened: ${Array.isArray(rd.outlier_engines) && rd.outlier_engines.length ? rd.outlier_engines.join(", ") : "None"}`,
       `Coincidence Guard: ${rd.coincidence_penalty ? `-${fmtNum(rd.coincidence_penalty, 2)}` : "0.00 (Clean)"}`,
-      `De-ID Gate: ${target?.deid_gate || "PASS"}`,
+      `De-ID Gate: ${target?.deid_gate || "G_NA"}`,
     ];
     if (rd.bottleneck_drag && Number(rd.bottleneck_drag) > 0) {
       diagChips.push(`Bottleneck (${rd.bottleneck_dim || "dim"}): -${fmtNum(rd.bottleneck_drag, 2)}`);
@@ -3790,9 +4036,10 @@
   }
 
   // Interactive DAW Multi-Track Timeline (Sub-Tab 3)
-  function getTimelineSeriesForSample(sample) {
+  function getTimelineSeriesForSample(sample, isDemo = null) {
     const tl = sample?.timelines || {};
-    const dur = Math.max(2.0, Number(sample?.duration_sec || 6.0));
+    const dur = Math.max(0.5, Number(sample?.duration_sec || 6.0));
+    const allowSynth = Boolean(isDemo != null ? isDemo : state.evalResult?.isDemo);
     const buildSynthSeries = (baseVal, seed) => {
       const pts = [];
       const steps = 12;
@@ -3803,29 +4050,80 @@
       }
       return pts;
     };
-    const normPts = (arr, baseVal, seed) => {
-      if (Array.isArray(arr) && arr.length >= 2) {
-        return arr.map((pt, idx) => {
-          if (typeof pt === "number") return { t: (idx / Math.max(1, arr.length - 1)) * dur, v: pt };
-          return { t: Number(pt.t ?? pt.time ?? idx * 0.5), v: Number(pt.v ?? pt.val ?? pt.value ?? baseVal) };
-        });
-      }
-      return buildSynthSeries(baseVal, seed);
+    const extractRealPts = (arr, kind) => {
+      if (!Array.isArray(arr) || !arr.length) return [];
+      const out = [];
+      arr.forEach((pt, idx) => {
+        if (typeof pt === "number" && Number.isFinite(pt)) {
+          const tVal = arr.length > 1 ? (idx / (arr.length - 1)) * dur : 0;
+          out.push({ t: Number(tVal.toFixed(3)), v: Number(pt) });
+          return;
+        }
+        if (!pt || typeof pt !== "object") return;
+        let tVal = pt.t ?? pt.time;
+        if (tVal == null) {
+          const st = pt.start ?? pt.start_sec;
+          const en = pt.end ?? pt.end_sec;
+          if (st != null && en != null && Number.isFinite(Number(st)) && Number.isFinite(Number(en))) {
+            tVal = (Number(st) + Number(en)) * 0.5;
+          } else if (st != null && Number.isFinite(Number(st))) {
+            tVal = Number(st);
+          } else {
+            tVal = idx * 0.5;
+          }
+        }
+        let rawV = pt.v ?? pt.val ?? pt.value;
+        if (rawV == null) {
+          if (kind === "utmos") rawV = pt.score ?? pt.mos;
+          else if (kind === "timbre") {
+            if (pt.sim != null && Number.isFinite(Number(pt.sim))) {
+              // Map cosine similarity [0.4, 1.0] -> [1.0, 5.0] display scale while preserving raw sim
+              rawV = Math.max(1.0, Math.min(5.0, 1.0 + ((Number(pt.sim) - 0.4) / 0.6) * 4.0));
+            } else {
+              rawV = pt.score;
+            }
+          } else if (kind === "clarity") {
+            if (pt.score != null) rawV = pt.score;
+            else if (pt.mid_hnr_db != null && Number.isFinite(Number(pt.mid_hnr_db))) {
+              rawV = Math.max(1.0, Math.min(5.0, 1.0 + ((Number(pt.mid_hnr_db) + 3.0) / 7.0) * 4.0));
+            } else if (pt.hnr_db != null && Number.isFinite(Number(pt.hnr_db))) {
+              rawV = Math.max(1.0, Math.min(5.0, 1.0 + ((Number(pt.hnr_db) - 4.0) / 14.0) * 4.0));
+            }
+          }
+        }
+        if (rawV != null && Number.isFinite(Number(rawV)) && Number.isFinite(Number(tVal))) {
+          const item = { t: Number(Number(tVal).toFixed(3)), v: Number(Number(rawV).toFixed(3)) };
+          if (pt.start != null) item.start = Number(pt.start);
+          if (pt.end != null) item.end = Number(pt.end);
+          if (pt.score != null) item.score = Number(pt.score);
+          if (pt.sim != null) item.sim = Number(pt.sim);
+          out.push(item);
+        }
+      });
+      return out;
     };
 
     const dims = sample?.dim_scores || {};
-    const utmos = normPts(tl.utmos, Number(dims.naturalness || sample?.total_score || 3.8), 1);
-    const clarity = normPts(tl.clarity, Number(dims.intelligibility || sample?.total_score || 3.8), 2.5);
-    const timbre = normPts(tl.timbre, Number(dims.stability || sample?.total_score || 3.8), 4.0);
+    let utmos = extractRealPts(tl.utmos, "utmos");
+    let clarity = extractRealPts(tl.clarity, "clarity");
+    let timbre = extractRealPts(tl.timbre, "timbre");
+    const hasReal = Boolean(utmos.length || clarity.length || timbre.length);
 
+    if (!hasReal && allowSynth) {
+      utmos = buildSynthSeries(Number(dims.naturalness || sample?.total_score || 3.8), 1);
+      clarity = buildSynthSeries(Number(dims.intelligibility || sample?.total_score || 3.8), 2.5);
+      timbre = buildSynthSeries(Number(dims.stability || sample?.total_score || 3.8), 4.0);
+    }
+
+    const hasMeasuredSeries = hasReal || allowSynth;
     let anomalies = Array.isArray(tl.anomalies) ? tl.anomalies : [];
-    if (!anomalies.length) {
+    if (!anomalies.length && hasMeasuredSeries && allowSynth) {
       anomalies = [];
       utmos.forEach((pt) => {
         if (pt.v < 2.95) anomalies.push({ t: pt.t, metric: "utmos", value: pt.v, severity: "high", label: `Dip ${pt.v.toFixed(2)}` });
       });
     }
-    return { dur, utmos, clarity, timbre, anomalies };
+    return { dur, utmos, clarity, timbre, anomalies, hasMeasuredSeries, isSynthetic: !hasReal && allowSynth };
   }
 
   function drawTimelineCanvas() {
@@ -3837,7 +4135,7 @@
     const sample = samples[state.timelineSampleIdx] || samples[0];
     if (!sample) return;
 
-    const data = getTimelineSeriesForSample(sample);
+    const data = getTimelineSeriesForSample(sample, Boolean(state.evalResult?.isDemo));
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(320, Math.round(rect.width || 720));
     const h = Math.max(190, Math.round(rect.height || 230));
@@ -3858,6 +4156,18 @@
     const cClarity = styles.getPropertyValue("--emerald").trim() || "#34D399";
     const cTimbre = styles.getPropertyValue("--gold").trim() || "#FBBF24";
     const cCrit = styles.getPropertyValue("--crimson").trim() || "#F87171";
+
+    if (!data.hasMeasuredSeries) {
+      ctx.strokeStyle = gridCol;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(12, 12, w - 24, h - 24);
+      ctx.fillStyle = mutedCol;
+      ctx.font = "600 13px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(t("tl.no_measured"), w / 2, h / 2 + 4);
+      ctx.textAlign = "left";
+      return;
+    }
 
     const padL = 34; const padR = 14; const padT = 16; const padB = 24;
     const plotW = w - padL - padR;
@@ -3938,18 +4248,22 @@
     });
 
     const sample = samples[state.timelineSampleIdx] || samples[0];
-    const data = getTimelineSeriesForSample(sample);
-    if (countPill) countPill.textContent = `${data.anomalies.length} anomalies`;
+    const data = getTimelineSeriesForSample(sample, Boolean(state.evalResult?.isDemo));
+    if (countPill) countPill.textContent = data.hasMeasuredSeries ? `${data.anomalies.length} anomalies` : "—";
 
     if (listWrap) {
-      listWrap.innerHTML = data.anomalies.length
-        ? data.anomalies.map((a, idx) => `
-          <button type="button" class="anomaly-jump-chip mono-text" data-anom-idx="${idx}">
-            <span>&times; ${fmtNum(a.t, 2)}s</span>
-            <span>${esc(a.label || `${a.metric || "dip"} ${fmtNum(a.value, 2)}`)}</span>
-          </button>
-        `).join("")
-        : `<span class="card-sub">No severe per-second collapses detected in ${esc(sample?.name || "")}.</span>`;
+      if (!data.hasMeasuredSeries) {
+        listWrap.innerHTML = `<span class="card-sub">${esc(t("tl.no_measured"))}</span>`;
+      } else {
+        listWrap.innerHTML = data.anomalies.length
+          ? data.anomalies.map((a, idx) => `
+            <button type="button" class="anomaly-jump-chip mono-text" data-anom-idx="${idx}">
+              <span>&times; ${fmtNum(a.t, 2)}s</span>
+              <span>${esc(a.label || `${a.metric || "dip"} ${fmtNum(a.value, 2)}`)}</span>
+            </button>
+          `).join("")
+          : `<span class="card-sub">No severe per-second collapses detected in ${esc(sample?.name || "")}.</span>`;
+      }
 
       listWrap.querySelectorAll("[data-anom-idx]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -3966,20 +4280,25 @@
   function renderEvalDiagCards(samples) {
     const grid = document.getElementById("evalDiagCardsGrid");
     if (!grid) return;
+    const evalMode = state.evalResult?.mode || null;
     grid.innerHTML = samples.map((s) => {
       const ds = Array.isArray(s.diagnostics) ? s.diagnostics : [];
       const dspS = s.dsp || {};
+      const rm = s.raw_measurements || {};
+      const scored = isSampleScored(s, evalMode);
       const cppsPart = dspS.cpps_db != null && Number(dspS.cpps_db) > 0 ? ` · CPPS ${fmtNum(dspS.cpps_db, 1)} dB` : "";
       const btlDrag = Number(s.rank_diagnostics?.bottleneck_drag || 0);
       const btlPart = btlDrag > 0 ? ` · Bottleneck -${fmtNum(btlDrag, 2)}` : "";
+      const rmsVal = rm.rms_db != null ? rm.rms_db : s.rms_db;
+      const crestPart = rm.crest_db != null ? ` · Crest ${fmtNum(rm.crest_db, 1)} dB` : "";
       return `
         <div class="diag-sample-card">
           <div class="diag-sample-hdr">
             <b>${esc(s.name)}</b>
-            ${renderGradeSealSVG(s.grade || assignGrade(s.total_score), 28)}
+            ${renderGradeSealSVG(scored ? (s.grade || assignGrade(s.total_score)) : null, 28)}
           </div>
           <div class="card-sub mono-text" style="margin-bottom:6px;">
-            Score ${fmtNum(s.total_score, 3)} · RMS ${s.rms_db != null ? `${fmtNum(s.rms_db, 1)} dBFS` : "—"}${cppsPart}${btlPart} · ${esc(s.deid_gate || "PASS")}
+            Score ${scored ? fmtNum(s.total_score, 3) : "—"} · RMS ${rmsVal != null ? `${fmtNum(rmsVal, 1)} dBFS` : "—"}${crestPart}${cppsPart}${btlPart} · ${esc(s.deid_gate || "G_NA")}
           </div>
           <div>${ds.map((d) => `<span class="diag-chip">${esc(d)}</span>`).join("") || '<span class="diag-chip">Clean acoustic signature</span>'}</div>
         </div>
@@ -3990,15 +4309,23 @@
   function copyAiTroubleshootingLog() {
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
     const samples = state.evalResult.samples;
+    const evalMode = state.evalResult.mode || null;
     const lines = [
-      `# Voice Eval Lab v0.70.0 — AI Acoustic Diagnostic Log`,
-      `- Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
+      `# Voice Eval Lab v0.70.1 — AI Acoustic Diagnostic Log`,
+      `- Mode: ${evalMode || "server"} | Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
-      `## Ranked Results`,
+      `## Results`,
     ];
     samples.forEach((s) => {
       const d = s.dim_scores || {};
-      lines.push(`- ${s.is_source ? "[SRC]" : `#${s.rank}`} **${s.name}** | Total: ${fmtNum(s.total_score, 3)} (${s.grade}) | N=${fmtNum(d.naturalness)} A=${fmtNum(d.acoustic)} I=${fmtNum(d.intelligibility)} S=${fmtNum(d.stability)} | De-ID: ${s.deid_gate || "PASS"}`);
+      const rm = s.raw_measurements || null;
+      const scored = isSampleScored(s, evalMode);
+      const rkLbl = s.is_source ? "[SRC]" : (scored && s.rank != null ? `#${s.rank}` : "[UNRANKED]");
+      const totLbl = scored ? `${fmtNum(s.total_score, 3)} (${s.grade || assignGrade(s.total_score) || "N/A"})` : "N/A";
+      const measPart = rm
+        ? ` | RMS=${fmtNum(rm.rms_db, 1)} dBFS Peak=${fmtNum(rm.peak_db, 1)} dBFS Clip=${fmtNum(rm.clip_pct, 2)}% Crest=${rm.crest_db != null ? `${fmtNum(rm.crest_db, 1)} dB` : "—"}`
+        : "";
+      lines.push(`- ${rkLbl} **${s.name}** | Total: ${totLbl} | N=${d.naturalness != null ? fmtNum(d.naturalness) : "—"} A=${d.acoustic != null ? fmtNum(d.acoustic) : "—"} I=${d.intelligibility != null ? fmtNum(d.intelligibility) : "—"} S=${d.stability != null ? fmtNum(d.stability) : "—"} | De-ID: ${s.deid_gate || "G_NA"}${measPart}`);
       const recs = Array.isArray(s.actionable_recommendations) ? s.actionable_recommendations : [];
       recs.forEach((r) => lines.push(`  - [${r.priority || "R&D"}] ${r.title}: ${r.detail || ""}`));
       const anom = s.timelines?.anomalies || [];
@@ -4008,15 +4335,16 @@
     });
     const text = lines.join("\n");
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(() => showToast(t("toast.copied"))).catch(() => showToast(t("toast.copied")));
+      navigator.clipboard.writeText(text).then(() => showToast(t("toast.copied"))).catch(() => showToast(t("toast.share_copy_failed")));
     } else {
       const ta = document.createElement("textarea");
       ta.value = text;
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand("copy");
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) {}
       ta.remove();
-      showToast(t("toast.copied"));
+      showToast(ok ? t("toast.copied") : t("toast.share_copy_failed"));
     }
   }
 
@@ -4025,6 +4353,12 @@
     if (!state.evalResult) return;
     const samples = Array.isArray(state.evalResult.samples) ? state.evalResult.samples : [];
     if (!samples.length) return;
+    const evalMode = state.evalResult.mode || null;
+    const scoredVcs = samples.filter((s) => !s.is_source && isSampleScored(s, evalMode));
+    if (evalMode === "browser_dsp" || !scoredVcs.length) {
+      showToast(t("eval.cert_blocked_dsp"));
+      return;
+    }
 
     const styles = getComputedStyle(document.documentElement);
     const cv = (k) => styles.getPropertyValue(k).trim();
@@ -4056,19 +4390,18 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.70.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.70.1  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
-    const modeTag = state.evalResult.mode === "browser_dsp"
-      ? "BROWSER DSP PRE-EVAL"
-      : `${certMeta.engines_used?.length || 21}-ENGINE NEURAL + DSP (${certMeta.accel || "CPU"})`;
+    const modeTag = `${certMeta.engines_used?.length || 11}-ENGINE NEURAL + DSP (${certMeta.accel || "CPU"})`;
     ctx.fillText(`LAB ID ${labId}  ·  ${modeTag}  ·  W=${formatWeightPillText(state.weights)}  ·  De-ID:${state.deidMode}  ·  ITU-R BS.1534`, 40, 78);
 
-    const ranked = [...samples].filter((s) => !s.is_source).sort((a, b) => (a.rank || 99) - (b.rank || 99) || (b.total_score - a.total_score));
-    const lead = ranked[0] || samples[0];
+    const ranked = [...scoredVcs].sort((a, b) => (a.rank || 99) - (b.rank || 99) || (Number(b.total_score) - Number(a.total_score)));
+    const isMixedCert = Boolean(state.evalResult.summary && typeof state.evalResult.summary === "object" && state.evalResult.summary.is_mixed_domains);
+    const lead = isMixedCert ? null : (ranked[0] || null);
     if (lead) {
-      const g = lead.grade || assignGrade(lead.total_score);
+      const g = lead.grade || assignGrade(lead.total_score) || "N/A";
       const pal = (GRADE_COLORS[state.theme] || GRADE_COLORS.dark)[g] || GRADE_COLORS.dark.A;
       const sx = width - 72; const sy = 64;
       ctx.fillStyle = pal.bg; ctx.strokeStyle = pal.ring; ctx.lineWidth = 2;
@@ -4087,7 +4420,7 @@
     ctx.fillStyle = inkSub; ctx.font = "500 12.5px Inter, 'PingFang SC', sans-serif";
     const certNote = typeof state.evalResult.summary === "string"
       ? state.evalResult.summary.split(/\r?\n/)[0].slice(0, 110)
-      : (state.evalResult.summary?.mode_note || "ITU-R BS.1534 · 22-Engine Deterministic Audit");
+      : (state.evalResult.summary?.mode_note || "ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression)");
     ctx.fillText(certNote, 40, 142);
 
     const tblY = 166;
@@ -4105,23 +4438,24 @@
       const y = tblY + 36 + idx * rowH;
       ctx.strokeStyle = hairline; ctx.beginPath(); ctx.moveTo(38, y); ctx.lineTo(width - 38, y); ctx.stroke();
       const dims = s.dim_scores || {};
+      const sScored = isSampleScored(s, evalMode);
       ctx.fillStyle = ink; ctx.font = "600 12.5px 'JetBrains Mono', monospace";
-      ctx.fillText(s.is_source ? "SRC" : `#${s.rank || idx + 1}`, cols[0].x, y + 24);
+      ctx.fillText(s.is_source ? "SRC" : (sScored && s.rank != null ? `#${s.rank}` : "—"), cols[0].x, y + 24);
       ctx.font = "600 12.5px Inter, 'PingFang SC', sans-serif";
       ctx.fillText(String(s.name).slice(0, 34), cols[1].x, y + 24);
       ctx.font = "700 12.5px 'JetBrains Mono', monospace";
-      ctx.fillText(s.grade || assignGrade(s.total_score), cols[2].x + 12, y + 24);
-      ctx.fillText(fmtNum(s.total_score, 3), cols[3].x, y + 24);
-      ctx.fillText(fmtNum(dims.naturalness, 2), cols[4].x, y + 24);
-      ctx.fillText(fmtNum(dims.acoustic, 2), cols[5].x, y + 24);
-      ctx.fillText(fmtNum(dims.intelligibility, 2), cols[6].x, y + 24);
-      ctx.fillText(fmtNum(dims.stability, 2), cols[7].x, y + 24);
-      const d = s.vs_source_delta;
-      ctx.fillText(s.is_source ? "0.000" : (d == null ? "—" : `${d >= 0 ? "+" : ""}${fmtNum(d, 3)}`), cols[8].x, y + 24);
+      ctx.fillText(sScored ? (s.grade || assignGrade(s.total_score) || "—") : "—", cols[2].x + 12, y + 24);
+      ctx.fillText(sScored ? fmtNum(s.total_score, 3) : "—", cols[3].x, y + 24);
+      ctx.fillText(dims.naturalness != null ? fmtNum(dims.naturalness, 2) : "—", cols[4].x, y + 24);
+      ctx.fillText(dims.acoustic != null ? fmtNum(dims.acoustic, 2) : "—", cols[5].x, y + 24);
+      ctx.fillText(dims.intelligibility != null ? fmtNum(dims.intelligibility, 2) : "—", cols[6].x, y + 24);
+      ctx.fillText(dims.stability != null ? fmtNum(dims.stability, 2) : "—", cols[7].x, y + 24);
+      const d = sScored ? s.vs_source_delta : null;
+      ctx.fillText(s.is_source ? (sScored ? "0.000" : "—") : (d == null ? "—" : `${d >= 0 ? "+" : ""}${fmtNum(d, 3)}`), cols[8].x, y + 24);
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · 22-Engine Deterministic Audit · Voice Eval Lab v0.70.0`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.70.1`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -5364,8 +5698,9 @@
       const delta = r.vs_source_delta;
       const deltaStr = delta == null ? "—" : `${delta >= 0 ? "+" : ""}${fmtNum(delta, 3)}`;
       const deltaCls = delta == null ? "" : (delta >= 0 ? "delta-pos" : "delta-neg");
-      const gate = String(r.deid_gate || "PASS");
-      const gateCls = gate.includes("G2") ? "g2" : (gate.includes("G1") ? "g1" : "pass");
+      const gate = String(r.deid_gate || "G_NA");
+      const gateType = classifyDeidGate(gate);
+      const gateCls = gateType === "fail" ? (gate.toUpperCase().includes("G2") ? "g2" : "g1") : (gateType === "pass" ? "pass" : "");
       const rankCell = r.is_source ? `<span class="source-pill">SRC</span>` : `<b>#${esc(r.rank || "—")}</b>`;
       const nameCell = r.is_source
         ? esc(t("arena.source_badge"))
@@ -5730,7 +6065,7 @@
     return true;
   }
 
-  function copyShareRouteLink() {
+  async function copyShareRouteLink() {
     const prevBoot = _bootstrapping;
     const prevApp = _applyingHash;
     _bootstrapping = false;
@@ -5741,11 +6076,15 @@
 
     const url = window.location.href;
     let copied = false;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(url).catch(() => {});
-      copied = true;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function" && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch (_) {
+        copied = false;
+      }
     }
-    if (!copied || !window.isSecureContext) {
+    if (!copied) {
       const ta = document.createElement("textarea");
       ta.value = url;
       ta.setAttribute("readonly", "");
@@ -5753,11 +6092,22 @@
       ta.style.opacity = "0";
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand("copy"); } catch (_) {}
+      try {
+        copied = Boolean(document.execCommand("copy"));
+      } catch (_) {
+        copied = false;
+      }
       document.body.removeChild(ta);
     }
     const hTxt = window.location.hash || computeCanonicalHash();
-    showToast(t("toast.share_copied").replace("{hash}", hTxt));
+    if (copied) {
+      showToast(t("toast.share_copied").replace("{hash}", hTxt));
+    } else {
+      showToast(t("toast.share_copy_failed"));
+      if (typeof window.prompt === "function") {
+        window.prompt(t("toast.share_copy_failed"), url);
+      }
+    }
   }
 
   function switchTab(rawTabName) {
@@ -7862,5 +8212,17 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     loadInitialData();
   }
 
+  if (typeof window !== "undefined") {
+    window.__vcEvalDspHelpers = {
+      assignGrade,
+      classifyDeidGate,
+      summarizeDeidGatePass,
+      isSampleScored,
+      analyzeBrowserDspChannels,
+      clientFallbackRecompute,
+      getTimelineSeriesForSample,
+      copyShareRouteLink,
+    };
+  }
   document.addEventListener("DOMContentLoaded", init);
 })();

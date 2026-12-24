@@ -14,7 +14,13 @@ import soundfile as sf
 from .audio_io import load_audio_single, resample_deterministic
 from .diagnostics_ai import detect_timeline_anomalies
 from .i18n import get_ui_language
-from .scoring import SampleEvalResult
+from .scoring import (
+    SampleEvalResult,
+    display_total_score,
+    get_result_content_type,
+    get_result_eval_coverage,
+    is_result_rank_eligible,
+)
 
 
 def _safe_slug(text: str) -> str:
@@ -74,9 +80,28 @@ def export_badcase_bundle(
     clips_dir.mkdir(parents=True, exist_ok=True)
 
     srcs = [r for r in results if r.is_source and r.path and Path(r.path).is_file()]
-    vcs = sorted([r for r in results if not r.is_source and r.path and Path(r.path).is_file()], key=lambda x: x.total_score)
-    src_r = srcs[0] if srcs else None
-    best_peer = max(vcs, key=lambda x: x.total_score) if len(vcs) >= 2 else None
+    src_by_ct: Dict[str, SampleEvalResult] = {get_result_content_type(r): r for r in srcs}
+
+    raw_vcs = [r for r in results if not r.is_source and r.path and Path(r.path).is_file()]
+
+    def _badcase_sort_key(x: SampleEvalResult) -> Tuple[int, float, str]:
+        dt = display_total_score(x)
+        if dt is None:
+            return (0, 0.0, str(x.name))
+        return (1, float(dt), str(x.name))
+
+    vcs = sorted(raw_vcs, key=_badcase_sort_key)
+
+    best_peer_by_ct: Dict[str, SampleEvalResult] = {}
+    for dom_k in ("speech", "singing"):
+        dom_elig = [
+            x for x in vcs
+            if get_result_content_type(x) == dom_k
+            and is_result_rank_eligible(x)
+            and display_total_score(x) is not None
+        ]
+        if len(dom_elig) >= 2:
+            best_peer_by_ct[dom_k] = max(dom_elig, key=lambda x: float(display_total_score(x) or 0.0))
 
     audio_cache: Dict[str, Optional[Tuple[np.ndarray, int]]] = {}
 
@@ -102,17 +127,24 @@ def export_badcase_bundle(
             eff_ctype = str(content_type).strip().lower() or "speech"
         else:
             rm = r.raw_metrics or {}
-            eff_ctype = (
-                "singing"
-                if (
-                    rm.get("singmos_mos") is not None
-                    or rm.get("sing_break_pct") is not None
-                    or bool(r.timelines.get("sing_pitch"))
-                    or bool(r.timelines.get("singmos"))
+            if str(getattr(r, "content_type", "") or "").strip():
+                eff_ctype = get_result_content_type(r)
+            else:
+                eff_ctype = (
+                    "singing"
+                    if (
+                        rm.get("singmos_mos") is not None
+                        or rm.get("sing_break_pct") is not None
+                        or bool(r.timelines.get("sing_pitch"))
+                        or bool(r.timelines.get("singmos"))
+                    )
+                    else "speech"
                 )
-                else "speech"
-            )
-        anoms = list(detect_timeline_anomalies(r, content_type=eff_ctype))
+        src_r = src_by_ct.get(eff_ctype)
+        best_peer = best_peer_by_ct.get(eff_ctype)
+        disp_tot_r = display_total_score(r)
+        cov_r = get_result_eval_coverage(r)
+        anoms = list(detect_timeline_anomalies(r, content_type=eff_ctype, source_ref=src_r))
         # Fallback to lowest UTMOSv2 / SingMOS / AASIST3 window if no formal threshold alert tripped
         if not anoms:
             picked_fb = None
@@ -137,9 +169,9 @@ def export_badcase_bundle(
                     "time_range": f"0.0s-{min(dur, max_clip_sec):.1f}s",
                     "start_sec": 0.0,
                     "end_sec": min(dur, max_clip_sec),
-                    "type": "Full Clip Summary",
-                    "value": round(float(r.total_score), 3),
-                    "hint": "Overall lowest-scoring clip",
+                    "type": "Full Clip Summary" if disp_tot_r is not None else "Unscored / Incomplete Clip",
+                    "value": round(float(disp_tot_r), 3) if disp_tot_r is not None else None,
+                    "hint": "Overall lowest-scoring clip" if disp_tot_r is not None else f"Evidence status: {cov_r['evidence_status']}",
                 }]
 
         anoms.sort(key=_anomaly_severity, reverse=True)
@@ -219,7 +251,9 @@ def export_badcase_bundle(
             records.append({
                 "index": idx_seq,
                 "sample": r.name,
-                "total_score": r.total_score,
+                "content_type": eff_ctype,
+                "evidence_status": cov_r["evidence_status"],
+                "total_score": disp_tot_r,
                 "start_sec": s0,
                 "end_sec": s1,
                 "anomaly_type": a.get("type"),
@@ -234,7 +268,7 @@ def export_badcase_bundle(
     m_json.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
 
     m_csv = out_root / "badcase_manifest.csv"
-    fieldnames = ["index", "sample", "total_score", "start_sec", "end_sec", "anomaly_type", "value", "hint", "vc_clip", "source_clip", "peer_clip"]
+    fieldnames = ["index", "sample", "content_type", "evidence_status", "total_score", "start_sec", "end_sec", "anomaly_type", "value", "hint", "vc_clip", "source_clip", "peer_clip"]
     with open(m_csv, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()

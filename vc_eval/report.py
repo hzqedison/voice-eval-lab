@@ -14,7 +14,20 @@ from rich.table import Table
 from .diagnostics_ai import build_ai_debug_markdown, build_ai_debug_payload
 from .html_report import build_interactive_html_report
 from .i18n import get_ui_language, localize_diagnostics, resolve_speech_language, tr
-from .scoring import GROUP_META, SampleEvalResult, compare_pair, generate_plain_summary, get_result_content_type, resolve_domain_weights
+from .scoring import (
+    GROUP_META,
+    SampleEvalResult,
+    are_results_comparable,
+    compare_pair,
+    display_grade,
+    display_total_score,
+    generate_plain_summary,
+    get_result_content_type,
+    get_result_eval_coverage,
+    is_result_rank_eligible,
+    resolve_domain_weights,
+    sort_results_for_display,
+)
 
 
 def _fmt(v: Any, digits: int = 3) -> str:
@@ -41,7 +54,7 @@ def print_console_summary(results: List[SampleEvalResult], cfg: dict) -> None:
     console = Console()
     is_zh = get_ui_language() == "zh"
     src_rows = [r for r in results if r.is_source]
-    vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
+    vc_ranked = sort_results_for_display([r for r in results if not r.is_source], cfg)
     summary = generate_plain_summary(results, cfg)
     n_plugins = len(get_all_plugins())
 
@@ -72,26 +85,39 @@ def print_console_summary(results: List[SampleEvalResult], cfg: dict) -> None:
             _fmt(r.dim_scores.get("acoustic")),
             _fmt(r.dim_scores.get("intelligibility")),
             _fmt(r.dim_scores.get("stability")),
-            _fmt(r.total_score, 4),
+            _fmt(display_total_score(r, cfg), 4),
         )
-    for idx, r in enumerate(vc_ranked, 1):
+    is_mixed_console = bool(summary.get("is_mixed_domains"))
+    dom_rank_seq: Dict[str, int] = {}
+    for r in vc_ranked:
+        if is_result_rank_eligible(r, cfg):
+            dom_k = get_result_content_type(r, cfg) if is_mixed_console else "all"
+            dom_rank_seq[dom_k] = dom_rank_seq.get(dom_k, 0) + 1
+            r_lbl = (
+                f"{tr('cmp.type_badge_singing') if dom_k == 'singing' else tr('cmp.type_badge_speech')} #{dom_rank_seq[dom_k]}"
+                if is_mixed_console
+                else str(dom_rank_seq[dom_k])
+            )
+        else:
+            r_lbl = "-"
         t.add_row(
-            str(idx),
+            r_lbl,
             r.name + _deid_badge_text(r, markdown=False),
             _fmt(r.dim_scores.get("naturalness")),
             _fmt(r.dim_scores.get("acoustic")),
             _fmt(r.dim_scores.get("intelligibility")),
             _fmt(r.dim_scores.get("stability")),
-            _fmt(r.total_score, 4),
+            _fmt(display_total_score(r, cfg), 4),
         )
     console.print(t)
 
-    if len(vc_ranked) == 2:
-        rows = compare_pair(vc_ranked[0], vc_ranked[1], cfg)
-        pt = Table(title=f"A/B Matrix ({vc_ranked[0].name} vs {vc_ranked[1].name})", show_lines=True)
+    eligible_vcs = [r for r in vc_ranked if is_result_rank_eligible(r, cfg)]
+    if len(eligible_vcs) == 2 and are_results_comparable(eligible_vcs[0], eligible_vcs[1], cfg):
+        rows = compare_pair(eligible_vcs[0], eligible_vcs[1], cfg)
+        pt = Table(title=f"A/B Matrix ({eligible_vcs[0].name} vs {eligible_vcs[1].name})", show_lines=True)
         pt.add_column(tr("cmp.ab_headers").split("|")[0], style="bold")
-        pt.add_column(vc_ranked[0].name, justify="right")
-        pt.add_column(vc_ranked[1].name, justify="right")
+        pt.add_column(eligible_vcs[0].name, justify="right")
+        pt.add_column(eligible_vcs[1].name, justify="right")
         pt.add_column("差值" if is_zh else "Delta", justify="right")
         pt.add_column("判定" if is_zh else "Winner", justify="center", style="bold yellow")
         for row in rows:
@@ -124,7 +150,7 @@ def build_markdown_report(
         f"实时变声 {n_active} 引擎客观标准化测评报告" if is_zh else f"Voice Eval Lab {n_active}-Engine Objective Benchmark Report"
     )
     src_rows = [r for r in results if r.is_source]
-    vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
+    vc_ranked = sort_results_for_display([r for r in results if not r.is_source], cfg)
     summary = generate_plain_summary(results, cfg)
     all_cts = {get_result_content_type(r, cfg) for r in (src_rows + vc_ranked)}
     has_mixed_ct = len(all_cts) > 1
@@ -181,22 +207,34 @@ def build_markdown_report(
         lines.append(
             f"| {tr('diag.src_badge')} | **{r.name}** | {_fmt(r.dim_scores.get('naturalness'))} | "
             f"{_fmt(r.dim_scores.get('acoustic'))} | {_fmt(r.dim_scores.get('intelligibility'))} | "
-            f"{_fmt(r.dim_scores.get('stability'))} | **{_fmt(r.total_score, 4)}** |"
+            f"{_fmt(r.dim_scores.get('stability'))} | **{_fmt(display_total_score(r, cfg), 4)}** |"
         )
-    for idx, r in enumerate(vc_ranked, 1):
+    dom_rank_md: Dict[str, int] = {}
+    for r in vc_ranked:
+        if is_result_rank_eligible(r, cfg):
+            dom_k = get_result_content_type(r, cfg) if has_mixed_ct else "all"
+            dom_rank_md[dom_k] = dom_rank_md.get(dom_k, 0) + 1
+            r_lbl = (
+                f"{tr('cmp.type_badge_singing') if dom_k == 'singing' else tr('cmp.type_badge_speech')} #{dom_rank_md[dom_k]}"
+                if has_mixed_ct
+                else str(dom_rank_md[dom_k])
+            )
+        else:
+            r_lbl = "-"
         lines.append(
-            f"| {idx} | **{r.name}**{_deid_badge_text(r, markdown=True)} | {_fmt(r.dim_scores.get('naturalness'))} | "
+            f"| {r_lbl} | **{r.name}**{_deid_badge_text(r, markdown=True)} | {_fmt(r.dim_scores.get('naturalness'))} | "
             f"{_fmt(r.dim_scores.get('acoustic'))} | {_fmt(r.dim_scores.get('intelligibility'))} | "
-            f"{_fmt(r.dim_scores.get('stability'))} | **{_fmt(r.total_score, 4)}** |"
+            f"{_fmt(r.dim_scores.get('stability'))} | **{_fmt(display_total_score(r, cfg), 4)}** |"
         )
 
-    if len(vc_ranked) == 2:
-        rows = compare_pair(vc_ranked[0], vc_ranked[1], cfg)
+    eligible_md_vcs = [r for r in vc_ranked if is_result_rank_eligible(r, cfg)]
+    if len(eligible_md_vcs) == 2 and are_results_comparable(eligible_md_vcs[0], eligible_md_vcs[1], cfg):
+        rows = compare_pair(eligible_md_vcs[0], eligible_md_vcs[1], cfg)
         lines += [
             "",
-            f"## {'三、A/B 胜负矩阵' if is_zh else '3. Pairwise A/B Matrix'} ({vc_ranked[0].name} vs {vc_ranked[1].name})",
+            f"## {'三、A/B 胜负矩阵' if is_zh else '3. Pairwise A/B Matrix'} ({eligible_md_vcs[0].name} vs {eligible_md_vcs[1].name})",
             "",
-            f"| Dimension | {vc_ranked[0].name} | {vc_ranked[1].name} | Delta | Verdict |",
+            f"| Dimension | {eligible_md_vcs[0].name} | {eligible_md_vcs[1].name} | Delta | Verdict |",
             "| :--- | :---: | :---: | :---: | :---: |",
         ]
         for row in rows:
@@ -248,7 +286,7 @@ def build_markdown_report(
             if gate_st in ("G1_MILD", "G2_SEVERE") and raw_tot is not None
             else ""
         )
-        lines.append(f"### {tag}{r.name} (`{r.total_score:.4f}` · {r.grade}{gate_note})")
+        lines.append(f"### {tag}{r.name} (`{_fmt(display_total_score(r, cfg), 4)}` · {display_grade(r, cfg)}{gate_note})")
         lines.append(
             f"- **DSP**: `orig_sr={dsp.get('orig_sr')} Hz`, `dur={dsp.get('duration_sec')}s`, "
             f"`RMS={dsp.get('rms_db')} dBFS`, `F0_med={dsp.get('f0_median_hz', 0)} Hz`, "
@@ -285,8 +323,9 @@ def build_markdown_report(
             ]
             for s in sys_sum:
                 s8_s = f"{float(s['s8_hallucination_pct']):.2f}%" if s.get("s8_hallucination_pct") is not None else "-"
+                rk_s = f"#{s['rank']}" if s.get("rank") is not None else "-"
                 lines.append(
-                    f"| #{s['rank']} | {s['system']} | {s['count']} | {_fmt(s.get('dim_naturalness'))} | "
+                    f"| {rk_s} | {s['system']} | {s['count']} | {_fmt(s.get('dim_naturalness'))} | "
                     f"{_fmt(s.get('dim_acoustic'))} | {_fmt(s.get('dim_intelligibility'))} | "
                     f"{_fmt(s.get('dim_stability'))} | **{_fmt(s.get('total_score'), 4)}** | "
                     f"{int(s.get('deid_g1_count') or 0)}/{int(s.get('deid_g2_count') or 0)} | {s8_s} |"
@@ -385,13 +424,17 @@ def export_artifacts(
 
     records = []
     for r in results:
+        cov_r = get_result_eval_coverage(r, cfg)
         rec: Dict[str, Any] = {
             "name": r.name,
             "group": r.group,
             "is_source": r.is_source,
             "content_type": get_result_content_type(r, cfg),
             "path": r.path,
-            "total_score": r.total_score,
+            "grade": display_grade(r, cfg),
+            "total_score": display_total_score(r, cfg),
+            "evidence_status": cov_r["evidence_status"],
+            "comparable_scope": cov_r["comparable_scope"],
         }
         for k, v in r.dim_scores.items():
             rec[f"dim_{k}"] = v

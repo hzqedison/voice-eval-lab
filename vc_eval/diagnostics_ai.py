@@ -16,7 +16,19 @@ import numpy as np
 from scipy import signal as sps
 
 from .i18n import resolve_speech_language
-from .scoring import GROUP_META, SampleEvalResult, compare_pair, generate_plain_summary
+from .scoring import (
+    GROUP_META,
+    SampleEvalResult,
+    are_results_comparable,
+    compare_pair,
+    display_grade,
+    display_total_score,
+    generate_plain_summary,
+    get_result_content_type,
+    get_result_eval_coverage,
+    is_result_rank_eligible,
+    sort_results_for_display,
+)
 
 
 def _fmt_sec(sec: float) -> str:
@@ -590,12 +602,13 @@ def build_ai_debug_payload(
 ) -> Dict[str, Any]:
     """Build complete structured JSON payload designed for direct AI-assisted debugging & diffing."""
     src_rows = [r for r in results if r.is_source]
-    vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
+    vc_ranked = sort_results_for_display([r for r in results if not r.is_source], cfg)
     summary = generate_plain_summary(results, cfg)
 
     pairwise_diff = None
-    if len(vc_ranked) >= 2:
-        a, b = vc_ranked[0], vc_ranked[1]
+    eligible_vcs = [r for r in vc_ranked if is_result_rank_eligible(r, cfg)]
+    if len(eligible_vcs) >= 2 and are_results_comparable(eligible_vcs[0], eligible_vcs[1], cfg):
+        a, b = eligible_vcs[0], eligible_vcs[1]
         raw_deltas = {}
         for k in sorted(set(a.raw_metrics.keys()) | set(b.raw_metrics.keys())):
             va, vb = a.raw_metrics.get(k), b.raw_metrics.get(k)
@@ -608,21 +621,22 @@ def build_ai_debug_payload(
             "raw_metric_deltas": raw_deltas,
         }
 
-    from .scoring import get_result_content_type
-
     all_cts = {get_result_content_type(r, cfg) for r in (src_rows + vc_ranked)}
     ctype_ai = "mixed" if len(all_cts) > 1 else (next(iter(all_cts)) if all_cts else str(cfg.get("runtime", {}).get("content_type", "speech")).lower())
-    src_ref_main = src_rows[0] if src_rows else None
+    src_by_ct = {get_result_content_type(r, cfg): r for r in src_rows}
     samples_data = []
     for r in src_rows + vc_ranked:
         r_ct = get_result_content_type(r, cfg)
+        cov_r = get_result_eval_coverage(r, cfg)
+        eff_src_ref = None if r.is_source else src_by_ct.get(r_ct)
         samples_data.append({
             "name": r.name,
             "path": r.path,
             "is_source": r.is_source,
             "content_type": r_ct,
-            "grade": r.grade,
-            "total_score": r.total_score,
+            "grade": display_grade(r, cfg),
+            "total_score": display_total_score(r, cfg),
+            "eval_coverage": cov_r,
             "relative_to_source": r.relative_to_source,
             "defect_attribution": r.defect_attribution,
             "group_scores": r.dim_scores,
@@ -635,7 +649,7 @@ def build_ai_debug_payload(
             "timestamped_anomalies": detect_timeline_anomalies(
                 r,
                 content_type=r_ct,
-                source_ref=None if r.is_source else src_ref_main,
+                source_ref=eff_src_ref,
             ),
             "timelines": r.timelines,
         })

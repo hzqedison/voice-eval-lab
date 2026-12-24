@@ -4,12 +4,12 @@
 
 # Voice Eval Lab
 
-**与人耳感知严丝合缝 · 可自我进化的多引擎实时变声（VC）与语音质量评测实验室**  
-*整合顶会开源模型、心理声学「一票否决」硬门控与 ITU MUSHRA 盲测自进化，彻底终结「机器高分、人耳难听」*
+**可复现、可校准的多引擎实时变声（VC）与语音质量评测实验室**  
+*整合顶会开源模型、心理声学门控与 ITU MUSHRA 盲测校准，将“受控排序回归”与“真人盲测结果”分离记录，持续贴近真实人耳体验*
 
 **简体中文** | [English](docs/i18n/README_EN.md) | [日本語](docs/i18n/README_JA.md) | [한국어](docs/i18n/README_KO.md) | [Русский](docs/i18n/README_RU.md) | [Português](docs/i18n/README_PT.md) | [Español](docs/i18n/README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.70.0-4B6BFB?style=flat-square)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.70.1-4B6BFB?style=flat-square)](docs/CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#三21-引擎演进路线与三层瘦身架构1184-gb--496-gb)
@@ -36,7 +36,7 @@
 | :--- | :--- |
 | **🌐 免下载 Web 工作台 & 21 引擎品牌墙** | 零外部依赖 5 页签网页端（[Web Studio](scripts/web_app.py) · [在线演示](https://hzqedison.github.io/voice-eval-lab/)）与桌面端全量统一：**双盲 A/B + ITU MUSHRA 二维校准闭环（3.5kHz 锚点 + Bradley-Terry Elo）**、DAW 秒级排障曲线、顶栏全局权重/规则弹窗与实时调参重算、**URL 锚点直达（`#latency` / `#blind/mushra` 等）**；**统一单目录 `results/web_cache/`**（支持 `--cache-dir`），支持**局域网 GPU 排队共享（`--host 0.0.0.0` + 口令）**与 **GitHub Pages 自动部署（[.github/workflows/pages.yml](.github/workflows/pages.yml)）**。 |
 | **⏱️ 端到端变声延迟测速台（WASAPI QPC + 浏览器双麦 + 双轨 WAV）** | 内置网页第 5 页签 **延迟测速台（[vc_eval/latency/](vc_eval/latency/__init__.py)）**：本机访问提供 Windows `ctypes` WASAPI 物理麦 ↔ 虚拟变声麦双路 QPC 硬件采集（远端局域网默认安全隔离宿主机声卡）；**HTTPS / GitHub Pages 直接支持纯浏览器 Web Audio 双路采集与零占用 JS 互相关测速**；全平台支持 **60 秒 10 句提词器（`VEL-MIC-60-v1` / 兼容 `BM-MIC-60-v1`）**、双轨 WAV 上传与一键分享 `#latency` 锚点链接。 |
-| **📏 12/12 听感排序对齐 (`τ = 1.0`)** | 新增鲁棒共识离群抑制 + Peak-End 最坏窗与 DSP 共现护盾，彻底消解单模型误判与听感倒挂，12 类真实失效原型测试确定性通过 **12/12（`Kendall τ = 1.0000`、`0.0000` 漂移）**。 |
+| **📏 12 项排序回归通过 (`0.0000` 漂移)** | 内置鲁棒共识离群抑制 + Peak-End 最坏窗与 DSP 共现护盾，在 12 项受控失效原型回归测试中确定性通过 **12/12（`0.0000` 重复漂移）**；该项用于回归防护，与独立进行的真人盲测对齐评估严格区分。 |
 | **🎨 Cloud Indigo ↔ Obsidian Indigo 双主题与硬件走带** | 右上角一键瞬切 **Cloud Indigo（云雾晴蓝亮色，默认）↔ Obsidian Indigo（黑曜靛暗色母带室）**；底部升级为 `52px` **96-bin 实时波形拖拽走带栏 + `A/B` 瞬切试听**，并支持一键导出双主题 **声学实验室鉴定证书（Laboratory Acoustic Certificate）**。 |
 | **🔀 专业 ↔ 引导统一侧栏无损切换** | **⚡ 专业模式（默认 6 页工作台）** 与 **🧭 引导模式（①导入→②盲测→③机器评测→④结论 4 步流水线）** 共用左侧 **云雾导航栏（Cloud Mist Sidebar）+ 电光蓝紫渐变胶囊**，右上角随时无损互切，`340ms` 毛玻璃缓冲过渡，导入样本与结果自动同步，小白与资深工程师各取所需。 |
 | **🎯 11 核心精锐引擎（~4.96 GB）** | 精选 11 项零重叠 SOTA 引擎（含 `UTMOSv2`、`DistillMOS`、`SCOREQ`、`DNSMOS Pro`、`Qwen3-ASR 0.6B` 一统 30+ 语种与 22 方言、`ReDimNet2-B6`、`emotion2vec+`），默认体积较 21 全量直降 **58%**，并保留 3 项专项与 7 项归档旧版按需启用。 |
@@ -171,6 +171,6 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[架构、CLI、插件扩展与 CI 门禁](docs/ARCHITECTURE_AND_CLI.md)** | 完整目录说明、双模式工作台、14 语种档案、VoIP 链路仿真参数、批量对标/盲测/CI 命令行与第 22 引擎插件接入指南 |
 | **[录音采集与同源压测 SOP](docs/AUDIO_ACQUISITION_SOP_ZH.md)** | 真人一麦多录、虚拟声卡播录与 S1–S8 极限工况采录标准流程 |
-| **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.70.0` 的全部演进记录 |
+| **[完整版本更新日志](docs/CHANGELOG.md)** | 从 `v0.8.0` 到 `v0.70.1` 的全部演进记录 |
 | **[MVC2 本地评测工作台与 AI 盲听规范](docs/mvc2-evaluation/README.md)** | 持久化本地工作台（[scripts/local_run.py](scripts/local_run.py)）、双轨同步复听、声学时间轴疑点与人工评价证据、匿名 ACP AI 盲听（[scripts/ai_listen.py](scripts/ai_listen.py)）与离线试听包（[listening.html](vc_eval/web/static/listening.html)） |
 | **[贡献指南](.github/CONTRIBUTING.md)** · **[第三方开源许可](docs/THIRD_PARTY_LICENSES.md)** | 开发协作规范、21 项开源引擎出处与 MIT 协议说明 |

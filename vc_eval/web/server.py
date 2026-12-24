@@ -34,7 +34,18 @@ from vc_eval.i18n import resolve_speech_language
 from vc_eval.latency import LatencySessionManager, protocol as latency_protocol
 from vc_eval.net_env import inspect_models_status
 from vc_eval.runtime_cache import detect_gpu_free_vram_gb, get_model_cache
-from vc_eval.scoring import SampleEvalResult, generate_plain_summary, recompute_all
+from vc_eval.scoring import (
+    SampleEvalResult,
+    are_results_comparable,
+    display_grade,
+    display_total_score,
+    generate_plain_summary,
+    get_result_content_type,
+    get_result_eval_coverage,
+    is_result_rank_eligible,
+    recompute_all,
+    sort_results_for_display,
+)
 
 from .showcase import (
     DEFAULT_MEDIA_DIR,
@@ -422,19 +433,34 @@ def _serialize_eval_results(
 ) -> Dict[str, Any]:
     srcs = [r for r in results if r.is_source]
     vcs = [r for r in results if not r.is_source]
-    src_ref = srcs[0] if srcs else None
+    src_by_ct = {get_result_content_type(r, cfg): r for r in srcs}
 
-    ranked_vcs = sorted(vcs if vcs else results, key=lambda x: (-float(x.total_score), str(x.name)))
-    rank_by_id = {id(r): idx for idx, r in enumerate(ranked_vcs, start=1)}
+    ranked_vcs = sort_results_for_display(vcs if vcs else results, cfg)
+    summary = generate_plain_summary(results, cfg)
+    is_mixed_srv = bool(summary.get("is_mixed_domains"))
+    rank_by_id: Dict[int, Optional[int]] = {}
+    dom_seq: Dict[str, int] = {}
+    for r in ranked_vcs:
+        if r.is_source or not is_result_rank_eligible(r, cfg):
+            rank_by_id[id(r)] = None
+            continue
+        dom_k = get_result_content_type(r, cfg) if is_mixed_srv else "all"
+        dom_seq[dom_k] = dom_seq.get(dom_k, 0) + 1
+        rank_by_id[id(r)] = dom_seq[dom_k]
 
     samples_out: List[Dict[str, Any]] = []
     for idx, r in enumerate(results):
         wf, dur_s = extract_waveform_96(r.path, num_bins=96)
         dur_val = float(r.dsp.get("duration_sec") or dur_s or 0.0)
         rms_val = float(r.dsp.get("active_rms_db") or r.dsp.get("rms_db") or -22.0)
+        r_ct = get_result_content_type(r, cfg)
+        cov_r = get_result_eval_coverage(r, cfg)
+        disp_tot = display_total_score(r, cfg)
+        disp_grd = display_grade(r, cfg)
+        same_src = src_by_ct.get(r_ct)
         vs_delta: Optional[float] = None
-        if src_ref is not None and not r.is_source:
-            vs_delta = round(float(r.total_score - src_ref.total_score), 3)
+        if same_src is not None and not r.is_source and disp_tot is not None and are_results_comparable(r, same_src, cfg):
+            vs_delta = round(float(disp_tot - float(same_src.total_score)), 3)
         fname = Path(str(r.path)).name
         eng_map = {k: round(float(v), 3) for k, v in (r.engine_scores or {}).items() if v is not None}
         if "speaker" not in eng_map and eng_map.get("campp") is not None:
@@ -443,10 +469,14 @@ def _serialize_eval_results(
             "id": f"sample_{idx}",
             "name": str(r.name),
             "is_source": bool(r.is_source),
+            "content_type": r_ct,
             "audio_url": f"/api/job-media/{job_id}/{fname}",
-            "total_score": round(float(r.total_score), 3),
-            "grade": str(r.grade),
-            "rank": None if r.is_source else rank_by_id.get(id(r), 1),
+            "total_score": round(float(disp_tot), 3) if disp_tot is not None else None,
+            "grade": disp_grd,
+            "rank": None if r.is_source else rank_by_id.get(id(r)),
+            "score_valid": bool(cov_r["score_valid"]),
+            "rank_eligible": bool(cov_r["rank_eligible"]),
+            "eval_coverage": cov_r,
             "vs_source_delta": vs_delta,
             "deid_gate": str(r.dsp.get("deid_gate_status") or r.raw_metrics.get("deid_gate_status") or "G_NA"),
             "dim_scores": {k: (round(float(v), 3) if v is not None else None) for k, v in (r.dim_scores or {}).items()},
@@ -458,12 +488,12 @@ def _serialize_eval_results(
             "duration_sec": round(dur_val, 2),
             "rms_db": round(rms_val, 2),
             "diagnostics": list(r.diagnostics or []),
-            "actionable_recommendations": _serialize_recommendations(r, source_ref=src_ref),
+            "actionable_recommendations": _serialize_recommendations(r, source_ref=same_src),
             "timelines": _attach_timeline_anomalies(r.timelines),
         })
 
-    summary = generate_plain_summary(results, cfg)
-    winner = ranked_vcs[0] if ranked_vcs else None
+    eligible_vcs = [r for r in ranked_vcs if not r.is_source and is_result_rank_eligible(r, cfg)]
+    winner = eligible_vcs[0] if (eligible_vcs and not is_mixed_srv) else None
     eff_weights = _normalize_weights_dict(cfg.get("weights"))
     cert = {
         "certificate_id": f"VEL-{job_id[:8].upper()}",
@@ -478,8 +508,8 @@ def _serialize_eval_results(
         "accel": str(accel_info.get("summary_badge") or "CPU"),
         "engines_used": list(engines_used),
         "winner_name": str(winner.name) if winner else "",
-        "winner_score": round(float(winner.total_score), 3) if winner else 0.0,
-        "winner_grade": str(winner.grade) if winner else "C",
+        "winner_score": round(float(winner.total_score), 3) if (winner and winner.total_score is not None) else None,
+        "winner_grade": display_grade(winner, cfg) if winner else "N/A",
     }
     return {
         "ok": True,
@@ -1430,6 +1460,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                 path=str(s.get("audio_url") or s.get("path") or f"sample_{idx}"),
                 group=str(s.get("id") or f"sample_{idx}"),
                 is_source=bool(s.get("is_source", False)),
+                content_type=str(s.get("content_type") or ""),
                 dsp=dict(dsp_in) if isinstance(dsp_in, dict) else {},
                 raw_metrics=dict(raw_in) if isinstance(raw_in, dict) else {},
                 engine_scores=dict(eng_in) if isinstance(eng_in, dict) else {},
@@ -1440,6 +1471,8 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                     if k != "anomalies" and isinstance(v, list)
                 },
             )
+            if isinstance(s.get("eval_coverage"), dict) and "eval_coverage" not in r.dsp:
+                r.dsp["eval_coverage"] = dict(s["eval_coverage"])
             objs.append(r)
             valid_in_samples.append(s)
 
@@ -1448,10 +1481,20 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             return
 
         recompute_all(objs, cfg, weights_override=weights_override)
-        src_ref = next((o for o in objs if o.is_source), None)
+        src_by_ct = {get_result_content_type(o, cfg): o for o in objs if o.is_source}
         vcs = [o for o in objs if not o.is_source]
-        ranked_vcs = sorted(vcs if vcs else objs, key=lambda x: (-float(x.total_score), str(x.name)))
-        rank_by_id = {id(r): rk for rk, r in enumerate(ranked_vcs, start=1)}
+        ranked_vcs = sort_results_for_display(vcs if vcs else objs, cfg)
+        summary_rec = generate_plain_summary(objs, cfg)
+        is_mixed_rec = bool(summary_rec.get("is_mixed_domains"))
+        rank_by_id: Dict[int, Optional[int]] = {}
+        dom_seq_rec: Dict[str, int] = {}
+        for r in ranked_vcs:
+            if r.is_source or not is_result_rank_eligible(r, cfg):
+                rank_by_id[id(r)] = None
+                continue
+            dom_k = get_result_content_type(r, cfg) if is_mixed_rec else "all"
+            dom_seq_rec[dom_k] = dom_seq_rec.get(dom_k, 0) + 1
+            rank_by_id[id(r)] = dom_seq_rec[dom_k]
 
         updated_samples: List[Dict[str, Any]] = []
         for orig_s, r in zip(valid_in_samples, objs):
@@ -1459,13 +1502,22 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             eng_map = {k: round(float(v), 3) for k, v in (r.engine_scores or {}).items() if v is not None}
             if "speaker" not in eng_map and eng_map.get("campp") is not None:
                 eng_map["speaker"] = eng_map["campp"]
+            r_ct = get_result_content_type(r, cfg)
+            cov_r = get_result_eval_coverage(r, cfg)
+            disp_tot = display_total_score(r, cfg)
+            disp_grd = display_grade(r, cfg)
+            same_src = src_by_ct.get(r_ct)
             vs_delta: Optional[float] = None
-            if src_ref is not None and not r.is_source:
-                vs_delta = round(float(r.total_score - src_ref.total_score), 3)
+            if same_src is not None and not r.is_source and disp_tot is not None and are_results_comparable(r, same_src, cfg):
+                vs_delta = round(float(disp_tot - float(same_src.total_score)), 3)
             merged.update({
-                "total_score": round(float(r.total_score), 3),
-                "grade": str(r.grade),
-                "rank": None if r.is_source else rank_by_id.get(id(r), 1),
+                "content_type": r_ct,
+                "total_score": round(float(disp_tot), 3) if disp_tot is not None else None,
+                "grade": disp_grd,
+                "rank": None if r.is_source else rank_by_id.get(id(r)),
+                "score_valid": bool(cov_r["score_valid"]),
+                "rank_eligible": bool(cov_r["rank_eligible"]),
+                "eval_coverage": cov_r,
                 "vs_source_delta": vs_delta,
                 "deid_gate": str(r.dsp.get("deid_gate_status") or r.raw_metrics.get("deid_gate_status") or "G_NA"),
                 "dim_scores": {k: (round(float(v), 3) if v is not None else None) for k, v in (r.dim_scores or {}).items()},
@@ -1474,7 +1526,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                 "dsp": _serialize_compact_dsp(r.dsp),
                 "rank_diagnostics": dict((r.raw_metrics or {}).get("rank_diagnostics") or {}),
                 "diagnostics": list(r.diagnostics or []),
-                "actionable_recommendations": _serialize_recommendations(r, source_ref=src_ref),
+                "actionable_recommendations": _serialize_recommendations(r, source_ref=same_src),
                 "timelines": _attach_timeline_anomalies(r.timelines),
             })
             updated_samples.append(merged)

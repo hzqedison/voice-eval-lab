@@ -67,13 +67,19 @@ from ..scoring import (
     GROUP_META,
     METRIC_TOOLTIPS,
     SampleEvalResult,
+    are_results_comparable,
     assign_grade,
     build_actionable_recommendations,
     classify_relative_to_source,
     compare_pair,
+    display_grade,
+    display_total_score,
     generate_plain_summary,
     get_result_content_type,
+    get_result_eval_coverage,
+    is_result_rank_eligible,
     recompute_all,
+    sort_results_for_display,
 )
 from .battle_card import render_comparison_card_pixmap
 from .debug_charts import SpectrogramCompareWidget, TimelineChartWidget
@@ -1745,17 +1751,25 @@ class CompareTab(QWidget):
             self.lbl_fairness_banner.setVisible(False)
 
         src_rows = [r for r in self.results if r.is_source]
-        vc_ranked = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
+        vc_ranked = sort_results_for_display([r for r in self.results if not r.is_source], run_cfg)
         display_rows = src_rows + vc_ranked
         self._rank_display_rows = display_rows
-        src_ref = src_rows[0] if src_rows else None
-        top_ref = vc_ranked[0] if vc_ranked else (src_ref if src_ref else None)
-        if top_ref is not None:
-            top_g, _top_gd, _top_fg, _top_bg = assign_grade(top_ref.total_score)
+        src_by_ct = {get_result_content_type(r, run_cfg): r for r in src_rows}
+        eligible_vcs = [r for r in vc_ranked if is_result_rank_eligible(r, run_cfg)]
+        is_mixed_dom = bool(summary.get("is_mixed_domains"))
+        top_ref = eligible_vcs[0] if (eligible_vcs and not is_mixed_dom) else (src_rows[0] if (len(src_rows) == 1 and not vc_ranked and is_result_rank_eligible(src_rows[0], run_cfg)) else None)
+        if top_ref is not None and display_total_score(top_ref, run_cfg) is not None:
+            top_tot = float(display_total_score(top_ref, run_cfg))
+            top_g = display_grade(top_ref, run_cfg)
             self.hero_seal.set_grade(top_g)
             self.hero_seal.setVisible(True)
-            self.lbl_hero_score.setText(f"{top_ref.total_score:.3f}")
+            self.lbl_hero_score.setText(f"{top_tot:.3f}")
             self.lbl_hero_score.setVisible(True)
+        else:
+            self.hero_seal.set_grade("")
+            self.hero_seal.setVisible(False)
+            self.lbl_hero_score.setText("")
+            self.lbl_hero_score.setVisible(False)
 
         t_theme = get_current_theme()
         tok = get_theme_tokens(t_theme)
@@ -1765,6 +1779,7 @@ class CompareTab(QWidget):
             "A": (tok["accent"], tok["accent_soft"]),
             "B": (tok["gold"], tok["gold_soft"]),
             "C": (tok["crimson"], tok["crimson_soft"]),
+            "N/A": (tok["ink_muted"], tok["inset"]),
         }
 
         self.tbl_rank.blockSignals(True)
@@ -1773,32 +1788,55 @@ class CompareTab(QWidget):
         sidebar_rank_map = {}
         dark_pal = ["#6382FF", "#34D399", "#60A5FA", "#F87171", "#8178FF", "#2DD4BF", "#FBBF24", "#9CA3AF"]
         pal = dark_pal if is_dark else GOOGLE_PALETTE
-        all_cts_disp = {get_result_content_type(r, self.cfg) for r in display_rows if not r.is_source}
+        all_cts_disp = {get_result_content_type(r, run_cfg) for r in display_rows if not r.is_source}
         show_ct_badge = len(all_cts_disp) > 1 or ("singing" in all_cts_disp)
+        dom_rank_counters: Dict[str, int] = {}
+        top_by_ct: Dict[str, SampleEvalResult] = {}
+        for er in eligible_vcs:
+            top_by_ct.setdefault(get_result_content_type(er, run_cfg), er)
         for row_idx, r in enumerate(display_rows):
-            rank_num = row_idx - len(src_rows) + 1
-            rank_str = tr("cmp.rank_source") if r.is_source else f"#{rank_num}"
+            r_ct = get_result_content_type(r, run_cfg)
+            cov_r = get_result_eval_coverage(r, run_cfg)
+            r_elig = bool(cov_r["rank_eligible"])
+            disp_tot = display_total_score(r, run_cfg)
+            grade_letter = display_grade(r, run_cfg)
+            g_fg, g_bg = grade_colors.get(grade_letter, (tok["ink_muted"], tok["inset"]))
+
+            if r.is_source:
+                rank_str = tr("cmp.rank_source")
+                rank_num = 0
+            elif r_elig:
+                dom_k = r_ct if is_mixed_dom else "all"
+                dom_rank_counters[dom_k] = dom_rank_counters.get(dom_k, 0) + 1
+                rank_num = dom_rank_counters[dom_k]
+                rank_str = f"#{rank_num}"
+            else:
+                rank_num = 0
+                rank_str = "—"
+
             color_hex = tok["ink_muted"] if r.is_source else pal[vc_color_idx % len(pal)]
             if not r.is_source:
                 vc_color_idx += 1
-                sidebar_rank_map[str(Path(r.path).resolve())] = (rank_num, rank_str, color_hex)
-            grade_letter, grade_desc, g_fg, g_bg = assign_grade(r.total_score)
-            g_fg, g_bg = grade_colors.get(grade_letter, (g_fg, g_bg))
+                if r_elig:
+                    sidebar_rank_map[str(Path(r.path).resolve())] = (rank_num, rank_str, color_hex)
 
+            same_src_ref = src_by_ct.get(r_ct)
+            same_top_ref = top_by_ct.get(r_ct) if is_mixed_dom else top_ref
             rel_info = None
-            if src_ref is not None:
-                if r.is_source:
-                    delta_txt = tr("cmp.delta_base_src")
-                else:
-                    rel_info = r.relative_to_source or classify_relative_to_source(r.total_score, src_ref.total_score)
-                    delta_txt = f"{tr(rel_info['label_key'])} ({rel_info['delta']:+.3f} / {rel_info['retention_pct']:.0f}%)"
-            elif top_ref is not None:
-                if r is top_ref:
+            if r.is_source:
+                delta_txt = tr("cmp.delta_base_src")
+            elif not r_elig or disp_tot is None:
+                delta_txt = "—"
+            elif same_src_ref is not None and are_results_comparable(r, same_src_ref, run_cfg):
+                rel_info = r.relative_to_source or classify_relative_to_source(disp_tot, float(same_src_ref.total_score))
+                delta_txt = f"{tr(rel_info['label_key'])} ({rel_info['delta']:+.3f} / {rel_info['retention_pct']:.0f}%)"
+            elif same_top_ref is not None and are_results_comparable(r, same_top_ref, run_cfg):
+                if r is same_top_ref:
                     delta_txt = tr("cmp.delta_base_top")
                 else:
-                    delta_txt = f"{r.total_score - top_ref.total_score:+.3f}"
+                    delta_txt = f"{disp_tot - float(same_top_ref.total_score):+.3f}"
             else:
-                delta_txt = "-"
+                delta_txt = "—"
 
             gate_st = str((r.dsp or {}).get("deid_gate_status") or (r.raw_metrics or {}).get("deid_gate_status") or "")
             raw_tot = (r.dsp or {}).get("raw_total_score")
@@ -1806,13 +1844,21 @@ class CompareTab(QWidget):
             gate_badge = (
                 tr("cmp.deid_badge_g2") if gate_st == "G2_SEVERE" else tr("cmp.deid_badge_g1")
             ) if is_gated else ""
-            r_ct = get_result_content_type(r, self.cfg)
             ct_prefix = (
                 f"[{tr('cmp.type_badge_singing') if r_ct == 'singing' else tr('cmp.type_badge_speech')}] "
                 if (show_ct_badge and not r.is_source)
                 else ""
             )
-            disp_name = f"{ct_prefix}{r.name}  [{gate_badge}]" if is_gated else f"{ct_prefix}{r.name}"
+            cov_badge = ""
+            if not r_elig:
+                if cov_r["has_failed_engines"]:
+                    cov_badge = tr("cmp.engine_failed_badge")
+                elif cov_r["dim_count"] == 0:
+                    cov_badge = tr("cmp.no_evidence_badge")
+                else:
+                    cov_badge = tr("cmp.partial_badge", n=cov_r["dim_count"], m=cov_r["expected_dim_count"])
+            badge_tail = f"  [{gate_badge}]" if is_gated else (f"  [{cov_badge}]" if cov_badge else "")
+            disp_name = f"{ct_prefix}{r.name}{badge_tail}"
 
             vals = [
                 rank_str,
@@ -1822,7 +1868,7 @@ class CompareTab(QWidget):
                 _fmt(r.dim_scores.get("acoustic"), 2),
                 _fmt(r.dim_scores.get("intelligibility"), 2),
                 _fmt(r.dim_scores.get("stability"), 2),
-                _fmt(r.total_score, 3),
+                _fmt(disp_tot, 3) if disp_tot is not None else "—",
                 delta_txt,
             ]
             dim_keys = [None, None, None, "naturalness", "acoustic", "intelligibility", "stability", None, None]
@@ -1902,9 +1948,9 @@ class CompareTab(QWidget):
                         )
                 elif r.is_source:
                     item.setBackground(QColor(tok["gold_soft"]))
-                elif dim_keys[c] is not None and src_ref is not None:
+                elif dim_keys[c] is not None and same_src_ref is not None:
                     v_dim = r.dim_scores.get(dim_keys[c])
-                    s_dim = src_ref.dim_scores.get(dim_keys[c])
+                    s_dim = same_src_ref.dim_scores.get(dim_keys[c])
                     if v_dim is not None and s_dim is not None:
                         dd = float(v_dim) - float(s_dim)
                         item.setToolTip(tr("cmp.delta_dim_tip", dd=dd))
@@ -1913,7 +1959,7 @@ class CompareTab(QWidget):
                             f.setBold(True)
                             item.setFont(f)
                             item.setForeground(QColor(tok["crimson"]))
-                elif row_idx == len(src_rows) and c in (0, 1, 7) and not (is_gated and c in (1, 7)):
+                elif r_elig and r is top_ref and c in (0, 1, 7) and not (is_gated and c in (1, 7)):
                     f = QFont()
                     f.setBold(True)
                     item.setFont(f)
@@ -1943,10 +1989,15 @@ class CompareTab(QWidget):
             self._spec_rendered = True
 
         self.tbl_ab.setRowCount(0)
-        if len(vc_ranked) >= 2:
-            ab_rows = compare_pair(vc_ranked[0], vc_ranked[1], run_cfg)
+        ab_pair: Optional[Tuple[SampleEvalResult, SampleEvalResult]] = None
+        if len(eligible_vcs) >= 2 and are_results_comparable(eligible_vcs[0], eligible_vcs[1], run_cfg):
+            ab_pair = (eligible_vcs[0], eligible_vcs[1])
+        elif len(vc_ranked) >= 2:
+            ab_pair = (vc_ranked[0], vc_ranked[1])
+        if ab_pair is not None:
+            ab_rows = compare_pair(ab_pair[0], ab_pair[1], run_cfg)
             self.tbl_ab.setHorizontalHeaderLabels(
-                [tr("cmp.ab_col_dim"), vc_ranked[0].name, vc_ranked[1].name, tr("cmp.ab_col_diff"), tr("cmp.ab_col_verdict")]
+                [tr("cmp.ab_col_dim"), ab_pair[0].name, ab_pair[1].name, tr("cmp.ab_col_diff"), tr("cmp.ab_col_verdict")]
             )
             self.tbl_ab.setRowCount(len(ab_rows))
             for i, row in enumerate(ab_rows):
@@ -1968,8 +2019,9 @@ class CompareTab(QWidget):
 
         html_parts = []
         for r in display_rows:
-            g_l, g_desc, _g_fg, _g_bg = assign_grade(r.total_score)
-            g_fg_d, g_bg_d = grade_colors.get(g_l, (tok["accent"], tok["accent_soft"]))
+            g_l = display_grade(r, run_cfg)
+            disp_tot_d = display_total_score(r, run_cfg)
+            g_fg_d, g_bg_d = grade_colors.get(g_l, (tok["ink_muted"], tok["inset"]))
             badge = f"<span style='background:{tok['gold_soft']};color:{tok['gold']};border:1px solid {tok['gold_border']};padding:2px 7px;border-radius:10px;font-size:12px;'>{tr('diag.src_badge')}</span> " if r.is_source else ""
             g_badge = f"<span style='background:{g_bg_d};color:{g_fg_d};padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;'>{tr('diag.grade_badge', g=g_l)}</span>"
             gate_st_d = str((r.dsp or {}).get("deid_gate_status") or "")
@@ -1982,8 +2034,9 @@ class CompareTab(QWidget):
                 raw_part = f" (raw {float(raw_tot_d):.3f})" if raw_tot_d is not None else ""
                 gate_pill_d = f" &nbsp;<span style='background:{gb_bg};color:{gb_fg};padding:2px 8px;border-radius:10px;font-size:11.5px;font-weight:700;'>{html_lib.escape(gb_lbl + raw_part)}</span>"
             rel_pill_d = ""
-            if not r.is_source and src_ref is not None:
-                rel_d = r.relative_to_source or classify_relative_to_source(r.total_score, src_ref.total_score)
+            same_src_d = src_by_ct.get(get_result_content_type(r, run_cfg))
+            if not r.is_source and same_src_d is not None and disp_tot_d is not None and are_results_comparable(r, same_src_d, run_cfg):
+                rel_d = r.relative_to_source or classify_relative_to_source(disp_tot_d, float(same_src_d.total_score))
                 rc_k = str(rel_d.get("color") or "accent")
                 rc_fg = tok.get(rc_k, tok["accent"])
                 rc_bg = tok.get(f"{rc_k}_soft", tok["accent_soft"])
@@ -1992,7 +2045,8 @@ class CompareTab(QWidget):
                     f"border-radius:10px;font-size:11.5px;font-weight:600;'>"
                     f"{html_lib.escape(tr('rel.pill_fmt', tier=tr(rel_d['label_key']), delta=rel_d['delta']))}</span>"
                 )
-            html_parts.append(f"<h3 style='color:{tok['ink']};margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge}{rel_pill_d}{gate_pill_d} &nbsp;<span style='color:{tok['accent']};font-family:Consolas,monospace;'>{r.total_score:.4f}</span></h3>")
+            tot_txt_d = f"{disp_tot_d:.4f}" if disp_tot_d is not None else "N/A"
+            html_parts.append(f"<h3 style='color:{tok['ink']};margin-bottom:4px;'>{badge}{html_lib.escape(str(r.name))} &nbsp;{g_badge}{rel_pill_d}{gate_pill_d} &nbsp;<span style='color:{tok['accent']};font-family:Consolas,monospace;'>{tot_txt_d}</span></h3>")
             m = r.raw_metrics
             dsp = r.dsp
             meta_items = [
@@ -2145,7 +2199,7 @@ class CompareTab(QWidget):
             anoms = detect_timeline_anomalies(
                 r,
                 content_type=r_ct_d,
-                source_ref=None if r.is_source else src_ref,
+                source_ref=None if r.is_source else same_src_d,
             )
             attr_d = r.defect_attribution if (not r.is_source and isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source")) else None
             has_any_alert = False
@@ -2390,10 +2444,16 @@ class CompareTab(QWidget):
             return
         target_name = self.cmb_insight_target.currentText()
         target = next((r for r in self.results if r.name == target_name), self.results[0])
+        target_ct = get_result_content_type(target, self.cfg)
         srcs = [r for r in self.results if r.is_source]
-        vcs = sorted([r for r in self.results if not r.is_source], key=lambda r: r.total_score, reverse=True)
-        peer = next((r for r in vcs if r.name != target.name), None)
-        recs = build_actionable_recommendations(target, source=srcs[0] if srcs else None, peer=peer)
+        src_by_ct = {get_result_content_type(r, self.cfg): r for r in srcs}
+        vcs = sort_results_for_display([r for r in self.results if not r.is_source], self.cfg)
+        peer = next(
+            (r for r in vcs if r.name != target.name and are_results_comparable(target, r, self.cfg)),
+            None,
+        )
+        same_src = None if target.is_source else src_by_ct.get(target_ct)
+        recs = build_actionable_recommendations(target, source=same_src, peer=peer)
 
         tok = get_theme_tokens(get_current_theme())
         sev_style = {

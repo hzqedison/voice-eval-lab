@@ -223,12 +223,14 @@ class HistoryTab(QWidget):
             mode_lbl = tr("hist.mode_src") if e.get("mode") == "source_vs_vcs" else tr("hist.mode_pk")
             raw_ts = str(e.get("timestamp", ""))
             disp_ts = raw_ts.replace("T", " ")[:16] if len(raw_ts) >= 16 else raw_ts
+            raw_sc = e.get("best_score")
+            score_str = f"{float(raw_sc):.3f}" if (raw_sc is not None and float(raw_sc) > 0.0) else "-"
             vals = [
                 disp_ts,
                 mode_lbl,
                 str(e.get("best_name", "")),
                 str(e.get("best_grade", "-")),
-                f"{float(e.get('best_score', 0.0)):.3f}",
+                score_str,
                 str(e.get("label", "")),
             ]
             for c, txt in enumerate(vals):

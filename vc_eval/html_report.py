@@ -18,7 +18,16 @@ from .audio_io import load_audio_single, resample_deterministic
 from .diagnostics_ai import detect_timeline_anomalies
 from .engines import get_all_plugins, get_score_columns
 from .i18n import get_ui_language, resolve_speech_language, tr, tr_score_col
-from .scoring import GROUP_META, SampleEvalResult, generate_plain_summary
+from .scoring import (
+    GROUP_META,
+    SampleEvalResult,
+    display_grade,
+    display_total_score,
+    generate_plain_summary,
+    get_result_content_type,
+    is_result_rank_eligible,
+    sort_results_for_display,
+)
 
 
 def _encode_audio_data_uri(path_str: str, max_sec: float = 12.0) -> Optional[str]:
@@ -126,11 +135,11 @@ def build_interactive_html_report(
     lang_eval = resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto")))
     voip = str(cfg.get("runtime", {}).get("voip_profile", "none"))
     src_rows = [r for r in results if r.is_source]
-    vc_ranked = sorted([r for r in results if not r.is_source], key=lambda r: r.total_score, reverse=True)
-    from .scoring import get_result_content_type
+    vc_ranked = sort_results_for_display([r for r in results if not r.is_source], cfg)
 
     all_cts = {get_result_content_type(r, cfg) for r in (src_rows + vc_ranked)}
-    if len(all_cts) > 1:
+    has_mixed_ct = len(all_cts) > 1
+    if has_mixed_ct:
         sp_n = sum(1 for r in vc_ranked if get_result_content_type(r, cfg) != "singing")
         sg_n = sum(1 for r in vc_ranked if get_result_content_type(r, cfg) == "singing")
         ctype = f"mixed ({sp_n} speech + {sg_n} singing)"
@@ -155,25 +164,39 @@ def build_interactive_html_report(
     radar_svg = _build_radar_svg(src_rows[:1] + vc_ranked[:4])
 
     score_rows_html = []
-    for idx, r in enumerate(src_rows + vc_ranked):
-        rank_lbl = tr("diag.src_badge") if r.is_source else f"#{idx - len(src_rows) + 1}"
+    dom_rank_html: Dict[str, int] = {}
+    for r in src_rows + vc_ranked:
+        if r.is_source:
+            rank_lbl = tr("diag.src_badge")
+        elif is_result_rank_eligible(r, cfg):
+            dom_k = get_result_content_type(r, cfg) if has_mixed_ct else "all"
+            dom_rank_html[dom_k] = dom_rank_html.get(dom_k, 0) + 1
+            rank_lbl = (
+                f"{tr('cmp.type_badge_singing') if dom_k == 'singing' else tr('cmp.type_badge_speech')} #{dom_rank_html[dom_k]}"
+                if has_mixed_ct
+                else f"#{dom_rank_html[dom_k]}"
+            )
+        else:
+            rank_lbl = "—"
         dsp = r.dsp or {}
         gate_st = str(dsp.get("deid_gate_status") or "")
         raw_tot = dsp.get("raw_total_score")
         gate_html = ""
-        tot_cell = f"<b>{r.total_score:.4f}</b>"
+        disp_tot = display_total_score(r, cfg)
+        disp_grd = display_grade(r, cfg)
+        tot_cell = f"<b>{disp_tot:.4f}</b>" if disp_tot is not None else "<span class='muted'>N/A</span>"
         if gate_st in ("G1_MILD", "G2_SEVERE"):
             g_cls = "gate-g2" if gate_st == "G2_SEVERE" else "gate-g1"
             g_lbl = tr("cmp.deid_badge_g2") if gate_st == "G2_SEVERE" else tr("cmp.deid_badge_g1")
             raw_tip = f"Pre-cap raw score: {float(raw_tot):.4f}" if raw_tot is not None else gate_st
             gate_html = f" <span class='gate-pill {g_cls}' title='{html_lib.escape(raw_tip)}'>{html_lib.escape(g_lbl)}</span>"
-            if raw_tot is not None:
-                tot_cell = f"<b style='color:#C5221F;' title='{html_lib.escape(raw_tip)}'>{r.total_score:.4f}</b> <span class='muted'>({float(raw_tot):.2f})</span>"
+            if raw_tot is not None and disp_tot is not None:
+                tot_cell = f"<b style='color:#C5221F;' title='{html_lib.escape(raw_tip)}'>{disp_tot:.4f}</b> <span class='muted'>({float(raw_tot):.2f})</span>"
         score_rows_html.append(
             "<tr>"
             f"<td><b>{html_lib.escape(rank_lbl)}</b></td>"
             f"<td>{html_lib.escape(r.name)}{gate_html}</td>"
-            f"<td><span class='pill'>{html_lib.escape(r.grade)}</span></td>"
+            f"<td><span class='pill'>{html_lib.escape(disp_grd)}</span></td>"
             f"<td>{r.dim_scores.get('naturalness', '-')}</td>"
             f"<td>{r.dim_scores.get('acoustic', '-')}</td>"
             f"<td>{r.dim_scores.get('intelligibility', '-')}</td>"
@@ -251,9 +274,11 @@ def build_interactive_html_report(
                     rel_cell = f"<td>{t_lbl} {float(s['avg_retention_pct']):.0f}% ({float(s['avg_delta_vs_source']):+.2f})</td>"
                 else:
                     rel_cell = "<td>-</td>"
+            rk_disp = f"#{s['rank']}" if s.get("rank") is not None else "—"
+            tot_disp = f"<b>{float(s['total_score']):.4f}</b>" if s.get("total_score") is not None else "<span class='muted'>N/A</span>"
             pareto_rows.append(
-                f"<tr><td>#{s['rank']}</td><td><b>{html_lib.escape(s['system'])}</b>{star}</td>"
-                f"<td>{s['count']}</td><td>{g4_s}</td>{dom_cells}<td><b>{s['total_score']:.4f}</b></td>{rel_cell}"
+                f"<tr><td>{rk_disp}</td><td><b>{html_lib.escape(s['system'])}</b>{star}</td>"
+                f"<td>{s['count']}</td><td>{g4_s}</td>{dom_cells}<td>{tot_disp}</td>{rel_cell}"
                 f"<td>{deid_s}</td><td>{s8_s}</td><td>{lat_s}</td><td>{cpu_s}</td></tr>"
             )
         sig_html = ""
@@ -355,9 +380,12 @@ def build_interactive_html_report(
                 if rel_h
                 else ""
             )
+            disp_tot_a = display_total_score(r, cfg)
+            disp_grd_a = display_grade(r, cfg)
+            score_pill_a = f"{disp_grd_a} · {disp_tot_a:.3f}" if disp_tot_a is not None else disp_grd_a
             audition_cards.append(
                 f"<div class='aud-card'>"
-                f"<div class='aud-head'><b>{html_lib.escape(r.name)}</b> <span class='pill'>{r.grade} · {r.total_score:.3f}</span>{rel_badge_h}</div>"
+                f"<div class='aud-head'><b>{html_lib.escape(r.name)}</b> <span class='pill'>{html_lib.escape(score_pill_a)}</span>{rel_badge_h}</div>"
                 f"{audio_tag}"
                 f"<div class='anom-row'>{pills}</div>"
                 + (f"<ul class='diag-list'>{diags}</ul>" if diags else "")

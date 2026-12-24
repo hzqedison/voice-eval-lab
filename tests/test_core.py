@@ -765,11 +765,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.70.0 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.70.0")
+        # 1. Version 0.70.1 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.70.1")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.70.0")
-        self.assertEqual(plist["CFBundleVersion"], "0.70.0")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.70.1")
+        self.assertEqual(plist["CFBundleVersion"], "0.70.1")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -5502,7 +5502,8 @@ class TestVCEvalCore(unittest.TestCase):
         compute_scores(s8_only_r, self.cfg)
         an_s8only = build_batch_analytics([s8_only_r])
         self.assertTrue(an_s8only["system_summary"][0]["s8_only"])
-        self.assertEqual(an_s8only["system_summary"][0]["total_score"], 0.0)
+        self.assertIsNone(an_s8only["system_summary"][0]["total_score"])
+        self.assertIsNone(an_s8only["system_summary"][0]["rank"])
 
         with self.assertRaises(ValueError):
             evaluate_regression_gate({"system_summary": [{"system": "OurVC", "total_score": 4.0}]}, {"system_summary": [{"system": "OurVC", "total_score": 4.0}]}, target_system="MisspelledVC")

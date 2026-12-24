@@ -2195,7 +2195,7 @@ class VCEvalMainWindow(QMainWindow):
             "voip": self.tab_compare.get_voip_profile(),
             "whisper": self.tab_compare.get_whisper_model(),
             "vj_mode": self.tab_compare.get_voicejudge_mode(),
-            "items": self.tab_compare.vc_list.get_items(),
+            "items": self.tab_compare.vc_list.get_items_with_types(),
             "sub": self.tab_compare.res_tabs.currentIndex(),
             "weights": self.tab_compare.get_current_weights(),
             "w_src": self.tab_compare.get_weight_source(),
@@ -2351,7 +2351,7 @@ class VCEvalMainWindow(QMainWindow):
                     ):
                         self.wf_import.load_single_from_external(
                             self.tab_compare.source_card.file_path,
-                            self.tab_compare.vc_list.get_items(),
+                            self.tab_compare.vc_list.get_items_with_types(),
                         )
                         if self.tab_compare.target_card.file_path and Path(self.tab_compare.target_card.file_path).is_file():
                             self.wf_import.single_target.set_file(self.tab_compare.target_card.file_path)
@@ -2667,15 +2667,27 @@ class VCEvalMainWindow(QMainWindow):
         self._quality_max_step = max(self._quality_max_step, 3)
         if 7 not in self._loaded_tabs:
             return
-        non_src = sorted(
+        from vc_eval.scoring import display_grade, display_total_score, get_result_content_type, is_result_rank_eligible, sort_results_for_display
+
+        non_src = sort_results_for_display(
             [r for r in (results or []) if not getattr(r, "is_source", False)],
-            key=lambda r: float(getattr(r, "total_score", 0.0)),
-            reverse=True,
+            self.cfg,
         )
-        rows_html = "".join(
-            f"<li><b>#{i} {r.name}</b> — {float(r.total_score):.3f} ({r.grade})</li>"
-            for i, r in enumerate(non_src[:8], start=1)
-        )
+        cts = {get_result_content_type(r, self.cfg) for r in non_src}
+        is_mixed = len(cts) > 1
+        dom_seq: dict[str, int] = {}
+        li_parts = []
+        for r in non_src[:8]:
+            dt = display_total_score(r, self.cfg)
+            dg = display_grade(r, self.cfg)
+            if is_result_rank_eligible(r, self.cfg) and dt is not None:
+                dk = get_result_content_type(r, self.cfg) if is_mixed else "all"
+                dom_seq[dk] = dom_seq.get(dk, 0) + 1
+                rk_s = f"#{dom_seq[dk]}"
+                li_parts.append(f"<li><b>{rk_s} {r.name}</b> — {dt:.3f} ({dg})</li>")
+            else:
+                li_parts.append(f"<li><b>— {r.name}</b> — N/A</li>")
+        rows_html = "".join(li_parts)
         summary_html = f"<h3 style='margin-top:0;'>{tr('wf.eval_done')} ({len(non_src)})</h3><ul>{rows_html}</ul>"
         self.wf_eval.set_done(summary_html)
         self._refresh_wf_eval_context()

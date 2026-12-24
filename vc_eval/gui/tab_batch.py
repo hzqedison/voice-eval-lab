@@ -62,6 +62,8 @@ from ..scoring import (
     DEFAULT_SINGING_WEIGHTS,
     SampleEvalResult,
     assign_grade,
+    display_grade,
+    display_total_score,
     get_result_content_type,
     infer_sample_content_type,
     normalize_content_type,
@@ -649,61 +651,176 @@ class BatchTab(QWidget):
         return "speech", "default"
 
     @staticmethod
-    def _build_source_index(src_dir: str) -> Tuple[Dict[str, str], List[Tuple[str, str]]]:
-        """Build exact lookup map plus longest-first `(stem_lower, resolved_path)` list for prefixed VC filenames."""
-        src_map: Dict[str, str] = {}
+    def _build_source_index(src_dir: str) -> Tuple[Dict[str, Any], List[Tuple[str, str]]]:
+        """Build directory-aware unique source lookup index (same relative dir first, ambiguity-safe cross-dir)."""
+        src_map: Dict[str, Any] = {}
         stem_entries: Dict[str, str] = {}
+        by_rel: Dict[str, Tuple[str, str]] = {}
+        by_dir_name: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
+        by_dir_stem: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
+        by_global_name: Dict[str, List[Tuple[str, str]]] = {}
+        by_global_stem: Dict[str, List[Tuple[str, str]]] = {}
+
         sd = (src_dir or "").strip()
         if sd and Path(sd).is_dir():
             sd_root = Path(sd).resolve()
             for f in sorted(sd_root.rglob("*")):
                 if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
                     rel = str(f.relative_to(sd_root)).replace("\\", "/")
-                    res_p = str(f.resolve())
-                    src_map[rel] = res_p
-                    src_map.setdefault(f.name, res_p)
-                    src_map.setdefault(f.stem, res_p)
+                    rel_low = rel.lower()
+                    parent_raw = str(Path(rel).parent).replace("\\", "/")
+                    parent_low = "" if parent_raw in (".", "") else parent_raw.lower()
+                    fname_low = f.name.lower()
                     stem_low = f.stem.strip().lower()
+                    res_p = str(f.resolve())
+                    rec = (res_p, rel)
+
+                    src_map[rel] = res_p
+                    by_rel[rel_low] = rec
+                    by_dir_name.setdefault((parent_low, fname_low), []).append(rec)
+                    by_global_name.setdefault(fname_low, []).append(rec)
                     if stem_low:
+                        by_dir_stem.setdefault((parent_low, stem_low), []).append(rec)
+                        by_global_stem.setdefault(stem_low, []).append(rec)
                         stem_entries.setdefault(stem_low, res_p)
+
+        by_dir_stems_desc: Dict[str, List[Tuple[str, List[Tuple[str, str]]]]] = {}
+        for (p_dir, s_low), recs in by_dir_stem.items():
+            by_dir_stems_desc.setdefault(p_dir, []).append((s_low, recs))
+        for p_dir in by_dir_stems_desc:
+            by_dir_stems_desc[p_dir].sort(key=lambda kv: len(kv[0]), reverse=True)
+        global_stems_desc = sorted(by_global_stem.items(), key=lambda kv: len(kv[0]), reverse=True)
+
+        if by_rel:
+            src_map["__dir_index__"] = {
+                "by_rel": by_rel,
+                "by_dir_name": by_dir_name,
+                "by_dir_stem": by_dir_stem,
+                "by_dir_stems_desc": by_dir_stems_desc,
+                "by_global_name": by_global_name,
+                "by_global_stem": by_global_stem,
+                "global_stems_desc": global_stems_desc,
+            }
         stems_desc = sorted(stem_entries.items(), key=lambda kv: len(kv[0]), reverse=True)
         return src_map, stems_desc
 
     @staticmethod
-    def _match_source_path(
+    def _stem_token_matches(vc_low: str, s_low: str) -> bool:
+        if len(s_low) < 2:
+            return False
+        seps = {"_", "-", " ", "/", ".", "(", "[", "（", "【"}
+        if vc_low == s_low:
+            return True
+        if vc_low.endswith(s_low):
+            prev_ch = vc_low[len(vc_low) - len(s_low) - 1]
+            if prev_ch in seps:
+                return True
+        idx = vc_low.find(s_low)
+        if idx >= 0:
+            left_ok = (idx == 0) or (vc_low[idx - 1] in seps)
+            end_i = idx + len(s_low)
+            right_ok = (end_i == len(vc_low)) or (vc_low[end_i] in seps)
+            if left_ok and right_ok:
+                return True
+        return False
+
+    @classmethod
+    def _match_source_detailed(
+        cls,
         rel: str,
         fname: str,
         fstem: str,
-        src_map: Dict[str, str],
+        src_map: Dict[str, Any],
+        stems_desc: List[Tuple[str, str]],
+    ) -> Tuple[Optional[str], Optional[str], bool]:
+        """Match VC clip to source: same relative dir first -> unique cross-dir -> ambiguous=(None, None, True)."""
+        idx = src_map.get("__dir_index__") if isinstance(src_map, dict) else None
+        if not isinstance(idx, dict):
+            # Legacy fallback when callers pass a bare dict
+            direct = src_map.get(rel) or src_map.get(fname) or src_map.get(fstem) if isinstance(src_map, dict) else None
+            if direct:
+                return str(direct), str(rel).replace("\\", "/"), False
+            vc_low = (fstem or "").strip().lower()
+            for s_low, s_path in stems_desc or []:
+                if cls._stem_token_matches(vc_low, s_low):
+                    return s_path, s_low, False
+            return None, None, False
+
+        rel_norm = str(rel or "").replace("\\", "/")
+        rel_low = rel_norm.lower()
+        parent_raw = str(Path(rel_norm).parent).replace("\\", "/")
+        parent_low = "" if parent_raw in (".", "") else parent_raw.lower()
+        fname_low = str(fname or "").lower()
+        vc_low = (fstem or "").strip().lower()
+
+        # 1. Exact relative path match
+        exact_rel = idx["by_rel"].get(rel_low)
+        if exact_rel is not None:
+            return exact_rel[0], exact_rel[1], False
+
+        # 2. Same relative parent directory (exact filename -> exact stem -> boundary-delimited token)
+        same_dir_name = idx["by_dir_name"].get((parent_low, fname_low)) or []
+        if len(same_dir_name) == 1:
+            return same_dir_name[0][0], same_dir_name[0][1], False
+        if len(same_dir_name) > 1:
+            return None, None, True
+
+        if vc_low:
+            same_dir_stem = idx["by_dir_stem"].get((parent_low, vc_low)) or []
+            if len(same_dir_stem) == 1:
+                return same_dir_stem[0][0], same_dir_stem[0][1], False
+            if len(same_dir_stem) > 1:
+                return None, None, True
+
+            for s_low, recs in idx["by_dir_stems_desc"].get(parent_low, []):
+                if cls._stem_token_matches(vc_low, s_low):
+                    uniq = list(dict.fromkeys(recs))
+                    if len(uniq) == 1:
+                        return uniq[0][0], uniq[0][1], False
+                    return None, None, True
+
+        # 3. Cross-directory match ONLY when globally unambiguous
+        glob_name = idx["by_global_name"].get(fname_low) or []
+        if len(glob_name) == 1:
+            return glob_name[0][0], glob_name[0][1], False
+        if len(glob_name) > 1:
+            return None, None, True
+
+        if vc_low:
+            glob_stem = idx["by_global_stem"].get(vc_low) or []
+            if len(glob_stem) == 1:
+                return glob_stem[0][0], glob_stem[0][1], False
+            if len(glob_stem) > 1:
+                return None, None, True
+
+            matched_cands: List[Tuple[str, str]] = []
+            best_len: Optional[int] = None
+            for s_low, recs in idx["global_stems_desc"]:
+                if best_len is not None and len(s_low) < best_len:
+                    break
+                if cls._stem_token_matches(vc_low, s_low):
+                    best_len = len(s_low)
+                    matched_cands.extend(recs)
+            uniq_cands = list(dict.fromkeys(matched_cands))
+            if len(uniq_cands) == 1:
+                return uniq_cands[0][0], uniq_cands[0][1], False
+            if len(uniq_cands) > 1:
+                return None, None, True
+
+        return None, None, False
+
+    @classmethod
+    def _match_source_path(
+        cls,
+        rel: str,
+        fname: str,
+        fstem: str,
+        src_map: Dict[str, Any],
         stems_desc: List[Tuple[str, str]],
     ) -> Optional[str]:
-        """Match VC clip to its source file via exact rel/name/stem first, then boundary-delimited suffix/token."""
-        direct = src_map.get(rel) or src_map.get(fname) or src_map.get(fstem)
-        if direct:
-            return direct
-        if not stems_desc:
-            return None
-        vc_low = (fstem or "").strip().lower()
-        if not vc_low:
-            return None
-        seps = {"_", "-", " ", "/", ".", "(", "[", "（", "【"}
-        for s_low, s_path in stems_desc:
-            if len(s_low) < 2:
-                continue
-            if vc_low == s_low:
-                return s_path
-            if vc_low.endswith(s_low):
-                prev_ch = vc_low[len(vc_low) - len(s_low) - 1]
-                if prev_ch in seps:
-                    return s_path
-            idx = vc_low.find(s_low)
-            if idx >= 0:
-                left_ok = (idx == 0) or (vc_low[idx - 1] in seps)
-                end_i = idx + len(s_low)
-                right_ok = (end_i == len(vc_low)) or (vc_low[end_i] in seps)
-                if left_ok and right_ok:
-                    return s_path
-        return None
+        """Match VC clip to its source file via same relative directory first, then unique cross-dir match."""
+        matched_path, _src_rel, _ambig = cls._match_source_detailed(rel, fname, fstem, src_map, stems_desc)
+        return matched_path
 
     def _refresh_clip_type_table(self, *_args) -> None:
         if not hasattr(self, "tbl_clip_types"):
@@ -940,7 +1057,8 @@ class BatchTab(QWidget):
         txt_map, tsv_types = self._load_text_and_type_maps(txt_path) if txt_path else ({}, {})
         hw = self.inp_hw.text().strip() or None
 
-        items: List[Dict[str, Optional[str]]] = []
+        items: List[Dict[str, Any]] = []
+        ambiguous_count = 0
         for sys_name, folder in systems:
             f_root = Path(folder).resolve()
             for f in sorted(f_root.rglob("*")):
@@ -949,7 +1067,11 @@ class BatchTab(QWidget):
                     item_ct = self._resolved_clip_types.get(rel)
                     if not item_ct:
                         item_ct, _ = self._resolve_clip_type_with_source(rel, tsv_types=tsv_types)
-                    matched_src = self._match_source_path(rel, f.name, f.stem, src_map, stems_desc)
+                    matched_src, matched_rel, is_ambig = self._match_source_detailed(
+                        rel, f.name, f.stem, src_map, stems_desc
+                    )
+                    if is_ambig:
+                        ambiguous_count += 1
                     items.append(
                         {
                             "path": str(f.resolve()),
@@ -958,11 +1080,15 @@ class BatchTab(QWidget):
                             "ref_text": txt_map.get(rel) or txt_map.get(f.name) or txt_map.get(f.stem),
                             "hotwords": hw,
                             "source_path": matched_src,
+                            "source_rel_path": matched_rel,
+                            "source_match_ambiguous": is_ambig,
                             "target_path": None,
                             "is_source": False,
                             "content_type": item_ct,
                         }
                     )
+        if ambiguous_count > 0:
+            self.lbl_status.setText(tr("batch.src_ambiguous_warn", n=ambiguous_count))
 
         if not items:
             QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("batch.msg_no_audio"))
@@ -1122,7 +1248,7 @@ class BatchTab(QWidget):
             gate_perf_str = " · ".join(gate_bits) if gate_bits else "PASS"
 
             vals = [
-                tr("batch.rank_fmt", n=row["rank"]),
+                tr("batch.rank_fmt", n=row["rank"]) if row.get("rank") is not None else "—",
                 str(row["system"]),
                 str(int(row["count"])),
                 f"{row['dim_naturalness']:.2f}" if row.get("dim_naturalness") is not None else "-",
@@ -1135,7 +1261,7 @@ class BatchTab(QWidget):
                     f"{row['speech_mean_score']:.3f}" if row.get("speech_mean_score") is not None else "-",
                     f"{row['singing_mean_score']:.3f}" if row.get("singing_mean_score") is not None else "-",
                 ])
-            vals.append(f"{row['total_score']:.3f}")
+            vals.append(f"{row['total_score']:.3f}" if row.get("total_score") is not None else "N/A")
             if has_src_base:
                 if row.get("avg_retention_pct") is not None and row.get("rel_tier"):
                     t_lbl = tr(f"rel.tier_{row['rel_tier']}")
@@ -1316,12 +1442,13 @@ class BatchTab(QWidget):
             s_txt = tr("batch.clip_issues_fmt", n=len(s_msgs), first=s_msgs[0][:24]) if s_msgs else "-"
             p_txt = tr("batch.clip_issues_fmt", n=len(p_msgs), first=p_msgs[0][:24]) if p_msgs else "-"
 
+            disp_tot_c = display_total_score(r, self.cfg)
             row_vals = [
                 str(r.group),
                 clip_name,
                 ct_lbl,
                 src_s,
-                f"{r.total_score:.3f}",
+                f"{disp_tot_c:.3f}" if disp_tot_c is not None else "N/A",
                 rel_s,
                 m_txt,
                 s_txt,
@@ -1357,20 +1484,25 @@ class BatchTab(QWidget):
         if not sys_sum:
             self.batch_kpi_card.setVisible(False)
             return
-        top = sys_sum[0]
+        top_valid = next((r for r in sys_sum if r.get("total_score") is not None), None)
         tot_clips = sum(int(r.get("count") or 0) for r in sys_sum)
-        g_letter, _gd, _fg, _bg = assign_grade(float(top.get("total_score") or 0.0))
         fail_g2 = sum(int(r.get("deid_g2_count") or 0) for r in sys_sum)
         s8_fail = any(r.get("s8_pass_clean") is False for r in sys_sum)
         gate_txt = "PASS" if (fail_g2 == 0 and not s8_fail) else f"G2:{fail_g2}"
-        if top.get("rel_tier") and top.get("avg_retention_pct") is not None:
-            rel_t_lbl = tr(f"rel.tier_{top['rel_tier']}")
-            top_badge = f"{rel_t_lbl} {float(top['avg_retention_pct']):.0f}% · {top.get('system', '-')}"
+        if top_valid is not None:
+            g_letter, _gd, _fg, _bg = assign_grade(float(top_valid["total_score"]))
+            if top_valid.get("rel_tier") and top_valid.get("avg_retention_pct") is not None:
+                rel_t_lbl = tr(f"rel.tier_{top_valid['rel_tier']}")
+                top_badge = f"{rel_t_lbl} {float(top_valid['avg_retention_pct']):.0f}% · {top_valid.get('system', '-')}"
+            else:
+                top_badge = f"{g_letter} · {top_valid.get('system', '-')}"
+            top_score_txt = f"{float(top_valid['total_score']):.3f}"
         else:
-            top_badge = f"{g_letter} · {top.get('system', '-')}"
+            top_badge = "N/A"
+            top_score_txt = "N/A"
         vals = [
             f"{len(sys_sum)} / {tot_clips}",
-            f"{float(top.get('total_score') or 0.0):.3f}",
+            top_score_txt,
             top_badge,
             gate_txt,
         ]
@@ -1399,7 +1531,7 @@ class BatchTab(QWidget):
         ax = self.pareto_fig.add_subplot(111)
         ax.set_facecolor(tok["surface"])
         pts = analytics.get("pareto_points") or []
-        with_lat = [p for p in pts if p.get("avg_latency_ms") is not None]
+        with_lat = [p for p in pts if p.get("avg_latency_ms") is not None and p.get("total_score") is not None]
         if with_lat:
             self.lbl_pareto_hint.setVisible(False)
             xs = [float(p["avg_latency_ms"]) for p in with_lat]
@@ -1417,13 +1549,17 @@ class BatchTab(QWidget):
             ax.set_title(tr("batch.pareto_title_lat"), color=tok["ink"])
         else:
             self.lbl_pareto_hint.setVisible(True)
-            rows = analytics.get("system_summary") or []
+            rows = [
+                r for r in (analytics.get("system_summary") or [])
+                if r.get("dim_acoustic") is not None or r.get("dim_naturalness") is not None
+            ]
             if rows:
                 xs = [float(r.get("dim_acoustic") or 0.0) for r in rows]
                 ys = [float(r.get("dim_naturalness") or 0.0) for r in rows]
                 ax.scatter(xs, ys, s=140, c=tok["accent"], alpha=0.84, edgecolors=tok["ink"])
                 for r, x, y in zip(rows, xs, ys):
-                    ax.annotate(f"{r['system']} ({r['total_score']:.2f})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9, color=tok["ink"])
+                    tot_lbl = f"{float(r['total_score']):.2f}" if r.get("total_score") is not None else "N/A"
+                    ax.annotate(f"{r['system']} ({tot_lbl})", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=9, color=tok["ink"])
                 ax.set_xlabel(tr("batch.pareto_xlabel_aco"), color=tok["ink_sub"])
                 ax.set_ylabel(tr("batch.pareto_ylabel_nat"), color=tok["ink_sub"])
                 ax.set_title(tr("batch.pareto_title_pos"), color=tok["ink"])

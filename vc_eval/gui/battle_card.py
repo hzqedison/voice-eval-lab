@@ -30,9 +30,15 @@ from ..i18n import get_ui_language, tr
 from ..scoring import (
     GROUP_META,
     SampleEvalResult,
+    are_results_comparable,
     assign_grade,
     build_actionable_recommendations,
+    display_grade,
+    display_total_score,
     generate_plain_summary,
+    get_result_content_type,
+    is_result_rank_eligible,
+    sort_results_for_display,
 )
 from .shell import make_brand_badge_pixmap
 from .styles import get_current_theme, get_theme_tokens
@@ -165,12 +171,14 @@ def render_comparison_card_pixmap(
     pal = dark_pal if is_dark else GOOGLE_PALETTE
 
     src_rows = [r for r in results if r.is_source]
-    vc_ranked = sorted([r for r in results if not r.is_source], key=lambda x: x.total_score, reverse=True)
+    vc_ranked = sort_results_for_display([r for r in results if not r.is_source], cfg)
     display_rows = src_rows + vc_ranked
+    src_by_ct = {get_result_content_type(r, cfg): r for r in src_rows}
     src_ref = src_rows[0] if src_rows else None
-    top_ref = vc_ranked[0] if vc_ranked else (src_ref if src_ref else None)
-
     summary = generate_plain_summary(results, cfg)
+    is_mixed_dom = bool(summary.get("is_mixed_domains"))
+    eligible_vcs = [r for r in vc_ranked if is_result_rank_eligible(r, cfg)]
+    top_ref = eligible_vcs[0] if (eligible_vcs and not is_mixed_dom) else (src_ref if (not vc_ranked and src_ref is not None and is_result_rank_eligible(src_ref, cfg)) else None)
     headline = str(summary.get("headline") or "Voice Eval Lab")
     bullets = [b.rstrip("。.") for b in summary.get("bullets", [])[:2] if b]
     end_punc = "。" if get_ui_language() == "zh" else "."
@@ -183,9 +191,10 @@ def render_comparison_card_pixmap(
     if highlight_name:
         target_r = next((r for r in vc_ranked if r.name == highlight_name), None)
     if target_r is None:
-        target_r = vc_ranked[0] if vc_ranked else (display_rows[0] if display_rows else None)
-    peer_r = next((r for r in vc_ranked if target_r is not None and r.name != target_r.name), None)
-    recs = build_actionable_recommendations(target_r, source=src_ref, peer=peer_r)[:4] if target_r is not None else []
+        target_r = eligible_vcs[0] if eligible_vcs else (vc_ranked[0] if vc_ranked else (display_rows[0] if display_rows else None))
+    peer_r = next((r for r in eligible_vcs if target_r is not None and r.name != target_r.name and are_results_comparable(target_r, r, cfg)), None)
+    target_src_r = src_by_ct.get(get_result_content_type(target_r, cfg)) if target_r is not None else None
+    recs = build_actionable_recommendations(target_r, source=target_src_r, peer=peer_r)[:4] if target_r is not None else []
 
     pad_x = 28
     inner_w = width - pad_x * 2
@@ -290,11 +299,13 @@ def render_comparison_card_pixmap(
         "A": (tok["accent"], tok["accent_soft"], tok["accent_border"]),
         "B": (tok["gold"], tok["gold_soft"], tok["gold_border"]),
         "C": (tok["crimson"], tok["crimson_soft"], tok["crimson_border"]),
+        "N/A": (tok["ink_muted"], tok["inset"], tok["hairline"]),
     }
     seal_reserve = 0
-    if top_ref is not None:
-        tg, _tgd, tfg, tbg = assign_grade(top_ref.total_score)
-        s_fg, s_bg, s_ring = grade_pal.get(tg, (tfg, tbg, tok["hairline_strong"]))
+    top_disp_tot = display_total_score(top_ref, cfg) if top_ref is not None else None
+    if top_ref is not None and top_disp_tot is not None:
+        tg = display_grade(top_ref, cfg)
+        s_fg, s_bg, s_ring = grade_pal.get(tg, (tok["ink_muted"], tok["inset"], tok["hairline_strong"]))
         seal_reserve = 148
         seal_d = 42.0
         scx = float(width - pad_x - seal_d * 0.5)
@@ -314,7 +325,7 @@ def render_comparison_card_pixmap(
 
         p.setFont(f_mono_score)
         p.setPen(QColor(tok["ink"]))
-        p.drawText(QRectF(scx - 118, scy - 14, 90, 28), Qt.AlignVCenter | Qt.AlignRight, f"{top_ref.total_score:.3f}")
+        p.drawText(QRectF(scx - 118, scy - 14, 90, 28), Qt.AlignVCenter | Qt.AlignRight, f"{top_disp_tot:.3f}")
 
     # 3. Headline + subtitle
     p.setFont(f_title)
@@ -372,17 +383,31 @@ def render_comparison_card_pixmap(
 
     ry = y + hdr_h
     vc_color_idx = 0
+    dom_rank_bc: Dict[str, int] = {}
+    top_by_ct_bc: Dict[str, SampleEvalResult] = {}
+    for er in eligible_vcs:
+        top_by_ct_bc.setdefault(get_result_content_type(er, cfg), er)
     dim_keys = [None, None, None, "naturalness", "acoustic", "intelligibility", "stability", None, None]
     for row_idx, r in enumerate(display_rows):
-        rank_num = row_idx - len(src_rows) + 1
-        rank_str = tr("cmp.rank_source") if r.is_source else f"#{rank_num}"
+        r_ct = get_result_content_type(r, cfg)
+        r_elig = is_result_rank_eligible(r, cfg)
+        disp_tot = display_total_score(r, cfg)
+        grade_letter = display_grade(r, cfg)
+        if r.is_source:
+            rank_str = tr("cmp.rank_source")
+        elif r_elig:
+            dom_k = r_ct if is_mixed_dom else "all"
+            dom_rank_bc[dom_k] = dom_rank_bc.get(dom_k, 0) + 1
+            rank_str = f"#{dom_rank_bc[dom_k]}"
+        else:
+            rank_str = "—"
         dot_hex = tok["ink_muted"] if r.is_source else pal[vc_color_idx % len(pal)]
         if not r.is_source:
             vc_color_idx += 1
 
         if r.is_source:
             row_bg = QColor(tok["gold_soft"])
-        elif row_idx == len(src_rows):
+        elif r_elig and r is top_ref:
             row_bg = QColor(tok["accent_soft"])
         elif row_idx % 2 == 1:
             row_bg = QColor(tok["surface_alt"])
@@ -390,19 +415,21 @@ def render_comparison_card_pixmap(
             row_bg = QColor(tok["surface"])
         p.fillRect(QRectF(pad_x, ry, inner_w, row_h), row_bg)
 
-        grade_letter, _gdesc, _g_fg, _g_bg = assign_grade(r.total_score)
-        g_fg, g_bg, _g_ring = grade_pal.get(grade_letter, (_g_fg, _g_bg, tok["hairline"]))
-        if src_ref is not None:
-            if r.is_source:
-                delta_txt = tr("cmp.delta_base_src")
-            else:
-                dv = r.total_score - src_ref.total_score
-                pct_v = (r.total_score / max(0.01, src_ref.total_score)) * 100.0
-                delta_txt = f"{dv:+.3f} ({pct_v:.0f}%)"
-        elif top_ref is not None:
-            delta_txt = tr("cmp.delta_base_top") if r is top_ref else f"{r.total_score - top_ref.total_score:+.3f}"
+        g_fg, g_bg, _g_ring = grade_pal.get(grade_letter, (tok["ink_muted"], tok["inset"], tok["hairline"]))
+        same_src_bc = src_by_ct.get(r_ct)
+        same_top_bc = top_by_ct_bc.get(r_ct) if is_mixed_dom else top_ref
+        if r.is_source:
+            delta_txt = tr("cmp.delta_base_src")
+        elif not r_elig or disp_tot is None:
+            delta_txt = "—"
+        elif same_src_bc is not None and are_results_comparable(r, same_src_bc, cfg):
+            dv = disp_tot - float(same_src_bc.total_score)
+            pct_v = (disp_tot / max(0.01, float(same_src_bc.total_score))) * 100.0
+            delta_txt = f"{dv:+.3f} ({pct_v:.0f}%)"
+        elif same_top_bc is not None and are_results_comparable(r, same_top_bc, cfg):
+            delta_txt = tr("cmp.delta_base_top") if r is same_top_bc else f"{disp_tot - float(same_top_bc.total_score):+.3f}"
         else:
-            delta_txt = "-"
+            delta_txt = "—"
 
         gate_st = str((r.dsp or {}).get("deid_gate_status") or (r.raw_metrics or {}).get("deid_gate_status") or "")
         is_gated = gate_st in ("G1_MILD", "G2_SEVERE")
@@ -416,7 +443,7 @@ def render_comparison_card_pixmap(
             _fmt_num(r.dim_scores.get("acoustic"), 2),
             _fmt_num(r.dim_scores.get("intelligibility"), 2),
             _fmt_num(r.dim_scores.get("stability"), 2),
-            _fmt_num(r.total_score, 3),
+            _fmt_num(disp_tot, 3),
             delta_txt,
         ]
         for c_i, txt in enumerate(vals):
@@ -436,7 +463,7 @@ def render_comparison_card_pixmap(
                     p.drawRoundedRect(gp_rect, 7.0, 7.0)
                     p.setPen(QColor(tok["crimson"] if gate_st == "G2_SEVERE" else tok["gold"]))
                     p.drawText(gp_rect, Qt.AlignCenter, gate_lbl)
-                is_top = (not r.is_source and row_idx == len(src_rows))
+                is_top = (r_elig and r is top_ref)
                 p.setFont(f_td_bold if (is_top or is_gated) else f_td)
                 name_fg = QColor(tok["crimson"]) if gate_st == "G2_SEVERE" else (QColor(tok["gold"]) if gate_st == "G1_MILD" else (QColor(tok["accent"]) if is_top else QColor(tok["ink"])))
                 p.setPen(name_fg)
@@ -457,7 +484,7 @@ def render_comparison_card_pixmap(
                 if c_i == 7 and is_gated:
                     fg = QColor(tok["crimson"] if gate_st == "G2_SEVERE" else tok["gold"])
                     fnt = f_td_bold
-                elif c_i in (0, 7) and (not r.is_source and row_idx == len(src_rows)):
+                elif c_i in (0, 7) and (r_elig and r is top_ref):
                     fg = QColor(tok["accent"])
                     fnt = f_td_bold
                 elif c_i == 7:
@@ -466,12 +493,12 @@ def render_comparison_card_pixmap(
                     fnt = f_td_bold
                     if r.is_source:
                         fg = QColor(tok["gold"])
-                    elif src_ref is not None:
-                        dv = r.total_score - src_ref.total_score
+                    elif same_src_bc is not None and disp_tot is not None and are_results_comparable(r, same_src_bc, cfg):
+                        dv = disp_tot - float(same_src_bc.total_score)
                         fg = QColor(tok["emerald"] if dv >= -0.05 else (tok["gold"] if dv >= -0.25 else tok["crimson"]))
-                elif dim_keys[c_i] is not None and src_ref is not None and not r.is_source:
+                elif dim_keys[c_i] is not None and same_src_bc is not None and not r.is_source:
                     v_d = r.dim_scores.get(dim_keys[c_i])
-                    s_d = src_ref.dim_scores.get(dim_keys[c_i])
+                    s_d = same_src_bc.dim_scores.get(dim_keys[c_i])
                     if v_d is not None and s_d is not None and (float(v_d) - float(s_d)) <= -0.35:
                         fg = QColor(tok["crimson"])
                         fnt = f_td_bold

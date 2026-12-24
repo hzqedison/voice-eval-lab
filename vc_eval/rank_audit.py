@@ -1,4 +1,4 @@
-"""Offline deterministic 12-archetype perceptual rank-consistency audit."""
+"""Offline deterministic 12-archetype controlled rank-regression audit (distinct from real-human blind studies)."""
 
 from __future__ import annotations
 
@@ -395,6 +395,7 @@ def run_perceptual_rank_audit(cfg: Optional[dict] = None) -> Dict[str, Any]:
 
     return {
         "ok": ok,
+        "evidence_scope": "controlled_rank_regression",
         "passed": passed_cnt,
         "total": total,
         "kendall_tau": kendall_tau,

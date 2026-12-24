@@ -261,12 +261,185 @@ METRIC_TOOLTIPS: Dict[str, str] = {
 }
 
 
-def assign_grade(score: float) -> Tuple[str, str, str, str]:
-    """Return (grade_letter, desc, fg_hex, bg_hex)."""
+SCORING_VERSION = "0.70.1"
+ALL_DIM_KEYS: Tuple[str, ...] = ("naturalness", "acoustic", "intelligibility", "stability")
+
+
+def assign_grade(score: Optional[float]) -> Tuple[str, str, str, str]:
+    """Return (grade_letter, desc, fg_hex, bg_hex). Returns N/A when score is missing or non-positive."""
+    if score is None:
+        return "N/A", "无有效评分", "#5F6368", "#F1F3F4"
+    try:
+        val = float(score)
+    except (TypeError, ValueError):
+        return "N/A", "无有效评分", "#5F6368", "#F1F3F4"
+    if (not math.isfinite(val)) or val <= 0.0:
+        return "N/A", "无有效评分", "#5F6368", "#F1F3F4"
     for letter, thresh, desc, fg, bg in GRADE_BANDS:
-        if score >= thresh:
+        if val >= thresh:
             return letter, desc, fg, bg
     return "C", "需重点优化", "#B91C1C", "#FEE2E2"
+
+
+def get_result_eval_coverage(result: "SampleEvalResult", cfg: Optional[dict] = None) -> Dict[str, Any]:
+    """Return normalized per-sample evidence coverage metadata (with legacy cache fallback)."""
+    ctype = get_result_content_type(result, cfg)
+    dsp = result.dsp if isinstance(result.dsp, dict) else {}
+    existing = dsp.get("eval_coverage") if isinstance(dsp.get("eval_coverage"), dict) else {}
+    dims = result.dim_scores if isinstance(result.dim_scores, dict) else {}
+
+    if isinstance(cfg, dict):
+        w = resolve_domain_weights(cfg, ctype)
+        expected_dims = [k for k in ALL_DIM_KEYS if float(w.get(k, 0.0) or 0.0) > 0.0]
+    else:
+        raw_exp = existing.get("expected_dims")
+        expected_dims = [k for k in ALL_DIM_KEYS if k in raw_exp] if isinstance(raw_exp, list) and raw_exp else list(ALL_DIM_KEYS)
+    if not expected_dims:
+        expected_dims = list(ALL_DIM_KEYS)
+
+    active_dims = [
+        k for k in expected_dims
+        if dims.get(k) is not None and math.isfinite(float(dims[k]))
+    ]
+    missing_dims = [k for k in expected_dims if k not in active_dims]
+
+    failed_raw = existing.get("failed_engines")
+    failed_engines: Dict[str, str] = dict(failed_raw) if isinstance(failed_raw, dict) else {}
+    has_failed = bool(failed_engines)
+
+    succ_raw = existing.get("succeeded_engines")
+    if isinstance(succ_raw, list):
+        succeeded_engines = [str(x) for x in succ_raw]
+    else:
+        succeeded_engines = sorted(
+            str(k) for k, v in (result.engine_scores or {}).items()
+            if v is not None and math.isfinite(float(v))
+        )
+
+    req_raw = existing.get("requested_engines")
+    requested_engines = [str(x) for x in req_raw] if isinstance(req_raw, list) else list(succeeded_engines)
+    preset = str(existing.get("preset") or "")
+
+    tot = getattr(result, "total_score", None)
+    tot_valid = tot is not None and math.isfinite(float(tot)) and float(tot) > 0.0
+    grade_str = str(getattr(result, "grade", "") or "").strip().upper()
+
+    if len(active_dims) == 0 or (not tot_valid and not active_dims):
+        evidence_status = "no_evidence"
+        score_valid = False
+        is_complete = False
+        rank_eligible = False
+    elif has_failed:
+        evidence_status = "engine_failed"
+        score_valid = False
+        is_complete = False
+        rank_eligible = False
+    elif len(missing_dims) > 0:
+        evidence_status = "partial"
+        score_valid = bool(tot_valid)
+        is_complete = False
+        rank_eligible = False
+    else:
+        evidence_status = "complete"
+        score_valid = bool(tot_valid)
+        is_complete = bool(tot_valid)
+        rank_eligible = bool(tot_valid and grade_str != "N/A")
+
+    if not active_dims:
+        scope_dims = "none"
+    elif len(missing_dims) == 0:
+        scope_dims = "all4"
+    else:
+        scope_dims = "partial:" + "+".join(sorted(active_dims))
+    scope_suffix = f":{preset}" if preset == "fast" else ""
+    if has_failed:
+        scope_suffix += ":failed"
+    comparable_scope = f"{ctype}:{scope_dims}{scope_suffix}"
+
+    return {
+        "scoring_version": str(existing.get("scoring_version") or SCORING_VERSION),
+        "content_type": ctype,
+        "preset": preset,
+        "requested_engines": requested_engines,
+        "succeeded_engines": succeeded_engines,
+        "failed_engines": failed_engines,
+        "has_failed_engines": has_failed,
+        "expected_dims": expected_dims,
+        "active_dims": active_dims,
+        "missing_dims": missing_dims,
+        "dim_count": len(active_dims),
+        "expected_dim_count": len(expected_dims),
+        "evidence_status": evidence_status,
+        "score_valid": score_valid,
+        "is_complete": is_complete,
+        "rank_eligible": rank_eligible,
+        "comparable_scope": comparable_scope,
+    }
+
+
+def is_result_score_valid(result: "SampleEvalResult", cfg: Optional[dict] = None) -> bool:
+    return bool(get_result_eval_coverage(result, cfg)["score_valid"])
+
+
+def is_result_rank_eligible(result: "SampleEvalResult", cfg: Optional[dict] = None) -> bool:
+    return bool(get_result_eval_coverage(result, cfg)["rank_eligible"])
+
+
+def display_total_score(result: "SampleEvalResult", cfg: Optional[dict] = None) -> Optional[float]:
+    """Return composite total score ONLY when sample has complete, rank-eligible evidence."""
+    cov = get_result_eval_coverage(result, cfg)
+    if not cov["rank_eligible"]:
+        return None
+    tot = getattr(result, "total_score", None)
+    if tot is None or not math.isfinite(float(tot)) or float(tot) <= 0.0:
+        return None
+    return float(tot)
+
+
+def display_grade(result: "SampleEvalResult", cfg: Optional[dict] = None) -> str:
+    """Return S/A/B/C grade ONLY when sample has complete, rank-eligible evidence; otherwise N/A."""
+    tot = display_total_score(result, cfg)
+    if tot is None:
+        return "N/A"
+    g = str(getattr(result, "grade", "") or "").strip().upper()
+    return g if g in ("S", "A", "B", "C") else assign_grade(tot)[0]
+
+
+def are_results_comparable(
+    a: "SampleEvalResult",
+    b: "SampleEvalResult",
+    cfg: Optional[dict] = None,
+    allow_same_partial_scope: bool = False,
+) -> bool:
+    """Check whether two samples share identical task domain, evidence scope, and have no engine failures."""
+    ca = get_result_eval_coverage(a, cfg)
+    cb = get_result_eval_coverage(b, cfg)
+    if ca["has_failed_engines"] or cb["has_failed_engines"]:
+        return False
+    if not ca["score_valid"] or not cb["score_valid"]:
+        return False
+    if ca["content_type"] != cb["content_type"]:
+        return False
+    if ca["comparable_scope"] != cb["comparable_scope"]:
+        return False
+    if ca["rank_eligible"] and cb["rank_eligible"]:
+        return True
+    if allow_same_partial_scope and ca["dim_count"] >= 2 and ca["active_dims"] == cb["active_dims"]:
+        return True
+    return False
+
+
+def sort_results_for_display(
+    vcs: List["SampleEvalResult"],
+    cfg: Optional[dict] = None,
+) -> List["SampleEvalResult"]:
+    """Sort candidates with rank-eligible samples first (descending score), incomplete/failed last."""
+    def _key(r: SampleEvalResult) -> Tuple[int, float, int, str]:
+        cov = get_result_eval_coverage(r, cfg)
+        if cov["rank_eligible"] and r.total_score is not None:
+            return (0, -float(r.total_score), -int(cov["dim_count"]), str(r.name))
+        return (1, 0.0, -int(cov["dim_count"]), str(r.name))
+    return sorted(vcs, key=_key)
 
 
 # Transparent registry of perceptual veto & anti-inflation guards actually executed in `compute_scores`
@@ -577,7 +750,7 @@ class SampleEvalResult:
     engine_scores: Dict[str, Optional[float]] = field(default_factory=dict)  # per-engine normalized [1, 5]
     dim_scores: Dict[str, Optional[float]] = field(default_factory=dict)     # 4 capability groups [1, 5]
     timelines: Dict[str, List[Dict[str, float]]] = field(default_factory=dict)
-    total_score: float = 0.0
+    total_score: Optional[float] = 0.0
     asr_text: str = ""
     asr_diff: List[str] = field(default_factory=list)
     diagnostics: List[str] = field(default_factory=list)
@@ -1695,19 +1868,43 @@ def compute_scores(
     }
 
     # 3. Weighted total across active capability groups + Non-Compensatory Bottleneck Drag
-    active = [(float(w.get(k, 0.0)), v) for k, v in result.dim_scores.items() if v is not None]
+    expected_dims = [k for k in ALL_DIM_KEYS if float(w.get(k, 0.0) or 0.0) > 0.0]
+    active_dims = [
+        k for k in expected_dims
+        if result.dim_scores.get(k) is not None and math.isfinite(float(result.dim_scores[k]))
+    ]
+    missing_dims = [k for k in expected_dims if k not in active_dims]
+
+    existing_cov = result.dsp.get("eval_coverage") if isinstance(result.dsp.get("eval_coverage"), dict) else {}
+    failed_engines: Dict[str, str] = (
+        dict(existing_cov.get("failed_engines")) if isinstance(existing_cov.get("failed_engines"), dict) else {}
+    )
+    has_failed_engines = bool(failed_engines)
+    succeeded_engines = (
+        [str(x) for x in existing_cov.get("succeeded_engines")]
+        if isinstance(existing_cov.get("succeeded_engines"), list)
+        else sorted(str(k) for k, v in (result.engine_scores or {}).items() if v is not None and math.isfinite(float(v)))
+    )
+    requested_engines = (
+        [str(x) for x in existing_cov.get("requested_engines")]
+        if isinstance(existing_cov.get("requested_engines"), list)
+        else list(succeeded_engines)
+    )
+    preset_tag = str(existing_cov.get("preset") or "")
+
+    active = [(float(w.get(k, 0.0)), float(result.dim_scores[k])) for k in active_dims]
     if active and sum(x[0] for x in active) > 0:
         wsum = sum(x[0] for x in active)
-        raw_total = round(sum(x[0] * x[1] for x in active) / wsum, 4)
+        raw_total: Optional[float] = round(sum(x[0] * x[1] for x in active) / wsum, 4)
     else:
-        raw_total = 0.0
+        raw_total = None
 
     # Psychoacoustic weakest-link guard: prevent a catastrophic single-dimension failure (e.g. severe
     # word swallowing or robotic collapse < 2.45) from being masked by high scores in other groups.
     bottleneck_max = max(0.0, float(ra_cfg.get("bottleneck_pull_max", 0.28)))
     bottleneck_drag = 0.0
     bottleneck_dim: Optional[str] = None
-    if ra_enabled and pen_enabled and (not result.is_source) and bottleneck_max > 0.0 and len(active) >= 2:
+    if raw_total is not None and ra_enabled and pen_enabled and (not result.is_source) and bottleneck_max > 0.0 and len(active) >= 2:
         dim_items = [
             (k, float(v))
             for k, v in result.dim_scores.items()
@@ -1727,9 +1924,72 @@ def compute_scores(
     result.raw_metrics["rank_diagnostics"]["bottleneck_dim"] = bottleneck_dim
     result.dsp["penalty_breakdown"]["bottleneck_drag"] = bottleneck_drag
 
-    result.raw_metrics["raw_total_score"] = raw_total
-    result.dsp["raw_total_score"] = raw_total
-    result.total_score = raw_total
+    if raw_total is None:
+        evidence_status = "no_evidence"
+        score_valid = False
+        is_complete = False
+        rank_eligible = False
+        result.raw_metrics["raw_total_score"] = None
+        result.dsp["raw_total_score"] = None
+        result.total_score = None
+    elif has_failed_engines:
+        evidence_status = "engine_failed"
+        score_valid = False
+        is_complete = False
+        rank_eligible = False
+        result.raw_metrics["partial_total_score"] = raw_total
+        result.dsp["partial_total_score"] = raw_total
+        result.raw_metrics["raw_total_score"] = None
+        result.dsp["raw_total_score"] = None
+        result.total_score = None
+        fail_names = ", ".join(sorted(failed_engines.keys()))
+        diags.insert(0, f"[评测引擎异常] 部分引擎失败 ({fail_names})，本样本不计入综合总分与排名")
+    elif len(missing_dims) > 0:
+        evidence_status = "partial"
+        score_valid = True
+        is_complete = False
+        rank_eligible = False
+        result.raw_metrics["partial_total_score"] = raw_total
+        result.dsp["partial_total_score"] = raw_total
+        result.raw_metrics["raw_total_score"] = raw_total
+        result.dsp["raw_total_score"] = raw_total
+        result.total_score = raw_total
+        miss_str = ", ".join(missing_dims)
+        diags.insert(0, f"[证据不全 {len(active_dims)}/{len(expected_dims)}] 缺少维度 ({miss_str})，仅展示分项分，不参与跨口径排名与相对保留率")
+    else:
+        evidence_status = "complete"
+        score_valid = True
+        is_complete = True
+        rank_eligible = True
+        result.raw_metrics["raw_total_score"] = raw_total
+        result.dsp["raw_total_score"] = raw_total
+        result.total_score = raw_total
+
+    scope_dims = "none" if not active_dims else ("all4" if not missing_dims else "partial:" + "+".join(sorted(active_dims)))
+    scope_suffix = f":{preset_tag}" if preset_tag == "fast" else ""
+    if has_failed_engines:
+        scope_suffix += ":failed"
+    eval_cov = {
+        "scoring_version": SCORING_VERSION,
+        "content_type": content_type,
+        "preset": preset_tag,
+        "requested_engines": requested_engines,
+        "succeeded_engines": succeeded_engines,
+        "failed_engines": failed_engines,
+        "has_failed_engines": has_failed_engines,
+        "expected_dims": expected_dims,
+        "active_dims": active_dims,
+        "missing_dims": missing_dims,
+        "dim_count": len(active_dims),
+        "expected_dim_count": len(expected_dims),
+        "evidence_status": evidence_status,
+        "score_valid": score_valid,
+        "is_complete": is_complete,
+        "rank_eligible": rank_eligible,
+        "comparable_scope": f"{content_type}:{scope_dims}{scope_suffix}",
+    }
+    result.dsp["eval_coverage"] = eval_cov
+    result.raw_metrics["eval_coverage"] = dict(eval_cov)
 
     # 4. De-identification leakage hard-cap gate (prevents minimal-VC / near-passthrough gaming 4.3+ S)
     # Uses collaborative CAM++ + WavLM-SV confirmation when both exist to prevent same-gender false positives.
@@ -1823,19 +2083,25 @@ def compute_scores(
             if is_severe:
                 gate_status = "G2_SEVERE"
                 applied_cap = severe_cap
-                result.total_score = round(min(raw_total, severe_cap), 4)
-                diags.insert(
-                    0,
-                    f"[去原声硬门控 G2] 严重原声漏底 ({sim_str})，总分硬封顶 {severe_cap:.2f}（封顶前 {raw_total:.3f}）{sing_hint}",
-                )
+                if result.total_score is not None and raw_total is not None:
+                    result.total_score = round(min(raw_total, severe_cap), 4)
+                    diags.insert(
+                        0,
+                        f"[去原声硬门控 G2] 严重原声漏底 ({sim_str})，总分硬封顶 {severe_cap:.2f}（封顶前 {raw_total:.3f}）{sing_hint}",
+                    )
+                else:
+                    diags.insert(0, f"[去原声硬门控 G2] 严重原声漏底 ({sim_str}){sing_hint}")
             elif is_mild:
                 gate_status = "G1_MILD"
                 applied_cap = mild_cap
-                result.total_score = round(min(raw_total, mild_cap), 4)
-                diags.insert(
-                    0,
-                    f"[去原声硬门控 G1] 轻度原声漏底 ({sim_str})，总分封顶 {mild_cap:.2f}（封顶前 {raw_total:.3f}）{sing_hint}",
-                )
+                if result.total_score is not None and raw_total is not None:
+                    result.total_score = round(min(raw_total, mild_cap), 4)
+                    diags.insert(
+                        0,
+                        f"[去原声硬门控 G1] 轻度原声漏底 ({sim_str})，总分封顶 {mild_cap:.2f}（封顶前 {raw_total:.3f}）{sing_hint}",
+                    )
+                else:
+                    diags.insert(0, f"[去原声硬门控 G1] 轻度原声漏底 ({sim_str}){sing_hint}")
             else:
                 gate_status = "G0_PASS"
 
@@ -1844,12 +2110,23 @@ def compute_scores(
     result.dsp["deid_gate_cap"] = applied_cap
     result.dsp["deid_gate_mode"] = dg_mode if dg_enabled else "disabled"
 
-    result.grade = assign_grade(result.total_score)[0]
+    result.grade = assign_grade(result.total_score)[0] if rank_eligible else "N/A"
     result.diagnostics = diags
     if source_ref is not None and not result.is_source:
-        result.defect_attribution = attribute_sample_defects(result, source_ref, eff_cfg)
-        if float(getattr(source_ref, "total_score", 0.0) or 0.0) > 0.0:
-            result.relative_to_source = classify_relative_to_source(result.total_score, source_ref.total_score)
+        same_domain_src = get_result_content_type(source_ref, eff_cfg) == content_type
+        result.defect_attribution = attribute_sample_defects(result, source_ref, eff_cfg) if same_domain_src else None
+        src_cov = get_result_eval_coverage(source_ref, eff_cfg)
+        src_tot = getattr(source_ref, "total_score", None)
+        if (
+            same_domain_src
+            and rank_eligible
+            and src_cov["rank_eligible"]
+            and eval_cov["comparable_scope"] == src_cov["comparable_scope"]
+            and result.total_score is not None
+            and src_tot is not None
+            and float(src_tot) > 0.0
+        ):
+            result.relative_to_source = classify_relative_to_source(float(result.total_score), float(src_tot))
         else:
             result.relative_to_source = None
     else:
@@ -1865,23 +2142,28 @@ def recompute_all(
     singing_weights_override: Optional[Dict[str, float]] = None,
 ) -> List[SampleEvalResult]:
     """Instant in-memory score recomputation when user drags weight sliders or toggles gates."""
-    src_ref = next((r for r in results if r.is_source), None)
-    if src_ref is not None:
-        compute_scores(
-            src_ref,
-            cfg,
-            weights_override=weights_override,
-            source_ref=None,
-            singing_weights_override=singing_weights_override,
-        )
+    src_by_ct: Dict[str, SampleEvalResult] = {}
     for r in results:
-        if r is src_ref:
+        if not r.is_source:
             continue
         compute_scores(
             r,
             cfg,
             weights_override=weights_override,
-            source_ref=src_ref,
+            source_ref=None,
+            singing_weights_override=singing_weights_override,
+        )
+        src_by_ct[get_result_content_type(r, cfg)] = r
+    for r in results:
+        if r.is_source:
+            continue
+        r_ct = get_result_content_type(r, cfg)
+        eff_src = src_by_ct.get(r_ct)
+        compute_scores(
+            r,
+            cfg,
+            weights_override=weights_override,
+            source_ref=eff_src,
             singing_weights_override=singing_weights_override,
         )
     return results
@@ -2074,14 +2356,21 @@ def compare_pair(a: SampleEvalResult, b: SampleEvalResult, cfg: dict) -> List[Di
             is_win = True
         rows.append({"dim": label, "a": va, "b": vb, "diff": diff, "winner": win, "is_win": is_win})
 
-    dtot = round(a.total_score - b.total_score, 4)
-    if abs(dtot) <= tot_margin:
-        wtot = tr("ab.tot_tie")
-        tot_win = False
+    tot_a = display_total_score(a, cfg)
+    tot_b = display_total_score(b, cfg)
+    if tot_a is not None and tot_b is not None and are_results_comparable(a, b, cfg):
+        dtot: Optional[float] = round(tot_a - tot_b, 4)
+        if abs(dtot) <= tot_margin:
+            wtot = tr("ab.tot_tie")
+            tot_win = False
+        else:
+            wtot = tr("ab.tot_win", name=a.name if dtot > 0 else b.name)
+            tot_win = True
     else:
-        wtot = tr("ab.tot_win", name=a.name if dtot > 0 else b.name)
-        tot_win = True
-    rows.append({"dim": tr("ab.total_dim"), "a": a.total_score, "b": b.total_score, "diff": dtot, "winner": wtot, "is_win": tot_win})
+        dtot = None
+        wtot = tr("ab.not_comparable")
+        tot_win = False
+    rows.append({"dim": tr("ab.total_dim"), "a": tot_a, "b": tot_b, "diff": dtot, "winner": wtot, "is_win": tot_win})
     return rows
 
 
@@ -2249,14 +2538,15 @@ def build_actionable_recommendations(
             ev_parts_d.append(f"ReDimNet2 {float(rdm_spk):.3f}")
         ev_deid = " · ".join(ev_parts_d)
         raw_tot = dsp.get("raw_total_score")
+        tgt_tot_disp = display_total_score(target)
         cap_note_zh = (
-            f"（触发 {gate_st[:2]} 封顶 {target.total_score:.2f}，原分 {float(raw_tot):.3f}）"
-            if (gate_st in ("G1_MILD", "G2_SEVERE") and raw_tot is not None)
+            f"（触发 {gate_st[:2]} 封顶 {tgt_tot_disp:.2f}，原分 {float(raw_tot):.3f}）"
+            if (gate_st in ("G1_MILD", "G2_SEVERE") and raw_tot is not None and tgt_tot_disp is not None)
             else ""
         )
         cap_note_en = (
-            f" ({gate_st[:2]} hard cap {target.total_score:.2f}, raw {float(raw_tot):.3f})"
-            if (gate_st in ("G1_MILD", "G2_SEVERE") and raw_tot is not None)
+            f" ({gate_st[:2]} hard cap {tgt_tot_disp:.2f}, raw {float(raw_tot):.3f})"
+            if (gate_st in ("G1_MILD", "G2_SEVERE") and raw_tot is not None and tgt_tot_disp is not None)
             else ""
         )
         if is_zh:
@@ -2644,14 +2934,16 @@ def build_actionable_recommendations(
             })
 
     if not recs:
+        tot_disp = display_total_score(target)
+        tot_s = f"{tot_disp:.3f}" if tot_disp is not None else "N/A"
         recs.append({
             "severity": "strength",
             "tag": "表现均衡" if is_zh else "BALANCED",
             "title": "各项客观与声学指标健康均衡" if is_zh else "Balanced Acoustic & Perceptual Health",
             "evidence": (
-                f"总分 {target.total_score:.3f} · MidHNR {float(mid_hnr or 0):+.1f} dB"
+                f"总分 {tot_s} · MidHNR {float(mid_hnr or 0):+.1f} dB"
                 if is_zh
-                else f"Total {target.total_score:.3f} · MidHNR {float(mid_hnr or 0):+.1f} dB"
+                else f"Total {tot_s} · MidHNR {float(mid_hnr or 0):+.1f} dB"
             ),
             "action": "可结合盲测听感微调权重或做细节打磨。" if is_zh else "Fine-tune with double-blind human weights as needed.",
         })
@@ -2663,23 +2955,130 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     from .i18n import tr
 
     if not results:
-        return {"headline": tr("cmp.kpi_idle_title"), "bullets": [], "recommendations": [], "fairness_warnings": []}
+        return {
+            "headline": tr("cmp.kpi_idle_title"),
+            "bullets": [],
+            "recommendations": [],
+            "fairness_warnings": [],
+            "source_quality_note": None,
+            "is_mixed_domains": False,
+            "domain_summaries": {},
+            "has_valid_winner": False,
+        }
 
     vcs = [r for r in results if not r.is_source]
     srcs = [r for r in results if r.is_source]
-    ranked = sorted(vcs if vcs else results, key=lambda r: r.total_score, reverse=True)
-    best = ranked[0]
+    src_by_ct: Dict[str, SampleEvalResult] = {get_result_content_type(r, cfg): r for r in srcs}
     fairness_warnings = check_input_fairness(results)
+    pool = vcs if vcs else results
+    margin = float(cfg.get("pairwise", {}).get("total_tie_margin", 0.04))
 
+    eligible_all = [r for r in pool if is_result_rank_eligible(r, cfg)]
+    excluded_all = [r for r in pool if not is_result_rank_eligible(r, cfg)]
     bullets: List[str] = []
-    if len(ranked) >= 2:
-        second = ranked[1]
-        margin = float(cfg.get("pairwise", {}).get("total_tie_margin", 0.04))
-        diff = best.total_score - second.total_score
+
+    if excluded_all:
+        ex_labels = []
+        for ex in excluded_all[:5]:
+            cov = get_result_eval_coverage(ex, cfg)
+            if cov["has_failed_engines"]:
+                ex_labels.append(f"{ex.name}[{tr('cmp.engine_failed_badge')}]")
+            elif cov["dim_count"] == 0:
+                ex_labels.append(f"{ex.name}[{tr('cmp.no_evidence_badge')}]")
+            else:
+                ex_labels.append(f"{ex.name}[{tr('cmp.partial_badge', n=cov['dim_count'], m=cov['expected_dim_count'])}]")
+        bullets.append(tr("sum.incomplete_excluded", items=", ".join(ex_labels)))
+
+    # Detect mixed speech + singing candidates -> group strictly by task domain, NEVER crown a cross-domain winner
+    vc_domains = sorted({get_result_content_type(r, cfg) for r in pool})
+    is_mixed_domains = len(vc_domains) > 1
+    domain_summaries: Dict[str, Dict[str, Any]] = {}
+
+    if not eligible_all:
+        for fw in fairness_warnings:
+            if fw.get("severity") == "warning":
+                bullets.append(tr("fair.bullet_fmt", msg=fw["message"], advice=fw["advice"]))
+        return {
+            "headline": tr("sum.no_valid_evidence"),
+            "bullets": bullets,
+            "recommendations": [],
+            "fairness_warnings": fairness_warnings,
+            "source_quality_note": None,
+            "is_mixed_domains": is_mixed_domains,
+            "domain_summaries": {},
+            "has_valid_winner": False,
+        }
+
+    if is_mixed_domains:
+        group_parts: List[str] = []
+        for dom in ("speech", "singing"):
+            dom_rows = [r for r in pool if get_result_content_type(r, cfg) == dom]
+            if not dom_rows:
+                continue
+            dom_lbl = tr("cmp.type_badge_singing") if dom == "singing" else tr("cmp.type_badge_speech")
+            dom_elig = sorted(
+                [r for r in dom_rows if is_result_rank_eligible(r, cfg)],
+                key=lambda r: float(r.total_score or 0.0),
+                reverse=True,
+            )
+            if not dom_elig:
+                group_parts.append(tr("sum.group_no_comparable", domain=dom_lbl))
+                domain_summaries[dom] = {"leader": None, "leader_score": None, "eligible_count": 0, "total_count": len(dom_rows)}
+                continue
+            d_best = dom_elig[0]
+            if len(dom_elig) >= 2 and are_results_comparable(d_best, dom_elig[1], cfg):
+                d_sec = dom_elig[1]
+                diff = float(d_best.total_score) - float(d_sec.total_score)
+                if abs(diff) <= margin:
+                    group_parts.append(tr("sum.group_tie", domain=dom_lbl, a=d_best.name, sa=float(d_best.total_score), b=d_sec.name, sb=float(d_sec.total_score)))
+                else:
+                    group_parts.append(tr("sum.group_lead", domain=dom_lbl, a=d_best.name, sa=float(d_best.total_score)))
+            else:
+                group_parts.append(tr("sum.group_single", domain=dom_lbl, a=d_best.name, sa=float(d_best.total_score)))
+            domain_summaries[dom] = {
+                "leader": d_best.name,
+                "leader_score": float(d_best.total_score),
+                "leader_grade": display_grade(d_best, cfg),
+                "eligible_count": len(dom_elig),
+                "total_count": len(dom_rows),
+            }
+            dom_src = src_by_ct.get(dom)
+            if dom_src is not None and are_results_comparable(d_best, dom_src, cfg):
+                gap_d = float(dom_src.total_score) - float(d_best.total_score)
+                bullets.append(f"[{dom_lbl}] " + tr("sum.src_ref", s=float(dom_src.total_score), gap=gap_d, deid=""))
+
+        capped_vcs = [r for r in eligible_all if str((r.dsp or {}).get("deid_gate_status") or "") in ("G1_MILD", "G2_SEVERE")]
+        if capped_vcs:
+            cap_items = ", ".join(
+                f"{r.name}[{str(r.dsp.get('deid_gate_status'))[:2]}→{float(r.total_score):.2f}]" for r in capped_vcs
+            )
+            bullets.append(tr("sum.deid_capped", items=cap_items))
+        for fw in fairness_warnings:
+            if fw.get("severity") == "warning":
+                bullets.append(tr("fair.bullet_fmt", msg=fw["message"], advice=fw["advice"]))
+        return {
+            "headline": tr("sum.mixed_grouped", groups=" ｜ ".join(group_parts)),
+            "bullets": bullets,
+            "recommendations": [],
+            "fairness_warnings": fairness_warnings,
+            "source_quality_note": None,
+            "is_mixed_domains": True,
+            "domain_summaries": domain_summaries,
+            "has_valid_winner": False,
+        }
+
+    ranked = sorted(eligible_all, key=lambda r: float(r.total_score or 0.0), reverse=True)
+    best = ranked[0]
+    best_ct = get_result_content_type(best, cfg)
+    comparable_peers = [r for r in ranked[1:] if are_results_comparable(best, r, cfg)]
+
+    if comparable_peers:
+        second = comparable_peers[0]
+        diff = float(best.total_score) - float(second.total_score)
         if abs(diff) <= margin:
-            headline = tr("sum.tie", a=best.name, sa=best.total_score, b=second.name, sb=second.total_score)
+            headline = tr("sum.tie", a=best.name, sa=float(best.total_score), b=second.name, sb=float(second.total_score))
         else:
-            headline = tr("sum.win", a=best.name, sa=best.total_score, b=second.name, diff=diff)
+            headline = tr("sum.win", a=best.name, sa=float(best.total_score), b=second.name, diff=diff)
 
         dim_diffs = []
         for k, label, _ in GROUP_META:
@@ -2699,23 +3098,22 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
         if rms_a is not None and rms_b is not None and abs(float(rms_a) - float(rms_b)) >= 5.0:
             bullets.append(tr("sum.loudness", a=best.name, ra=float(rms_a), b=second.name, rb=float(rms_b)))
     else:
-        headline = tr("sum.single", a=best.name, sa=best.total_score)
+        headline = tr("sum.single", a=best.name, sa=float(best.total_score))
 
     # De-ID gate summary notes (capped warnings OR unverified without source baseline)
     capped_vcs = [r for r in ranked if str((r.dsp or {}).get("deid_gate_status") or "") in ("G1_MILD", "G2_SEVERE")]
     if capped_vcs:
         cap_items = ", ".join(
-            f"{r.name}[{str(r.dsp.get('deid_gate_status'))[:2]}→{r.total_score:.2f}]" for r in capped_vcs
+            f"{r.name}[{str(r.dsp.get('deid_gate_status'))[:2]}→{float(r.total_score):.2f}]" for r in capped_vcs
         )
         bullets.append(tr("sum.deid_capped", items=cap_items))
     elif vcs and not srcs and any(str((r.dsp or {}).get("deid_gate_status") or "") == "G_NA" for r in vcs):
         bullets.append(tr("sum.deid_na_note"))
 
-    if srcs:
-        s0 = srcs[0]
-        gap = s0.total_score - best.total_score
-        # CAM++ & ReDimNet2 share the [0.25, 0.55] unrelated/leakage cosine scale, whereas
-        # WavLM-SV unrelated speakers sit at ~0.55-0.72 (mild threshold 0.78); never mix raw scales.
+    same_src = src_by_ct.get(best_ct)
+    if same_src is not None and best is not same_src and are_results_comparable(best, same_src, cfg):
+        s0 = same_src
+        gap = float(s0.total_score) - float(best.total_score)
         primary_sims = [
             float(v)
             for v in (best.raw_metrics.get("src_speaker_sim"), best.raw_metrics.get("redimnet2_src_sim"))
@@ -2746,11 +3144,11 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
                 deid_txt = tr("sum.deid_good", sim=eff_sim)
             else:
                 deid_txt = tr("sum.deid_risk", sim=eff_sim)
-        bullets.append(tr("sum.src_ref", s=s0.total_score, gap=gap, deid=deid_txt))
-        if s0.total_score < 3.50:
-            rel_best = best.relative_to_source or classify_relative_to_source(best.total_score, s0.total_score)
+        bullets.append(tr("sum.src_ref", s=float(s0.total_score), gap=gap, deid=deid_txt))
+        if float(s0.total_score) < 3.50:
+            rel_best = best.relative_to_source or classify_relative_to_source(float(best.total_score), float(s0.total_score))
             rel_lbl = tr(rel_best["label_key"])
-            bullets.append(tr("sum.low_src_note", s=s0.total_score, rel_lbl=rel_lbl, delta=rel_best["delta"]))
+            bullets.append(tr("sum.low_src_note", s=float(s0.total_score), rel_lbl=rel_lbl, delta=rel_best["delta"]))
 
     for fw in fairness_warnings:
         if fw.get("severity") == "warning":
@@ -2771,17 +3169,28 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
     else:
         bullets.append(tr("sum.healthy", name=best.name))
 
-    src_ref = srcs[0] if srcs else None
-    peer_ref = ranked[1] if len(ranked) >= 2 else None
+    src_ref = same_src if (same_src is not None and best is not same_src and are_results_comparable(best, same_src, cfg)) else None
+    peer_ref = comparable_peers[0] if comparable_peers else None
     recs = build_actionable_recommendations(best, source=src_ref, peer=peer_ref)
     low_src_note = None
-    if src_ref is not None and src_ref.total_score < 3.50 and best is not src_ref:
-        rel_b = best.relative_to_source or classify_relative_to_source(best.total_score, src_ref.total_score)
-        low_src_note = tr("sum.low_src_note", s=src_ref.total_score, rel_lbl=tr(rel_b["label_key"]), delta=rel_b["delta"])
+    if src_ref is not None and float(src_ref.total_score) < 3.50:
+        rel_b = best.relative_to_source or classify_relative_to_source(float(best.total_score), float(src_ref.total_score))
+        low_src_note = tr("sum.low_src_note", s=float(src_ref.total_score), rel_lbl=tr(rel_b["label_key"]), delta=rel_b["delta"])
     return {
         "headline": headline,
         "bullets": bullets,
         "recommendations": recs,
         "fairness_warnings": fairness_warnings,
         "source_quality_note": low_src_note,
+        "is_mixed_domains": False,
+        "domain_summaries": {
+            best_ct: {
+                "leader": best.name,
+                "leader_score": float(best.total_score),
+                "leader_grade": display_grade(best, cfg),
+                "eligible_count": len(ranked),
+                "total_count": len(pool),
+            }
+        },
+        "has_valid_winner": True,
     }

@@ -4,12 +4,12 @@
 
 # Voice Eval Lab
 
-**Human-Aligned, Self-Evolving Multi-Engine Voice Conversion (VC) & Speech Quality Evaluation Studio**  
-*Combining authoritative open-source models, psychoacoustic "Perceptual Veto" hard guards, and ITU MUSHRA self-evolution to end "high machine score, bad human ear" forever.*
+**Reproducible, Calibratable Multi-Engine Voice Conversion (VC) & Speech Quality Evaluation Studio**  
+*Combining open-source perceptual models, psychoacoustic guards, and ITU MUSHRA blind calibration — separating controlled rank-regression checks from independent human listening evaluations.*
 
 [简体中文](../../README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.70.0-4B6BFB?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.70.1-4B6BFB?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#3-21-engine-evolution-roadmap--3-tier-slim-architecture-1184-gb--496-gb)
@@ -36,7 +36,7 @@
 | :--- | :--- |
 | **🌐 Zero-Install Web Studio & Desktop Parity** | Browser-native 5-tab workstation ([scripts/web_app.py](../../scripts/web_app.py) · [Live Demo](https://hzqedison.github.io/voice-eval-lab/)) unified with Desktop: **Blind A/B + ITU MUSHRA 2D calibration loop (3.5 kHz anchor + Bradley-Terry Elo)**, clickable DAW anomaly timeline, live global Rules/Weights modal & zero-recompute tuning, **URL hash deep-linking (`#latency`, `#blind/mushra`)**, **unified `results/web_cache/` (`--cache-dir`)**, **LAN GPU queue + token**, and **GitHub Pages CI ([pages.yml](../../.github/workflows/pages.yml))**. |
 | **⏱️ End-to-End Voice Latency Lab (WASAPI QPC + Browser Dual-Mic)** | Built-in Web Tab 5 **Latency Lab ([vc_eval/latency/](../../vc_eval/latency/__init__.py))**: loopback-isolated Windows `ctypes` WASAPI dual-endpoint QPC capture locally (with automatic remote host-mic blocking), **pure-browser Web Audio dual-mic capture & zero-host-load JS correlation on HTTPS / GitHub Pages**, **60s 10-phrase prompter (`VEL-MIC-60-v1` / legacy `BM-MIC-60-v1` ZIP)**, Dual-WAV upload & `#latency` link sharing. |
-| **📏 12/12 Perceptual Rank Alignment (`τ = 1.0`)** | Robust consensus outlier dampening + Peak-End × DSP coincidence guard eliminates single-engine rank inversions, passing our 12-archetype benchmark **12/12 (`Kendall τ = 1.0`, `0.0000` drift)** with human-vs-machine inversion diagnosis. |
+| **📏 12/12 Rank Regression Passed (`0.0000` Drift)** | Robust consensus outlier dampening + Peak-End × DSP coincidence guard deterministically passes **12/12 controlled failure-prototype regression cases (`0.0000` drift)**; tracked strictly as a regression suite, separate from independent human blind-listening studies. |
 | **🎨 Cloud Indigo ↔ Obsidian Indigo + Waveform Deck** | Instant Light (**Cloud Indigo**, default) ↔ Dark (**Obsidian Indigo**) theme switch in the TopBar, paired with a **96-bin amplitude waveform transport deck + 1-click `A/B` toggle** and dual-theme **Laboratory Acoustic Certificate** exports. |
 | **🔀 Unified Left Sidebar (Pro ↔ Guided)** | Both **⚡ Pro Mode (6-tab workstation, default)** and **🧭 Guided Mode (4-step quality pipeline)** share the unified **Cloud Mist Left Sidebar** with electric indigo gradient pills and switch losslessly via a `340ms` frosted transition veil. |
 | **🎯 11 Core Elite Engines (~4.96 GB)** | Zero-overlap SOTA lineup (`UTMOSv2`, `DistillMOS`, `SCOREQ`, `DNSMOS Pro`, unified `Qwen3-ASR 0.6B` across 30+ languages & 22 Chinese dialects, `ReDimNet2-B6`, `emotion2vec+`) — **58% smaller** default footprint, plus 3 on-demand Specialty & 7 archived Legacy models. |
@@ -171,6 +171,6 @@ bash scripts/setup_mac.sh
 | :--- | :--- |
 | **[Architecture, CLI, Plugins & CI Gate](../ARCHITECTURE_AND_CLI.md)** | Dual-mode workstation, repo layout, 14 speech profiles, VoIP link parameters, headless CLI/batch/CI commands & plugin authoring |
 | **[Audio Acquisition SOP (ZH)](../AUDIO_ACQUISITION_SOP_ZH.md)** | Multi-mic live capture & S1–S8 stress recording workflow |
-| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.70.0` |
+| **[Changelog](../CHANGELOG.md)** | Full release history from `v0.8.0` to `v0.70.1` |
 | **[MVC2 Local Workbench & AI Blind Listening](../mvc2-evaluation/README.md)** | SQLite local workbench ([scripts/local_run.py](../../scripts/local_run.py)), synchronized dual-track listening, acoustic timeline anomalies & human review evidence, anonymous ACP AI judging ([scripts/ai_listen.py](../../scripts/ai_listen.py)) & offline [listening.html](../../vc_eval/web/static/listening.html) pack |
 | **[Contributing](../../.github/CONTRIBUTING.md)** · **[Third-Party Licenses](../THIRD_PARTY_LICENSES.md)** | Contribution guide, model attributions & **[MIT License](../../LICENSE)** |

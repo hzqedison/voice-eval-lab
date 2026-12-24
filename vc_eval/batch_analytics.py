@@ -16,9 +16,14 @@ import pandas as pd
 from scipy.stats import wilcoxon
 
 from .scoring import (
+    SCORING_VERSION,
     SampleEvalResult,
+    are_results_comparable,
     classify_relative_to_source,
+    display_grade,
+    display_total_score,
     get_result_content_type,
+    get_result_eval_coverage,
     normalize_content_type,
 )
 
@@ -69,8 +74,14 @@ def parse_sample_metadata(name: str, path: str = "") -> Dict[str, str]:
 
 
 def _paired_clip_key(r: SampleEvalResult) -> str:
-    """Canonical clip stem used to pair identical test utterances across compared systems."""
-    paired_src = str((r.dsp or {}).get("paired_source_stem") or "").strip().lower()
+    """Canonical clip key used to pair identical test utterances across compared systems."""
+    dsp = r.dsp or {}
+    if dsp.get("source_match_ambiguous"):
+        return ""
+    paired_key = str(dsp.get("paired_source_key") or "").replace("\\", "/").strip().lower()
+    if paired_key:
+        return paired_key
+    paired_src = str(dsp.get("paired_source_stem") or "").strip().lower()
     if paired_src:
         return paired_src
     nm = str(r.name or "").replace("\\", "/").strip()
@@ -79,6 +90,12 @@ def _paired_clip_key(r: SampleEvalResult) -> str:
         nm = nm[len(grp) + 1 :]
     elif grp and nm.lower().startswith(grp.lower() + ":"):
         nm = nm[len(grp) + 1 :]
+    if "/" in nm:
+        parts = [p for p in nm.split("/") if p]
+        parent = "/".join(parts[:-1]).strip().lower()
+        stem = Path(parts[-1]).stem.strip().lower()
+        if parent and stem:
+            return f"{parent}/{stem}"
     base = Path(nm).stem if nm else ""
     if (not base or base.lower() == grp.lower()) and r.path:
         base = Path(str(r.path)).stem
@@ -91,6 +108,20 @@ def _paired_clip_key(r: SampleEvalResult) -> str:
     if cond != "Other" and cond.lower() not in base_low:
         return f"{cond.lower()}/{base_low}"
     return base_low
+
+
+def _is_batch_clip_scorable(r: SampleEvalResult, has_any_complete: bool) -> bool:
+    """Return True if clip can enter batch means/Wilcoxon without mixing incomplete/failed evidence."""
+    cov = get_result_eval_coverage(r)
+    if cov["has_failed_engines"] or not cov["score_valid"]:
+        return False
+    tot = getattr(r, "total_score", None)
+    if tot is None or not np.isfinite(float(tot)) or float(tot) <= 0.0:
+        return False
+    if has_any_complete:
+        return bool(cov["rank_eligible"])
+    # Pure legacy/partial batch with identical multi-dim scope (>=2 dims, 0 failures)
+    return bool(cov["dim_count"] >= 2)
 
 
 def compute_pairwise_significance(
@@ -107,31 +138,42 @@ def compute_pairwise_significance(
         speech_only = [r for r in vcs if parse_sample_metadata(r.name, r.path)["condition"] != "S8"]
         if speech_only:
             vcs = speech_only
-    by_sys_clip: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
+    has_any_complete = any(get_result_eval_coverage(r)["rank_eligible"] for r in vcs)
+    by_sys_clip: Dict[str, Dict[str, List[Tuple[float, str]]]] = defaultdict(lambda: defaultdict(list))
     for r in vcs:
+        if not _is_batch_clip_scorable(r, has_any_complete):
+            continue
         ck = _paired_clip_key(r)
         if ck:
-            by_sys_clip[r.group][ck].append(float(r.total_score))
+            cov = get_result_eval_coverage(r)
+            by_sys_clip[r.group][ck].append((float(r.total_score), str(cov["comparable_scope"])))
 
     systems = list(system_order) if system_order else sorted(by_sys_clip.keys())
     systems = [s for s in systems if s in by_sys_clip]
     if len(systems) < 2:
         return []
 
-    collapsed: Dict[str, Dict[str, float]] = {
-        s: {ck: float(np.mean(vals)) for ck, vals in by_sys_clip[s].items()}
-        for s in systems
-    }
+    collapsed: Dict[str, Dict[str, Tuple[float, str]]] = {}
+    for s in systems:
+        collapsed[s] = {}
+        for ck, pairs_sc in by_sys_clip[s].items():
+            scopes = {sc for _, sc in pairs_sc}
+            if len(scopes) != 1:
+                continue
+            collapsed[s][ck] = (float(np.mean([v for v, _ in pairs_sc])), next(iter(scopes)))
 
     pairs_out: List[Dict[str, Any]] = []
     for i in range(len(systems)):
         for j in range(i + 1, len(systems)):
             sa, sb = systems[i], systems[j]
-            common = sorted(set(collapsed[sa].keys()) & set(collapsed[sb].keys()))
+            common = sorted(
+                k for k in (set(collapsed[sa].keys()) & set(collapsed[sb].keys()))
+                if collapsed[sa][k][1] == collapsed[sb][k][1]
+            )
             if len(common) < 5:
                 continue
-            va = np.array([collapsed[sa][k] for k in common], dtype=np.float64)
-            vb = np.array([collapsed[sb][k] for k in common], dtype=np.float64)
+            va = np.array([collapsed[sa][k][0] for k in common], dtype=np.float64)
+            vb = np.array([collapsed[sb][k][0] for k in common], dtype=np.float64)
             diffs = va - vb
             mean_diff = float(np.mean(diffs))
 
@@ -257,20 +299,31 @@ def build_batch_analytics(
     by_domain_sys: Dict[tuple, List[float]] = defaultdict(list)
     s8_by_sys: Dict[str, List[SampleEvalResult]] = defaultdict(list)
 
+    non_s8_vcs = [r for r in vcs if parse_sample_metadata(r.name, r.path)["condition"] != "S8"]
+    has_any_complete = any(get_result_eval_coverage(r)["rank_eligible"] for r in non_s8_vcs)
+    by_sys_incomplete: Dict[str, int] = defaultdict(int)
+    by_sys_ambiguous: Dict[str, int] = defaultdict(int)
+
     for r in vcs:
         by_sys_all[r.group].append(r)
+        if (r.dsp or {}).get("source_match_ambiguous"):
+            by_sys_ambiguous[r.group] += 1
         meta = parse_sample_metadata(r.name, r.path)
         if meta["condition"] == "S8":
             # S8 noise-only clips expect silence; isolate them from speech MOS means & Wilcoxon tests
             s8_by_sys[r.group].append(r)
             continue
+        if not _is_batch_clip_scorable(r, has_any_complete):
+            by_sys_incomplete[r.group] += 1
+            continue
         by_sys_speech[r.group].append(r)
-        by_cond_sys[(meta["condition"], r.group)].append(r.total_score)
-        by_lang_sys[(meta["language"], r.group)].append(r.total_score)
-        by_gen_sys[(meta["gender"], r.group)].append(r.total_score)
-        by_bucket_sys[(meta["bucket"], r.group)].append(r.total_score)
+        tot_v = float(r.total_score)
+        by_cond_sys[(meta["condition"], r.group)].append(tot_v)
+        by_lang_sys[(meta["language"], r.group)].append(tot_v)
+        by_gen_sys[(meta["gender"], r.group)].append(tot_v)
+        by_bucket_sys[(meta["bucket"], r.group)].append(tot_v)
         dom = get_result_content_type(r)
-        by_domain_sys[(dom, r.group)].append(r.total_score)
+        by_domain_sys[(dom, r.group)].append(tot_v)
 
     def _mean_dim(rows: List[SampleEvalResult], dim: str) -> Optional[float]:
         vals = [float(x.dim_scores[dim]) for x in rows if x.dim_scores.get(dim) is not None]
@@ -279,11 +332,12 @@ def build_batch_analytics(
     sys_dirs = system_dirs or {}
     summary: List[Dict[str, Any]] = []
     for grp, all_rows in by_sys_all.items():
-        # Never allow S8 noise-only clips to contaminate speech total_score even when speech_count == 0
+        # Never allow S8 noise-only or incomplete/failed clips to contaminate speech total_score
         speech_rows = list(by_sys_speech.get(grp) or [])
         s8_rows = s8_by_sys.get(grp) or []
+        non_s8_all = [r for r in all_rows if parse_sample_metadata(r.name, r.path)["condition"] != "S8"]
         perf = load_system_capture_perf(sys_dirs[grp]) if grp in sys_dirs else load_system_capture_perf(Path(all_rows[0].path).parent)
-        mean_tot = round(float(np.mean([r.total_score for r in speech_rows])), 4) if speech_rows else 0.0
+        mean_tot: Optional[float] = round(float(np.mean([float(r.total_score) for r in speech_rows])), 4) if speech_rows else None
         g2_cnt = sum(1 for r in speech_rows if str((r.dsp or {}).get("deid_gate_status") or "") == "G2_SEVERE")
         g1_cnt = sum(1 for r in speech_rows if str((r.dsp or {}).get("deid_gate_status") or "") == "G1_MILD")
         s8_vpct: Optional[float] = None
@@ -296,10 +350,10 @@ def build_batch_analytics(
         speech_dom_rows = [r for r in speech_rows if get_result_content_type(r) != "singing"]
         singing_dom_rows = [r for r in speech_rows if get_result_content_type(r) == "singing"]
         speech_mean_score = (
-            round(float(np.mean([r.total_score for r in speech_dom_rows])), 4) if speech_dom_rows else None
+            round(float(np.mean([float(r.total_score) for r in speech_dom_rows])), 4) if speech_dom_rows else None
         )
         singing_mean_score = (
-            round(float(np.mean([r.total_score for r in singing_dom_rows])), 4) if singing_dom_rows else None
+            round(float(np.mean([float(r.total_score) for r in singing_dom_rows])), 4) if singing_dom_rows else None
         )
         model_iss_cnt = sum(
             len((r.defect_attribution or {}).get("model_issues") or [])
@@ -330,10 +384,13 @@ def build_batch_analytics(
             rel_tier_sys = ""
             rel_color_sys = ""
 
+        dim_rows_src = speech_rows if speech_rows else non_s8_all
         summary.append({
             "system": grp,
             "count": len(speech_rows),
             "speech_count": len(speech_rows),
+            "incomplete_count": int(by_sys_incomplete.get(grp, 0)),
+            "ambiguous_source_count": int(by_sys_ambiguous.get(grp, 0)),
             "speech_domain_count": len(speech_dom_rows),
             "singing_domain_count": len(singing_dom_rows),
             "speech_mean_score": speech_mean_score,
@@ -351,17 +408,22 @@ def build_batch_analytics(
             "s8_pass_clean": s8_pass,
             "deid_g1_count": g1_cnt,
             "deid_g2_count": g2_cnt,
-            "dim_naturalness": _mean_dim(speech_rows, "naturalness"),
-            "dim_acoustic": _mean_dim(speech_rows, "acoustic"),
-            "dim_intelligibility": _mean_dim(speech_rows, "intelligibility"),
-            "dim_stability": _mean_dim(speech_rows, "stability"),
+            "dim_naturalness": _mean_dim(dim_rows_src, "naturalness"),
+            "dim_acoustic": _mean_dim(dim_rows_src, "acoustic"),
+            "dim_intelligibility": _mean_dim(dim_rows_src, "intelligibility"),
+            "dim_stability": _mean_dim(dim_rows_src, "stability"),
             "total_score": mean_tot,
             **perf,
         })
 
-    summary.sort(key=lambda x: (-x["total_score"], x["system"]))
-    for idx, row in enumerate(summary, 1):
-        row["rank"] = idx
+    summary.sort(key=lambda x: (0 if x["total_score"] is not None else 1, -(x["total_score"] or 0.0), x["system"]))
+    rank_seq = 0
+    for row in summary:
+        if row["total_score"] is not None:
+            rank_seq += 1
+            row["rank"] = rank_seq
+        else:
+            row["rank"] = None
     compute_pareto_frontier(summary)
     sys_order = [s["system"] for s in summary]
 
@@ -499,20 +561,31 @@ def sample_result_to_dict(r: SampleEvalResult) -> Dict[str, Any]:
 
 
 def sample_result_from_dict(d: Dict[str, Any]) -> SampleEvalResult:
-    """Reconstruct SampleEvalResult from a persisted checkpoint dictionary."""
+    """Reconstruct SampleEvalResult from a persisted checkpoint dictionary without coercing None to 0."""
+    raw_tot = d.get("total_score")
+    if raw_tot is None:
+        tot_val: Optional[float] = None
+    else:
+        try:
+            fv = float(raw_tot)
+            tot_val = fv if (np.isfinite(fv) and fv > 0.0) else None
+        except (TypeError, ValueError):
+            tot_val = None
+    raw_grade = str(d.get("grade") or "").strip()
+    eff_grade = raw_grade if (raw_grade and tot_val is not None) else ("N/A" if tot_val is None else "B")
     return SampleEvalResult(
         name=str(d.get("name") or ""),
         path=str(d.get("path") or ""),
         group=str(d.get("group") or "default"),
         is_source=bool(d.get("is_source", False)),
         content_type=str(d.get("content_type") or ""),
-        grade=str(d.get("grade") or "B"),
+        grade=eff_grade,
         dsp=dict(d.get("dsp") or {}),
         raw_metrics=dict(d.get("raw_metrics") or {}),
         engine_scores=dict(d.get("engine_scores") or {}),
         dim_scores=dict(d.get("dim_scores") or {}),
         timelines=dict(d.get("timelines") or {}),
-        total_score=float(d.get("total_score") or 0.0),
+        total_score=tot_val,
         asr_text=str(d.get("asr_text") or ""),
         asr_diff=list(d.get("asr_diff") or []),
         diagnostics=list(d.get("diagnostics") or []),
@@ -522,17 +595,25 @@ def sample_result_from_dict(d: Dict[str, Any]) -> SampleEvalResult:
 
 
 def batch_item_key(item: Dict[str, Any]) -> str:
-    """Stable unique key identifying an item within a batch job (domain-sensitive)."""
+    """Stable unique key identifying an item within a batch job (domain- and source-pairing-sensitive)."""
     grp = str(item.get("group") or "").strip()
     path = str(Path(str(item.get("path") or "")).resolve()) if item.get("path") else str(item.get("name") or "")
     ct = normalize_content_type(item.get("content_type"), default="speech")
-    return f"{grp}::{path}::singing" if ct == "singing" else f"{grp}::{path}"
+    base_key = f"{grp}::{path}::singing" if ct == "singing" else f"{grp}::{path}"
+    if item.get("source_match_ambiguous"):
+        return f"{base_key}::src=__ambiguous__"
+    sp = item.get("source_path")
+    if sp:
+        sp_norm = str(Path(str(sp)).resolve())
+        return f"{base_key}::src={sp_norm}"
+    return base_key
 
 
 def compute_batch_config_sig(cfg: dict, selected_engines: Optional[Dict[str, bool]]) -> str:
     """Compute compact deterministic signature so incompatible checkpoints do not silently mix settings."""
     rt = cfg.get("runtime", {}) if isinstance(cfg, dict) else {}
     payload = {
+        "scoring_version": SCORING_VERSION,
         "language": str(rt.get("language", "auto")),
         "content_type": str(rt.get("content_type", "speech")),
         "voip_profile": str(rt.get("voip_profile", "none")),
@@ -729,8 +810,9 @@ def export_batch_excel_workbook(
             "condition": meta["condition"],
             "language": meta["language"],
             "gender": meta["gender"],
-            "grade": r.grade,
-            "total_score": r.total_score,
+            "grade": display_grade(r),
+            "total_score": display_total_score(r),
+            "evidence_status": get_result_eval_coverage(r)["evidence_status"],
             "rel_tier": rel_s.get("tier", ""),
             "delta_vs_source": rel_s.get("delta"),
             "model_issues_n": len(attr.get("model_issues") or []) if attr.get("has_source") else None,

@@ -9,6 +9,29 @@
 
 ---
 
+## [v0.70.1] - 2026-12-25
+
+### Evaluation Reliability, Comparability, Mode-Sync & Batch Source Pairing Hotfix
+- **Static Web Signal Check Guardrails, Raw Measurement Units & Clipboard Safety (`vc_eval/web/static/app.js`, `vc_eval/web/static/index.html`)**:
+  - Blocked silent and short-noise inputs from receiving fake perceptual scores, S/A/B/C grades, ranks, or acoustic certificates; multi-channel analysis ensures unilateral stereo voice is never misclassified as all-silent and low energy only raises a weak-signal notice.
+  - Restricted browser-only DSP (`browser_dsp`) strictly to raw physical signal measurements (`RMS dBFS`, `Peak dBFS`, `Clip %`, `Crest dB` with guarded `peak / max(rms, 1e-6)` invariant under gain attenuation, `LF %`, `HF %`) and prevented weight recomputation, re-renders, or exports from restoring fake scores.
+  - Fixed De-ID gate pass-rate accounting so only verified `G0_PASS`/`PASS` entries count as passed while `DSP-PRE`, `G_NA`, `G_EXEMPT`, and missing fields are tracked separately.
+  - Made share-link copying await `navigator.clipboard.writeText`, fall back to manual copy on rejection, and clarify that links reference only the page view without uploading or sharing local audio/results.
+- **Evidence Completeness & Cross-Scope Isolation (`vc_eval/scoring.py`, `vc_eval/engine.py`, `vc_eval/gui/workers.py`, `vc_eval/batch_analytics.py`, `vc_eval/history.py`, `vc_eval/report.py`, `vc_eval/html_report.py`, `vc_eval/diagnostics_ai.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/tab_batch.py`, `vc_eval/gui/tab_history.py`, `vc_eval/gui/battle_card.py`, `vc_eval/web/server.py`)**:
+  - Added per-sample `eval_coverage` metadata (`succeeded_engines`, `failed_engines`, `active_dims`, `missing_dims`, `comparable_scope`, `scoring_version`, `evidence_status`, `rank_eligible`) with legacy cache fallback.
+  - Zero-evidence and engine-failed runs now report explicit failure counts and output `N/A` (never `0.000 / C`); incomplete/partial samples keep per-dimension sub-scores visible but are excluded from composite grades, winners, relative retention %, history bests, and cross-scope batch/Wilcoxon ranking.
+- **Mixed Speech/Singing Task-Grouped Scoring (`vc_eval/engine.py`, `vc_eval/scoring.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/report.py`, `vc_eval/html_report.py`, `vc_eval/web/server.py`)**:
+  - Generated domain-matched source baselines (`speech` and `singing`) for mixed runs with a shared source, ensured `recompute_all` never pairs across domains, grouped mixed summaries/rankings by task without declaring a cross-domain overall winner, and hid `relative_to_source` when no same-task source exists.
+- **Bidirectional Speech/Singing Type Sync (`vc_eval/gui/widgets.py`, `vc_eval/gui/workflow_pages.py`, `gui_app.py`)**:
+  - Upgraded `add_named_items`, mode switches (`Pro ↔ Guided`), skip-blind-test sync, and UI language rebuild snapshots to preserve 3-tuple `(path, name, content_type)` entries while remaining backward-compatible with legacy 2-tuples.
+- **Directory-First Batch Source Pairing & Stable Paired Keys (`vc_eval/gui/tab_batch.py`, `vc_eval/engine.py`, `vc_eval/batch_analytics.py`)**:
+  - Updated `_build_source_index` / `_match_source_detailed` to match within the same relative directory first, allow cross-directory matches only when globally unique, and flag cross-directory collisions as ambiguous (skipping attribution and paired Wilcoxon tests).
+  - Updated `_paired_clip_key`, `batch_item_key`, and `compute_batch_config_sig` to key on stable relative source paths and pairing/scoring state so stale mis-paired checkpoints cannot be reused silently.
+- **Accurate Evidence Wording (`README.md`, `docs/i18n/README_*.md`, `vc_eval/rank_audit.py`, `vc_eval/web/static/app.js`, `vc_eval/web/static/index.html`)**:
+  - Clarified `12/12` as 12 controlled synthetic rank-regression cases (`0.0000` drift), strictly separate from real human blind-test evaluations.
+
+---
+
 ## [v0.70.0] - 2026-12-23
 
 ### Mixed Speech/Singing Eval, Relative-to-Source Attribution, 4-Lang-Family G1 Weights & Smart Batch Pairing (PR #2)

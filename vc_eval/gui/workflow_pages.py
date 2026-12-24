@@ -689,7 +689,7 @@ class WorkflowImportPage(QWidget):
                 ct.txt_ref.setPlainText(self.single_ref_txt.toPlainText())
                 ct.inp_hotwords.setText(self.single_hotwords.text())
                 ct.vc_list.clear()
-                entries = self.single_vc_list.get_items()
+                entries = self.single_vc_list.get_items_with_types()
                 if entries:
                     ct.vc_list.add_named_items(entries)
 
@@ -702,7 +702,7 @@ class WorkflowImportPage(QWidget):
             "batch_texts": self.inp_texts.text(),
             "batch_hw": self.inp_hw.text(),
             "single_source": self.single_source.file_path,
-            "single_vc_items": self.single_vc_list.get_items(),
+            "single_vc_items": self.single_vc_list.get_items_with_types(),
             "single_target": self.single_target.file_path,
             "single_ref_txt": self.single_ref_txt.toPlainText(),
             "single_hotwords": self.single_hotwords.text(),
@@ -729,7 +729,13 @@ class WorkflowImportPage(QWidget):
             else:
                 self.single_source.clear()
             self.single_vc_list.clear()
-            vc_entries = [(p, nm) for p, nm in (state.get("single_vc_items") or []) if p and Path(p).is_file()]
+            vc_entries = []
+            for entry in (state.get("single_vc_items") or []):
+                if not entry or len(entry) < 2:
+                    continue
+                p, nm = entry[0], entry[1]
+                if p and Path(p).is_file():
+                    vc_entries.append((p, nm, entry[2]) if len(entry) >= 3 else (p, nm))
             if vc_entries:
                 self.single_vc_list.add_named_items(vc_entries)
             s_tgt = state.get("single_target")
@@ -762,7 +768,7 @@ class WorkflowImportPage(QWidget):
         self._refresh_ready_summary()
 
     def load_single_from_external(
-        self, source_path: str, vc_entries: List[Tuple[str, str]]
+        self, source_path: str, vc_entries: List[Tuple[str, ...]]
     ) -> None:
         self.set_material_mode("single")
         if source_path and Path(source_path).is_file():
@@ -770,7 +776,13 @@ class WorkflowImportPage(QWidget):
         else:
             self.single_source.clear()
         self.single_vc_list.clear()
-        valid_entries = [(p, nm) for p, nm in vc_entries if p and Path(p).is_file()]
+        valid_entries = []
+        for entry in vc_entries:
+            if not entry or len(entry) < 2:
+                continue
+            p, nm = entry[0], entry[1]
+            if p and Path(p).is_file():
+                valid_entries.append((p, nm, entry[2]) if len(entry) >= 3 else (p, nm))
         if valid_entries:
             self.single_vc_list.add_named_items(valid_entries)
         self._refresh_ready_summary()

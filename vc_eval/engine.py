@@ -57,7 +57,7 @@ from .runtime_cache import (
     get_eval_cache,
     get_model_cache,
 )
-from .scoring import SampleEvalResult, compute_scores, normalize_content_type
+from .scoring import SampleEvalResult, compute_scores, get_result_content_type, normalize_content_type
 
 SINGING_ONLY_ENGINES = frozenset({"singmos", "sing_pitch"})
 
@@ -250,27 +250,58 @@ class SerialMultiEngineEvaluator:
                 for it in eval_items
                 if it.get("source_path") and not it.get("is_source")
             }
+            existing_src_pairs = {
+                (str(Path(str(it["path"])).resolve()), str(it.get("content_type") or "speech"))
+                for it in eval_items
+                if it.get("is_source")
+            }
             existing_paths = {str(Path(str(it["path"])).resolve()) for it in eval_items}
             if len(src_paths) == 1:
                 sp = next(iter(src_paths))
-                if sp not in existing_paths:
-                    first_it = eval_items[0]
-                    non_src_cts = {it["content_type"] for it in eval_items if not it.get("is_source")}
-                    src_ct = "singing" if non_src_cts == {"singing"} else "speech"
-                    eval_items.insert(
-                        0,
-                        {
-                            "path": sp,
-                            "name": f"原声基准 ({Path(sp).stem})",
-                            "group": "原声基准",
-                            "ref_text": first_it.get("ref_text"),
-                            "hotwords": first_it.get("hotwords"),
-                            "source_path": None,
-                            "target_path": None,
-                            "is_source": True,
-                            "content_type": src_ct,
-                        },
-                    )
+                non_src_cts = sorted({it["content_type"] for it in eval_items if not it.get("is_source")})
+                if not non_src_cts:
+                    non_src_cts = ["speech"]
+                if len(non_src_cts) == 1:
+                    if sp not in existing_paths:
+                        first_it = eval_items[0]
+                        eval_items.insert(
+                            0,
+                            {
+                                "path": sp,
+                                "name": f"原声基准 ({Path(sp).stem})",
+                                "group": "原声基准",
+                                "ref_text": first_it.get("ref_text"),
+                                "hotwords": first_it.get("hotwords"),
+                                "source_path": None,
+                                "target_path": None,
+                                "is_source": True,
+                                "content_type": non_src_cts[0],
+                            },
+                        )
+                else:
+                    # Mixed speech + singing with a shared source: insert per-domain source baselines so
+                    # singing candidates are NEVER scored or retained against a speech-scored baseline.
+                    ins_pos = 0
+                    for src_ct in ("speech", "singing"):
+                        if src_ct not in non_src_cts or (sp, src_ct) in existing_src_pairs:
+                            continue
+                        dom_first = next((x for x in eval_items if not x.get("is_source") and x.get("content_type") == src_ct), eval_items[0])
+                        dom_tag = "歌声" if src_ct == "singing" else "说话"
+                        eval_items.insert(
+                            ins_pos,
+                            {
+                                "path": sp,
+                                "name": f"原声基准·{dom_tag} ({Path(sp).stem})",
+                                "group": "原声基准",
+                                "ref_text": dom_first.get("ref_text"),
+                                "hotwords": dom_first.get("hotwords"),
+                                "source_path": None,
+                                "target_path": None,
+                                "is_source": True,
+                                "content_type": src_ct,
+                            },
+                        )
+                        ins_pos += 1
 
         has_singing = any(it.get("content_type") == "singing" for it in eval_items)
         all_plugins = get_all_plugins()
@@ -491,6 +522,19 @@ class SerialMultiEngineEvaluator:
             stage_timings: Dict[str, float] = {}
             stage_cache_hits: Dict[str, int] = {}
             stage_rss_mb: Dict[str, Dict[str, float]] = {}
+            stage_errors: Dict[str, str] = {}
+            item_requested_engines: Dict[int, List[str]] = {i: [] for i in range(len(eval_items))}
+            item_succeeded_engines: Dict[int, List[str]] = {i: [] for i in range(len(eval_items))}
+            item_failed_engines: Dict[int, Dict[str, str]] = {i: {} for i in range(len(eval_items))}
+            for _p_req in active_plugins:
+                _pk_req = _p_req.spec.key
+                _elig_req = (
+                    {i for i, it in enumerate(eval_items) if it.get("content_type") == "singing"}
+                    if (_pk_req in SINGING_ONLY_ENGINES and has_singing)
+                    else set(range(len(eval_items)))
+                )
+                for _i_req in _elig_req:
+                    item_requested_engines[_i_req].append(_pk_req)
             completed_count = 0
             emit_lock = threading.Lock()
             total_active = len(active_plugins)
@@ -872,6 +916,9 @@ class SerialMultiEngineEvaluator:
                             stage_rss_mb[pkey]["delta_mb"],
                         )
                     with emit_lock:
+                        for i_ok in eligible_set:
+                            if pkey not in item_succeeded_engines[i_ok]:
+                                item_succeeded_engines[i_ok].append(pkey)
                         completed_count += 1
                         pct_done = int(completed_count / total_steps * 95)
                         hit_txt = f", 缓存命中 {hits}" if hits else ""
@@ -897,6 +944,9 @@ class SerialMultiEngineEvaluator:
                 except Exception as exc:
                     stage_timings[pkey] = round(time.perf_counter() - t0, 2)
                     with emit_lock:
+                        stage_errors[pkey] = str(exc)
+                        for i_err in eligible_set:
+                            item_failed_engines[i_err][pkey] = str(exc)
                         completed_count += 1
                         pct_done = int(completed_count / total_steps * 95)
                         _emit(pct_done, f"[警告] {plugin.spec.name} 跳过: {exc}")
@@ -962,24 +1012,34 @@ class SerialMultiEngineEvaluator:
 
             _emit(98, f"汇总 {total_active} 引擎指标并计算加权综合评分...")
             _emit_event({"type": "stage_scoring", "pct": 98})
-            src_by_path = {str(Path(x.path).resolve()): x for x in results if x.is_source and x.path}
+            src_by_path: Dict[str, SampleEvalResult] = {}
+            src_by_ct: Dict[str, List[SampleEvalResult]] = {}
+            for x in results:
+                if x.is_source and x.path:
+                    res_xp = str(Path(x.path).resolve())
+                    x_ct = get_result_content_type(x, self.cfg)
+                    src_by_path[f"{res_xp}::{x_ct}"] = x
+                    src_by_path.setdefault(res_xp, x)
+                    src_by_ct.setdefault(x_ct, []).append(x)
             if precomputed_source_refs:
                 for k_sp, sr_val in precomputed_source_refs.items():
                     src_by_path.setdefault(str(k_sp), sr_val)
             # In batch mode (include_source_baseline=False), compute lightweight DSP baselines for paired source files
             # so per-clip defect attribution & penalty symmetry work identically to Mode 1!
-            paired_src_paths = {
-                str(Path(str(it["source_path"])).resolve())
+            paired_src_pairs = {
+                (str(Path(str(it["source_path"])).resolve()), str(it.get("content_type") or "speech"))
                 for it in eval_items
                 if it.get("source_path") and not it.get("is_source")
             }
-            for sp_res in paired_src_paths:
-                if sp_res in src_by_path:
+            for sp_res, sp_ct in paired_src_pairs:
+                if f"{sp_res}::{sp_ct}" in src_by_path or (
+                    sp_res in src_by_path and get_result_content_type(src_by_path[sp_res], self.cfg) == sp_ct
+                ):
                     continue
                 src_a = audio_by_resolved.get(sp_res)
                 if src_a is None:
                     continue
-                sr_obj = SampleEvalResult(name=src_a.name, path=src_a.path, group="原声基准", is_source=True)
+                sr_obj = SampleEvalResult(name=src_a.name, path=src_a.path, group="原声基准", is_source=True, content_type=sp_ct)
                 sr_obj.dsp = compute_dsp_stats(src_a, edge_window_sec=edge_w)
                 sr_obj.dsp.update(compute_spectral_profile(src_a.waveform_16k, src_a.waveform_orig, src_a.orig_sr))
                 c_dsp, c_tl = compute_vocal_clarity_profile(src_a.waveform_16k)
@@ -998,12 +1058,12 @@ class SerialMultiEngineEvaluator:
                 sr_obj.dsp.update(ck_dsp)
                 if ck_ev:
                     sr_obj.timelines["clicks"] = ck_ev
-                src_by_path[sp_res] = sr_obj
+                src_by_path[f"{sp_res}::{sp_ct}"] = sr_obj
 
-            unique_src_ref = next(iter(src_by_path.values())) if len(src_by_path) == 1 else None
             # Score source baselines FIRST so source.total_score is ready for relative_to_source calculation
-            scored_pairs = list(zip(eval_items, results))
-            for it, r in scored_pairs:
+            preset_name = str((self.cfg.get("runtime") or {}).get("engine_preset") or "")
+            scored_pairs = list(enumerate(zip(eval_items, results)))
+            for idx_item, (it, r) in scored_pairs:
                 if not r.is_source:
                     continue
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
@@ -1012,8 +1072,14 @@ class SerialMultiEngineEvaluator:
                     r.dsp["eval_stage_rss_mb"] = dict(stage_rss_mb)
                 r.dsp["accelerator_summary"] = str(self.accel_info.get("summary_badge") or self.device)
                 r.dsp["precision_mode"] = self.precision_mode
+                r.dsp["eval_coverage"] = {
+                    "preset": preset_name,
+                    "requested_engines": list(item_requested_engines.get(idx_item) or []),
+                    "succeeded_engines": list(item_succeeded_engines.get(idx_item) or []),
+                    "failed_engines": dict(item_failed_engines.get(idx_item) or {}),
+                }
                 compute_scores(r, self.cfg, source_ref=None)
-            for it, r in scored_pairs:
+            for idx_item, (it, r) in scored_pairs:
                 if r.is_source:
                     continue
                 r.dsp["eval_stage_timings_sec"] = dict(stage_timings)
@@ -1022,19 +1088,54 @@ class SerialMultiEngineEvaluator:
                     r.dsp["eval_stage_rss_mb"] = dict(stage_rss_mb)
                 r.dsp["accelerator_summary"] = str(self.accel_info.get("summary_badge") or self.device)
                 r.dsp["precision_mode"] = self.precision_mode
-                sp_it = str(Path(str(it["source_path"])).resolve()) if it.get("source_path") else None
+                r.dsp["eval_coverage"] = {
+                    "preset": preset_name,
+                    "requested_engines": list(item_requested_engines.get(idx_item) or []),
+                    "succeeded_engines": list(item_succeeded_engines.get(idx_item) or []),
+                    "failed_engines": dict(item_failed_engines.get(idx_item) or {}),
+                }
+                is_ambig = bool(it.get("source_match_ambiguous"))
+                if is_ambig:
+                    r.dsp["source_match_ambiguous"] = True
+                sp_it = str(Path(str(it["source_path"])).resolve()) if (it.get("source_path") and not is_ambig) else None
                 it_ct = str(it.get("content_type") or "speech")
-                eff_src_ref = (
-                    (src_by_path.get(f"{sp_it}::{it_ct}") or src_by_path.get(sp_it))
-                    if sp_it
-                    else unique_src_ref
-                )
+                eff_src_ref: Optional[SampleEvalResult] = None
                 if sp_it:
+                    cand_src = src_by_path.get(f"{sp_it}::{it_ct}")
+                    if cand_src is None:
+                        fallback_src = src_by_path.get(sp_it)
+                        if fallback_src is not None and get_result_content_type(fallback_src, self.cfg) == it_ct:
+                            cand_src = fallback_src
+                    eff_src_ref = cand_src
+                    src_rel = str(it.get("source_rel_path") or "").replace("\\", "/").strip().lower()
+                    if src_rel:
+                        r.dsp["paired_source_key"] = src_rel
                     r.dsp["paired_source_stem"] = Path(sp_it).stem.strip().lower()
+                elif not is_ambig:
+                    ct_srcs = src_by_ct.get(it_ct) or []
+                    if len(ct_srcs) == 1:
+                        eff_src_ref = ct_srcs[0]
                 compute_scores(r, self.cfg, source_ref=eff_src_ref)
             tot_s = round(sum(stage_timings.values()), 1)
             tot_hits = sum(stage_cache_hits.values())
             hit_summary = f"，命中跨轮缓存 {tot_hits} 项" if tot_hits else ""
-            _emit(100, f"全部 {total_active} 个开源评测引擎运行完成（分项累计 {tot_s:.1f}s{hit_summary}）！")
-            _emit_event({"type": "run_done", "pct": 100, "total_sec": tot_s, "cache_hits": tot_hits})
+            if stage_errors:
+                ok_eng = max(0, total_active - len(stage_errors))
+                fail_list = ", ".join(sorted(stage_errors.keys()))
+                _emit(
+                    100,
+                    f"评测完成（存在失败引擎）：{ok_eng}/{total_active} 成功，{len(stage_errors)} 失败 [{fail_list}]（分项累计 {tot_s:.1f}s{hit_summary}）",
+                )
+            else:
+                _emit(100, f"全部 {total_active} 个开源评测引擎运行完成（分项累计 {tot_s:.1f}s{hit_summary}）！")
+            _emit_event(
+                {
+                    "type": "run_done",
+                    "pct": 100,
+                    "total_sec": tot_s,
+                    "cache_hits": tot_hits,
+                    "error_count": len(stage_errors),
+                    "failed_engines": dict(stage_errors),
+                }
+            )
             return results

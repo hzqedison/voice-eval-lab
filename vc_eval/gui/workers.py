@@ -60,7 +60,20 @@ class EvalWorker(QThread):
                     include_source_baseline=self.include_source_baseline,
                     event_cb=lambda ev: self.stage_event.emit(ev),
                 )
-                self.finished_summary.emit({"ok_count": len(results), "error_count": 0, "errors": {}})
+                eng_errs: Dict[str, str] = {}
+                for r in results:
+                    cov = (r.dsp or {}).get("eval_coverage")
+                    if isinstance(cov, dict) and isinstance(cov.get("failed_engines"), dict):
+                        for ek, emsg in cov["failed_engines"].items():
+                            eng_errs.setdefault(str(ek), str(emsg))
+                ok_cnt = sum(
+                    1
+                    for r in results
+                    if not ((r.dsp or {}).get("eval_coverage") or {}).get("has_failed_engines")
+                )
+                self.finished_summary.emit(
+                    {"ok_count": ok_cnt, "error_count": len(eng_errs), "errors": eng_errs}
+                )
                 self.finished_ok.emit(results)
                 return
 

@@ -35,8 +35,27 @@ def save_run_to_history(
     with open(run_file, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
+    def _sample_rank_eligible(s: Dict[str, Any]) -> bool:
+        cov = s.get("eval_coverage")
+        if isinstance(cov, dict) and "rank_eligible" in cov:
+            return bool(cov["rank_eligible"])
+        tot = s.get("total_score")
+        grd = str(s.get("grade") or "").strip().upper()
+        if tot is None or grd == "N/A":
+            return False
+        try:
+            return float(tot) > 0.0
+        except (TypeError, ValueError):
+            return False
+
     vc_samples = [s for s in payload["samples"] if not s.get("is_source")]
-    best = max(vc_samples, key=lambda x: x["total_score"]) if vc_samples else None
+    elig_vcs = [s for s in vc_samples if _sample_rank_eligible(s)]
+    is_mixed_run = bool((payload.get("summary") or {}).get("is_mixed_domains"))
+    best = (
+        max(elig_vcs, key=lambda x: float(x["total_score"]))
+        if (elig_vcs and not is_mixed_run)
+        else None
+    )
 
     entry = {
         "run_id": run_id,
@@ -45,8 +64,8 @@ def save_run_to_history(
         "mode": payload["mode"],
         "sample_count": len(vc_samples),
         "best_name": best["name"] if best else "-",
-        "best_score": best["total_score"] if best else 0.0,
-        "best_grade": best["grade"] if best else "-",
+        "best_score": float(best["total_score"]) if best else None,
+        "best_grade": best["grade"] if best else "N/A",
         "file": str(run_file),
     }
 
@@ -88,8 +107,22 @@ def delete_history_run(run_id: str) -> None:
 def build_cross_version_diff_md(old_run: Dict[str, Any], new_run: Dict[str, Any]) -> str:
     """Build an AI-friendly cross-version regression report comparing two historical runs."""
     def _best_sample(run: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        vcs = [s for s in run.get("samples", []) if not s.get("is_source")]
-        return max(vcs, key=lambda x: x["total_score"]) if vcs else None
+        vcs = []
+        for s in run.get("samples", []):
+            if s.get("is_source"):
+                continue
+            cov = s.get("eval_coverage")
+            if isinstance(cov, dict) and not cov.get("rank_eligible", True):
+                continue
+            tot = s.get("total_score")
+            if tot is None or str(s.get("grade") or "").upper() == "N/A":
+                continue
+            try:
+                if float(tot) > 0.0:
+                    vcs.append(s)
+            except (TypeError, ValueError):
+                continue
+        return max(vcs, key=lambda x: float(x["total_score"])) if vcs else None
 
     old_b = _best_sample(old_run)
     new_b = _best_sample(new_run)
@@ -231,7 +264,12 @@ def build_history_trend_series(
         dims: Dict[str, Optional[float]] = {"naturalness": None, "acoustic": None, "intelligibility": None, "stability": None}
         lang = "-"
         picked_name = str(e.get("best_name") or "-")
-        picked_score = round(float(e.get("best_score") or 0.0), 4)
+        raw_best_sc = e.get("best_score")
+        picked_score: Optional[float] = (
+            round(float(raw_best_sc), 4)
+            if (raw_best_sc is not None and float(raw_best_sc) > 0.0)
+            else None
+        )
         picked_grade = str(e.get("best_grade") or "-")
         picked_rank = 1
         total_vcs = int(e.get("sample_count") or 1)
@@ -241,7 +279,21 @@ def build_history_trend_series(
         if run_obj:
             lang = str(run_obj.get("language") or "-")
             weights_str = _format_weights_compact(run_obj.get("weights"))
-            vcs = [s for s in run_obj.get("samples", []) if not s.get("is_source")]
+            vcs = []
+            for s in run_obj.get("samples", []):
+                if s.get("is_source"):
+                    continue
+                cov = s.get("eval_coverage")
+                if isinstance(cov, dict) and not cov.get("rank_eligible", True):
+                    continue
+                tot_s = s.get("total_score")
+                if tot_s is None or str(s.get("grade") or "").upper() == "N/A":
+                    continue
+                try:
+                    if float(tot_s) > 0.0:
+                        vcs.append(s)
+                except (TypeError, ValueError):
+                    continue
             vcs_sorted = sorted(vcs, key=lambda x: float(x.get("total_score") or 0.0), reverse=True)
             total_vcs = len(vcs_sorted)
             chosen: Optional[Dict[str, Any]] = None
@@ -274,16 +326,19 @@ def build_history_trend_series(
                 chosen = vcs_sorted[0] if vcs_sorted else None
                 picked_rank = 1
 
-            if chosen is not None:
-                picked_name = str(chosen.get("name") or picked_name)
-                picked_score = round(float(chosen.get("total_score") or 0.0), 4)
-                picked_grade = str(chosen.get("grade") or picked_grade)
-                engine_count = _count_run_engines(chosen)
-                gs = chosen.get("group_scores") or {}
-                for k in dims:
-                    if gs.get(k) is not None:
-                        dims[k] = round(float(gs[k]), 4)
+            if chosen is None:
+                continue
+            picked_name = str(chosen.get("name") or picked_name)
+            picked_score = round(float(chosen["total_score"]), 4)
+            picked_grade = str(chosen.get("grade") or picked_grade)
+            engine_count = _count_run_engines(chosen)
+            gs = chosen.get("group_scores") or {}
+            for k in dims:
+                if gs.get(k) is not None:
+                    dims[k] = round(float(gs[k]), 4)
         else:
+            if picked_score is None:
+                continue
             if exact_sample and str(e.get("best_name") or "").strip() != exact_sample:
                 continue
             if flt:

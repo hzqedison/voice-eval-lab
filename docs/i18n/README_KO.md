@@ -4,12 +4,12 @@
 
 # Voice Eval Lab
 
-**인간의 귀와 일치하며 스스로 진화하는 멀티 엔진 음성 변조(VC)·음질 평가 스튜디오**  
-*최신 오픈소스 모델, 심리음향 거부권 가드, ITU MUSHRA 맹검 자기 진화를 하나로 통합*
+**재현 가능하고 보정 가능한 멀티 엔진 음성 변조(VC)·음질 평가 스튜디오**  
+*최신 오픈소스 모델, 심리음향 가드, ITU MUSHRA 맹검 보정을 통합하고 12개 제어 순위 회귀 테스트와 독립된 실제 청취 평가를 구분해 관리*
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | **한국어** | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
 
-[![Version](https://img.shields.io/badge/Version-v0.70.0-4B6BFB?style=flat-square)](../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.70.1-4B6BFB?style=flat-square)](../CHANGELOG.md)
 [![Live Web Demo](https://img.shields.io/badge/Web%20Studio-Live%20Demo-6366F1?style=flat-square)](https://hzqedison.github.io/voice-eval-lab/)
 [![Download](https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20Releases-0F9D58?style=flat-square)](https://github.com/hzqedison/voice-eval-lab/releases/latest)
 [![Core Elite](https://img.shields.io/badge/Core%20Elite-11%20Models%20(~4.96GB)%20%C2%B7%2021%20Total-4B6BFB?style=flat-square)](#3-21개-엔진-세대-교체-및-3계층-슬림-구성-1184-gb--496-gb)
