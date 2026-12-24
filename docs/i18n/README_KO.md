@@ -4,7 +4,7 @@
 
 # Voice Eval Lab
 
-**재현 가능하고 보정 가능한 멀티 엔진 음성 변조(VC)·음질 평가 스튜디오**  
+**재현 가능하고 보정 가능한 멀티 엔진 음성 변조(VC)·음질 평가 스튜디오**<br>
 *최신 오픈소스 모델, 심리음향 가드, ITU MUSHRA 맹검 보정을 통합하고 12개 제어 순위 회귀 테스트와 독립된 실제 청취 평가를 구분해 관리*
 
 [简体中文](../../README.md) | [English](README_EN.md) | [日本語](README_JA.md) | **한국어** | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)

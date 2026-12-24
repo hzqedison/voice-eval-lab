@@ -4,7 +4,7 @@
 
 # Voice Eval Lab
 
-**可复现、可校准的多引擎实时变声（VC）与语音质量评测实验室**  
+**可复现、可校准的多引擎实时变声（VC）与语音质量评测实验室**<br>
 *整合顶会开源模型、心理声学门控与 ITU MUSHRA 盲测校准，将“受控排序回归”与“真人盲测结果”分离记录，持续贴近真实人耳体验*
 
 **简体中文** | [English](docs/i18n/README_EN.md) | [日本語](docs/i18n/README_JA.md) | [한국어](docs/i18n/README_KO.md) | [Русский](docs/i18n/README_RU.md) | [Português](docs/i18n/README_PT.md) | [Español](docs/i18n/README_ES.md)

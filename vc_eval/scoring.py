@@ -2934,19 +2934,72 @@ def build_actionable_recommendations(
             })
 
     if not recs:
+        cov_t = get_result_eval_coverage(target)
         tot_disp = display_total_score(target)
-        tot_s = f"{tot_disp:.3f}" if tot_disp is not None else "N/A"
-        recs.append({
-            "severity": "strength",
-            "tag": "表现均衡" if is_zh else "BALANCED",
-            "title": "各项客观与声学指标健康均衡" if is_zh else "Balanced Acoustic & Perceptual Health",
-            "evidence": (
-                f"总分 {tot_s} · MidHNR {float(mid_hnr or 0):+.1f} dB"
+        mid_hnr_valid = mid_hnr is not None and math.isfinite(float(mid_hnr))
+        if (not cov_t["rank_eligible"]) or tot_disp is None:
+            ev_bits: List[str] = []
+            if cov_t["has_failed_engines"]:
+                fail_names = ", ".join(sorted((cov_t.get("failed_engines") or {}).keys()))
+                ev_bits.append(f"失败引擎: {fail_names}" if is_zh else f"Failed engines: {fail_names}")
+            ev_bits.append(
+                f"有效维度 {cov_t['dim_count']}/{cov_t['expected_dim_count']}"
                 if is_zh
-                else f"Total {tot_s} · MidHNR {float(mid_hnr or 0):+.1f} dB"
-            ),
-            "action": "可结合盲测听感微调权重或做细节打磨。" if is_zh else "Fine-tune with double-blind human weights as needed.",
-        })
+                else f"Active dims {cov_t['dim_count']}/{cov_t['expected_dim_count']}"
+            )
+            if mid_hnr_valid:
+                ev_bits.append(f"MidHNR {float(mid_hnr):+.1f} dB")
+            if cov_t["has_failed_engines"]:
+                sev_fb = "high"
+                tag_fb = "评测未完成" if is_zh else "INCOMPLETE"
+                title_fb = "暂无足够依据（部分评测引擎失败）" if is_zh else "Insufficient Evidence (Engine Failure)"
+                act_fb = (
+                    "请检查输入音频、模型缓存及引擎错误提示后重新评测。"
+                    if is_zh
+                    else "Check input audio, model cache, and engine errors, then re-run evaluation."
+                )
+            elif cov_t["dim_count"] == 0:
+                sev_fb = "medium"
+                tag_fb = "暂无依据" if is_zh else "NO EVIDENCE"
+                title_fb = "暂无足够依据给出健康或调优结论" if is_zh else "Insufficient Evidence for Health or Tuning Verdict"
+                act_fb = (
+                    "请检查音频是否静音/损坏以及已启用评测引擎状态，确认后重测。"
+                    if is_zh
+                    else "Check whether the input audio is silent/corrupted and verify enabled engines, then re-run."
+                )
+            else:
+                sev_fb = "medium"
+                tag_fb = "证据不全" if is_zh else "PARTIAL"
+                title_fb = (
+                    f"仅获取到部分维度（{cov_t['dim_count']}/{cov_t['expected_dim_count']}），暂无完整结论"
+                    if is_zh
+                    else f"Partial Evidence Only ({cov_t['dim_count']}/{cov_t['expected_dim_count']} dims)"
+                )
+                act_fb = (
+                    "当前仅可参考已测分项；请启用缺失维度对应引擎后重测以获取完整调优建议。"
+                    if is_zh
+                    else "Inspect measured sub-scores only; enable missing-dimension engines and re-run for full advice."
+                )
+            recs.append({
+                "severity": sev_fb,
+                "tag": tag_fb,
+                "title": title_fb,
+                "evidence": " · ".join(ev_bits),
+                "action": act_fb,
+            })
+        else:
+            ev_ok = (
+                f"总分 {tot_disp:.3f}" + (f" · MidHNR {float(mid_hnr):+.1f} dB" if mid_hnr_valid else "")
+                if is_zh
+                else f"Total {tot_disp:.3f}" + (f" · MidHNR {float(mid_hnr):+.1f} dB" if mid_hnr_valid else "")
+            )
+            recs.append({
+                "severity": "strength",
+                "tag": "表现均衡" if is_zh else "BALANCED",
+                "title": "各项客观与声学指标健康均衡" if is_zh else "Balanced Acoustic & Perceptual Health",
+                "evidence": ev_ok,
+                "action": "可结合盲测听感微调权重或做细节打磨。" if is_zh else "Fine-tune with double-blind human weights as needed.",
+            })
     return recs
 
 

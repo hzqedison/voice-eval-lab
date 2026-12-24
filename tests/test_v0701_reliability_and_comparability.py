@@ -546,6 +546,113 @@ assert.strictEqual(recomputed[1].rank, null);
         self.assertFalse(pix.isNull())
         self.assertGreater(pix.width(), 500)
 
+        # R3 follow-up: [ref, full, empty] render + row/target click selection + double-empty + no-evidence advice
+        from vc_eval.i18n import get_ui_language, set_ui_language
+        from vc_eval.scoring import build_actionable_recommendations
+
+        prev_lang = get_ui_language()
+        try:
+            for ui_lang in ("zh", "en"):
+                set_ui_language(ui_lang)
+                # Empty sample with no MidHNR must NOT claim "healthy/balanced" or fabricate "MidHNR +0.0 dB"
+                recs_empty = build_actionable_recommendations(unscored_none, source=src, peer=full_vc)
+                self.assertEqual(len(recs_empty), 1)
+                self.assertNotEqual(recs_empty[0]["severity"], "strength")
+                joined_empty = f"{recs_empty[0]['tag']} {recs_empty[0]['title']} {recs_empty[0]['evidence']} {recs_empty[0]['action']}"
+                self.assertNotIn("健康均衡", joined_empty)
+                self.assertNotIn("Balanced Acoustic", joined_empty)
+                self.assertNotIn("+0.0 dB", joined_empty)
+                self.assertTrue(
+                    ("重测" in joined_empty) or ("重新评测" in joined_empty) or ("re-run" in joined_empty.lower()),
+                    f"Missing retry guidance in {joined_empty}",
+                )
+
+                # Partial sample without MidHNR and without issues must not fabricate MidHNR +0.0 dB or "healthy"
+                partial_no_hnr = SampleEvalResult(
+                    name="PartialNoHNR",
+                    path="partial_no_hnr.wav",
+                    group="vc",
+                    content_type="speech",
+                    dsp={"duration_sec": 3.0, "orig_sr": 48000, "rms_db": -20.0},
+                    raw_metrics={"asr_cer": 0.0},
+                )
+                compute_scores(partial_no_hnr, cfg, source_ref=src)
+                recs_part = build_actionable_recommendations(partial_no_hnr, source=src, peer=full_vc)
+                joined_part = " ".join(
+                    f"{x['title']} {x['evidence']} {x['action']}" for x in recs_part
+                )
+                self.assertNotIn("+0.0 dB", joined_part)
+                self.assertNotIn("健康均衡", joined_part)
+                self.assertNotIn("Balanced Acoustic", joined_part)
+
+                # Partial sample WITH real measured defect still surfaces its real diagnostic normally
+                partial_real_defect = SampleEvalResult(
+                    name="PartialHighCER",
+                    path="partial_high_cer.wav",
+                    group="vc",
+                    content_type="speech",
+                    dsp={"duration_sec": 3.0, "orig_sr": 48000, "rms_db": -20.0},
+                    raw_metrics={"asr_cer": 0.28},
+                )
+                compute_scores(partial_real_defect, cfg, source_ref=src)
+                recs_defect = build_actionable_recommendations(partial_real_defect, source=src, peer=full_vc)
+                joined_defect = " ".join(
+                    f"{x['tag']} {x['title']} {x['evidence']} {x['action']}" for x in recs_defect
+                )
+                self.assertEqual(recs_defect[0]["severity"], "high")
+                self.assertIn("28.0%", joined_defect)
+                self.assertNotIn("+0.0 dB", joined_defect)
+
+            # [ref, full, empty] CompareTab render + click/select every row and switch insight target
+            set_ui_language("zh")
+            cmp_r3 = CompareTab(copy.deepcopy(cfg))
+            cmp_r3.results = [src, full_vc, unscored_none]
+            cmp_r3._render_results()
+            for r_idx in range(cmp_r3.tbl_rank.rowCount()):
+                cmp_r3.tbl_rank.selectRow(r_idx)
+                _app.processEvents()
+            for t_idx in range(cmp_r3.cmb_insight_target.count()):
+                cmp_r3.cmb_insight_target.setCurrentIndex(t_idx)
+                cmp_r3._render_insights_for_selected()
+                _app.processEvents()
+            idx_empty = cmp_r3.cmb_insight_target.findText("AllFailedNone")
+            self.assertGreaterEqual(idx_empty, 0)
+            cmp_r3.cmb_insight_target.setCurrentIndex(idx_empty)
+            cmp_r3._render_insights_for_selected()
+            empty_txt = cmp_r3.txt_insights.toPlainText()
+            self.assertNotIn("健康均衡", empty_txt)
+            self.assertNotIn("+0.0 dB", empty_txt)
+            self.assertTrue(("暂无" in empty_txt) or ("重测" in empty_txt))
+
+            # Double-empty samples render cleanly without TypeError or fabricated score/MidHNR
+            unscored_none_2 = SampleEvalResult(
+                name="AllFailedNone2",
+                path="failed_none_2.wav",
+                group="SysFailed2",
+                is_source=False,
+                content_type="speech",
+                dsp={"duration_sec": 2.0, "orig_sr": 16000, "rms_db": -100.0},
+                raw_metrics={},
+            )
+            compute_scores(unscored_none_2, cfg)
+            cmp_r3.results = [unscored_none, unscored_none_2]
+            cmp_r3._render_results()
+            for r_idx in range(cmp_r3.tbl_rank.rowCount()):
+                cmp_r3.tbl_rank.selectRow(r_idx)
+                _app.processEvents()
+            for t_idx in range(cmp_r3.cmb_insight_target.count()):
+                cmp_r3.cmb_insight_target.setCurrentIndex(t_idx)
+                cmp_r3._render_insights_for_selected()
+                txt_d = cmp_r3.txt_insights.toPlainText()
+                self.assertNotIn("健康均衡", txt_d)
+                self.assertNotIn("+0.0 dB", txt_d)
+            sum_double_empty = generate_plain_summary([unscored_none, unscored_none_2], cfg)
+            self.assertFalse(sum_double_empty["has_valid_winner"])
+            self.assertEqual(cmp_r3.tbl_rank.item(0, 2).text(), "N/A")
+            self.assertEqual(cmp_r3.tbl_rank.item(1, 2).text(), "N/A")
+        finally:
+            set_ui_language(prev_lang)
+
         with tempfile.TemporaryDirectory() as td_bc:
             sr_bc = 16000
             wav_bc = (0.2 * np.sin(2 * np.pi * 220 * np.linspace(0, 1.5, int(1.5 * sr_bc), endpoint=False))).astype(np.float32)

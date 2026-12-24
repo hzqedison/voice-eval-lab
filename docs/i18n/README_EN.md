@@ -4,7 +4,7 @@
 
 # Voice Eval Lab
 
-**Reproducible, Calibratable Multi-Engine Voice Conversion (VC) & Speech Quality Evaluation Studio**  
+**Reproducible, Calibratable Multi-Engine Voice Conversion (VC) & Speech Quality Evaluation Studio**<br>
 *Combining open-source perceptual models, psychoacoustic guards, and ITU MUSHRA blind calibration — separating controlled rank-regression checks from independent human listening evaluations.*
 
 [简体中文](../../README.md) | **English** | [日本語](README_JA.md) | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)

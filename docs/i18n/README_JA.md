@@ -4,7 +4,7 @@
 
 # Voice Eval Lab
 
-**再現可能で較正可能なマルチエンジン音声品質・リアルタイムボイチェン（VC）評価スタジオ**  
+**再現可能で較正可能なマルチエンジン音声品質・リアルタイムボイチェン（VC）評価スタジオ**<br>
 *最先端オープンソースモデル・心理音響ガード・ITU MUSHRA 盲聴較正を統合し、12 項目の制御順位回帰チェックと独立した実聴評価を明確に分離して管理*
 
 [简体中文](../../README.md) | [English](README_EN.md) | **日本語** | [한국어](README_KO.md) | [Русский](README_RU.md) | [Português](README_PT.md) | [Español](README_ES.md)
