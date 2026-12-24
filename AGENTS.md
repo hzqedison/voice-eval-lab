@@ -30,6 +30,7 @@ GitHub `README` pages and screenshots are the public storefront of the project. 
    - Bump `__version__` in [`vc_eval/__init__.py`](vc_eval/__init__.py).
    - Bump `CFBundleShortVersionString` & `CFBundleVersion` in [`scripts/macos/VoiceEvalLab.app/Contents/Info.plist`](scripts/macos/VoiceEvalLab.app/Contents/Info.plist).
    - Prepend a clear `## [vX.Y.Z]` entry in [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+   - Prepend matching Simplified Chinese release highlights in [`docs/CHANGELOG_ZH.md`](docs/CHANGELOG_ZH.md) (used by DingTalk release notifications).
 2. **Clean GitHub Root & Multilingual READMEs in Sync**:
    - Keep repository root ultra-clean (`<= 15` tracked entries; zero tracked `.exe` binaries — distributed via GitHub Releases workflow `.github/workflows/release.yml`).
    - [`README.md`](README.md) is the sole root storefront (Simplified Chinese); keep all 6 localized READMEs in [`docs/i18n/`](docs/i18n/) (`README_EN.md`, `README_JA.md`, `README_KO.md`, `README_RU.md`, `README_PT.md`, `README_ES.md`) in sync for version badges, engine tiers, Releases links, and cross-language switcher links.
