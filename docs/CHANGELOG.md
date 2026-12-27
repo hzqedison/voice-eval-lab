@@ -9,6 +9,15 @@
 
 ---
 
+## [v0.71.1] - 2026-12-27
+
+### Bugfixes (Codex Audit `VEL-20261227-01-AUDIT`)
+- **Web Singing Weight Override (`vc_eval/web/server.py`)**: Route `weights_override` and serialized certificate / rules breakdown weights to `cfg["singing_weights"]` and `singing_weights_override` when `content_type == "singing"` so live singing slider updates affect actual scores, grades, and rankings.
+- **Batch Engine-Failure Accounting & Retry Preservation (`vc_eval/gui/workers.py`, `vc_eval/batch_analytics.py`)**: Inspect `get_result_eval_coverage()` before marking a batch item `ok`; record engine-failed items as errors and keep the checkpoint file for retry. Also treat legacy `status="ok"` checkpoint rows carrying `has_failed_engines=True` as pending on reload.
+- **Batch Checkpoint Input Fingerprinting (`vc_eval/batch_analytics.py`)**: Include streaming SHA-256 content fingerprints of the candidate audio, paired source audio, optional target audio, plus `ref_text` and `hotwords` inside `batch_item_key()` so replacing audio or editing text/hotwords invalidates only the affected clips instead of reusing stale scores.
+
+---
+
 ## [v0.71.0] - 2026-12-25
 
 ### Single-Clip Workflow, Plain-Language Evidence, Honest Attribution & Mobile Zero-Upload UX

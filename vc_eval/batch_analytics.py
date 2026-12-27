@@ -594,19 +594,58 @@ def sample_result_from_dict(d: Dict[str, Any]) -> SampleEvalResult:
     )
 
 
+def _file_content_fingerprint(path_str: Any) -> str:
+    """Return compact SHA-256 content digest for existing local files (empty string if missing/unreadable)."""
+    if not path_str:
+        return ""
+    try:
+        p = Path(str(path_str))
+        if not p.is_file():
+            return ""
+        h = hashlib.sha256()
+        with p.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()[:16]
+    except OSError:
+        return ""
+
+
 def batch_item_key(item: Dict[str, Any]) -> str:
-    """Stable unique key identifying an item within a batch job (domain- and source-pairing-sensitive)."""
+    """Stable unique key identifying an item within a batch job (domain-, pairing-, and content-sensitive)."""
     grp = str(item.get("group") or "").strip()
     path = str(Path(str(item.get("path") or "")).resolve()) if item.get("path") else str(item.get("name") or "")
     ct = normalize_content_type(item.get("content_type"), default="speech")
     base_key = f"{grp}::{path}::singing" if ct == "singing" else f"{grp}::{path}"
     if item.get("source_match_ambiguous"):
-        return f"{base_key}::src=__ambiguous__"
-    sp = item.get("source_path")
-    if sp:
-        sp_norm = str(Path(str(sp)).resolve())
-        return f"{base_key}::src={sp_norm}"
-    return base_key
+        key = f"{base_key}::src=__ambiguous__"
+    else:
+        sp = item.get("source_path")
+        if sp:
+            sp_norm = str(Path(str(sp)).resolve())
+            key = f"{base_key}::src={sp_norm}"
+        else:
+            key = base_key
+
+    audio_sha = _file_content_fingerprint(item.get("path"))
+    source_sha = "" if item.get("source_match_ambiguous") else _file_content_fingerprint(item.get("source_path"))
+    tgt_raw = item.get("target_path")
+    target_norm = str(Path(str(tgt_raw)).resolve()) if tgt_raw else ""
+    target_sha = _file_content_fingerprint(tgt_raw)
+    ref_text = str(item.get("ref_text") or "").strip()
+    hotwords = str(item.get("hotwords") or "").strip()
+    if any((audio_sha, source_sha, target_norm, target_sha, ref_text, hotwords)):
+        fp_payload = {
+            "audio_sha": audio_sha,
+            "source_sha": source_sha,
+            "target_path": target_norm,
+            "target_sha": target_sha,
+            "ref_text": ref_text,
+            "hotwords": hotwords,
+        }
+        fp_hash = hashlib.sha256(json.dumps(fp_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+        return f"{key}::fp={fp_hash}"
+    return key
 
 
 def compute_batch_config_sig(cfg: dict, selected_engines: Optional[Dict[str, bool]]) -> str:
@@ -716,7 +755,12 @@ class BatchCheckpointStore:
             key = batch_item_key(it)
             rec = self._records.get(key)
             if rec and rec.get("status") == "ok" and isinstance(rec.get("result"), dict):
-                done.append(sample_result_from_dict(rec["result"]))
+                res_obj = sample_result_from_dict(rec["result"])
+                cov = get_result_eval_coverage(res_obj)
+                if cov.get("has_failed_engines") or cov.get("evidence_status") == "engine_failed":
+                    pending.append(it)
+                else:
+                    done.append(res_obj)
             elif rec and rec.get("status") == "error" and not retry_failed:
                 continue
             else:

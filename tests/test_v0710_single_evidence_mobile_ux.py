@@ -1649,6 +1649,303 @@ class TestV0710SingleEvidenceMobileUX(unittest.TestCase):
                 win_g.close()
         set_ui_language("zh")
 
+    # ------------------------------------------------------------------
+    # v0.71.1 Codex Audit Bugfixes (P1-1, P1-2, P1-3)
+    # ------------------------------------------------------------------
+    def test_v0711_codex_audit_bugfixes(self) -> None:
+        import threading
+        import urllib.request
+        from vc_eval.batch_analytics import (
+            BatchCheckpointStore,
+            batch_item_key,
+            compute_batch_config_sig,
+        )
+        from vc_eval.gui.workers import EvalWorker
+        from vc_eval.web.server import _serialize_eval_results, create_web_server
+
+        self.assertEqual(__version__, "0.71.1")
+        cfg = _load_cfg()
+
+        # P1-1: Web singing eval serialization + /api/recompute apply singing_weights (NOT speech weights)
+        s_sing = _make_full_sample(
+            "SingCand",
+            content_type="singing",
+            nat=4.9,
+            aco=3.2,
+            intel=3.8,
+            stab=3.6,
+            engine_scores={"singmos": 4.9, "nisqa": 3.2, "asr": 3.8, "sing_pitch": 3.6},
+            raw_metrics={"singmos": 4.9, "nisqa_mos": 3.2, "wer_pct": 8.0, "src_speaker_sim": 0.15},
+            uid="u_sing_1",
+        )
+        w_low_nat = {"naturalness": 0.10, "acoustic": 0.50, "intelligibility": 0.20, "stability": 0.20}
+        w_hi_nat = {"naturalness": 0.70, "acoustic": 0.10, "intelligibility": 0.10, "stability": 0.10}
+
+        # Direct _serialize_eval_results certificate weights match singing_weights
+        cfg_ser = copy.deepcopy(cfg)
+        cfg_ser["singing_weights"] = dict(w_hi_nat)
+        cfg_ser.setdefault("runtime", {})["content_type"] = "singing"
+        with tempfile.TemporaryDirectory() as td:
+            p_wav = Path(td) / "sing.wav"
+            _write_wave(p_wav, _make_speech_like_wav(1.0))
+            s_sing.path = str(p_wav)
+            ser = _serialize_eval_results(
+                results=[s_sing],
+                cfg=cfg_ser,
+                job_id="job1234567890ab",
+                eff_lang="zh",
+                content_type="singing",
+                preset="singing",
+                accel_info={"summary_badge": "CPU"},
+                engines_used=["singmos", "nisqa", "asr", "sing_pitch"],
+            )
+            self.assertAlmostEqual(ser["certificate"]["weights"]["naturalness"], 0.70, places=3)
+
+            # Real /api/recompute HTTP round-trip on ephemeral loopback server
+            srv = create_web_server(host="127.0.0.1", port=0, static_dir=ROOT_DIR / "vc_eval" / "web" / "static", media_dir=Path(td), jobs_dir=Path(td))
+            t_srv = threading.Thread(target=srv.serve_forever, daemon=True)
+            t_srv.start()
+            try:
+                base_url = f"http://127.0.0.1:{srv.server_address[1]}"
+                sample_payload = {
+                    "id": "s0",
+                    "name": "SingCand",
+                    "is_source": False,
+                    "content_type": "singing",
+                    "dim_scores": {"naturalness": 4.9, "acoustic": 3.2, "intelligibility": 3.8, "stability": 3.6},
+                    "engine_scores": {"singmos": 4.9, "nisqa": 3.2, "asr": 3.8, "sing_pitch": 3.6},
+                    "raw_metrics": {
+                        "singmos_mos": 4.9,
+                        "nisqa_mos": 2.5,
+                        "nisqa_col": 2.5,
+                        "nisqa_dis": 2.5,
+                        "nisqa_noi": 2.5,
+                        "asr_cer": 0.06,
+                        "sing_break_pct": 12.0,
+                        "src_speaker_sim": 0.15,
+                    },
+                    "dsp": {"duration_sec": 5.0, "has_source_input": False},
+                    "timelines": {},
+                }
+
+                def _post_recompute(w_dict):
+                    body = json.dumps({"content_type": "singing", "weights": w_dict, "samples": [sample_payload]}).encode("utf-8")
+                    req = urllib.request.Request(f"{base_url}/api/recompute", data=body, headers={"Content-Type": "application/json"}, method="POST")
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        return json.loads(resp.read().decode("utf-8"))
+
+                r_low = _post_recompute(w_low_nat)
+                r_hi = _post_recompute(w_hi_nat)
+                self.assertTrue(r_low["ok"] and r_hi["ok"])
+                self.assertAlmostEqual(r_low["rules_breakdown"]["group_weights"]["naturalness"], 0.10, places=3)
+                self.assertAlmostEqual(r_hi["rules_breakdown"]["group_weights"]["naturalness"], 0.70, places=3)
+                tot_low = r_low["samples"][0]["total_score"]
+                tot_hi = r_hi["samples"][0]["total_score"]
+                self.assertIsNotNone(tot_low)
+                self.assertIsNotNone(tot_hi)
+                self.assertGreater(tot_hi, tot_low + 0.3, f"Singing weights must move score: low={tot_low}, hi={tot_hi}")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+        # P1-2: BatchEvalWorker treats engine-failed item as error, preserves checkpoint, and reload marks legacy ok+failed as pending
+        with tempfile.TemporaryDirectory() as td:
+            wav_a = Path(td) / "a.wav"
+            _write_wave(wav_a, _make_speech_like_wav(1.0))
+            ckpt = Path(td) / "batch.jsonl"
+            item_a = {"path": str(wav_a), "name": "SysA/a.wav", "group": "SysA", "content_type": "speech", "source_path": None}
+            sel = {"utmos": True, "nisqa": True, "asr": True, "campp": True}
+            sig = compute_batch_config_sig(cfg, sel)
+
+            failed_res = _make_full_sample("SysA/a.wav", str(wav_a), is_source=False, uid="u_fail")
+            failed_res.total_score = None
+            failed_res.dsp["eval_coverage"] = {
+                "scoring_version": __version__,
+                "content_type": "speech",
+                "preset": "balanced",
+                "requested_engines": ["utmos", "nisqa", "asr", "campp"],
+                "succeeded_engines": ["utmos"],
+                "failed_engines": {"nisqa": "CUDA OOM"},
+                "has_failed_engines": True,
+                "expected_dims": ["naturalness", "acoustic", "intelligibility", "stability"],
+                "active_dims": ["naturalness"],
+                "missing_dims": ["acoustic", "intelligibility", "stability"],
+                "dim_count": 1,
+                "expected_dim_count": 4,
+                "evidence_status": "engine_failed",
+                "score_valid": False,
+                "is_complete": False,
+                "rank_eligible": False,
+                "comparable_scope": "speech:engine_failed",
+            }
+
+            class _FakeEval:
+                def __init__(self, *a, **kw):
+                    pass
+
+                def evaluate_items(self, *a, **kw):
+                    return [copy.deepcopy(failed_res)]
+
+            summaries = []
+            finished = []
+            with mock.patch("vc_eval.gui.workers.SerialMultiEngineEvaluator", _FakeEval):
+                worker = EvalWorker(copy.deepcopy(cfg), [item_a], sel, include_source_baseline=False, language="zh", checkpoint_path=str(ckpt))
+                worker.finished_summary.connect(lambda s: summaries.append(s))
+                worker.finished_ok.connect(lambda r: finished.append(r))
+                worker.run()
+
+            self.assertEqual(len(summaries), 1)
+            self.assertEqual(summaries[0]["ok_count"], 0)
+            self.assertEqual(summaries[0]["error_count"], 1)
+            self.assertEqual(finished, [[]])
+            self.assertTrue(ckpt.exists(), "Checkpoint MUST be kept when engine failed")
+            st_reload = BatchCheckpointStore(ckpt, config_sig=sig)
+            done_r, pend_r = st_reload.split_pending([item_a], retry_failed=True)
+            self.assertEqual(done_r, [])
+            self.assertEqual(len(pend_r), 1)
+
+            # Legacy checkpoint row falsely recorded as status="ok" with has_failed_engines=True MUST be re-queued
+            ckpt_legacy = Path(td) / "legacy.jsonl"
+            st_leg = BatchCheckpointStore(ckpt_legacy, config_sig=sig)
+            st_leg.record_ok(batch_item_key(item_a), failed_res)
+            st_leg_reload = BatchCheckpointStore(ckpt_legacy, config_sig=sig)
+            done_l, pend_l = st_leg_reload.split_pending([item_a], retry_failed=True)
+            self.assertEqual(done_l, [])
+            self.assertEqual(len(pend_l), 1)
+
+        # P1-3: batch_item_key fingerprints candidate bytes, paired source bytes, ref_text & hotwords
+        with tempfile.TemporaryDirectory() as td:
+            src_w = Path(td) / "src.wav"
+            c1_w = Path(td) / "c1.wav"
+            c2_w = Path(td) / "c2.wav"
+            _write_wave(src_w, _make_speech_like_wav(1.0, lead_sec=0.05))
+            _write_wave(c1_w, _make_speech_like_wav(1.0, lead_sec=0.10))
+            _write_wave(c2_w, _make_speech_like_wav(1.0, lead_sec=0.20))
+
+            it1 = {"path": str(c1_w), "name": "c1", "group": "G", "content_type": "speech", "source_path": str(src_w), "ref_text": "hello world", "hotwords": "alpha"}
+            it2 = {"path": str(c2_w), "name": "c2", "group": "G", "content_type": "speech", "source_path": None, "ref_text": "stay same", "hotwords": ""}
+            ckpt_fp = Path(td) / "fp.jsonl"
+            sig_fp = compute_batch_config_sig(cfg, {"utmos": True})
+            st_fp = BatchCheckpointStore(ckpt_fp, config_sig=sig_fp)
+            st_fp.record_ok(batch_item_key(it1), _make_full_sample("c1", str(c1_w)))
+            st_fp.record_ok(batch_item_key(it2), _make_full_sample("c2", str(c2_w)))
+
+            # (a) ref_text changed
+            it1_ref = dict(it1, ref_text="hello updated")
+            d, p = st_fp.split_pending([it1_ref, it2])
+            self.assertEqual([x.name for x in d], ["c2"])
+            self.assertEqual([x["name"] for x in p], ["c1"])
+
+            # (b) hotwords changed
+            it1_hw = dict(it1, hotwords="beta")
+            d, p = st_fp.split_pending([it1_hw, it2])
+            self.assertEqual([x.name for x in d], ["c2"])
+            self.assertEqual([x["name"] for x in p], ["c1"])
+
+            # (c) candidate audio bytes replaced at same path
+            _write_wave(c1_w, _make_speech_like_wav(1.3, lead_sec=0.02))
+            d, p = st_fp.split_pending([it1, it2])
+            self.assertEqual([x.name for x in d], ["c2"])
+            self.assertEqual([x["name"] for x in p], ["c1"])
+
+            # (d) paired source audio bytes replaced at same path (with c1 restored)
+            _write_wave(c1_w, _make_speech_like_wav(1.0, lead_sec=0.10))
+            _write_wave(src_w, _make_speech_like_wav(1.4, lead_sec=0.01))
+            d, p = st_fp.split_pending([it1, it2])
+            self.assertEqual([x.name for x in d], ["c2"])
+            self.assertEqual([x["name"] for x in p], ["c1"])
+
+            # Round 2 P1-3: fail -> edit ref_text -> succeed clears stale error & removes checkpoint!
+            ckpt_recov = Path(td) / "recov.jsonl"
+            it_fail = {"path": str(c1_w), "name": "c1", "group": "G", "content_type": "speech", "source_path": None, "ref_text": "old ref", "hotwords": ""}
+            it_pass = dict(it_fail, ref_text="new ref")
+            ok_res = _make_full_sample("c1", str(c1_w), uid="u_ok_recov")
+
+            class _FakeFailEval:
+                def __init__(self, *a, **kw):
+                    pass
+
+                def evaluate_items(self, *a, **kw):
+                    raise RuntimeError("transient OOM")
+
+            class _FakeOkEval:
+                def __init__(self, *a, **kw):
+                    pass
+
+                def evaluate_items(self, *a, **kw):
+                    return [copy.deepcopy(ok_res)]
+
+            s1, s2 = [], []
+            with mock.patch("vc_eval.gui.workers.SerialMultiEngineEvaluator", _FakeFailEval):
+                w1 = EvalWorker(copy.deepcopy(cfg), [it_fail], sel, include_source_baseline=False, language="zh", checkpoint_path=str(ckpt_recov))
+                w1.finished_summary.connect(lambda s: s1.append(s))
+                w1.run()
+            self.assertEqual(s1[0]["error_count"], 1)
+            self.assertTrue(ckpt_recov.exists())
+
+            with mock.patch("vc_eval.gui.workers.SerialMultiEngineEvaluator", _FakeOkEval):
+                w2 = EvalWorker(copy.deepcopy(cfg), [it_pass], sel, include_source_baseline=False, language="zh", checkpoint_path=str(ckpt_recov), resume=True)
+                w2.finished_summary.connect(lambda s: s2.append(s))
+                w2.run()
+            self.assertEqual(s2[0]["ok_count"], 1)
+            self.assertEqual(s2[0]["error_count"], 0, f"Stale error from old ref_text leaked: {s2[0]}")
+            self.assertFalse(ckpt_recov.exists(), "Checkpoint MUST be cleared after edited item succeeds")
+
+        # Round 2 P1-1: Real Node.js runLiveRecompute uses actual singing content_type even when dropdown is still "speech"
+        node_sing = textwrap.dedent(
+            r"""
+            const fs = require("fs");
+            const assert = require("assert");
+            const lines = fs.readFileSync(process.argv[1], "utf8").split(/\r?\n/);
+            const s = lines.findIndex((l) => l.includes("async function runLiveRecompute("));
+            assert(s >= 0);
+            let depth = 0, started = false, end = s;
+            for (let i = s; i < lines.length; i++) {
+              for (const ch of lines[i]) {
+                if (ch === "{") { depth++; started = true; }
+                else if (ch === "}") depth--;
+              }
+              if (started && depth === 0) { end = i; break; }
+            }
+            const sentBodies = [];
+            const state = {
+              mode: "server", modeConfirmed: true, evalSessionSeq: 1, recomputeReqSeq: 0,
+              evalRunning: false, deidMode: "standard",
+              weights: { naturalness: 0.70, acoustic: 0.10, intelligibility: 0.10, stability: 0.10 },
+              evalResult: {
+                certificate: { content_type: "singing" },
+                samples: [{ name: "Sing1", is_source: false, content_type: "singing" }],
+              },
+              rulesData: null,
+            };
+            const document = {
+              getElementById: (id) => (id === "evalContentSelect" ? { value: "speech" } : null),
+            };
+            const noop = () => {};
+            const renderRulesModalContent = noop, renderEvalResults = noop, refreshRulesBreakdown = async () => {},
+                  clientFallbackRecompute = (x) => x, formatWeightPillText = () => "w";
+            const fetch = async (url, opts) => {
+              if (String(url).startsWith("/api/recompute")) sentBodies.push(JSON.parse(opts.body));
+              return { ok: true, json: async () => ({ ok: true, samples: state.evalResult.samples, rules_breakdown: { ok: true } }) };
+            };
+            const runLiveRecompute = eval(`(${lines.slice(s, end + 1).join("\n")})`);
+            (async () => {
+              await runLiveRecompute(1);
+              assert.strictEqual(sentBodies.length, 1);
+              assert.strictEqual(sentBodies[0].content_type, "singing", "Singing preset result MUST recompute as singing even if dropdown says speech");
+              assert.strictEqual(sentBodies[0].weights.naturalness, 0.70);
+              console.log("SINGING_RECOMPUTE_NODE_OK");
+            })().catch((e) => { console.error(e); process.exit(1); });
+            """
+        ).strip()
+        proc_s = subprocess.run(
+            ["node", "-e", node_sing, str(ROOT_DIR / "vc_eval" / "web" / "static" / "app.js")],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc_s.returncode, 0, f"Singing recompute Node probe failed:\n{proc_s.stdout}\n{proc_s.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

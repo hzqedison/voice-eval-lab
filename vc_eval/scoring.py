@@ -323,7 +323,7 @@ METRIC_TOOLTIPS: Dict[str, str] = {
 }
 
 
-SCORING_VERSION = "0.71.0"
+SCORING_VERSION = "0.71.1"
 ALL_DIM_KEYS: Tuple[str, ...] = ("naturalness", "acoustic", "intelligibility", "stability")
 
 

@@ -10,6 +10,7 @@ from PySide6.QtCore import QThread, Signal
 
 from ..batch_analytics import BatchCheckpointStore, batch_item_key, compute_batch_config_sig
 from ..engine import SerialMultiEngineEvaluator
+from ..scoring import get_result_eval_coverage
 
 
 class EvalWorker(QThread):
@@ -163,14 +164,25 @@ class EvalWorker(QThread):
                         precomputed_source_refs=precomputed_src_refs or None,
                     )
                     if sub_res:
-                        store.record_ok(batch_item_key(item), sub_res[0])
-                        all_results.append(sub_res[0])
+                        res0 = sub_res[0]
+                        cov0 = get_result_eval_coverage(res0, self.cfg)
+                        if cov0.get("has_failed_engines") or cov0.get("evidence_status") == "engine_failed":
+                            failed_map = cov0.get("failed_engines") or {}
+                            if isinstance(failed_map, dict) and failed_map:
+                                fail_desc = "; ".join(f"{k}: {v}" for k, v in sorted(failed_map.items()))
+                            else:
+                                fail_desc = str(cov0.get("evidence_status") or "engine_failed")
+                            store.record_error(batch_item_key(item), f"Engine failed ({fail_desc})")
+                        else:
+                            store.record_ok(batch_item_key(item), res0)
+                            all_results.append(res0)
                 except InterruptedError:
                     raise
                 except Exception as exc_item:
                     store.record_error(batch_item_key(item), str(exc_item))
 
-            errs = store.get_errors()
+            active_keys = {batch_item_key(it) for it in self.items}
+            errs = {k: v for k, v in store.get_errors().items() if k in active_keys}
             if not errs and len(all_results) >= len(self.items):
                 store.clear()
             self.finished_summary.emit(

@@ -494,7 +494,7 @@ def _serialize_eval_results(
 
     eligible_vcs = [r for r in ranked_vcs if not r.is_source and is_result_rank_eligible(r, cfg)]
     winner = eligible_vcs[0] if (eligible_vcs and not is_mixed_srv) else None
-    eff_weights = _normalize_weights_dict(cfg.get("weights"))
+    eff_weights = _normalize_weights_dict(cfg.get("singing_weights") if content_type == "singing" else cfg.get("weights"))
     cert = {
         "certificate_id": f"VEL-{job_id[:8].upper()}",
         "evaluated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1289,7 +1289,10 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                 cfg.setdefault("runtime", {})["voip_profile"] = voip_profile
                 cfg.setdefault("deid_gate", {})["mode"] = deid_mode
                 if weights_override is not None:
-                    cfg["weights"] = dict(weights_override)
+                    if content_type == "singing":
+                        cfg["singing_weights"] = dict(weights_override)
+                    else:
+                        cfg["weights"] = dict(weights_override)
                 eff_lang = resolve_speech_language(language)
                 sel_engines = get_default_engines_for_language(eff_lang, preset=preset, content_type=content_type)
                 engines_used = [k for k, v in sel_engines.items() if v]
@@ -1442,8 +1445,12 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
 
         weights_override: Optional[Dict[str, float]] = None
         if isinstance(obj.get("weights"), dict):
-            weights_override = _normalize_weights_dict(obj["weights"], fallback=cfg.get("weights"))
-            cfg["weights"] = dict(weights_override)
+            fallback_w = cfg.get("singing_weights") if ctype == "singing" else cfg.get("weights")
+            weights_override = _normalize_weights_dict(obj["weights"], fallback=fallback_w)
+            if ctype == "singing":
+                cfg["singing_weights"] = dict(weights_override)
+            else:
+                cfg["weights"] = dict(weights_override)
 
         objs: List[SampleEvalResult] = []
         valid_in_samples: List[Dict[str, Any]] = []
@@ -1480,7 +1487,12 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "No valid sample objects provided"})
             return
 
-        recompute_all(objs, cfg, weights_override=weights_override)
+        recompute_all(
+            objs,
+            cfg,
+            weights_override=(None if ctype == "singing" else weights_override),
+            singing_weights_override=(weights_override if ctype == "singing" else None),
+        )
         src_by_ct = {get_result_content_type(o, cfg): o for o in objs if o.is_source}
         vcs = [o for o in objs if not o.is_source]
         ranked_vcs = sort_results_for_display(vcs if vcs else objs, cfg)
@@ -1532,7 +1544,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             updated_samples.append(merged)
 
         summary = generate_plain_summary(objs, cfg)
-        eff_w = _normalize_weights_dict(cfg.get("weights"))
+        eff_w = _normalize_weights_dict(cfg.get("singing_weights") if ctype == "singing" else cfg.get("weights"))
         rules_bd = build_rules_breakdown_payload(
             cfg_override=cfg,
             w_nat=eff_w["naturalness"],
