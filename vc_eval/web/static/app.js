@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.70.1 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.71.0 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -54,7 +54,17 @@
       "eval.drop_samples": "拖入 1–6 条变声音频",
       "eval.drop_hint": "总上限 50 MB · 支持实时试听",
       "eval.run_btn": "开始对比评测",
+      "eval.running_btn": "评测中…",
       "eval.stop_btn": "停止",
+      "eval.retry_btn": "重试评测",
+      "eval.modify_btn": "修改样本",
+      "eval.rerun_btn": "重跑",
+      "eval.mobile_blind_btn": "去盲测",
+      "eval.static_local_banner": "纯本地信号检查与 A/B 盲听（录音不上传，不输出未验证听感评分）",
+      "eval.blind_need2_toast": "当前评测至少需要 2 条有效的非原声候选音频才能开始 A/B 盲听",
+      "eval.error_keep_prev_prefix": "本次评测失败（下方保留上次已确认结果）：",
+      "eval.error_prefix": "评测失败：",
+      "eval.blind_insufficient_msg": "当前评测有效非原声候选不足 2 条，无法开始盲听；请返回上传至少 2 条有效音频或手动切换演示场景。",
       "eval.queued_msg": "排队中 · 前方有 {n} 个任务，GPU 空闲后自动开始评测...",
       "eval.token_label": "访问口令",
       "eval.token_required_err": "需要访问口令 · 请输入团队访问口令后重试",
@@ -386,7 +396,17 @@
       "eval.drop_samples": "Drop 1–6 Converted Clips",
       "eval.drop_hint": "Max 50 MB · Instant audition",
       "eval.run_btn": "Run Evaluation",
+      "eval.running_btn": "Evaluating…",
       "eval.stop_btn": "Stop",
+      "eval.retry_btn": "Retry",
+      "eval.modify_btn": "Edit Clips",
+      "eval.rerun_btn": "Re-run",
+      "eval.mobile_blind_btn": "Blind A/B",
+      "eval.static_local_banner": "Local-only Web Audio DSP checks & A/B blind listening (zero audio upload, no unverified AI scores)",
+      "eval.blind_need2_toast": "Need at least 2 valid non-source candidate clips in the current evaluation for blind A/B listening.",
+      "eval.error_keep_prev_prefix": "Latest run failed (previous verified result kept below): ",
+      "eval.error_prefix": "Evaluation failed: ",
+      "eval.blind_insufficient_msg": "Current evaluation has fewer than 2 valid non-source candidates. Add at least 2 valid clips or switch to a demo scenario.",
       "eval.queued_msg": "Queued · {n} task(s) ahead; GPU evaluation starts automatically when free...",
       "eval.token_label": "Access Token",
       "eval.token_required_err": "Access token required · Please enter the team access token and retry.",
@@ -718,7 +738,17 @@
       "eval.drop_samples": "1〜6件の音声をドロップ",
       "eval.drop_hint": "最大 50 MB · 即時試聴対応",
       "eval.run_btn": "比較評価を実行",
+      "eval.running_btn": "評価中…",
       "eval.stop_btn": "停止",
+      "eval.retry_btn": "再試行",
+      "eval.modify_btn": "サンプル変更",
+      "eval.rerun_btn": "再実行",
+      "eval.mobile_blind_btn": "ブラインド",
+      "eval.static_local_banner": "完全ローカル DSP 信号検査と A/B ブラインド試聴（音声アップロードなし・未検証AIスコア非表示）",
+      "eval.blind_need2_toast": "ブラインド試聴には現在の評価で有効な非原声候補が2件以上必要です。",
+      "eval.error_keep_prev_prefix": "今回の評価は失敗しました（下に前回の確定結果を保持）: ",
+      "eval.error_prefix": "評価に失敗しました: ",
+      "eval.blind_insufficient_msg": "現在の評価に有効な非原声候補が2件未満です。2件以上の有効音声を追加するか、デモに切り替えてください。",
       "eval.queued_msg": "待機中 · 前に {n} 件のジョブがあります。GPU が空き次第自動で開始します...",
       "eval.token_label": "アクセス鍵",
       "eval.token_required_err": "アクセス鍵が必要です · チーム用トークンを入力して再試行してください。",
@@ -1050,7 +1080,17 @@
       "eval.drop_samples": "1~6개 오디오 드롭",
       "eval.drop_hint": "최대 50 MB · 즉시 청취",
       "eval.run_btn": "비교 평가 실행",
+      "eval.running_btn": "평가 중…",
       "eval.stop_btn": "중지",
+      "eval.retry_btn": "다시 시도",
+      "eval.modify_btn": "샘플 수정",
+      "eval.rerun_btn": "재실행",
+      "eval.mobile_blind_btn": "블라인드",
+      "eval.static_local_banner": "로컬 전용 DSP 신호 검사 및 A/B 블라인드 청취 (오디오 업로드 없음, 미검증 AI 점수 미표시)",
+      "eval.blind_need2_toast": "블라인드 청취를 시작하려면 현재 평가에 유효한 비원본 후보 오디오가 2개 이상 필요합니다.",
+      "eval.error_keep_prev_prefix": "이번 평가에 실패했습니다(아래에 이전 확인 결과 유지): ",
+      "eval.error_prefix": "평가 실패: ",
+      "eval.blind_insufficient_msg": "현재 평가에 유효한 비원본 후보가 2개 미만입니다. 유효한 오디오 2개 이상을 추가하거나 데모 시나리오로 전환하세요.",
       "eval.queued_msg": "대기 중 · 앞선 작업 {n}건, GPU 유휴 시 자동으로 평가를 시작합니다...",
       "eval.token_label": "액세스 토큰",
       "eval.token_required_err": "액세스 토큰이 필요합니다 · 팀 토큰을 입력한 후 다시 시도하세요.",
@@ -1388,7 +1428,12 @@
   const state = {
     theme: "dark",
     lang: "zh",
-    mode: "server",
+    mode: "unknown",
+    modeConfirmed: false,
+    evalSessionSeq: 0,
+    recomputeReqSeq: 0,
+    blindSessionSeq: 0,
+    lastEvalError: null,
     activeTab: "eval",
     evalSubTab: "overview",
     blindSubView: "session", // "session" | "report" | "audit"
@@ -1689,6 +1734,7 @@
       this.rafId = null;
       this.onStateChange = null;
       this.onSpectrumTick = null;
+      this._deckVersion = 0;
     }
 
     ensureContext() {
@@ -1787,6 +1833,7 @@
     }
 
     setDeck(deckName, trackSpecs) {
+      this._deckVersion += 1;
       this.stop();
       this.deckName = deckName;
       this.tracks.clear();
@@ -1971,9 +2018,11 @@
       if (!this.activeKey && this.trackOrder.length) this.activeKey = this.trackOrder[0];
       if (!this.activeKey) return;
       this.ensureContext();
+      const ver = this._deckVersion;
+      const targetKey = this.activeKey;
       const offset = this.pausedOffsetSec;
-      const track = await this.ensureTrackDecoded(this.activeKey);
-      if (!track) return;
+      const track = await this.ensureTrackDecoded(targetKey);
+      if (!track || ver !== this._deckVersion || targetKey !== this.activeKey || !this.tracks.has(targetKey)) return;
       if (track.buffer) {
         this.startBufferAt(track, offset);
         this.prewarmAll();
@@ -1983,6 +2032,7 @@
     }
 
     pause() {
+      this._deckVersion += 1;
       if (!this.isPlaying) return;
       this.pausedOffsetSec = this.getCurrentTime();
       this.stopSourceNode();
@@ -1992,6 +2042,7 @@
     }
 
     stop() {
+      this._deckVersion += 1;
       this.stopSourceNode();
       this.isPlaying = false;
       this.pausedOffsetSec = 0;
@@ -2012,9 +2063,11 @@
       const wasPlaying = this.isPlaying;
       const pos = this.getCurrentTime();
       this.activeKey = newKey;
+      const ver = ++this._deckVersion;
 
       if (wasPlaying) {
         const track = await this.ensureTrackDecoded(newKey);
+        if (ver !== this._deckVersion || newKey !== this.activeKey || !this.tracks.has(newKey)) return;
         if (track && track.buffer) this.startBufferAt(track, pos);
         else if (this.useFallbackHtmlAudio && track) this.startFallbackAt(track, pos);
       } else {
@@ -2050,7 +2103,10 @@
         const trk = this.tracks.get(switchToKey);
         if (trk && !trk.isSource) this.lastCandidateKey = switchToKey;
       }
-      const track = await this.ensureTrackDecoded(this.activeKey);
+      const ver = this._deckVersion;
+      const targetKey = this.activeKey;
+      const track = await this.ensureTrackDecoded(targetKey);
+      if (ver !== this._deckVersion || targetKey !== this.activeKey || !this.tracks.has(targetKey)) return;
       const dur = (track && track.durationSec) || this.getCurrentDuration() || 1;
       const targetSec = Math.max(0, Math.min(dur, Number(ratio) * dur));
       this.pausedOffsetSec = targetSec;
@@ -2711,8 +2767,13 @@
     };
   }
 
-  async function refreshRulesBreakdown() {
-    if (state.mode === "server") {
+  async function refreshRulesBreakdown(expectedReqSeq = null, expectedSessionSeq = null) {
+    const isStale = () => (
+      (expectedReqSeq !== null && expectedReqSeq !== state.recomputeReqSeq)
+      || (expectedSessionSeq !== null && expectedSessionSeq !== state.evalSessionSeq)
+    );
+    if (isStale()) return;
+    if (state.mode === "server" && state.modeConfirmed) {
       try {
         const w = state.weights;
         const ctype = document.getElementById("evalContentSelect")?.value || "speech";
@@ -2725,11 +2786,15 @@
           deid_mode: state.deidMode,
         });
         const r = await fetch(`/api/rules?${q.toString()}`);
+        if (isStale()) return;
         if (r.ok) {
-          state.rulesData = await r.json();
+          const nextRules = await r.json();
+          if (isStale()) return;
+          state.rulesData = nextRules;
         }
       } catch (_) {}
     }
+    if (isStale()) return;
     if (!state.rulesData) {
       state.rulesData = buildFallbackRules();
     }
@@ -2764,10 +2829,21 @@
   }
 
   let recomputeDebounce = null;
+  function cancelPendingRecompute() {
+    state.recomputeReqSeq += 1;
+    if (recomputeDebounce) {
+      clearTimeout(recomputeDebounce);
+      recomputeDebounce = null;
+    }
+  }
   function scheduleRecompute() {
     syncWeightControlsUI();
-    if (recomputeDebounce) clearTimeout(recomputeDebounce);
-    recomputeDebounce = setTimeout(runLiveRecompute, 130);
+    cancelPendingRecompute();
+    const scheduledSeq = state.evalSessionSeq;
+    recomputeDebounce = setTimeout(() => {
+      recomputeDebounce = null;
+      runLiveRecompute(scheduledSeq);
+    }, 130);
   }
 
   function clientFallbackRecompute(samples, weights, deidMode) {
@@ -2871,29 +2947,37 @@
     return updated;
   }
 
-  async function runLiveRecompute() {
+  async function runLiveRecompute(scheduledSeq = state.evalSessionSeq) {
+    if (scheduledSeq !== state.evalSessionSeq || state.evalRunning) return;
+    const myReqSeq = ++state.recomputeReqSeq;
     const lbl = document.getElementById("recomputeStatusLabel");
     if (lbl) lbl.textContent = "Recomputing...";
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) {
-      await refreshRulesBreakdown();
-      if (lbl) lbl.textContent = "Ready";
+      await refreshRulesBreakdown(myReqSeq, scheduledSeq);
+      if (lbl && scheduledSeq === state.evalSessionSeq && myReqSeq === state.recomputeReqSeq) lbl.textContent = "Ready";
       return;
     }
 
-    if (state.mode === "server") {
+    const reqSamples = state.evalResult.samples;
+    const reqWeights = { ...state.weights };
+    const reqDeidMode = state.deidMode;
+    const reqContentType = document.getElementById("evalContentSelect")?.value || "speech";
+
+    if (state.mode === "server" && state.modeConfirmed) {
       try {
         const resp = await fetch("/api/recompute", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            samples: state.evalResult.samples,
-            weights: state.weights,
-            deid_mode: state.deidMode,
-            content_type: document.getElementById("evalContentSelect")?.value || "speech",
+            samples: reqSamples,
+            weights: reqWeights,
+            deid_mode: reqDeidMode,
+            content_type: reqContentType,
           }),
         });
         if (resp.ok) {
           const data = await resp.json();
+          if (myReqSeq !== state.recomputeReqSeq || scheduledSeq !== state.evalSessionSeq || state.evalRunning || !state.evalResult) return;
           if (data.ok && Array.isArray(data.samples)) {
             state.evalResult = {
               ...state.evalResult,
@@ -2903,20 +2987,22 @@
             if (data.rules_breakdown) state.rulesData = data.rules_breakdown;
             renderEvalResults(state.evalResult, false);
             renderRulesModalContent();
-            if (lbl) lbl.textContent = `Synced (${formatWeightPillText(state.weights)})`;
+            if (lbl) lbl.textContent = `Synced (${formatWeightPillText(reqWeights)})`;
             return;
           }
         }
       } catch (_) {}
     }
 
+    if (myReqSeq !== state.recomputeReqSeq || scheduledSeq !== state.evalSessionSeq || state.evalRunning || !state.evalResult) return;
     state.evalResult = {
       ...state.evalResult,
-      samples: clientFallbackRecompute(state.evalResult.samples, state.weights, state.deidMode),
+      samples: clientFallbackRecompute(reqSamples, reqWeights, reqDeidMode),
     };
-    await refreshRulesBreakdown();
+    await refreshRulesBreakdown(myReqSeq, scheduledSeq);
+    if (myReqSeq !== state.recomputeReqSeq || scheduledSeq !== state.evalSessionSeq || state.evalRunning || !state.evalResult) return;
     renderEvalResults(state.evalResult, false);
-    if (lbl) lbl.textContent = `Local Sync (${formatWeightPillText(state.weights)})`;
+    if (lbl) lbl.textContent = `Local Sync (${formatWeightPillText(reqWeights)})`;
   }
 
   function openRulesModal(tabName = "weights") {
@@ -2925,7 +3011,7 @@
     if (!modal) return;
     modal.hidden = false;
     switchRulesModalTab(tabName);
-    refreshRulesBreakdown();
+    refreshRulesBreakdown(state.recomputeReqSeq, state.evalSessionSeq);
   }
 
   function closeRulesModal() {
@@ -3100,6 +3186,74 @@
     };
   }
 
+  function setSidebarCollapsed(collapsed) {
+    state.sidebarCollapsed = Boolean(collapsed);
+    const wb = document.getElementById("evalWorkbench");
+    if (wb) wb.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+    const toggleTxt = document.getElementById("sidebarToggleText");
+    if (toggleTxt) {
+      toggleTxt.textContent = state.sidebarCollapsed ? t("eval.expand_sidebar") : t("eval.collapse_sidebar");
+    }
+    const toggleBtn = document.getElementById("sidebarToggleBtn");
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(!state.sidebarCollapsed));
+  }
+
+  function focusMobileOutcome(targetEl) {
+    if (!targetEl || window.innerWidth > 900) return;
+    if (targetEl.id !== "evalTokenWrap") {
+      setSidebarCollapsed(true);
+      const qs = document.getElementById("quickStartStrip");
+      if (qs) qs.hidden = true;
+    }
+    document.activeElement?.blur?.();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const topbar = document.querySelector(".topbar");
+      const topSafe = topbar ? Math.max(0, Math.round(topbar.getBoundingClientRect().bottom)) + 10 : 12;
+      const dockEl = document.getElementById("dockTransport");
+      const vh = window.visualViewport?.height || window.innerHeight || 0;
+      const dockTop = (dockEl && !dockEl.hidden) ? dockEl.getBoundingClientRect().top : vh;
+      const rect = targetEl.getBoundingClientRect();
+      const targetTop = Math.max(0, window.scrollY + rect.top - topSafe);
+      if (rect.top < topSafe || rect.top > Math.max(topSafe, dockTop - 24)) {
+        window.scrollTo({ top: targetTop, behavior: "auto" });
+      }
+      try {
+        targetEl.focus({ preventScroll: true });
+      } catch (_) {}
+    }));
+  }
+
+  function setEvalRunningUi(running) {
+    const isBusy = Boolean(running);
+    const btnIds = [
+      "runEvalBtn",
+      "retryEvalBtn",
+      "mobileRerunBtn",
+      "addSampleQuickBtn",
+      "loadDemoSamplesBtn",
+      "clearEvalBtn",
+      "micRecordBtn",
+      "sourceFileInput",
+      "samplesFileInput",
+    ];
+    btnIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (id === "runEvalBtn") {
+        el.disabled = isBusy || state.evalSampleFiles.length === 0;
+      } else {
+        el.disabled = isBusy;
+      }
+    });
+    const runLabel = document.querySelector("#runEvalBtn span");
+    if (runLabel) runLabel.textContent = isBusy ? t("eval.running_btn") : t("eval.run_btn");
+    const stopBtn = document.getElementById("stopEvalBtn");
+    if (stopBtn) stopBtn.disabled = !isBusy;
+    document.querySelectorAll(".studio-slider[data-wdim], [data-wpreset], [data-deid-mode], #resetWeightsBtn").forEach((el) => {
+      el.disabled = isBusy;
+    });
+  }
+
   function renderEvalAttachments() {
     const srcPill = document.getElementById("sourceFilePill");
     const smpList = document.getElementById("samplesAttachedList");
@@ -3115,10 +3269,11 @@
             <span class="attached-idx" style="background:var(--ink-muted)">SRC</span>
             <span class="attached-name">${esc(f.name)}</span>
             <button type="button" class="audition-mini-btn" id="auditionSourceBtn">${esc(t("eval.listen_btn"))}</button>
-            <button type="button" class="remove-chip-btn" id="removeSourceBtn" aria-label="Remove">&times;</button>
+            <button type="button" class="remove-chip-btn" id="removeSourceBtn" aria-label="Remove"${state.evalRunning ? " disabled" : ""}>&times;</button>
           </div>
         `;
         document.getElementById("removeSourceBtn").addEventListener("click", () => {
+          if (state.evalRunning) return;
           state.evalSourceFile = null;
           renderEvalAttachments();
         });
@@ -3138,12 +3293,13 @@
           <span class="attached-name" title="${esc(f.name)}">${esc(f.name)}</span>
           <span class="attached-meta mono-text">${(f.size / 1024).toFixed(0)}K</span>
           <button type="button" class="audition-mini-btn" data-aud-idx="${i}">${esc(t("eval.listen_btn"))}</button>
-          <button type="button" class="remove-chip-btn" data-rm-sample="${i}" aria-label="Remove">&times;</button>
+          <button type="button" class="remove-chip-btn" data-rm-sample="${i}" aria-label="Remove"${state.evalRunning ? " disabled" : ""}>&times;</button>
         </div>
       `).join("");
 
       smpList.querySelectorAll("[data-rm-sample]").forEach((btn) => {
         btn.addEventListener("click", () => {
+          if (state.evalRunning) return;
           state.evalSampleFiles.splice(Number(btn.getAttribute("data-rm-sample")), 1);
           renderEvalAttachments();
         });
@@ -3177,6 +3333,7 @@
   }
 
   function addFilesToEval(files, target) {
+    if (state.evalRunning) return;
     const arr = Array.from(files || []).filter((f) => ALLOWED_EXT.test(f.name));
     if (!arr.length) return;
     if (target === "source") {
@@ -3285,8 +3442,12 @@
         const wavBlob = encodeWavPcm16(merged, sr);
         const fname = `mic_${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.wav`;
         const wavFile = new File([wavBlob], fname, { type: "audio/wav" });
-        addFilesToEval([wavFile], targetSel.value);
-        msgEl.textContent = `Saved ${fname} (${(wavFile.size / 1024).toFixed(0)} KB)`;
+        if (!state.evalRunning) {
+          addFilesToEval([wavFile], targetSel.value);
+          msgEl.textContent = `Saved ${fname} (${(wavFile.size / 1024).toFixed(0)} KB)`;
+        } else {
+          msgEl.textContent = `Skipped ${fname}: evaluation running`;
+        }
       };
 
       const intervalId = setInterval(() => {
@@ -3305,6 +3466,8 @@
   }
 
   async function loadShowcaseDemoIntoEval() {
+    if (state.evalRunning) return;
+    const mySeq = state.evalSessionSeq;
     const scenarios = state.showcase?.scenarios || [];
     const scenario = scenarios[0];
     if (!scenario) return;
@@ -3314,22 +3477,27 @@
       return;
     }
     try {
+      let nextSource = null;
       const fetchedSamples = [];
       if (scenario.source && scenario.source.audio_url) {
         const rs = await fetch(scenario.source.audio_url);
+        if (state.evalRunning || mySeq !== state.evalSessionSeq) return;
         if (rs.ok) {
           const b = await rs.blob();
-          state.evalSourceFile = new File([b], `${scenario.id}_source.wav`, { type: "audio/wav" });
+          nextSource = new File([b], `${scenario.id}_source.wav`, { type: "audio/wav" });
         }
       }
       for (const c of (scenario.candidates || []).slice(0, 6)) {
         if (!c.audio_url) continue;
         const r = await fetch(c.audio_url);
+        if (state.evalRunning || mySeq !== state.evalSessionSeq) return;
         if (r.ok) {
           const b = await r.blob();
           fetchedSamples.push(new File([b], `${c.id || "candidate"}.wav`, { type: "audio/wav" }));
         }
       }
+      if (state.evalRunning || mySeq !== state.evalSessionSeq) return;
+      if (nextSource) state.evalSourceFile = nextSource;
       if (fetchedSamples.length) {
         state.evalSampleFiles = fetchedSamples;
         renderEvalAttachments();
@@ -3450,7 +3618,7 @@
     const ctx = sharedCtx || new (window.AudioContext || window.webkitAudioContext)();
     const ownedCtx = !sharedCtx;
     try {
-    const analyzeOne = async (file, isSource) => {
+    const analyzeOne = async (file, isSource, candIdx = 0, displayName = null) => {
       const ab = await file.arrayBuffer();
       const buf = await ctx.decodeAudioData(ab.slice(0));
       const sr = buf.sampleRate || 24000;
@@ -3498,8 +3666,9 @@
       if (lfPct != null && lfPct > 48.0) diags.push("Low-end muddiness — check 150Hz high-pass");
 
       return {
-        id: `${isSource ? "src" : "smp"}_${file.name}`,
-        name: file.name,
+        id: isSource ? "src_0" : `smp_${candIdx}_${file.name}`,
+        name: displayName || file.name,
+        raw_name: file.name,
         is_source: isSource,
         mode: "browser_dsp",
         input_status: sig.input_status,
@@ -3534,10 +3703,20 @@
 
     const outSamples = [];
     if (sourceFile && state.evalCompareMode !== "direct_pk") {
-      outSamples.push(await analyzeOne(sourceFile, true));
+      outSamples.push(await analyzeOne(sourceFile, true, 0, sourceFile.name));
     }
+    const nameCounts = new Map();
+    for (const f of files) nameCounts.set(f.name, (nameCounts.get(f.name) || 0) + 1);
+    const seenNames = new Map();
     const candidates = [];
-    for (const f of files) candidates.push(await analyzeOne(f, false));
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const dup = (nameCounts.get(f.name) || 0) > 1;
+      const seenIdx = (seenNames.get(f.name) || 0) + 1;
+      seenNames.set(f.name, seenIdx);
+      const dispName = dup ? `${f.name} (#${seenIdx})` : f.name;
+      candidates.push(await analyzeOne(f, false, i, dispName));
+    }
     candidates.forEach((c) => outSamples.push(c));
     const hasInvalid = outSamples.some((s) => s.input_status === "invalid_silence" || s.input_status === "invalid_short_noise");
     return {
@@ -3558,7 +3737,16 @@
 
   async function runEvaluation() {
     if (state.evalRunning || !state.evalSampleFiles.length) return;
+    cancelPendingRecompute();
+    const myEvalSeq = ++state.evalSessionSeq;
+    state.blindSessionSeq += 1;
+    state.blindCustomBundle = null;
+    state.lastEvalError = null;
+    document.activeElement?.blur?.();
+    const snapSamples = [...state.evalSampleFiles];
+    const snapSource = state.evalSourceFile;
     state.evalRunning = true;
+    setEvalRunningUi(true);
     renderEvalAttachments();
 
     const progCard = document.getElementById("evalProgressCard");
@@ -3571,10 +3759,13 @@
     const chipsWrap = document.getElementById("evalEngineChips");
     const resWrap = document.getElementById("evalResultsWrap");
     const authErrEl = document.getElementById("evalAuthErrorBanner");
+    const runErrEl = document.getElementById("evalRunErrorBanner");
+    const runErrText = document.getElementById("evalRunErrorText");
     const tokenWrap = document.getElementById("evalTokenWrap");
     const tokenInput = document.getElementById("evalAccessTokenInput");
 
     if (authErrEl) authErrEl.hidden = true;
+    if (runErrEl) runErrEl.hidden = true;
     progCard.hidden = false;
     resWrap.hidden = true;
     if (sideProgTxt) { sideProgTxt.hidden = false; sideProgTxt.textContent = ""; }
@@ -3616,29 +3807,32 @@
     };
 
     try {
-      if (state.mode === "static") {
+      if (!(state.mode === "server" && state.modeConfirmed)) {
         updateProgress(35, "Running Browser Web Audio DSP...", "Decoding PCM buffers & Biquad band filters", [
           { name: "WebAudio Decode", status: "done" },
           { name: "RMS / Clip", status: "running" },
           { name: "Biquad LF/HF", status: "running" },
           { name: "96-bin Env", status: "queued" },
         ]);
-        const res = await computeBrowserDspEval(state.evalSampleFiles, state.evalSourceFile);
+        const res = await computeBrowserDspEval(snapSamples, snapSource);
+        if (myEvalSeq !== state.evalSessionSeq) return;
         updateProgress(100, "Browser DSP Pre-Evaluation Complete", "Local offline analysis finished", [
           { name: "WebAudio Decode", status: "done" },
           { name: "RMS / Clip", status: "done" },
           { name: "Biquad LF/HF", status: "done" },
           { name: "96-bin Env", status: "done" },
         ]);
-        state.evalResult = res;
-        renderEvalResults(res, true);
+        state.evalResult = { ...res, isDemo: false };
+        if (runErrEl) runErrEl.hidden = true;
+        renderEvalResults(state.evalResult, true);
+        focusMobileOutcome(document.getElementById("evalResultsHeadline"));
       } else {
         updateProgress(10, "Uploading audio clips...", "Sending multipart payload to local inference server", [{ name: "Upload", status: "running" }]);
         const fd = new FormData();
-        if (state.evalSourceFile && state.evalCompareMode !== "direct_pk") {
-          fd.append("source", state.evalSourceFile);
+        if (snapSource && state.evalCompareMode !== "direct_pk") {
+          fd.append("source", snapSource);
         }
-        for (const f of state.evalSampleFiles) fd.append("samples", f);
+        for (const f of snapSamples) fd.append("samples", f);
         fd.append("language", document.getElementById("evalLangSelect").value);
         fd.append("content_type", document.getElementById("evalContentSelect").value);
         fd.append("preset", document.getElementById("evalPresetSelect").value);
@@ -3652,11 +3846,16 @@
         let payload = {};
         try { payload = await resp.json(); } catch (_) {}
 
+        if (myEvalSeq !== state.evalSessionSeq) return;
         if (resp.status === 401) {
+          state.lastEvalError = t("eval.token_required_err");
+          if (state.evalResult?.isDemo === true) state.evalResult = null;
           progCard.hidden = true;
-          if (state.evalResult) resWrap.hidden = false;
+          resWrap.hidden = !state.evalResult;
+          setSidebarCollapsed(false);
           if (tokenWrap) tokenWrap.hidden = false;
           if (authErrEl) { authErrEl.textContent = t("eval.token_required_err"); authErrEl.hidden = false; }
+          if (tokenWrap) focusMobileOutcome(tokenWrap);
           if (tokenInput) tokenInput.focus();
           return;
         }
@@ -3686,15 +3885,33 @@
           const chips = engineState.size ? Array.from(engineState.values()) : (evt.engines || []);
           updateProgress(pct, evt.stage || "Evaluating neural engines...", evt.message || "", chips);
         });
+        if (myEvalSeq !== state.evalSessionSeq) return;
         state.evalResult = { ...finalRes, isDemo: false };
+        if (runErrEl) runErrEl.hidden = true;
         renderEvalResults(state.evalResult, true);
+        focusMobileOutcome(document.getElementById("evalResultsHeadline"));
       }
     } catch (err) {
-      updateProgress(100, "Evaluation Stopped / Error", String(err.message || err), []);
-      progCard.hidden = false;
+      if (myEvalSeq !== state.evalSessionSeq) return;
+      const errMsg = String(err?.message || err || "Unknown error");
+      state.lastEvalError = errMsg;
+      if (state.evalResult?.isDemo === true) state.evalResult = null;
+      progCard.hidden = true;
+      const hasPrevReal = Boolean(state.evalResult && !state.evalResult.isDemo);
+      resWrap.hidden = !hasPrevReal;
+      if (runErrText) {
+        runErrText.textContent = hasPrevReal
+          ? `${t("eval.error_keep_prev_prefix")}${errMsg}`
+          : `${t("eval.error_prefix")}${errMsg}`;
+      }
+      if (runErrEl) {
+        runErrEl.hidden = false;
+        focusMobileOutcome(runErrEl);
+      }
     } finally {
       state.evalRunning = false;
       state.evalCancelFn = null;
+      setEvalRunningUi(false);
       if (sideBar) sideBar.style.width = "0%";
       if (sideProgTxt) { sideProgTxt.hidden = true; sideProgTxt.textContent = ""; }
       renderEvalAttachments();
@@ -4311,7 +4528,7 @@
     const samples = state.evalResult.samples;
     const evalMode = state.evalResult.mode || null;
     const lines = [
-      `# Voice Eval Lab v0.70.1 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.71.0 — AI Acoustic Diagnostic Log`,
       `- Mode: ${evalMode || "server"} | Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
       `## Results`,
@@ -4390,7 +4607,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.70.1  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.71.0  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -4455,7 +4672,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.70.1`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.71.0`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -4468,11 +4685,12 @@
     const sel = document.getElementById("blindSourceSelect");
     if (!sel) return;
     const opts = [];
-    if (state.blindCustomBundle && state.blindCustomBundle.samples?.length) {
-      opts.push({ val: "current_eval", label: `当前评测样本 (${state.blindCustomBundle.samples.length})` });
-    } else if (state.evalResult && state.evalResult.samples?.length) {
-      const cnt = state.evalResult.samples.filter((s) => !s.is_source).length;
-      opts.push({ val: "current_eval", label: `当前评测样本 (${cnt})` });
+    const curBundle = state.blindCustomBundle || state.evalResult;
+    const eligibleCur = getEligibleCurrentEvalBlindCandidates(curBundle);
+    if (eligibleCur.length >= 2 || state.blindSourceKey === "current_eval") {
+      if (curBundle && !curBundle.isDemo) {
+        opts.push({ val: "current_eval", label: `当前评测样本 (${eligibleCur.length})` });
+      }
     }
     const scenarios = state.showcase?.scenarios || [];
     scenarios.forEach((sc) => {
@@ -4484,21 +4702,70 @@
       });
     }
     sel.innerHTML = opts.map((o) => `<option value="${esc(o.val)}">${esc(o.label)}</option>`).join("");
-    if (!opts.some((o) => o.val === state.blindSourceKey)) {
+    if (state.blindSourceKey !== "current_eval" && !opts.some((o) => o.val === state.blindSourceKey)) {
       state.blindSourceKey = opts[0].val;
+    } else if (state.blindSourceKey === "current_eval" && !opts.some((o) => o.val === "current_eval")) {
+      // Preserve explicit current_eval selection so resolveBlindDataset shows insufficient empty state instead of silently falling back to demo
+      return;
     }
     sel.value = state.blindSourceKey;
+  }
+
+  function isEligibleBlindCandidate(s) {
+    return Boolean(
+      s
+      && !s.is_source
+      && s.input_status !== "invalid_silence"
+      && s.input_status !== "invalid_short_noise"
+      && !s.input_invalid
+      && (s.file || s.audio_url || s.buffer)
+    );
+  }
+
+  function getEligibleCurrentEvalBlindCandidates(bundle) {
+    if (!bundle || bundle.isDemo === true) return [];
+    const list = Array.isArray(bundle.samples) ? bundle.samples : (Array.isArray(bundle.results) ? bundle.results : []);
+    return list.filter(isEligibleBlindCandidate);
+  }
+
+  function openCurrentEvalInBlind() {
+    const eligible = getEligibleCurrentEvalBlindCandidates(state.evalResult);
+    if (eligible.length < 2) {
+      showToast(t("eval.blind_need2_toast"));
+      if (window.innerWidth <= 900) setSidebarCollapsed(false);
+      return;
+    }
+    state.blindCustomBundle = { ...state.evalResult };
+    state.blindSourceKey = "current_eval";
+    state.blindProtocol = "ab";
+    state.blindSubView = "session";
+    state.calibrationReport = null;
+    state.mushraTrial = null;
+    state.mushraScores = {};
+    state.mushraTimbreScores = {};
+    state.abPairs = [];
+    state.abVotes = [];
+    state.abPairIdx = 0;
+    state.blindSessionSeq += 1;
+    const abBtn = document.getElementById("protoAbBtn");
+    const mBtn = document.getElementById("protoMushraBtn");
+    if (abBtn) abBtn.classList.add("active");
+    if (mBtn) mBtn.classList.remove("active");
+    renderCalibrationReport();
+    showToast(t("toast.sent_to_blind"));
+    switchTab("blind", "session");
   }
 
   function resolveBlindDataset() {
     if (state.blindSourceKey === "current_eval") {
       const srcBundle = state.blindCustomBundle || state.evalResult;
-      const all = srcBundle?.samples || [];
-      const src = all.find((s) => s.is_source) || null;
-      const cands = all.filter((s) => !s.is_source);
-      if (cands.length >= 2) {
-        return { scenario_id: null, job_id: srcBundle?.job_id || null, source: src, candidates: cands };
+      const all = Array.isArray(srcBundle?.samples) ? srcBundle.samples : (Array.isArray(srcBundle?.results) ? srcBundle.results : []);
+      const src = (!srcBundle?.isDemo) ? (all.find((s) => s.is_source) || null) : null;
+      const cands = getEligibleCurrentEvalBlindCandidates(srcBundle);
+      if (cands.length < 2) {
+        return { scenario_id: null, job_id: null, source: null, candidates: [], insufficient_current_candidates: true };
       }
+      return { scenario_id: null, job_id: srcBundle?.job_id || null, source: src, candidates: cands };
     }
     const scenarios = state.showcase?.scenarios || [];
     const sc = scenarios.find((s) => s.id === state.blindSourceKey) || scenarios[0];
@@ -4515,6 +4782,7 @@
   }
 
   async function buildBlindSession() {
+    const myBlindSeq = ++state.blindSessionSeq;
     populateBlindSourceSelect();
     const ds = resolveBlindDataset();
     const cands = ds.candidates || [];
@@ -4531,14 +4799,21 @@
     state.abPairIdx = 0;
     state.abVotes = [];
 
+    if (cands.length < 2) {
+      transport.stop();
+      transport.setDeck("blind", []);
+      renderBlindAbPair(ds);
+      return;
+    }
+
     if (state.blindProtocol === "ab") {
-      renderBlindAbPair();
+      renderBlindAbPair(ds);
     } else {
-      await buildMushraTrial(ds);
+      await buildMushraTrial(ds, myBlindSeq);
     }
   }
 
-  function renderBlindAbPair() {
+  function renderBlindAbPair(dsOpt = null) {
     const abCont = document.getElementById("blindAbContainer");
     const mushraCont = document.getElementById("blindMushraContainer");
     const mBar = document.getElementById("mushraOptionsBar");
@@ -4554,7 +4829,12 @@
 
     const grid = document.getElementById("abPairGrid");
     if (!pair) {
-      grid.innerHTML = `<div class="card-sub">Need at least 2 candidates to run blind A/B comparison.</div>`;
+      transport.stop();
+      transport.setDeck("blind", []);
+      const emptyMsg = dsOpt?.insufficient_current_candidates
+        ? t("eval.blind_insufficient_msg")
+        : "Need at least 2 candidates to run blind A/B comparison.";
+      grid.innerHTML = `<div class="card-sub">${esc(emptyMsg)}</div>`;
     } else {
       const specs = [
         { key: "ab_left", label: "Voice A", isSource: false, url: pair.left.audio_url, file: pair.left.file, buffer: pair.left.buffer, waveform: pair.left.waveform, durationSec: pair.left.duration_sec, rmsDb: pair.left.rms_db, color: getPaletteColor(0) },
@@ -4606,8 +4886,12 @@
     const pair = state.abPairs[state.abPairIdx];
     if (!pair) return;
     state.abVotes.push({
+      left_id: pair.left.id || pair.left.name,
+      right_id: pair.right.id || pair.right.name,
       left_name: pair.left.name,
       right_name: pair.right.name,
+      left_label: "Voice A",
+      right_label: "Voice B",
       choice,
     });
     if (state.abPairIdx + 1 < state.abPairs.length) {
@@ -4618,7 +4902,7 @@
     renderBlindAbPair();
   }
 
-  async function buildMushraTrial(ds) {
+  async function buildMushraTrial(ds, myBlindSeq = state.blindSessionSeq) {
     const abCont = document.getElementById("blindAbContainer");
     const mushraCont = document.getElementById("blindMushraContainer");
     const mBar = document.getElementById("mushraOptionsBar");
@@ -4627,7 +4911,7 @@
     if (mBar) mBar.hidden = false;
 
     let trial = null;
-    if (state.mode === "server" && (ds.scenario_id || ds.job_id)) {
+    if (state.mode === "server" && state.modeConfirmed && (ds.scenario_id || ds.job_id)) {
       try {
         const resp = await fetch("/api/blind/mushra-trial", {
           method: "POST",
@@ -4641,10 +4925,12 @@
         });
         if (resp.ok) {
           const data = await resp.json();
+          if (myBlindSeq !== state.blindSessionSeq || state.blindProtocol !== "mushra") return;
           if (data.ok && Array.isArray(data.stimuli)) trial = data;
         }
       } catch (_) {}
     }
+    if (myBlindSeq !== state.blindSessionSeq || state.blindProtocol !== "mushra") return;
 
     if (!trial) {
       // Static / Client Fallback MUSHRA Trial with real 3.5 kHz Web Audio lowpass anchor!
@@ -4714,8 +5000,8 @@
     state.mushraScores = {};
     state.mushraTimbreScores = {};
     trial.stimuli.forEach((s) => {
-      state.mushraScores[s.id] = 50;
-      state.mushraTimbreScores[s.id] = 50;
+      state.mushraScores[s.id] = null;
+      state.mushraTimbreScores[s.id] = null;
     });
 
     if (state.activeTab === "blind" && state.blindSubView === "session") {
@@ -4761,21 +5047,23 @@
     const levels = [90, 70, 50, 30, 10];
     listEl.innerHTML = trial.stimuli.map((s, idx) => {
       const key = `mushra_${s.id}`;
-      const score = state.mushraScores[s.id] ?? 50;
-      const tScore = state.mushraTimbreScores[s.id] ?? 50;
+      const score = state.mushraScores[s.id] ?? null;
+      const tScore = state.mushraTimbreScores[s.id] ?? null;
+      const scoreLabel = score != null ? String(score) : "—";
+      const tScoreLabel = tScore != null ? String(tScore) : "—";
       const activeCls = transport.activeKey === key ? "active" : "";
 
       const ratingControls = state.mushraRatingStyle === "5level"
         ? `
           <div class="mushra-5lvl-btns">
             ${levels.map((lv) => `<button type="button" class="lvl-btn ${score === lv ? "active" : ""}" data-mushra-5="${esc(s.id)}" data-val="${lv}">${lv}</button>`).join("")}
-            <span class="mono-text" style="margin-left:auto;font-weight:700;">${score}</span>
+            <span class="mono-text" style="margin-left:auto;font-weight:700;">${scoreLabel}</span>
           </div>
         `
         : `
           <div style="display:flex;align-items:center;gap:8px;">
-            <input type="range" min="0" max="100" value="${score}" class="studio-slider" data-mushra-sl="${esc(s.id)}" />
-            <span class="mono-text" style="min-width:30px;text-align:right;font-weight:700;">${score}</span>
+            <input type="range" min="0" max="100" value="${score != null ? score : 50}" class="studio-slider" data-mushra-sl="${esc(s.id)}" />
+            <span class="mono-text" style="min-width:30px;text-align:right;font-weight:700;">${scoreLabel}</span>
           </div>
         `;
 
@@ -4783,8 +5071,8 @@
         ? `
           <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
             <span class="card-sub" style="min-width:68px;">${esc(t("blind.col_timbre"))}</span>
-            <input type="range" min="0" max="100" value="${tScore}" class="studio-slider" data-mushra-timbre="${esc(s.id)}" />
-            <span class="mono-text" style="min-width:30px;text-align:right;">${tScore}</span>
+            <input type="range" min="0" max="100" value="${tScore != null ? tScore : 50}" class="studio-slider" data-mushra-timbre="${esc(s.id)}" />
+            <span class="mono-text" style="min-width:30px;text-align:right;">${tScoreLabel}</span>
           </div>
         `
         : "";
@@ -4841,10 +5129,12 @@
   }
 
   async function runBlindCalibration() {
+    const myBlindSeq = state.blindSessionSeq;
+    const myProto = state.blindProtocol;
     const ds = resolveBlindDataset();
     let report = null;
 
-    if (state.mode === "server") {
+    if (state.mode === "server" && state.modeConfirmed) {
       try {
         const body = {
           mode: state.blindProtocol,
@@ -4872,72 +5162,139 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
+        if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
         if (resp.ok) {
           report = await resp.json();
+          if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
           if (report?.vote_stats) {
             state.voteStats = report.vote_stats;
             updateAgreementMeter();
           }
+        } else {
+          let errMsg = `HTTP ${resp.status}`;
+          try { const ej = await resp.json(); if (ej?.error) errMsg = ej.error; } catch (_) {}
+          showToast(`Calibration failed: ${errMsg}`);
+          return;
         }
       } catch (err) {
-        console.warn("Calibrate API fallback:", err);
+        if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
+        showToast(`Calibration failed: ${String(err?.message || err)}`);
+        return;
       }
     }
+    if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
 
     if (!report) {
-      // Deterministic Static Client Fallback Calibration Report
-      const revealed = state.blindProtocol === "mushra" && state.mushraTrial
-        ? state.mushraTrial.stimuli.map((s) => ({
+      // Honest local-only summary: NEVER fabricate AI scores, reliability %, PASS screening, engine agreement, or fitted weights!
+      if (state.blindProtocol === "mushra" && state.mushraTrial) {
+        const revealed = state.mushraTrial.stimuli.map((s) => ({
           id: s.id,
           blind_label: s.blind_label,
           true_name: s.true_name || s.id,
           is_anchor: Boolean(s.is_anchor),
           is_reference: Boolean(s.is_reference),
-          score: state.mushraScores[s.id] ?? 50,
-          timbre_score: state.mushraTimbreScores[s.id] ?? 50,
-        }))
-        : ds.candidates.map((c, i) => ({
-          id: c.id || `c_${i}`,
-          blind_label: `Voice ${String.fromCharCode(65 + i)}`,
-          true_name: c.name,
-          is_anchor: false,
-          is_reference: false,
-          score: Math.round((c.total_score || 3.8) * 18),
-          timbre_score: Math.round(((c.dim_scores?.stability || 3.8)) * 18),
+          score: state.mushraScores[s.id] ?? null,
+          timbre_score: state.mushra2d ? (state.mushraTimbreScores[s.id] ?? null) : null,
         }));
-
-      const newW = { naturalness: 0.34, acoustic: 0.28, intelligibility: 0.20, stability: 0.18 };
-      const preview = ds.candidates.map((c, i) => {
-        const afterScore = Number(((c.dim_scores?.naturalness || 3.8) * newW.naturalness + (c.dim_scores?.acoustic || 3.8) * newW.acoustic + (c.dim_scores?.intelligibility || 3.8) * newW.intelligibility + (c.dim_scores?.stability || 3.8) * newW.stability).toFixed(3));
-        return {
-          name: c.name,
-          before_score: c.total_score,
-          before_rank: c.rank || i + 1,
-          after_score: afterScore,
-          after_rank: c.rank || i + 1,
-          delta: Number((afterScore - (c.total_score || 3.8)).toFixed(3)),
-          rank_shift: 0,
+        report = {
+          ok: true,
+          is_local_only: true,
+          revealed_stimuli: revealed,
+          screening: {
+            passed: null,
+            status: "LOCAL_ONLY",
+            anchor_mean: null,
+            ref_score: null,
+            reliability_pct: null,
+            reasons: ["Local-only mode: showing recorded listener ratings only; no statistical screening or weight fitting."],
+          },
+          bradley_terry: [],
+          engine_agreement: [],
+          new_weights: null,
+          before_after: [],
+          timbre_bias_alerts: [],
         };
-      });
-
-      report = {
-        ok: true,
-        revealed_stimuli: revealed,
-        screening: { passed: true, status: "PASS", anchor_mean: 25.0, ref_score: 90.0, reliability_pct: 94.0 },
-        bradley_terry: ds.candidates.map((c, i) => ({ name: c.name, elo: Math.round(1620 - i * 85), ci_low: Math.round(1560 - i * 85), ci_high: Math.round(1680 - i * 85) })),
-        engine_agreement: [
-          { engine: "UTMOSv2", agreement_pct: 92.0 },
-          { engine: "SCOREQ", agreement_pct: 89.0 },
-          { engine: "NISQA v2", agreement_pct: 85.0 },
-          { engine: "ReDimNet2", agreement_pct: 88.0 },
-        ],
-        new_weights: newW,
-        before_after: preview,
-        timbre_bias_alerts: [],
-      };
+      } else {
+        const candKey = (c, idx = 0) => String(c.id || c.name || `c_${idx}`);
+        const tally = new Map();
+        ds.candidates.forEach((c, idx) => {
+          tally.set(candKey(c, idx), { name: c.name, wins: 0, losses: 0, ties: 0 });
+        });
+        state.abVotes.forEach((v) => {
+          const lk = String(v.left_id || v.left_name);
+          const rk = String(v.right_id || v.right_name);
+          const l = tally.get(lk) || { name: v.left_name, wins: 0, losses: 0, ties: 0 };
+          const r = tally.get(rk) || { name: v.right_name, wins: 0, losses: 0, ties: 0 };
+          if (v.choice === "A") { l.wins += 1; r.losses += 1; }
+          else if (v.choice === "B") { r.wins += 1; l.losses += 1; }
+          else { l.ties += 1; r.ties += 1; }
+          tally.set(lk, l);
+          tally.set(rk, r);
+        });
+        let revealed = [];
+        if (state.abVotes.length === 1) {
+          const v0 = state.abVotes[0];
+          const lk = String(v0.left_id || v0.left_name);
+          const rk = String(v0.right_id || v0.right_name);
+          const lInfo = tally.get(lk) || { wins: 0, losses: 0, ties: 0 };
+          const rInfo = tally.get(rk) || { wins: 0, losses: 0, ties: 0 };
+          revealed = [
+            { id: lk, blind_label: v0.left_label || "Voice A", true_name: v0.left_name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: lInfo.wins, losses: lInfo.losses, ties: lInfo.ties },
+            { id: rk, blind_label: v0.right_label || "Voice B", true_name: v0.right_name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: rInfo.wins, losses: rInfo.losses, ties: rInfo.ties },
+          ];
+        } else if (state.abPairs.length === 1 && state.abVotes.length === 0) {
+          const p0 = state.abPairs[0];
+          revealed = [
+            { id: candKey(p0.left, 0), blind_label: "Voice A", true_name: p0.left.name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: 0, losses: 0, ties: 0 },
+            { id: candKey(p0.right, 1), blind_label: "Voice B", true_name: p0.right.name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: 0, losses: 0, ties: 0 },
+          ];
+        } else {
+          revealed = ds.candidates.map((c, i) => {
+            const k = candKey(c, i);
+            const tInfo = tally.get(k) || { wins: 0, losses: 0, ties: 0 };
+            return {
+              id: k,
+              blind_label: `#${i + 1}`,
+              true_name: c.name,
+              is_anchor: false,
+              is_reference: false,
+              score: null,
+              timbre_score: null,
+              wins: tInfo.wins,
+              losses: tInfo.losses,
+              ties: tInfo.ties,
+            };
+          });
+        }
+        const voteCount = state.abVotes.length;
+        report = {
+          ok: true,
+          is_local_only: true,
+          vote_count: voteCount,
+          revealed_stimuli: revealed,
+          screening: {
+            passed: null,
+            status: "LOCAL_ONLY",
+            anchor_mean: null,
+            ref_score: null,
+            reliability_pct: null,
+            reasons: [
+              voteCount === 0
+                ? "Local-only mode: 0 A/B votes recorded yet. No perceptual scores, reliability %, or weights generated."
+                : `Local-only mode: summarized ${voteCount} real A/B vote(s). No unverified AI scores or weight fitting performed.`,
+            ],
+          },
+          bradley_terry: [],
+          engine_agreement: [],
+          new_weights: null,
+          before_after: [],
+          timbre_bias_alerts: [],
+        };
+      }
     }
 
-    state.calibrationReport = report;
+    if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
+    state.calibrationReport = { ...report, _blindSessionSeq: myBlindSeq };
     renderCalibrationReport();
     switchBlindSubView("report");
   }
@@ -4946,9 +5303,11 @@
     const rep = state.calibrationReport;
     const emptyEl = document.getElementById("calibrationReportEmpty");
     const bodyEl = document.getElementById("calibrationReportBody");
-    if (!rep) {
+    const applyBtn = document.getElementById("applyCalibratedWeightsBtn");
+    if (!rep || (rep._blindSessionSeq != null && rep._blindSessionSeq !== state.blindSessionSeq)) {
       if (emptyEl) emptyEl.hidden = false;
       if (bodyEl) bodyEl.hidden = true;
+      if (applyBtn) applyBtn.disabled = true;
       return;
     }
     if (emptyEl) emptyEl.hidden = true;
@@ -4957,16 +5316,22 @@
     const scr = rep.screening || {};
     const scrBadge = document.getElementById("calScreeningBadge");
     if (scrBadge) {
-      const ok = (scr.accepted !== undefined ? scr.accepted : scr.passed) !== false;
-      scrBadge.className = `gate-pill ${ok ? "pass" : "g1"}`;
-      scrBadge.textContent = ok ? "PASS" : "HOLD";
+      if (scr.status === "LOCAL_ONLY" || rep.is_local_only) {
+        scrBadge.className = "gate-pill na";
+        scrBadge.textContent = "LOCAL ONLY";
+      } else {
+        const ok = (scr.accepted !== undefined ? scr.accepted : scr.passed) !== false;
+        scrBadge.className = `gate-pill ${ok ? "pass" : "g1"}`;
+        scrBadge.textContent = ok ? "PASS" : "HOLD";
+      }
     }
     const anchorStr = scr.anchor_mean != null ? fmtNum(scr.anchor_mean, 1) : "—";
     const refVal = scr.ref_mean ?? scr.ref_score;
     const refStr = refVal != null ? fmtNum(refVal, 1) : "—";
+    const relStr = scr.reliability_pct != null ? `${fmtNum(scr.reliability_pct, 1)}%` : "—";
     const reasonStr = Array.isArray(scr.reasons) && scr.reasons.length ? ` · ${scr.reasons.join("; ")}` : "";
     document.getElementById("calScreeningMetrics").textContent =
-      `Anchor Mean: ${anchorStr} · Hidden Ref: ${refStr} · Reliability: ${fmtNum(scr.reliability_pct ?? 92, 1)}%${reasonStr}`;
+      `Anchor Mean: ${anchorStr} · Hidden Ref: ${refStr} · Reliability: ${relStr}${reasonStr}`;
 
     const alertsWrap = document.getElementById("calTimbreAlerts");
     const alerts = Array.isArray(rep.timbre_bias_alerts) ? rep.timbre_bias_alerts : [];
@@ -4988,7 +5353,7 @@
         <tr>
           <td class="mono-text">${esc(r.blind_label || "—")}</td>
           <td><b>${esc(r.true_name || r.name || "—")}</b> ${r.is_anchor ? '<span class="gate-pill g2">3.5kHz Anchor</span>' : (r.is_reference ? '<span class="source-pill">Hidden Ref</span>' : "")}</td>
-          <td class="num">${r.score != null || r.mos != null || r.mushra_mean != null ? fmtNum(r.score ?? r.mos ?? r.mushra_mean, 1) : "—"}</td>
+          <td class="num">${r.wins != null ? `${r.wins}W / ${r.losses ?? 0}L / ${r.ties ?? 0}T` : (r.score != null || r.mos != null || r.mushra_mean != null ? fmtNum(r.score ?? r.mos ?? r.mushra_mean, 1) : "—")}</td>
           <td class="num">${r.timbre_score != null || r.timbre_mean != null ? fmtNum(r.timbre_score ?? r.timbre_mean, 1) : "—"}</td>
         </tr>
       `).join("");
@@ -5038,12 +5403,14 @@
     }
 
     const calMeta = rep.calibration || {};
-    const newW = calMeta.new_weights || rep.new_weights || rep.calibrated_weights || state.weights;
+    const fittedW = calMeta.new_weights || rep.new_weights || rep.calibrated_weights || null;
+    if (applyBtn) applyBtn.disabled = !fittedW || Boolean(rep.is_local_only);
     const accNote = calMeta.matched_pairs > 0
       ? `  |  Acc ${fmtNum(calMeta.before_acc, 1)}%→${fmtNum(calMeta.after_acc, 1)}% · τ=${fmtNum(calMeta.ktau_after, 2)}${calMeta.promotion_blocked_reason ? ` (${calMeta.promotion_blocked_reason})` : ""}`
       : "";
-    document.getElementById("calWeightsDiffLine").textContent =
-      `Current: ${formatWeightPillText(state.weights)}  →  Calibrated: ${formatWeightPillText(newW)}${accNote}`;
+    document.getElementById("calWeightsDiffLine").textContent = fittedW
+      ? `Current: ${formatWeightPillText(state.weights)}  →  Calibrated: ${formatWeightPillText(fittedW)}${accNote}`
+      : `Current: ${formatWeightPillText(state.weights)}  ·  No weight fitting in local-only mode`;
 
     const shiftBody = document.getElementById("calShiftBody");
     if (shiftBody) {
@@ -5917,6 +6284,9 @@
     const txt = document.getElementById("runtimeModeText");
     const evalBadge = document.getElementById("evalModeBadge");
     const tokenWrap = document.getElementById("evalTokenWrap");
+    const localBanner = document.getElementById("evalStaticLocalBanner");
+
+    if (localBanner) localBanner.hidden = (state.mode !== "static");
 
     if (state.mode === "static") {
       if (dot) dot.className = "status-dot static";
@@ -6110,10 +6480,10 @@
     }
   }
 
-  function switchTab(rawTabName) {
+  function switchTab(rawTabName, explicitBlindSub = null) {
     // Support legacy "audit" alias cleanly -> Unified Tab 2 ("blind") Sub-View 3 ("audit")
     let tabName = rawTabName;
-    let forceBlindSub = null;
+    let forceBlindSub = explicitBlindSub;
     if (rawTabName === "audit") {
       tabName = "blind";
       forceBlindSub = "audit";
@@ -6134,7 +6504,9 @@
     }
 
     if (tabName === "eval") {
-      if (state.evalResult) renderEvalResults(state.evalResult, false);
+      if (state.evalResult && !(state.evalResult.isDemo && state.lastEvalError)) {
+        renderEvalResults(state.evalResult, false);
+      }
       drawLiveSpectrumCanvas();
       drawTimelineCanvas();
     } else if (tabName === "blind") {
@@ -6169,18 +6541,29 @@
 
   // ========================== 13. BOOTSTRAP & EVENT WIRING ==========================
   async function loadInitialData() {
+    const metaStatic = document.querySelector('meta[name="vc-eval-runtime-mode"]')?.getAttribute("content") === "static";
+    const runtimeMode = window.__VC_EVAL_RUNTIME_MODE__;
     const staticBundle = window.__VC_EVAL_STATIC_DATA__;
-    if (staticBundle && typeof staticBundle === "object" && Array.isArray(staticBundle.scenarios)) {
+
+    if (metaStatic || runtimeMode === "static") {
       state.mode = "static";
-      state.showcase = { brand: staticBundle.brand || {}, scenarios: staticBundle.scenarios || [] };
-      state.rankAudit = staticBundle.rank_audit || null;
-      state.enginesCatalog = staticBundle.engines_catalog || BUILTIN_ENGINES_FALLBACK;
-      state.rulesData = staticBundle.rules_breakdown || buildFallbackRules();
-      if (staticBundle.version) {
-        document.getElementById("appVersionBadge").textContent = `v${staticBundle.version}`;
+      state.modeConfirmed = true;
+      if (staticBundle && typeof staticBundle === "object" && Array.isArray(staticBundle.scenarios)) {
+        state.showcase = { brand: staticBundle.brand || {}, scenarios: staticBundle.scenarios || [] };
+        state.rankAudit = staticBundle.rank_audit || null;
+        state.enginesCatalog = staticBundle.engines_catalog || BUILTIN_ENGINES_FALLBACK;
+        state.rulesData = staticBundle.rules_breakdown || buildFallbackRules();
+        if (staticBundle.version) {
+          document.getElementById("appVersionBadge").textContent = `v${staticBundle.version}`;
+        }
+      } else {
+        state.showcase = { brand: {}, scenarios: [] };
+        state.rankAudit = null;
+        state.enginesCatalog = BUILTIN_ENGINES_FALLBACK;
+        state.rulesData = buildFallbackRules();
       }
-    } else {
-      state.mode = "server";
+    } else if (runtimeMode === "server") {
+      let serverOk = false;
       try {
         const [hResp, sResp, aResp, eResp, rResp] = await Promise.all([
           fetch("/api/health").catch(() => null),
@@ -6190,9 +6573,13 @@
           fetch("/api/rules").catch(() => null),
         ]);
         if (hResp && hResp.ok) {
-          state.health = await hResp.json();
-          if (state.health.version) {
-            document.getElementById("appVersionBadge").textContent = `v${state.health.version}`;
+          const healthData = await hResp.json();
+          if (healthData && healthData.ok === true) {
+            serverOk = true;
+            state.health = healthData;
+            if (state.health.version) {
+              document.getElementById("appVersionBadge").textContent = `v${state.health.version}`;
+            }
           }
         }
         if (sResp && sResp.ok) state.showcase = await sResp.json();
@@ -6202,13 +6589,27 @@
       } catch (err) {
         console.warn("Server bootstrap failed:", err);
       }
+      if (serverOk) {
+        state.mode = "server";
+        state.modeConfirmed = true;
+      } else {
+        state.mode = "static";
+        state.modeConfirmed = false;
+      }
       if (!state.enginesCatalog) state.enginesCatalog = BUILTIN_ENGINES_FALLBACK;
       if (!state.rulesData) state.rulesData = buildFallbackRules();
+    } else {
+      // Missing or broken static_data.js without server marker -> fail-safe local-only mode (never POST!)
+      state.mode = "static";
+      state.modeConfirmed = false;
+      state.showcase = { brand: {}, scenarios: [] };
+      state.enginesCatalog = BUILTIN_ENGINES_FALLBACK;
+      state.rulesData = buildFallbackRules();
     }
 
     updateModeStatusUI();
 
-    if (!state.evalResult) {
+    if (state.evalSessionSeq === 0 && !state.evalRunning && !state.evalResult && !state.lastEvalError) {
       const demo = buildDemoEvalFromShowcase();
       if (demo) {
         state.evalResult = demo;
@@ -7877,11 +8278,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       btn.setAttribute("aria-expanded", String(!drawer.hidden));
     });
     document.getElementById("sidebarToggleBtn").addEventListener("click", () => {
-      state.sidebarCollapsed = !state.sidebarCollapsed;
-      document.getElementById("evalWorkbench").classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
-      document.getElementById("sidebarToggleText").textContent = state.sidebarCollapsed
-        ? t("eval.expand_sidebar")
-        : t("eval.collapse_sidebar");
+      setSidebarCollapsed(!state.sidebarCollapsed);
     });
     document.querySelectorAll(".subtab-btn[data-subtab]").forEach((btn) => {
       btn.addEventListener("click", () => switchEvalSubTab(btn.getAttribute("data-subtab")));
@@ -7897,21 +8294,23 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       if (typeof state.evalCancelFn === "function") state.evalCancelFn();
     });
     document.getElementById("clearEvalBtn").addEventListener("click", () => {
+      if (state.evalRunning) return;
       state.evalSourceFile = null;
       state.evalSampleFiles = [];
       renderEvalAttachments();
     });
     document.getElementById("exportCertBtn").addEventListener("click", exportAcousticCertificatePNG);
     document.getElementById("copyAiLogBtn").addEventListener("click", copyAiTroubleshootingLog);
-    document.getElementById("sendToBlindBtn").addEventListener("click", () => {
-      if (state.evalResult?.samples?.length) {
-        state.blindCustomBundle = { ...state.evalResult };
-        state.blindSourceKey = "current_eval";
-      }
-      showToast(t("toast.sent_to_blind"));
-      switchTab("blind");
-      switchBlindSubView("session");
-    });
+    document.getElementById("sendToBlindBtn").addEventListener("click", openCurrentEvalInBlind);
+    document.getElementById("retryEvalBtn")?.addEventListener("click", runEvaluation);
+    document.getElementById("mobileRerunBtn")?.addEventListener("click", runEvaluation);
+    document.getElementById("mobileBlindBtn")?.addEventListener("click", openCurrentEvalInBlind);
+    const expandToSidebar = () => {
+      setSidebarCollapsed(false);
+      document.getElementById("evalSidebar")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    document.getElementById("errorModifyBtn")?.addEventListener("click", expandToSidebar);
+    document.getElementById("mobileModifyBtn")?.addEventListener("click", expandToSidebar);
 
     const tokenInput = document.getElementById("evalAccessTokenInput");
     if (tokenInput) {
@@ -8042,6 +8441,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     document.getElementById("abVoteBBtn").addEventListener("click", () => recordAbVote("B"));
     document.getElementById("runCalibrateBtn").addEventListener("click", runBlindCalibration);
     document.getElementById("applyCalibratedWeightsBtn").addEventListener("click", () => {
+      if (!state.calibrationReport || state.calibrationReport.is_local_only || state.calibrationReport._blindSessionSeq !== state.blindSessionSeq) return;
       const nw = state.calibrationReport?.calibration?.new_weights
         || state.calibrationReport?.new_weights
         || state.calibrationReport?.calibrated_weights;

@@ -32,7 +32,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
 from ..audio_io import compute_speech_onset_offsets, extract_waveform_envelope, load_audio_single
 from ..i18n import get_ui_language, tr
-from ..scoring import SampleEvalResult
+from ..scoring import SampleEvalResult, ensure_canonical_sample_uids, format_disambiguated_sample_labels, get_sample_uid
 from .styles import get_current_theme, get_theme_tokens
 from .widgets import HoverGuideButton
 
@@ -246,6 +246,9 @@ class TimelineChartWidget(QWidget):
         self._solo_active_mode: bool = False
         self._align_onset_enabled: bool = False
         self._sample_offsets: Dict[str, float] = {}
+        self._key_by_obj: Dict[int, str] = {}
+        self._uid_to_key: Dict[str, str] = {}
+        self._key_to_uid: Dict[str, str] = {}
         self._waveform_cache: OrderedDict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, float]] = OrderedDict()
         self._wave_ax = None
         self._wave_artists: List[Any] = []
@@ -284,7 +287,7 @@ class TimelineChartWidget(QWidget):
         self.cmb_play_target.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_play_target.setMinimumContentsLength(8)
         self.cmb_play_target.setVisible(False)
-        self.cmb_play_target.activated.connect(lambda _idx: self.switch_to_sample_name(self.cmb_play_target.currentText()))
+        self.cmb_play_target.activated.connect(self._on_cmb_play_target_activated)
 
         # Row 1: Sample pills strip + Solo Active / Show All / A-B Flip / Guide
         bar = QHBoxLayout()
@@ -584,9 +587,49 @@ class TimelineChartWidget(QWidget):
         self._apply_visual_state()
         self._refresh_anomaly_bar(active)
 
+    def _key_for_result(self, r: SampleEvalResult) -> str:
+        return self._key_by_obj.get(id(r), str(getattr(r, "name", "") or ""))
+
+    def _resolve_sample_key(self, key_or_uid_or_name: str) -> str:
+        raw = str(key_or_uid_or_name or "")
+        if raw in self._series_artists:
+            return raw
+        if raw in self._uid_to_key:
+            return self._uid_to_key[raw]
+        return raw
+
+    def _on_cmb_play_target_activated(self, idx: int) -> None:
+        if idx < 0:
+            return
+        uid = self.cmb_play_target.itemData(idx, Qt.UserRole + 1)
+        if uid and str(uid) in self._uid_to_key:
+            self.switch_to_sample_key(str(uid))
+        else:
+            self.switch_to_sample_name(self.cmb_play_target.itemText(idx))
+
     def plot_timelines(self, results: List[SampleEvalResult]) -> None:
+        ensure_canonical_sample_uids(results)
         self._results = results
-        self._sample_order = [r.name for r in results]
+        self._key_by_obj.clear()
+        self._uid_to_key.clear()
+        self._key_to_uid.clear()
+        disambig = format_disambiguated_sample_labels(results)
+        seen_keys: Dict[str, int] = {}
+        self._sample_order = []
+        for idx_r, r in enumerate(results):
+            uid = get_sample_uid(r, idx_r)
+            base_k = disambig.get(uid) or str(getattr(r, "name", "") or "")
+            if base_k in seen_keys:
+                seen_keys[base_k] += 1
+                uniq_k = f"{base_k} #{seen_keys[base_k]}"
+            else:
+                seen_keys[base_k] = 1
+                uniq_k = base_k
+            self._key_by_obj[id(r)] = uniq_k
+            self._uid_to_key[uid] = uniq_k
+            self._key_to_uid[uniq_k] = uid
+            self._sample_order.append(uniq_k)
+
         self._ab_pair.clear()
         self._ab_only_mode = False
         self._solo_active_mode = False
@@ -600,7 +643,7 @@ class TimelineChartWidget(QWidget):
         self._active_anom_idx = -1
         self._callout_key = None
         self._waveform_cache.clear()
-        self._sample_offsets = compute_speech_onset_offsets(results)
+        self._sample_offsets = compute_speech_onset_offsets(results, key_fn=self._key_for_result)
         self._pill_hovered_name = None
         self._chart_hovered_name = None
         self._last_hover_sec = None
@@ -622,8 +665,11 @@ class TimelineChartWidget(QWidget):
             self.btn_align_onset.setToolTip(tr("tl.align_onset_tip"))
 
         self.cmb_play_target.clear()
-        for r in results:
-            self.cmb_play_target.addItem(r.name, r.path)
+        for idx_r, r in enumerate(results):
+            sk = self._key_for_result(r)
+            uid = get_sample_uid(r, idx_r)
+            self.cmb_play_target.addItem(sk, r.path)
+            self.cmb_play_target.setItemData(idx_r, uid, Qt.UserRole + 1)
         for idx, r in enumerate(results):
             if not r.is_source:
                 self.cmb_play_target.setCurrentIndex(idx)
@@ -631,30 +677,31 @@ class TimelineChartWidget(QWidget):
 
         # Seed A/B pair with source/primary VC + top competitor if available
         if len(results) >= 2:
-            non_src = [r.name for r in results if not r.is_source]
+            non_src = [self._key_for_result(r) for r in results if not r.is_source]
             if len(non_src) >= 2:
                 self._ab_pair = [non_src[0], non_src[1]]
             else:
-                self._ab_pair = [results[0].name, results[1].name]
+                self._ab_pair = [self._sample_order[0], self._sample_order[1]]
         elif len(results) == 1:
-            self._ab_pair = [results[0].name]
+            self._ab_pair = [self._sample_order[0]]
 
         palette = ["#4B6BFB", "#16A34A", "#3B82F6", "#6A63FF", "#EF4444", "#0EA5E9"]
         vc_i = 0
         if self._pill_lay.count() > 0:
             self._pill_lay.takeAt(self._pill_lay.count() - 1)
         for p_idx, r in enumerate(results, start=1):
+            sk = self._key_for_result(r)
             color = "#5F6368" if r.is_source else palette[vc_i % len(palette)]
             if not r.is_source:
                 vc_i += 1
-            pill = _SamplePill(r.name, color=color, index_num=p_idx, is_source=r.is_source)
+            pill = _SamplePill(sk, color=color, index_num=p_idx, is_source=r.is_source)
             pill.hovered.connect(self._on_pill_hover)
             pill.unhovered.connect(self._on_pill_unhover)
             pill.switch_play_requested.connect(self.switch_to_sample_name)
             pill.toggled_visibility.connect(self._on_pill_toggle)
             pill.solo_requested.connect(self._on_pill_solo)
             self._pill_lay.addWidget(pill)
-            self._pills[r.name] = pill
+            self._pills[sk] = pill
         self._pill_lay.addStretch(1)
 
         self._draw_axes_content()
@@ -698,11 +745,12 @@ class TimelineChartWidget(QWidget):
         max_disp_x = 1.0
 
         for r in self._results:
+            sk = self._key_for_result(r)
             color = "#5F6368" if r.is_source else palette[vc_i % len(palette)]
             ls = "--" if r.is_source else "-"
             if not r.is_source:
                 vc_i += 1
-            off = self._offset_for(r.name)
+            off = self._offset_for(sk)
             dur_r = float((r.dsp or {}).get("duration_sec") or 0.0)
             if dur_r > 0:
                 max_disp_x = max(max_disp_x, dur_r - off)
@@ -745,7 +793,7 @@ class TimelineChartWidget(QWidget):
                             "x": float(bx),
                             "raw_sec": max(0.0, float(bx) + off),
                             "y": float(by),
-                            "sample_name": r.name,
+                            "sample_name": sk,
                             "color": color,
                             "title": f"⚠ {float(bx):04.1f}s · {tag_nm}",
                             "detail": detail_txt,
@@ -782,7 +830,7 @@ class TimelineChartWidget(QWidget):
                             "x": float(bx),
                             "raw_sec": max(0.0, float(bx) + off),
                             "y": float(by),
-                            "sample_name": r.name,
+                            "sample_name": sk,
                             "color": color,
                             "title": f"⚠ {float(bx):04.1f}s · {lbl}",
                             "detail": detail_txt,
@@ -813,7 +861,7 @@ class TimelineChartWidget(QWidget):
                             "x": float(bx),
                             "raw_sec": max(0.0, float(bx) + off),
                             "y": float(by),
-                            "sample_name": r.name,
+                            "sample_name": sk,
                             "color": color,
                             "title": f"⚠ {float(bx):04.1f}s · {lbl_t}",
                             "detail": detail_txt,
@@ -843,15 +891,17 @@ class TimelineChartWidget(QWidget):
                         "x": float(bx),
                         "raw_sec": max(0.0, float(bx) + off),
                         "y": float(by_m),
-                        "sample_name": r.name,
+                        "sample_name": sk,
                         "color": color,
                         "title": f"⚠ {float(bx):04.1f}s · {lbl_s}",
                         "detail": detail_txt,
                     })
 
-            self._anomalies_by_sample[r.name] = self._merge_sample_anomalies(raw_anoms)
-            self._series_artists[r.name] = {
+            self._anomalies_by_sample[sk] = self._merge_sample_anomalies(raw_anoms)
+            self._series_artists[sk] = {
                 "path": r.path,
+                "display_name": r.name,
+                "sample_uid": self._key_to_uid.get(sk, ""),
                 "lines": s_lines,
                 "scatters": s_scats,
                 "base_lws": base_lws,
@@ -966,7 +1016,7 @@ class TimelineChartWidget(QWidget):
         color = info["color"]
         ts, env_min, env_max, dur = self._get_waveform_envelope(str(info.get("path") or ""))
         if dur <= 0.0:
-            r_obj = next((r for r in self._results if r.name == target), None)
+            r_obj = next((r for r in self._results if self._key_for_result(r) == target), None)
             dur = float(((r_obj.dsp or {}).get("duration_sec") or 0.0) if r_obj else 0.0)
         clip_start = -off
         clip_end = (dur - off) if dur > 0 else float(ax.get_xlim()[1])
@@ -1157,8 +1207,92 @@ class TimelineChartWidget(QWidget):
             self._update_hover_readout(self._last_hover_sec, focus_name=focus)
         self.canvas.draw_idle()
 
+    def _select_play_target_by_key(self, sample_uid: str) -> None:
+        for i in range(self.cmb_play_target.count()):
+            if str(self.cmb_play_target.itemData(i, Qt.UserRole + 1) or "") == str(sample_uid):
+                self.cmb_play_target.blockSignals(True)
+                self.cmb_play_target.setCurrentIndex(i)
+                self.cmb_play_target.blockSignals(False)
+                return
+
+    def switch_to_sample_key(self, sample_uid: str) -> None:
+        sk = self._uid_to_key.get(str(sample_uid), "")
+        if sk:
+            self.switch_to_sample_name(sk)
+
+    def focus_raw_segment(
+        self,
+        sample_key_or_uid: str,
+        raw_start_sec: Optional[float] = None,
+        raw_end_sec: Optional[float] = None,
+        raw_focus_sec: Optional[float] = None,
+        auto_play: bool = True,
+    ) -> None:
+        """Select a sample by stable key/uid, align raw->display coordinates, set/clear loop, and emit at most ONE play seek."""
+        sk = self._resolve_sample_key(sample_key_or_uid)
+        info = self._series_artists.get(sk)
+        if not info:
+            return
+        if self._solo_active_mode:
+            for n, d in self._series_artists.items():
+                d["visible"] = (n == sk)
+        elif not info.get("visible"):
+            info["visible"] = True
+        self._record_ab_history(sk)
+        if self._ab_only_mode and not self._solo_active_mode:
+            keep = set(self._ab_pair)
+            for n, d in self._series_artists.items():
+                d["visible"] = n in keep
+
+        self._playhead_name = sk
+        self._chart_hovered_name = None
+        self._select_play_target_by_name(sk)
+        self._refresh_waveform_track(sk)
+        self._refresh_anomaly_bar(sk)
+
+        has_seg = (
+            raw_start_sec is not None
+            and raw_end_sec is not None
+            and (float(raw_end_sec) - float(raw_start_sec)) >= 0.15
+        )
+        if has_seg:
+            r_lo = max(0.0, float(raw_start_sec))
+            r_hi = max(r_lo + 0.15, float(raw_end_sec))
+            r_foc = float(raw_focus_sec) if raw_focus_sec is not None else r_lo
+            d_lo = self._raw_to_display(sk, r_lo)
+            d_hi = self._raw_to_display(sk, r_hi)
+            d_foc = self._raw_to_display(sk, r_foc)
+            self._loop_range = (d_lo, d_hi)
+            self._pending_loop_a = d_lo
+            self.btn_clear_loop.setEnabled(True)
+            self._update_loop_spans_visual(d_lo, d_hi)
+            self.loop_range_changed.emit((r_lo, r_hi))
+            self._playhead_sec = d_lo
+            self._playhead_raw_sec = r_lo
+            self._sync_playhead_visuals(d_lo)
+            self._show_anom_callout(self._find_axis_anom_near_sec(sk, d_foc))
+            seek_raw = r_lo
+        else:
+            self._loop_range = None
+            self._pending_loop_a = None
+            self.btn_clear_loop.setEnabled(False)
+            self._update_loop_spans_visual(None, None)
+            self.loop_range_changed.emit(None)
+            d_zero = self._raw_to_display(sk, 0.0)
+            self._playhead_sec = d_zero
+            self._playhead_raw_sec = 0.0
+            self._sync_playhead_visuals(d_zero)
+            self._show_anom_callout(None)
+            seek_raw = 0.0
+
+        self._apply_visual_state()
+        if auto_play and info.get("path"):
+            disp_lbl = str(info.get("display_name") or sk)
+            self.seek_play_requested.emit(str(info["path"]), disp_lbl, float(seek_raw))
+
     def _select_play_target_by_name(self, name: str) -> None:
-        idx = self.cmb_play_target.findText(name)
+        sk = self._resolve_sample_key(name)
+        idx = self.cmb_play_target.findText(sk)
         if idx >= 0:
             self.cmb_play_target.blockSignals(True)
             self.cmb_play_target.setCurrentIndex(idx)
@@ -1924,16 +2058,19 @@ class TimelineChartWidget(QWidget):
             self.set_loop_range(lo, hi, emit_signal=True)
             idx = self.cmb_play_target.currentIndex()
             if idx >= 0 and self.cmb_play_target.itemData(idx):
-                name = self.cmb_play_target.itemText(idx)
-                path = str(self.cmb_play_target.itemData(idx))
-                lo_raw = self._display_to_raw(name, lo)
-                self._playhead_name = name
+                uid = str(self.cmb_play_target.itemData(idx, Qt.UserRole + 1) or "")
+                sk = self._uid_to_key.get(uid, self.cmb_play_target.itemText(idx))
+                info_cur = self._series_artists.get(sk) or {}
+                path = str(info_cur.get("path") or self.cmb_play_target.itemData(idx))
+                disp_lbl = str(info_cur.get("display_name") or sk)
+                lo_raw = self._display_to_raw(sk, lo)
+                self._playhead_name = sk
                 self._playhead_sec = lo
                 self._playhead_raw_sec = lo_raw
-                self._record_ab_history(name)
+                self._record_ab_history(sk)
                 self._sync_playhead_visuals(lo)
                 self._apply_visual_state()
-                self.seek_play_requested.emit(path, name, lo_raw)
+                self.seek_play_requested.emit(path, disp_lbl, lo_raw)
             return
         if self._hovered_anom is not None and bool(self._hovered_anom.get("is_anomaly", True)) and event.inaxes in self._axes[:3]:
             anom = self._hovered_anom
@@ -1971,10 +2108,13 @@ class TimelineChartWidget(QWidget):
         idx = self.cmb_play_target.currentIndex()
         if idx < 0:
             return
-        path = self.cmb_play_target.itemData(idx)
-        name = self.cmb_play_target.itemText(idx)
+        uid = str(self.cmb_play_target.itemData(idx, Qt.UserRole + 1) or "")
+        sk = self._uid_to_key.get(uid, self.cmb_play_target.itemText(idx))
+        info_cur = self._series_artists.get(sk) or {}
+        path = info_cur.get("path") or self.cmb_play_target.itemData(idx)
+        disp_lbl = str(info_cur.get("display_name") or sk)
         if path:
-            self.seek_play_requested.emit(str(path), str(name), click_raw)
+            self.seek_play_requested.emit(str(path), disp_lbl, click_raw)
 
 
 class SpectrogramCompareWidget(QWidget):

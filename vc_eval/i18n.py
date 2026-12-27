@@ -277,6 +277,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wf.btn_apply_calib": "Apply Calibrated Weights",
         "wf.ready_batch": "Ready: {n} products ({clips} clips){src}",
         "wf.ready_single": "Ready: {n} audio clips{src}",
+        "wf.ready_single_one": "Ready: 1 clip{src} — click [Skip Blind] to evaluate directly (blind listening needs 2+ clips)",
         "wf.ready_src_yes": " · Source matched",
         "wf.ready_empty": "Drop product folders or audio clips above to begin.",
         "wf.need_materials": "Please add at least 2 product folders (or 2 audio clips) before continuing.",
@@ -324,11 +325,11 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "player.dev_tip": "Select audio output device (Core Audio / WASAPI low-latency PCM · click Refresh after plugging headphones)",
         "player.decode_err": "{label}: failed to decode audio ({err})",
         # Drop widgets & Media filters
-        "drop.source_title": "Source Reference",
+        "drop.source_title": "Source Reference (Optional)",
         "drop.choose": "Browse",
         "drop.listen": "Play",
         "drop.clear": "Clear",
-        "drop.source_hint": "Drop 1 original source (audio or .mp4/.mov video track)",
+        "drop.source_hint": "Optional: drop 1 source recording to measure de-ID & attribute defects",
         "drop.browse_src": "Select Source Reference Audio",
         "drop.play_src_prefix": "Source",
         "drop.target_ref_title": "Target Voice",
@@ -336,7 +337,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "drop.target_ref_browse": "Select Target Reference Voice",
         "drop.target_ref_play_prefix": "Target",
         "drop.target_title": "Media Samples ({n})",
-        "drop.multi_hint": "Drop 2+ audio/video files (.wav, .mp3, .mp4, .mov...) or folders here",
+        "drop.multi_hint": "Drop 1 clip for direct eval, or 2+ clips to compare (use Batch tab for folders)",
         "drop.add": "+ Add",
         "drop.browse_multi": "Add Candidate Audio / Video",
         "drop.extract_video": "Vid→WAV",
@@ -393,6 +394,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "batch.tip_paired_src": "→ Source: {name}",
         "batch.clip_issues_fmt": "{n}: {first}",
         "batch.clip_issues_none": "None",
+        "batch.attr_unattributed": "Unattributed {n}: {first}",
         "batch.sum_hdrs_mixed": "Rank|Product / Version|Clips|Nat|Aco|Intg|Stab|Speech Mean|Singing Mean|Total|Gate / Perf",
         "batch.col_vs_src": "vs Source",
         "batch.tab_clips": "Clip Details & Attribution",
@@ -423,6 +425,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.status_done": "Evaluation complete · {ts} (Archived to History)",
         "cmp.status_aborted": "Aborted: {msg}",
         "cmp.btn_run": "Run Evaluation",
+        "cmp.btn_run_single": "Evaluate Single Clip",
         "cmp.btn_stop": "Stop",
         "cmp.kpi_idle_title": "Drop audio files on the left and click [Run Evaluation]",
         "cmp.kpi_idle_sub": "Supports [Source vs VC] and [Direct VC PK] with 21 open-source engines & 0.0000 deterministic reproducibility.",
@@ -447,6 +450,45 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.card_takeaways_hdr": "Priority R&D Tuning Insights",
         "cmp.card_footer": "Voice Eval Lab v{ver}  ·  {n} samples evaluated  ·  Open-Source 21-Engine Perceptual Benchmark",
         "cmp.rank_source": "Source",
+        "cmp.rank_single": "Single",
+        "cmp.delta_no_src": "No source",
+        "cmp.delta_src_incomplete": "Source incomplete",
+        "cmp.delta_cross_domain": "Cross-domain N/A",
+        "cmp.delta_no_evidence": "Insufficient data",
+        "cmp.ev_chip_vc": "New in VC: {n}",
+        "cmp.ev_chip_src": "Source: {n}",
+        "cmp.ev_chip_unk": "Unmeasured: {n}",
+        "cmp.ev_btn_replay_seg": "Replay {s:.1f}–{e:.1f}s",
+        "cmp.ev_btn_replay_full": "Replay Full Clip",
+        "cmp.ev_btn_retest": "Re-test Clip",
+        "cmp.ev_btn_blind_pair": "A/B Blind This Pair",
+        "cmp.ev_retest_banner": "Single-clip re-test result · Full candidate list & history preserved.",
+        "cmp.ev_retest_failed_keep": "Re-test failed ({msg}) — previous results kept intact.",
+        "cmp.ev_seg_whole": "Whole-clip metrics only (no localized anomaly timestamp)",
+        "cmp.ev_seg_at": "Key slice: {s:.1f}–{e:.1f}s ({label})",
+        "cmp.ev_unk_no_src": "No source reference provided — de-ID check & defect attribution skipped.",
+        "cmp.ev_unk_src_failed": "Source reference provided, but source evaluation failed or was unavailable.",
+        "cmp.ev_unk_src_incomplete": "Source reference evaluation is incomplete — relative attribution unavailable.",
+        "cmp.ev_unk_cross_domain_src": "Source reference has a different domain (speech vs singing) — skipped.",
+        "cmp.ev_unk_no_tgt_ref": "No target voice reference provided — cannot judge target similarity.",
+        "cmp.ev_unk_tgt_unmeasured": "Target reference provided, but target similarity engine produced no score.",
+        "cmp.ev_unk_tgt_legacy": "Target similarity unmeasured (legacy record lacks input flag).",
+        "cmp.ev_unk_failed_engines": "Engine failure(s): {names}",
+        "cmp.ev_unk_missing_dims": "Only {n}/{m} dimensions measured.",
+        "cmp.ev_verdict_failed": "Insufficient evidence — evaluation engine(s) failed; check inputs and re-run.",
+        "cmp.ev_verdict_no_evidence": "Insufficient evidence — no valid scores produced; check audio and engines.",
+        "cmp.ev_verdict_partial": "Partial metrics only ({n}/{m} dims) — enable missing engines for full verdict.",
+        "cmp.ev_verdict_close": "Very close to {peer} (Δ={diff:.3f}) — recommend quick A/B blind listening.",
+        "cmp.ev_verdict_vc_issues": "Detected {n} defect(s) introduced or worsened after conversion.",
+        "cmp.ev_verdict_unattributed": "Found {n} unattributed alert(s) lacking source baseline — check audio.",
+        "cmp.ev_verdict_src_only": "No new defects found ({n} note(s) already present in source audio).",
+        "cmp.ev_verdict_good": "Overall listening quality looks solid ({score:.2f} / 5).",
+        "cmp.ev_verdict_ok": "Usable quality ({score:.2f} / 5) — audition key segments to fine-tune.",
+        "cmp.ev_verdict_weak": "Audible degradation detected ({score:.2f} / 5) — replay and inspect.",
+        "cmp.ev_next_retest": "Next: inspect audio/engines and click Re-test Clip.",
+        "cmp.ev_next_blind": "Next: click A/B Blind This Pair to verify by ear.",
+        "cmp.ev_next_replay": "Next: replay the flagged slice and open Timeline if needed.",
+        "cmp.ev_next_replay_full": "Next: replay the full clip to confirm overall naturalness.",
         "cmp.delta_base_src": "Base (100%)",
         "cmp.delta_base_top": "#1 Base",
         "cmp.grade_tip": "Grade {g}: {desc}",
@@ -598,6 +640,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.alerts_label": "Acoustic & Perceptual Alerts:",
         "diag.model_issues_label": "Model-Introduced / Worsened (Action Required):",
         "diag.source_inherited_label": "Source-Inherited (Not a VC Model Issue · Info Only):",
+        "diag.unattributed_label": "Unattributed / Unverified (No Source Baseline or Non-Acoustic):",
         "diag.model_improved_label": "Improved Over Source (VC Bonus):",
         "diag.anom_src_tag": "Already in Source",
         "rel.tier_enhanced": "Enhanced",
@@ -1355,6 +1398,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "sum.src_ref": "vs Source Reference ({s:.3f}): gap {gap:+.3f}{deid}",
         "sum.low_src_note": "Daily/ordinary mic baseline (Source {s:.2f}) — absolute score is input-capped; judge VC mainly by relative tier [{rel_lbl}] ({delta:+.3f}) and model-attributed issues.",
         "sum.source_only_issues": "{name} introduced no new major defects ({n} source-inherited mic/input note(s) only).",
+        "sum.unattributed_alerts": "{name} has {n} unattributed alert(s) pending review: {alerts}",
         "sum.deid_full": ", full de-ID (src sim {sim:.3f})",
         "sum.deid_good": ", good de-ID (src sim {sim:.3f})",
         "sum.deid_risk": ", warning: source voice leakage risk (src sim {sim:.3f})",
@@ -1462,6 +1506,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wf.btn_apply_calib": "应用校准权重",
         "wf.ready_batch": "已就绪：{n} 个方案（共 {clips} 条音频）{src}",
         "wf.ready_single": "已就绪：{n} 条待测音频{src}",
+        "wf.ready_single_one": "已就绪：1 条待测音频{src} — 可直接点【跳过盲测】开始评测（人工盲测需 ≥2 条）",
         "wf.ready_src_yes": " · 已配对原声",
         "wf.ready_empty": "请在上方拖入多个产品文件夹或单条待测音频。",
         "wf.need_materials": "请先导入至少 2 个产品文件夹（或至少 2 条待测音频）再继续。",
@@ -1507,11 +1552,11 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "player.dev_refresh": "↻ 刷新音频设备",
         "player.dev_tip": "选择试听输出设备（直通 PortAudio WASAPI / Core Audio 立体声流；插拔耳机后点“刷新音频设备”）",
         "player.decode_err": "{label}: 无法解码音轨 ({err})",
-        "drop.source_title": "原声基准",
+        "drop.source_title": "原声基准（可选）",
         "drop.choose": "选择",
         "drop.listen": "听",
         "drop.clear": "清",
-        "drop.source_hint": "拖入 1 个原声音频或视频（支持 .wav/.mp3/.mp4/.mov 等音轨直测）",
+        "drop.source_hint": "可选：拖入 1 条原声以启用去原声检查与原声缺陷归因",
         "drop.browse_src": "选择原声音频",
         "drop.play_src_prefix": "原声",
         "drop.target_ref_title": "目标音色参考",
@@ -1519,7 +1564,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "drop.target_ref_browse": "选择目标参考音色",
         "drop.target_ref_play_prefix": "目标音色",
         "drop.target_title": "待测样本 ({n})",
-        "drop.multi_hint": "直接拖入 2 个及以上音频/视频文件（含钉钉 .mp4）或文件夹",
+        "drop.multi_hint": "拖入 1 条直接评测，≥2 条自动对比（目录批量对标请前往【批量对标】页）",
         "drop.add": "+ 添加",
         "drop.browse_multi": "添加待测音视频",
         "drop.extract_video": "抽视频WAV",
@@ -1575,6 +1620,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "batch.tip_paired_src": "→ 原声: {name}",
         "batch.clip_issues_fmt": "{n}项: {first}",
         "batch.clip_issues_none": "无",
+        "batch.attr_unattributed": "未归因 {n}: {first}",
         "batch.sum_hdrs_mixed": "排名|产品 / 版本|样本数|自然度|声学|清晰|稳定|说话均分|唱歌均分|综合总分|门控 / 耗时",
         "batch.col_vs_src": "相对原声",
         "batch.tab_clips": "样本明细与归因",
@@ -1605,6 +1651,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.status_done": "评测完成 · {ts}（已归档历史）",
         "cmp.status_aborted": "已中止: {msg}",
         "cmp.btn_run": "开始对比评测",
+        "cmp.btn_run_single": "开始单条评测",
         "cmp.btn_stop": "停止",
         "cmp.kpi_idle_title": "拖入音频并点击左侧【开始对比评测】",
         "cmp.kpi_idle_sub": "支持【原声 vs 变声】与【变声直接 PK】，21 引擎确定性零漂移评分。",
@@ -1629,6 +1676,45 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.card_takeaways_hdr": "优先调优建议",
         "cmp.card_footer": "Voice Eval Lab v{ver}  ·  共评测 {n} 个样本  ·  21 引擎全维度变声感知评测实验室",
         "cmp.rank_source": "原声",
+        "cmp.rank_single": "单条",
+        "cmp.delta_no_src": "未放原声",
+        "cmp.delta_src_incomplete": "原声未测全",
+        "cmp.delta_cross_domain": "跨域不可比",
+        "cmp.delta_no_evidence": "证据不足",
+        "cmp.ev_chip_vc": "变声新增 {n}",
+        "cmp.ev_chip_src": "原声自带 {n}",
+        "cmp.ev_chip_unk": "未知/未测 {n}",
+        "cmp.ev_btn_replay_seg": "回听 {s:.1f}–{e:.1f}s",
+        "cmp.ev_btn_replay_full": "复听整段",
+        "cmp.ev_btn_retest": "复测本条",
+        "cmp.ev_btn_blind_pair": "去人工盲听",
+        "cmp.ev_retest_banner": "单条复测结果 · 原候选列表与历史记录已保留。",
+        "cmp.ev_retest_failed_keep": "复测未成功（{msg}）— 已保留原结果与导出上下文。",
+        "cmp.ev_seg_whole": "仅整段证据，暂无可定位的异常时间点",
+        "cmp.ev_seg_at": "关键片段：{s:.1f}–{e:.1f}s（{label}）",
+        "cmp.ev_unk_no_src": "未提供原声，去原声检测与原声缺陷归因未执行。",
+        "cmp.ev_unk_src_failed": "已提供原声，但原声评测失败或不可用。",
+        "cmp.ev_unk_src_incomplete": "原声评测未测全，无法执行完整对比归因。",
+        "cmp.ev_unk_cross_domain_src": "原声与当前样本任务域不同（说话/唱歌），已跳过对照。",
+        "cmp.ev_unk_no_tgt_ref": "未提供目标音色参考，无法判断是否像目标说话人。",
+        "cmp.ev_unk_tgt_unmeasured": "已提供目标音色参考，但目标相似度引擎未产出结果。",
+        "cmp.ev_unk_tgt_legacy": "目标音色相似度未测（历史记录未标注是否提供）。",
+        "cmp.ev_unk_failed_engines": "失败引擎：{names}",
+        "cmp.ev_unk_missing_dims": "仅获取到 {n}/{m} 个维度。",
+        "cmp.ev_verdict_failed": "暂无足够依据（评测引擎失败），请检查音频与模型后重测。",
+        "cmp.ev_verdict_no_evidence": "暂无足够依据（未产出有效分数），请检查是否静音/损坏后重测。",
+        "cmp.ev_verdict_partial": "仅获取到部分维度（{n}/{m}），暂不可下完整结论。",
+        "cmp.ev_verdict_close": "与「{peer}」分差仅 {diff:.3f}，建议去人工盲听确认。",
+        "cmp.ev_verdict_vc_issues": "检测到 {n} 项变声新增或恶化的问题。",
+        "cmp.ev_verdict_unattributed": "存在 {n} 项待核查告警（缺原声基线，暂未归因）。",
+        "cmp.ev_verdict_src_only": "未发现变声新增缺陷（仅 {n} 项原声自带问题）。",
+        "cmp.ev_verdict_good": "整体听感表现较好（{score:.2f} / 5）。",
+        "cmp.ev_verdict_ok": "整体可用（{score:.2f} / 5），建议回听重点片段确认。",
+        "cmp.ev_verdict_weak": "整体听感存在明显损失（{score:.2f} / 5），建议回听排查。",
+        "cmp.ev_next_retest": "下一步：检查音频/引擎后点【复测本条】。",
+        "cmp.ev_next_blind": "下一步：点【去人工盲听】直接听辨这组近分样本。",
+        "cmp.ev_next_replay": "下一步：点【回听片段】确认问题，必要时定位时间轴。",
+        "cmp.ev_next_replay_full": "下一步：点【复听整段】核对整体自然度。",
         "cmp.delta_base_src": "基准 (100%)",
         "cmp.delta_base_top": "领跑基准",
         "cmp.grade_tip": "{g} 级：{desc}",
@@ -1777,6 +1863,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.alerts_label": "声学与听感告警：",
         "diag.model_issues_label": "需模型优化（变声新引入 / 明显恶化）：",
         "diag.source_inherited_label": "原声自带问题（非变声模型问题，仅供参考）：",
+        "diag.unattributed_label": "未归因 / 待核查（缺原声基线或非声学告警）：",
         "diag.model_improved_label": "变声正向改善（优于原声）：",
         "diag.anom_src_tag": "原声同位置已存在",
         "rel.tier_enhanced": "正向增强",
@@ -2526,6 +2613,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "sum.src_ref": "对照原声基准（{s:.3f} 分）：最佳变声距原声差 {gap:+.3f} 分{deid}",
         "sum.low_src_note": "当前原声属日常录音底子（{s:.2f} 分），绝对分受输入上限约束；请重点看相对原声评级【{rel_lbl}】（{delta:+.3f}）及「需模型优化」归因清单",
         "sum.source_only_issues": "{name} 未引入新的明显缺陷（仅检测到 {n} 项原声自带问题，非变声模型锅）",
+        "sum.unattributed_alerts": "{name} 存在 {n} 项未归因/待核查告警：{alerts}",
         "sum.deid_full": "，去原声非常彻底（原声相似度 {sim:.3f}）",
         "sum.deid_good": "，去原声较彻底（原声相似度 {sim:.3f}）",
         "sum.deid_risk": "，注意：有漏原声风险（原声相似度 {sim:.3f}）",
@@ -2630,6 +2718,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wf.btn_apply_calib": "校正重みを適用",
         "wf.ready_batch": "準備完了：{n} 製品（{clips} 音声）{src}",
         "wf.ready_single": "準備完了：{n} 件の音声{src}",
+        "wf.ready_single_one": "準備完了：1 件の音声{src} — 【ブラインド省略】で直接評価可能（ブラインドは2件以上）",
         "wf.ready_src_yes": " · 原音あり",
         "wf.ready_empty": "製品フォルダまたは音声ファイルをドロップしてください。",
         "wf.need_materials": "続行するには 2 つ以上の製品フォルダ（または音声）を追加してください。",
@@ -2675,11 +2764,11 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "player.dev_refresh": "↻ デバイス更新",
         "player.dev_tip": "再生出力デバイスを選択（Core Audio / WASAPI 低遅延再生）",
         "player.decode_err": "{label}: 音声デコードに失敗しました ({err})",
-        "drop.source_title": "原音リファレンス",
+        "drop.source_title": "原音リファレンス（任意）",
         "drop.choose": "選択",
         "drop.listen": "試聴",
         "drop.clear": "クリア",
-        "drop.source_hint": "原音ファイル1件をドロップ（音声または .mp4/.mov 動画に対応）",
+        "drop.source_hint": "任意：原音を1件入れると原音残留・原因帰属を有効化",
         "drop.browse_src": "原音リファレンスを選択",
         "drop.play_src_prefix": "原音",
         "drop.target_ref_title": "ターゲット話者",
@@ -2687,7 +2776,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "drop.target_ref_browse": "ターゲット参照音声を選択",
         "drop.target_ref_play_prefix": "目標話者",
         "drop.target_title": "評価対象メディア ({n})",
-        "drop.multi_hint": "2件以上の音声・動画ファイル（.wav, .mp3, .mp4 等）をドロップ",
+        "drop.multi_hint": "1件で単独評価、2件以上で自動比較（フォルダ一括は【バッチ】タブへ）",
         "drop.add": "+ 追加",
         "drop.browse_multi": "評価用メディアを追加",
         "drop.extract_video": "動画->WAV",
@@ -2743,6 +2832,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "batch.tip_paired_src": "→ 原音: {name}",
         "batch.clip_issues_fmt": "{n}件: {first}",
         "batch.clip_issues_none": "なし",
+        "batch.attr_unattributed": "未帰属 {n}: {first}",
         "batch.sum_hdrs_mixed": "順位|製品 / バージョン|件数|自然さ|音響|明瞭|安定|会話平均|歌唱平均|総合|ゲート / 性能",
         "batch.col_vs_src": "原音比",
         "batch.tab_clips": "サンプル明細・帰属",
@@ -2773,6 +2863,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.status_done": "評価完了 · {ts}（履歴へ保存済み）",
         "cmp.status_aborted": "中断: {msg}",
         "cmp.btn_run": "評価を実行",
+        "cmp.btn_run_single": "単独評価を実行",
         "cmp.btn_stop": "停止",
         "cmp.kpi_idle_title": "音声ファイルをドロップして【評価を実行】をクリック",
         "cmp.kpi_idle_sub": "21個のオープンソースエンジンで決定論的（誤差 0.0000）な音声品質評価を実行します。",
@@ -2797,6 +2888,45 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.card_takeaways_hdr": "優先チューニング提案",
         "cmp.card_footer": "Voice Eval Lab v{ver}  ·  計 {n} サンプル評価  ·  21 エンジン多軸音声変換ベンチマーク",
         "cmp.rank_source": "原音",
+        "cmp.rank_single": "単独",
+        "cmp.delta_no_src": "原音なし",
+        "cmp.delta_src_incomplete": "原音未完了",
+        "cmp.delta_cross_domain": "領域違い",
+        "cmp.delta_no_evidence": "根拠不足",
+        "cmp.ev_chip_vc": "変換由来 {n}",
+        "cmp.ev_chip_src": "原音由来 {n}",
+        "cmp.ev_chip_unk": "未帰属/未計測 {n}",
+        "cmp.ev_btn_replay_seg": "{s:.1f}–{e:.1f}s 試聴",
+        "cmp.ev_btn_replay_full": "全体を再生",
+        "cmp.ev_btn_retest": "この1件を再評価",
+        "cmp.ev_btn_blind_pair": "A/B ブラインド",
+        "cmp.ev_retest_banner": "単独再評価の結果 · 元の候補リストと履歴は保持されています。",
+        "cmp.ev_retest_failed_keep": "再評価失敗（{msg}）— 前の結果を保持しました。",
+        "cmp.ev_seg_whole": "全体指標のみ（特定時刻の異常なし）",
+        "cmp.ev_seg_at": "注目区間：{s:.1f}–{e:.1f}s（{label}）",
+        "cmp.ev_unk_no_src": "原音未指定のため、原音残留・原因帰属は未実行です。",
+        "cmp.ev_unk_src_failed": "原音は指定されていますが評価に失敗しました。",
+        "cmp.ev_unk_src_incomplete": "原音の評価が不完全なため比較帰属できません。",
+        "cmp.ev_unk_cross_domain_src": "原音と領域が異なるため比較をスキップしました。",
+        "cmp.ev_unk_no_tgt_ref": "ターゲット話者音声が未指定のため類似度は未判定です。",
+        "cmp.ev_unk_tgt_unmeasured": "ターゲット音声は指定済みですが類似度が算出されませんでした。",
+        "cmp.ev_unk_tgt_legacy": "ターゲット類似度未計測（履歴に指定フラグなし）。",
+        "cmp.ev_unk_failed_engines": "失敗エンジン：{names}",
+        "cmp.ev_unk_missing_dims": "取得済み：{n}/{m} 指標。",
+        "cmp.ev_verdict_failed": "根拠不足（エンジン失敗）。音声と設定を確認して再実行してください。",
+        "cmp.ev_verdict_no_evidence": "根拠不足（有効スコアなし）。無音・破損を確認してください。",
+        "cmp.ev_verdict_partial": "一部指標のみ取得（{n}/{m}）。全体評価には不足があります。",
+        "cmp.ev_verdict_close": "「{peer}」との差は {diff:.3f}。A/B ブラインドでの確認を推奨。",
+        "cmp.ev_verdict_vc_issues": "変換後に新規・悪化した問題を {n} 件検出しました。",
+        "cmp.ev_verdict_unattributed": "原因未確定の警告が {n} 件あります（原音基準不足）。",
+        "cmp.ev_verdict_src_only": "変換起因の新規劣化なし（原音由来の注意 {n} 件のみ）。",
+        "cmp.ev_verdict_good": "全体品質は良好です（{score:.2f} / 5）。",
+        "cmp.ev_verdict_ok": "実用圏内です（{score:.2f} / 5）。気になる区間を確認してください。",
+        "cmp.ev_verdict_weak": "劣化が目立ちます（{score:.2f} / 5）。再生して確認してください。",
+        "cmp.ev_next_retest": "次：音声/エンジン確認後に再評価を実行。",
+        "cmp.ev_next_blind": "次：【A/B ブラインド】で耳で確認。",
+        "cmp.ev_next_replay": "次：注目区間を再生し、必要なら時系列で確認。",
+        "cmp.ev_next_replay_full": "次：全体を再生して自然さを確認。",
         "cmp.delta_base_src": "基準 (100%)",
         "cmp.delta_base_top": "1位基準",
         "cmp.grade_tip": "判定 {g}：{desc}",
@@ -2945,6 +3075,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.alerts_label": "音響・聴感アラート：",
         "diag.model_issues_label": "モデル由来／悪化（要改善）：",
         "diag.source_inherited_label": "原音由来（モデル起因ではない・参考）：",
+        "diag.unattributed_label": "未帰属 / 要確認（原音基準なし・非音響）：",
         "diag.model_improved_label": "原音より改善（プラス評価）：",
         "diag.anom_src_tag": "原音にも同箇所あり",
         "rel.tier_enhanced": "品質向上",
@@ -3690,6 +3821,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "sum.src_ref": "原音基準（{s:.3f}）との差：{gap:+.3f}{deid}",
         "sum.low_src_note": "日常録音レベルの原音（{s:.2f}）のため絶対点は入力上限の影響を受けます。原音比【{rel_lbl}】（{delta:+.3f}）とモデル由来項目を優先確認してください。",
         "sum.source_only_issues": "{name} にモデル起因の重大劣化はありません（原音由来の参考項目 {n} 件のみ）。",
+        "sum.unattributed_alerts": "{name} に未帰属・要確認の警告が {n} 件あります: {alerts}",
         "sum.deid_full": "、脱話者完了（原音類似 {sim:.3f}）",
         "sum.deid_good": "、良好な変換（原音類似 {sim:.3f}）",
         "sum.deid_risk": "、警告：原音漏れリスク（原音類似 {sim:.3f}）",
@@ -3794,6 +3926,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "wf.btn_apply_calib": "보정 가중치 적용",
         "wf.ready_batch": "준비 완료: {n}개 제품 ({clips}개 오디오){src}",
         "wf.ready_single": "준비 완료: {n}개 오디오{src}",
+        "wf.ready_single_one": "준비 완료: 1개 오디오{src} — [블라인드 건너뛰기]로 바로 평가 가능(블라인드는 2개 이상)",
         "wf.ready_src_yes": " · 원음 매칭됨",
         "wf.ready_empty": "제품 폴더 또는 오디오 파일을 위 영역에 드롭하세요.",
         "wf.need_materials": "계속하려면 최소 2개 이상의 제품 폴더(또는 오디오)를 추가하세요.",
@@ -3839,11 +3972,11 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "player.dev_refresh": "↻ 오디오 장치 새로고침",
         "player.dev_tip": "오디오 출력 장치 선택 (Core Audio / WASAPI 저지연 재생)",
         "player.decode_err": "{label}: 오디오 디코딩 실패 ({err})",
-        "drop.source_title": "원본 레퍼런스",
+        "drop.source_title": "원본 레퍼런스 (선택)",
         "drop.choose": "선택",
         "drop.listen": "듣기",
         "drop.clear": "지우기",
-        "drop.source_hint": "원본 파일 1개 드롭 (오디오 또는 .mp4/.mov 동영상 지원)",
+        "drop.source_hint": "선택: 원본 1개를 넣으면 잔류 검사 및 원인 귀속 활성화",
         "drop.browse_src": "원본 레퍼런스 오디오 선택",
         "drop.play_src_prefix": "원본",
         "drop.target_ref_title": "목표 화자 참조",
@@ -3851,7 +3984,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "drop.target_ref_browse": "목표 화자 참조 선택",
         "drop.target_ref_play_prefix": "목표 화자",
         "drop.target_title": "평가 샘플 ({n})",
-        "drop.multi_hint": "2개 이상의 오디오·동영상 파일(.wav, .mp3, .mp4 등) 또는 폴더 드롭",
+        "drop.multi_hint": "1개면 단독 평가, 2개 이상 자동 비교 (폴더 일괄은 [일괄 비교] 탭 이용)",
         "drop.add": "+ 추가",
         "drop.browse_multi": "평가용 오디오/동영상 추가",
         "drop.extract_video": "영상->WAV",
@@ -3907,6 +4040,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "batch.tip_paired_src": "→ 원본: {name}",
         "batch.clip_issues_fmt": "{n}건: {first}",
         "batch.clip_issues_none": "없음",
+        "batch.attr_unattributed": "미귀속 {n}: {first}",
         "batch.sum_hdrs_mixed": "순위|제품 / 버전|샘플|자연성|음향|명료성|안정성|말하기 평균|노래 평균|종합|게이트 / 성능",
         "batch.col_vs_src": "원본 대비",
         "batch.tab_clips": "샘플 상세 및 귀속",
@@ -3937,6 +4071,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.status_done": "평가 완료 · {ts} (기록 저장됨)",
         "cmp.status_aborted": "중단됨: {msg}",
         "cmp.btn_run": "평가 실행",
+        "cmp.btn_run_single": "단독 평가 실행",
         "cmp.btn_stop": "중지",
         "cmp.kpi_idle_title": "오디오를 추가하고 [평가 실행]을 클릭하세요",
         "cmp.kpi_idle_sub": "21개 오픈소스 엔진으로 결정론적(오차 0.0000) 음성 품질 비교를 수행합니다.",
@@ -3961,6 +4096,45 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "cmp.card_takeaways_hdr": "우선 튜닝 권장사항",
         "cmp.card_footer": "Voice Eval Lab v{ver}  ·  총 {n}개 샘플 평가  ·  21엔진 다차원 음성변조 벤치마크",
         "cmp.rank_source": "원본",
+        "cmp.rank_single": "단독",
+        "cmp.delta_no_src": "원본 없음",
+        "cmp.delta_src_incomplete": "원본 미완료",
+        "cmp.delta_cross_domain": "도메인 불일치",
+        "cmp.delta_no_evidence": "근거 부족",
+        "cmp.ev_chip_vc": "변환 유발 {n}",
+        "cmp.ev_chip_src": "원본 자체 {n}",
+        "cmp.ev_chip_unk": "미귀속/미측정 {n}",
+        "cmp.ev_btn_replay_seg": "{s:.1f}–{e:.1f}s 재생",
+        "cmp.ev_btn_replay_full": "전체 다시 듣기",
+        "cmp.ev_btn_retest": "이 파일 재평가",
+        "cmp.ev_btn_blind_pair": "A/B 블라인드",
+        "cmp.ev_retest_banner": "단독 재평가 결과 · 기존 후보 목록 및 기록은 유지됩니다.",
+        "cmp.ev_retest_failed_keep": "재평가 실패({msg}) — 이전 결과를 유지했습니다.",
+        "cmp.ev_seg_whole": "전체 지표만 제공(특정 시각 이상 없음)",
+        "cmp.ev_seg_at": "주요 구간: {s:.1f}–{e:.1f}s ({label})",
+        "cmp.ev_unk_no_src": "원본이 없어 잔류 검사 및 원인 귀속을 건너뛰었습니다.",
+        "cmp.ev_unk_src_failed": "원본이 제공되었지만 평가에 실패했습니다.",
+        "cmp.ev_unk_src_incomplete": "원본 평가가 불완전하여 비교 귀속이 불가합니다.",
+        "cmp.ev_unk_cross_domain_src": "원본 도메인이 달라 비교를 건너뛰었습니다.",
+        "cmp.ev_unk_no_tgt_ref": "타겟 음색 레퍼런스가 없어 유사도를 판단할 수 없습니다.",
+        "cmp.ev_unk_tgt_unmeasured": "타겟 레퍼런스가 있으나 유사도 결과가 생성되지 않았습니다.",
+        "cmp.ev_unk_tgt_legacy": "타겟 유사도 미측정(이전 기록에 제공 여부 없음).",
+        "cmp.ev_unk_failed_engines": "실패 엔진: {names}",
+        "cmp.ev_unk_missing_dims": "측정됨: {n}/{m} 차원.",
+        "cmp.ev_verdict_failed": "근거 부족(엔진 실패). 오디오와 엔진을 확인 후 재평가하세요.",
+        "cmp.ev_verdict_no_evidence": "근거 부족(유효 점수 없음). 무음/손상 여부를 확인하세요.",
+        "cmp.ev_verdict_partial": "일부 지표만 측정됨({n}/{m}). 전체 결론은 보류합니다.",
+        "cmp.ev_verdict_close": "'{peer}'와 점수 차 {diff:.3f} — A/B 블라인드 청취를 권장합니다.",
+        "cmp.ev_verdict_vc_issues": "변환 후 새로 생기거나 악화된 문제 {n}건 감지.",
+        "cmp.ev_verdict_unattributed": "원본 기준 부족으로 미귀속 경고 {n}건 확인 필요.",
+        "cmp.ev_verdict_src_only": "모델 유발 신규 결함 없음(원본 자체 항목 {n}건만 존재).",
+        "cmp.ev_verdict_good": "전반적인 청취 품질이 양호합니다({score:.2f} / 5).",
+        "cmp.ev_verdict_ok": "사용 가능한 수준({score:.2f} / 5) — 주요 구간을 확인하세요.",
+        "cmp.ev_verdict_weak": "음질 저하가 감지됩니다({score:.2f} / 5). 재생하여 점검하세요.",
+        "cmp.ev_next_retest": "다음: 오디오/엔진 점검 후 [이 파일 재평가].",
+        "cmp.ev_next_blind": "다음: [A/B 블라인드]로 직접 청취 비교.",
+        "cmp.ev_next_replay": "다음: 주요 구간을 재생하고 필요 시 타임라인 이동.",
+        "cmp.ev_next_replay_full": "다음: 전체 구간을 다시 들어 자연스러움 확인.",
         "cmp.delta_base_src": "기준 (100%)",
         "cmp.delta_base_top": "1위 기준",
         "cmp.grade_tip": "등급 {g}: {desc}",
@@ -4109,6 +4283,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "diag.alerts_label": "음향 및 청감 경고:",
         "diag.model_issues_label": "모델 유발 / 악화 (개선 필요):",
         "diag.source_inherited_label": "원본 자체 문제 (모델 문제 아님 · 참고):",
+        "diag.unattributed_label": "미귀속 / 확인 필요 (원본 기준 없음·비음향):",
         "diag.model_improved_label": "원본 대비 개선 (가산점):",
         "diag.anom_src_tag": "원본 동일 구간 존재",
         "rel.tier_enhanced": "품질 향상",
@@ -4854,6 +5029,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "sum.src_ref": "원본 기준 ({s:.3f}점) 대비 차이 {gap:+.3f}{deid}",
         "sum.low_src_note": "일반 녹음 환경 원본({s:.2f}점)으로 절대 점수가 입력 한계에 제약됩니다. 원본 대비 [{rel_lbl}]({delta:+.3f}) 및 모델 유발 항목을 중심으로 판단하세요.",
         "sum.source_only_issues": "{name}에서 모델이 새로 유발한 중대 결함이 없습니다 (원본 자체 항목 {n}건만 감지).",
+        "sum.unattributed_alerts": "{name}에 미귀속/확인 필요 경고 {n}건: {alerts}",
         "sum.deid_full": ", 원본 완전 분리 (유사도 {sim:.3f})",
         "sum.deid_good": ", 원본 분리 양호 (유사도 {sim:.3f})",
         "sum.deid_risk": ", 경고: 원본 노출 위험 (유사도 {sim:.3f})",
@@ -5134,10 +5310,128 @@ _DIAG_EXACT_OR_PREFIX: List[Tuple[str, Dict[str, str]]] = [
 ]
 
 
+_INH_LABELS = (
+    ("削波爆音", "Clipping", "クリッピング", "클리핑"),
+    ("基频跳变/破音", "Pitch jump / crack", "ピッチ跳躍/割れ", "피치 도약/깨짐"),
+    ("中高频谐波发糊", "Mid-band harmonic muddiness", "中高域ハーモニクス濁り", "중고역 배음 뭉개짐"),
+    ("高频带宽偏窄", "Narrow HF bandwidth", "高域帯域不足", "고역 대역 부족"),
+    ("高频尖刺/金属听感", "Metallic harshness / ringing", "金属的な耳障り感", "금속성 날카로움"),
+    ("峰值逼近 0 dBFS", "Peak near 0 dBFS", "ピークが 0 dBFS 近傍", "피크가 0 dBFS 근접"),
+    ("环境背景噪声", "Background noise", "環境背景ノイズ", "배경 소음"),
+    ("能量周期起伏", "Chunk pumping", "チャンク周期変動", "청크 펌핑"),
+    ("咔嗒爆音", "Chunk clicks", "チャンククリック音", "청크 클릭음"),
+    ("沙哑/气声偏重", "Hoarseness / breathiness (CPPS)", "嗄声・息漏れ (CPPS)", "쉰 목소리/숨소리 (CPPS)"),
+    ("临床声哑", "Hoarseness (CPPS)", "嗄声 (CPPS)", "쉰 목소리 (CPPS)"),
+    ("湿糊气声", "Wet-breath smear", "湿った息漏れ", "습한 숨소리"),
+    ("局部自然度骤降", "Local naturalness dip", "局所自然度低下", "국소 자연스러움 저하"),
+    ("局部歌声自然度骤降", "Local singing naturalness dip", "局所歌唱自然度低下", "국소 가창 자연스러움 저하"),
+    ("人声发闷/频响偏扁", "Muffled vocal coloration", "こもり/平坦な音色", "먹먹한 음색"),
+    ("断续卡顿", "Discontinuity / stutter", "途切れ/スタッター", "끊김/버벅임"),
+    ("背景噪声偏明显", "Noticeable background noise", "目立つ背景ノイズ", "두드러진 배경 소음"),
+)
+
+
 def _translate_diag_single(msg: str, lang: str) -> str:
     for zh_exact, m in _DIAG_EXACT_OR_PREFIX:
         if msg.strip() == zh_exact:
             return m.get(lang, m["en"])
+
+    # 0. Worsened / inherited attribution wrappers MUST run before inner unanchored regexes
+    #    so trailing "（原声 ... → 变声加重至 ...）" evidence is never stripped.
+    mw = re.match(
+        r"^(.+?)（原声(最低窗|第20百分位\(P20\)|中位数)?\s*([^→）]+?)\s*→\s*变声(加重至|恶化至|进一步掉至|进一步砍至)\s*([^）]+)）$",
+        msg,
+    )
+    if mw:
+        inner_zh = mw.group(1).strip()
+        src_qual_zh = mw.group(2) or ""
+        src_v, verb_zh, vc_v = mw.group(3).strip(), mw.group(4), mw.group(5).strip()
+        inner_loc = _translate_diag_single(inner_zh, lang)
+        verb_map = {
+            "加重至": {"ja": "に悪化", "ko": "로 악화", "en": "worsened to"},
+            "恶化至": {"ja": "に悪化", "ko": "로 악화", "en": "worsened to"},
+            "进一步掉至": {"ja": "にさらに低下", "ko": "로 추가 저하", "en": "dropped further to"},
+            "进一步砍至": {"ja": "にさらに狭化", "ko": "로 추가 감소", "en": "cut further to"},
+        }
+        min_win_tok = {"ja": "最低窓", "ko": "최저창"}.get(lang, "min win")
+        med_tok = {"ja": "中央値", "ko": "중앙값"}.get(lang, "median")
+        for tok_s in ("src_v", "vc_v"):
+            val = src_v if tok_s == "src_v" else vc_v
+            val = val.replace("第20百分位(P20)", "P20").replace("最低窗", min_win_tok).replace("中位数", med_tok)
+            if tok_s == "src_v":
+                src_v = val
+            else:
+                vc_v = val
+        if src_qual_zh == "最低窗":
+            src_lbl = {"ja": "原音最低窓", "ko": "원본 최저창"}.get(lang, "source min window")
+        elif src_qual_zh == "第20百分位(P20)":
+            src_lbl = {"ja": "原音 P20(第20パーセンタイル)", "ko": "원본 P20(하위 20%)"}.get(lang, "source P20 (20th pct)")
+        elif src_qual_zh == "中位数":
+            src_lbl = {"ja": "原音中央値", "ko": "원본 중앙값"}.get(lang, "source median")
+        else:
+            src_lbl = {"ja": "原音", "ko": "원본"}.get(lang, "source")
+        if lang == "ja":
+            v_loc = verb_map.get(verb_zh, {}).get("ja", "に悪化")
+            return f"{inner_loc}（{src_lbl} {src_v} → 変換後 {vc_v}{v_loc}）"
+        if lang == "ko":
+            v_loc = verb_map.get(verb_zh, {}).get("ko", "로 악화")
+            return f"{inner_loc} ({src_lbl} {src_v} → 변환 {vc_v}{v_loc})"
+        v_loc = verb_map.get(verb_zh, {}).get("en", "worsened to")
+        return f"{inner_loc} ({src_lbl} {src_v} → VC {v_loc} {vc_v})"
+
+    mi = re.match(
+        r"^([^（]+)（(原声(?:自带|最低窗已为|第20百分位\(P20\)已为|中位数)?)\s*([^→）]+?)\s*→\s*变声\s*([^，）]+?)(?:，([^）]+))?）$",
+        msg,
+    )
+    if mi:
+        head_zh, src_lead_zh, src_v, vc_v, tail_zh = (
+            mi.group(1).strip(),
+            mi.group(2).strip(),
+            mi.group(3).strip(),
+            mi.group(4).strip(),
+            (mi.group(5) or "").strip(),
+        )
+        head_loc = head_zh
+        for zh_k, en_v, ja_v, ko_v in _INH_LABELS:
+            if zh_k in head_zh:
+                head_loc = {"ja": ja_v, "ko": ko_v}.get(lang, en_v)
+                break
+        metal_tok = {"ja": "金属 ", "ko": "금속 "}.get(lang, "metal ")
+        min_win_tok = {"ja": "最低窓", "ko": "최저창"}.get(lang, "min win")
+        med_tok = {"ja": "中央値", "ko": "중앙값"}.get(lang, "median")
+        src_v = (
+            src_v.replace("处", "×" if lang != "en" else "x")
+            .replace("金属", metal_tok)
+            .replace("第20百分位(P20)", "P20")
+            .replace("最低窗", min_win_tok)
+            .replace("中位数", med_tok)
+        )
+        vc_v = (
+            vc_v.replace("处", "×" if lang != "en" else "x")
+            .replace("第20百分位(P20)", "P20")
+            .replace("最低窗", min_win_tok)
+            .replace("中位数", med_tok)
+        )
+        tail_loc = ""
+        if "未明显加重" in tail_zh:
+            tail_loc = {"ja": "、顕著な悪化なし", "ko": ", 뚜렷한 악화 없음"}.get(lang, ", not worsened")
+        elif "属原声嗓音特质" in tail_zh:
+            tail_loc = {"ja": "、原音由来の声質特性", "ko": ", 원본 음성 특성"}.get(lang, ", inherent source voice trait")
+        elif "属录音设备/输入底子限制" in tail_zh:
+            tail_loc = {"ja": "、録音機器/入力由来の制限", "ko": ", 녹음 장비/입력 한계"}.get(lang, ", input/mic recording limit")
+        if "P20" in src_lead_zh:
+            src_lbl = {"ja": "原音 P20(第20パーセンタイル)", "ko": "원본 P20(하위 20%)"}.get(lang, "source P20 (20th pct)")
+        elif "中位数" in src_lead_zh:
+            src_lbl = {"ja": "原音中央値", "ko": "원본 중앙값"}.get(lang, "source median")
+        elif "最低窗" in src_lead_zh:
+            src_lbl = {"ja": "原音最低窓", "ko": "원본 최저창"}.get(lang, "source min window")
+        else:
+            src_lbl = {"ja": "原音", "ko": "원본"}.get(lang, "source")
+        if lang == "ja":
+            return f"{head_loc}（{src_lbl} {src_v} → 変換後 {vc_v}{tail_loc}）"
+        if lang == "ko":
+            return f"{head_loc} ({src_lbl} {src_v} → 변환 {vc_v}{tail_loc})"
+        return f"{head_loc} ({src_lbl} {src_v} → VC {vc_v}{tail_loc})"
 
     # 1. Bandwidth cutoff
     mt = re.search(r"(?:高频有效带宽偏窄|高频带宽偏窄/易发闷)\s*\([^)]*?(\d+)\s*Hz", msg)

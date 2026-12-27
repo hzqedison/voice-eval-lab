@@ -424,6 +424,13 @@ class SerialMultiEngineEvaluator:
                 if clk_ev:
                     r.timelines["clicks"] = clk_ev
                 r.dsp.update(compute_noise_hallucination_metrics(a.waveform_16k))
+                is_src_item = bool(it.get("is_source", False))
+                src_p_in = "" if is_src_item else str(it.get("source_path") or "")
+                tgt_p_in = "" if is_src_item else str(it.get("target_path") or "")
+                r.dsp["has_source_input"] = bool(src_p_in)
+                r.dsp["has_target_ref_input"] = bool(tgt_p_in)
+                r.dsp["source_path"] = src_p_in
+                r.dsp["target_path"] = tgt_p_in
                 return a, r
 
             max_w = min(len(eval_items), max(1, int(self.profile.get("decode_workers", 2))))
@@ -435,6 +442,16 @@ class SerialMultiEngineEvaluator:
 
             audios: List[AudioData] = [pair[0] for pair in prepped]
             results: List[SampleEvalResult] = [pair[1] for pair in prepped]
+            for slot_idx, r in enumerate(results):
+                p_norm = ""
+                if r.path:
+                    try:
+                        p_norm = str(Path(r.path).resolve())
+                    except Exception:
+                        p_norm = str(r.path)
+                role = "src" if r.is_source else "vc"
+                ct_u = str(r.content_type or "speech").strip().lower() or "speech"
+                r.dsp["sample_uid"] = f"{role}|{ct_u}|{p_norm or r.name}|{slot_idx}"
             audio_by_resolved: Dict[str, AudioData] = {}
             for it, a in zip(eval_items, audios):
                 res_p = str(Path(str(it["path"])).resolve())

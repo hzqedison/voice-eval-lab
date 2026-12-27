@@ -70,13 +70,18 @@ from ..scoring import (
     are_results_comparable,
     assign_grade,
     build_actionable_recommendations,
+    build_listening_evidence_summary,
     classify_relative_to_source,
     compare_pair,
     display_grade,
     display_total_score,
+    ensure_canonical_sample_uids,
+    find_closest_comparable_peer,
+    format_disambiguated_sample_labels,
     generate_plain_summary,
     get_result_content_type,
     get_result_eval_coverage,
+    get_sample_uid,
     is_result_rank_eligible,
     recompute_all,
     sort_results_for_display,
@@ -125,6 +130,7 @@ class CompareTab(QWidget):
     weights_changed = Signal(dict, str)
     engines_changed = Signal(dict)
     open_blind_requested = Signal(bool)
+    open_blind_pair_requested = Signal(object)
 
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
@@ -151,9 +157,16 @@ class CompareTab(QWidget):
             else "preset:singing"
         )
         self._editing_weight_domain: str = "speech"
+        self._pending_run_snapshot: Optional[dict] = None
+        self._last_run_cfg: Optional[dict] = None
+        self._current_is_retest_result: bool = False
+        self._active_evidence: Optional[dict] = None
+        self._active_evidence_target: Optional[SampleEvalResult] = None
+        self._uid_to_result: Dict[str, SampleEvalResult] = {}
 
         self._build_ui()
         self._set_mode(1)
+        self._sync_run_button_label()
 
     @staticmethod
     def _normalize_weight_dict(weights: dict) -> Dict[str, float]:
@@ -280,6 +293,7 @@ class CompareTab(QWidget):
         self.vc_list.play_requested.connect(self.play_requested.emit)
         self.vc_list.sample_selected.connect(self._on_sidebar_sample_selected)
         self.vc_list.changed.connect(self._sync_blind_bridge_card)
+        self.vc_list.changed.connect(self._sync_run_button_label)
         ctrl_lay.addWidget(self.vc_list, 0)
 
         # 4. Collapsible Drawer: Optional Target Reference Voice (Mode 1 & Mode 2)
@@ -725,6 +739,100 @@ class CompareTab(QWidget):
         es_lay.addStretch(1)
         self.ov_state_stack.addWidget(self.empty_stage)
 
+        # Persistent listener-first Evidence Banner ABOVE ov_splitter (stays visible even when rank table is expanded!)
+        self.ov_results_wrap = QWidget()
+        ovr_lay = QVBoxLayout(self.ov_results_wrap)
+        ovr_lay.setContentsMargins(0, 0, 0, 0)
+        ovr_lay.setSpacing(6)
+
+        self.evidence_banner_card = QFrame()
+        self.evidence_banner_card.setObjectName("Card")
+        self.evidence_banner_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        ev_lay = QVBoxLayout(self.evidence_banner_card)
+        ev_lay.setContentsMargins(10, 5, 10, 5)
+        ev_lay.setSpacing(3)
+
+        ev_top = QHBoxLayout()
+        ev_top.setSpacing(6)
+        self.lbl_ev_sample = QLabel("")
+        self.lbl_ev_sample.setObjectName("SectionTitle")
+        self.lbl_ev_sample.setWordWrap(False)
+        self.lbl_ev_sample.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.lbl_ev_sample.setStyleSheet("font-size: 12px; font-weight: 700; padding: 1px 6px;")
+
+        self.lbl_ev_verdict = QLabel("")
+        self.lbl_ev_verdict.setWordWrap(False)
+        self.lbl_ev_verdict.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.lbl_ev_verdict.setMinimumHeight(20)
+        self.lbl_ev_verdict.setStyleSheet("font-size: 12.5px; font-weight: 600;")
+
+        self.lbl_ev_chip_vc = QLabel("")
+        self.lbl_ev_chip_vc.setFixedHeight(20)
+        self.lbl_ev_chip_src = QLabel("")
+        self.lbl_ev_chip_src.setFixedHeight(20)
+        self.lbl_ev_chip_unk = QLabel("")
+        self.lbl_ev_chip_unk.setFixedHeight(20)
+
+        ev_top.addWidget(self.lbl_ev_sample)
+        ev_top.addWidget(self.lbl_ev_verdict, 1)
+        ev_top.addWidget(self.lbl_ev_chip_vc)
+        ev_top.addWidget(self.lbl_ev_chip_src)
+        ev_top.addWidget(self.lbl_ev_chip_unk)
+        ev_lay.addLayout(ev_top)
+
+        ev_bot = QHBoxLayout()
+        ev_bot.setSpacing(6)
+        self.lbl_ev_seg = QLabel("")
+        self.lbl_ev_seg.setObjectName("SubHint")
+        self.lbl_ev_seg.setWordWrap(False)
+        self.lbl_ev_seg.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.lbl_ev_seg.setMinimumHeight(20)
+        self.lbl_ev_seg.setStyleSheet("font-size: 11px;")
+
+        self.btn_replay_segment = QPushButton(tr("cmp.ev_btn_replay_full"))
+        self.btn_replay_segment.setObjectName("TonalBtn")
+        self.btn_replay_segment.setFixedHeight(23)
+        self.btn_replay_segment.setStyleSheet("padding: 1px 10px; font-size: 11.5px;")
+        self.btn_replay_segment.setEnabled(False)
+        self.btn_replay_segment.clicked.connect(self._replay_evidence_segment)
+
+        self.btn_ev_jump_tl = QPushButton(tr("cmp.insights_jump_tl"))
+        self.btn_ev_jump_tl.setObjectName("MiniBtn")
+        self.btn_ev_jump_tl.setFixedHeight(23)
+        self.btn_ev_jump_tl.setStyleSheet("padding: 1px 9px; font-size: 11.5px;")
+        self.btn_ev_jump_tl.setEnabled(False)
+        self.btn_ev_jump_tl.clicked.connect(self._jump_to_timeline_for_insight)
+
+        self.btn_retest_clip = QPushButton(tr("cmp.ev_btn_retest"))
+        self.btn_retest_clip.setObjectName("MiniBtn")
+        self.btn_retest_clip.setFixedHeight(23)
+        self.btn_retest_clip.setStyleSheet("padding: 1px 9px; font-size: 11.5px;")
+        self.btn_retest_clip.setEnabled(False)
+        self.btn_retest_clip.clicked.connect(self._retest_selected_clip)
+
+        self.btn_open_blind_pair = QPushButton(tr("cmp.ev_btn_blind_pair"))
+        self.btn_open_blind_pair.setObjectName("PrimaryBtn")
+        self.btn_open_blind_pair.setFixedHeight(23)
+        self.btn_open_blind_pair.setStyleSheet("padding: 1px 10px; font-size: 11.5px;")
+        self.btn_open_blind_pair.setVisible(False)
+        self.btn_open_blind_pair.clicked.connect(self._open_blind_for_close_pair)
+
+        ev_bot.addWidget(self.lbl_ev_seg, 1)
+        ev_bot.addWidget(self.btn_replay_segment)
+        ev_bot.addWidget(self.btn_ev_jump_tl)
+        ev_bot.addWidget(self.btn_retest_clip)
+        ev_bot.addWidget(self.btn_open_blind_pair)
+        ev_lay.addLayout(ev_bot)
+
+        self.lbl_retest_notice = QLabel("")
+        self.lbl_retest_notice.setWordWrap(False)
+        self.lbl_retest_notice.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.lbl_retest_notice.setFixedHeight(22)
+        self.lbl_retest_notice.setVisible(False)
+        ev_lay.addWidget(self.lbl_retest_notice)
+
+        ovr_lay.addWidget(self.evidence_banner_card)
+
         self.ov_splitter = QSplitter(Qt.Vertical)
         self.ov_splitter.setObjectName("OvSplitter")
         self.ov_splitter.setChildrenCollapsible(False)
@@ -748,10 +856,9 @@ class CompareTab(QWidget):
         self.tbl_rank.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tbl_rank.setIconSize(QSize(14, 14))
         self.tbl_rank.setMinimumHeight(102)
-        self.tbl_rank.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for col, w in [(0, 78), (2, 58), (3, 78), (4, 74), (5, 72), (6, 74), (7, 72), (8, 136)]:
-            self.tbl_rank.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
-            self.tbl_rank.setColumnWidth(col, w)
+        self.tbl_rank.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.tbl_rank.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
+        self._adjust_rank_table_columns()
         self.tbl_rank.itemSelectionChanged.connect(self._on_rank_row_selected)
         self.tbl_rank.cellDoubleClicked.connect(self._on_rank_row_double_clicked)
 
@@ -848,7 +955,8 @@ class CompareTab(QWidget):
         self.ov_splitter.setStretchFactor(1, 3)
         self.ov_splitter.setSizes([182, 310])
 
-        self.ov_state_stack.addWidget(self.ov_splitter)
+        ovr_lay.addWidget(self.ov_splitter, 1)
+        self.ov_state_stack.addWidget(self.ov_results_wrap)
         self.ov_state_stack.setCurrentIndex(0)
         ov_root.addWidget(self.ov_state_stack, 1)
         self.res_tabs.addTab(tab_ov, tr("cmp.sub_overview"))
@@ -1042,6 +1150,7 @@ class CompareTab(QWidget):
         wl.addWidget(lbl_reg_p)
         reg_grid = QGridLayout()
         reg_grid.setSpacing(8)
+        reg_buttons = []
         for idx_r, (p_key, i18n_k) in enumerate((
             ("us_eu_gaming", "cmp.w_preset_us_eu"),
             ("jp_kr_vtuber", "cmp.w_preset_jp_kr"),
@@ -1052,6 +1161,14 @@ class CompareTab(QWidget):
             btn_reg.setObjectName("MiniBtn")
             btn_reg.clicked.connect(lambda _=False, pk=p_key: self.apply_preset(pk))
             reg_grid.addWidget(btn_reg, idx_r // 2, idx_r % 2)
+            reg_buttons.append(btn_reg)
+        self._preset_buttons = [
+            self.btn_preset_balanced,
+            self.btn_preset_entertainment,
+            self.btn_preset_gaming,
+            self.btn_preset_singing,
+            *reg_buttons,
+        ]
         reg_grid.setColumnStretch(0, 1)
         reg_grid.setColumnStretch(1, 1)
         wl.addLayout(reg_grid)
@@ -1093,6 +1210,8 @@ class CompareTab(QWidget):
         btn_save_w.clicked.connect(self._save_weights_to_config)
         btn_reset_w = QPushButton(tr("cmp.btn_reset_w"))
         btn_reset_w.clicked.connect(self._reset_default_weights)
+        self.btn_save_weights = btn_save_w
+        self.btn_reset_weights = btn_reset_w
         w_btns.addWidget(btn_save_w)
         w_btns.addWidget(btn_reset_w)
         w_btns.addStretch(1)
@@ -1341,10 +1460,14 @@ class CompareTab(QWidget):
         self._refresh_weight_source_badge()
 
     def get_speech_weights(self) -> Dict[str, float]:
-        return dict(self._speech_weights)
+        if hasattr(self, "_speech_weights"):
+            return dict(self._speech_weights)
+        return dict(self.get_current_weights())
 
     def get_singing_weights(self) -> Dict[str, float]:
-        return dict(self._singing_weights)
+        if hasattr(self, "_singing_weights"):
+            return dict(self._singing_weights)
+        return dict(self.get_current_weights())
 
     def get_current_weights(self) -> Dict[str, float]:
         return dict(self._singing_weights) if self._editing_weight_domain == "singing" else dict(self._speech_weights)
@@ -1357,6 +1480,8 @@ class CompareTab(QWidget):
         return {k: round(v / total, 4) for k, v in raw.items()}
 
     def apply_external_weights(self, new_weights: Dict[str, float], source: str = "blind", domain: Optional[str] = None) -> None:
+        if getattr(self, "_eval_running", False):
+            return
         dom = (
             ("singing" if str(domain).strip().lower() == "singing" else "speech")
             if domain is not None
@@ -1373,6 +1498,8 @@ class CompareTab(QWidget):
         self._on_weight_slider_changed(from_external=True)
 
     def apply_preset(self, preset_key: str) -> None:
+        if getattr(self, "_eval_running", False):
+            return
         weights = WEIGHT_PRESET_MAP.get(preset_key)
         if weights is not None:
             dom = "singing" if preset_key == "singing" else "speech"
@@ -1420,11 +1547,27 @@ class CompareTab(QWidget):
     def _on_go_blind_clicked(self) -> None:
         self.open_blind_requested.emit(len(self.vc_list.get_items()) >= 2)
 
+    def _set_weight_controls_enabled(self, enabled: bool) -> None:
+        for sl in (getattr(self, "weight_sliders", None) or {}).values():
+            sl.setEnabled(enabled)
+        for attr in (
+            "btn_w_dom_speech",
+            "btn_w_dom_singing",
+            "btn_save_weights",
+            "btn_reset_weights",
+        ):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.setEnabled(enabled)
+        for btn in (getattr(self, "_preset_buttons", None) or ()):
+            if btn is not None:
+                btn.setEnabled(enabled)
+
     def _on_weight_slider_changed(self, *_args, from_external: bool = False) -> None:
-        if self._updating_sliders:
+        if self._updating_sliders or getattr(self, "_eval_running", False):
             return
         norm = self._read_sliders_normalized()
-        if self._editing_weight_domain == "singing":
+        if getattr(self, "_editing_weight_domain", "speech") == "singing":
             self._singing_weights = dict(norm)
             if not from_external:
                 self._singing_weight_source = "manual"
@@ -1442,10 +1585,15 @@ class CompareTab(QWidget):
                 weights_override=self._speech_weights,
                 singing_weights_override=self._singing_weights,
             )
+            if self._last_run_cfg is not None:
+                self._last_run_cfg["weights"] = self.get_speech_weights()
+                self._last_run_cfg["singing_weights"] = self.get_singing_weights()
             self._render_results()
         self.weights_changed.emit(self.get_current_weights(), self.get_weight_source())
 
     def _save_weights_to_config(self) -> None:
+        if getattr(self, "_eval_running", False):
+            return
         norm_sp = self.get_speech_weights()
         norm_sg = self.get_singing_weights()
         self.cfg["weights"] = norm_sp
@@ -1461,13 +1609,17 @@ class CompareTab(QWidget):
         QMessageBox.information(self, tr("cmp.msg_saved_title"), tr("cmp.msg_saved_body", name=cfg_path.name))
 
     def _reset_default_weights(self) -> None:
-        if self._editing_weight_domain == "singing":
+        if getattr(self, "_eval_running", False):
+            return
+        if getattr(self, "_editing_weight_domain", "speech") == "singing":
             self.apply_external_weights(dict(DEFAULT_SINGING_WEIGHTS), source="preset:singing", domain="singing")
         else:
             self.apply_external_weights(dict(DEFAULT_WEIGHTS), source="default", domain="speech")
 
     def recompute_after_rules_changed(self) -> None:
         """Recompute & re-render immediately when De-ID Gate or penalty rules change in Rules Dialog."""
+        if getattr(self, "_eval_running", False):
+            return
         if self.results:
             recompute_all(
                 self.results,
@@ -1475,6 +1627,12 @@ class CompareTab(QWidget):
                 weights_override=self.get_speech_weights(),
                 singing_weights_override=self.get_singing_weights(),
             )
+            if self._last_run_cfg is not None:
+                self._last_run_cfg["weights"] = self.get_speech_weights()
+                self._last_run_cfg["singing_weights"] = self.get_singing_weights()
+                for k_rt in ("deid_mode", "deid_gate_g1", "deid_gate_g2"):
+                    if k_rt in (self.cfg.get("runtime") or {}):
+                        self._last_run_cfg.setdefault("runtime", {})[k_rt] = self.cfg["runtime"][k_rt]
             self._render_results()
 
     def get_selected_engines(self) -> Dict[str, bool]:
@@ -1535,23 +1693,34 @@ class CompareTab(QWidget):
         self.worker = worker
         worker.finished.connect(self._on_worker_finished)
 
+    def _build_eval_cfg(self) -> dict:
+        """Single source of truth carrying BOTH speech & singing weights plus current runtime options."""
+        run_cfg = copy.deepcopy(self.cfg)
+        run_cfg["weights"] = self.get_speech_weights()
+        run_cfg["singing_weights"] = self.get_singing_weights()
+        run_cfg.setdefault("runtime", {})["language"] = self.get_language()
+        run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile()
+        run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model()
+        run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode()
+        return run_cfg
+
+    def _sync_run_button_label(self) -> None:
+        if not hasattr(self, "btn_run") or not hasattr(self, "vc_list"):
+            return
+        n = len(self.vc_list.get_items())
+        self.btn_run.setText(tr("cmp.btn_run_single") if n <= 1 else tr("cmp.btn_run"))
+
     def start_eval(self) -> None:
+        self._start_eval_for_items(self.vc_list.get_items_with_types(), is_retest=False)
+
+    def _start_eval_for_items(self, vc_items_typed: List[tuple], is_retest: bool = False) -> None:
         if self._worker_running(self.worker):
             return
-        vc_items_typed = self.vc_list.get_items_with_types()
         if not vc_items_typed:
             QMessageBox.warning(self, tr("cmp.msg_warn_title"), tr("cmp.msg_need_sample"))
             return
-        src_path = self.source_card.file_path if self.current_mode == 1 else None
-        if self.current_mode == 1 and not src_path:
-            ret = QMessageBox.question(
-                self,
-                tr("cmp.msg_no_src_title"),
-                tr("cmp.msg_no_src_body"),
-            )
-            if ret != QMessageBox.Yes:
-                return
-            self._set_mode(2)
+        # D-1=B + P1-3: Never block Mode 1 users with a modal dialog when source is optional/empty!
+        src_path = self.source_card.file_path if (self.current_mode == 1 and self.source_card.file_path) else None
 
         selected = self.get_selected_engines()
         if not any(selected.values()):
@@ -1561,8 +1730,30 @@ class CompareTab(QWidget):
         ref_text = self.txt_ref.toPlainText().strip() or None
         hotwords = self.inp_hotwords.text().strip() or None
         target_ref_path = self.target_card.file_path
-        self._last_ref_text = ref_text
-        self._last_source_path = src_path
+
+        has_singing = any(ct == "singing" for _, _, ct in vc_items_typed)
+        has_speech = any(ct != "singing" for _, _, ct in vc_items_typed)
+        eff_run_ct = "mixed" if (has_singing and has_speech) else ("singing" if has_singing else "speech")
+
+        run_cfg = self._build_eval_cfg()
+        run_cfg.setdefault("runtime", {})["content_type"] = eff_run_ct
+
+        # Snapshot previous results & full config context so cancel / error / all-failed re-test rolls back atomically.
+        self._pending_run_snapshot = {
+            "results": copy.deepcopy(self.results),
+            "last_ref_text": self._last_ref_text,
+            "last_source_path": self._last_source_path,
+            "last_run_cfg": copy.deepcopy(self._last_run_cfg),
+            "speech_weights": self.get_speech_weights(),
+            "singing_weights": self.get_singing_weights(),
+            "speech_w_src": getattr(self, "_weight_source", "default"),
+            "singing_w_src": getattr(self, "_singing_weight_source", "preset:singing"),
+            "is_retest": bool(is_retest),
+            "pending_ref_text": ref_text,
+            "pending_source_path": src_path,
+            "pending_run_cfg": copy.deepcopy(run_cfg),
+            "was_retest_result": bool(self._current_is_retest_result),
+        }
 
         items = [
             {
@@ -1579,19 +1770,6 @@ class CompareTab(QWidget):
             for p, name, ctype in vc_items_typed
         ]
 
-        has_singing = any(ct == "singing" for _, _, ct in vc_items_typed)
-        has_speech = any(ct != "singing" for _, _, ct in vc_items_typed)
-        eff_run_ct = "mixed" if (has_singing and has_speech) else ("singing" if has_singing else "speech")
-
-        run_cfg = copy.deepcopy(self.cfg)
-        run_cfg["weights"] = self.get_speech_weights()
-        run_cfg["singing_weights"] = self.get_singing_weights()
-        run_cfg.setdefault("runtime", {})["language"] = self.get_language()
-        run_cfg.setdefault("runtime", {})["content_type"] = eff_run_ct
-        run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile()
-        run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model()
-        run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode()
-
         self.btn_run.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.btn_export.setEnabled(False)
@@ -1600,7 +1778,16 @@ class CompareTab(QWidget):
             self.btn_copy_card.setEnabled(False)
         if hasattr(self, "btn_export_badcases"):
             self.btn_export_badcases.setEnabled(False)
+        if hasattr(self, "btn_replay_segment"):
+            self.btn_replay_segment.setEnabled(False)
+        if hasattr(self, "btn_retest_clip"):
+            self.btn_retest_clip.setEnabled(False)
+        if hasattr(self, "btn_ev_jump_tl"):
+            self.btn_ev_jump_tl.setEnabled(False)
+        if hasattr(self, "btn_open_blind_pair"):
+            self.btn_open_blind_pair.setEnabled(False)
         self._eval_running = True
+        self._set_weight_controls_enabled(False)
         self.progress.set_state("running")
         self.progress.setValue(4)
         self.lbl_status.setText(tr("cmp.status_init", lang=self.get_language()))
@@ -1664,18 +1851,96 @@ class CompareTab(QWidget):
         if self._eval_running:
             self.eval_stage.update_progress(pct, msg)
 
-    def _on_finished(self, results: List[SampleEvalResult], save_history: bool = True) -> None:
-        self.results = results
+    def _restore_after_aborted_or_failed_run(self, reason_msg: str, is_error: bool = True) -> None:
+        """Unified rollback for cancel, worker exception, or all-failed re-test (restores export buttons & context)."""
+        snap = self._pending_run_snapshot
+        self._pending_run_snapshot = None
+        if snap is not None:
+            self.results = list(snap.get("results") or [])
+            self._last_ref_text = snap.get("last_ref_text")
+            self._last_source_path = snap.get("last_source_path")
+            self._last_run_cfg = copy.deepcopy(snap.get("last_run_cfg"))
+            self._current_is_retest_result = bool(snap.get("was_retest_result", False))
+            if "speech_weights" in snap:
+                self._speech_weights = self._normalize_weight_dict(snap["speech_weights"])
+                self._weight_source = str(snap.get("speech_w_src") or "default")
+            if "singing_weights" in snap:
+                self._singing_weights = self._normalize_weight_dict(snap["singing_weights"])
+                self._singing_weight_source = str(snap.get("singing_w_src") or "preset:singing")
+            if hasattr(self, "weight_sliders") and self.weight_sliders:
+                self.set_weight_edit_domain(getattr(self, "_editing_weight_domain", "speech"))
+
+        has_old = bool(self.results)
         self._eval_running = False
+        self._set_weight_controls_enabled(True)
         self.btn_run.setEnabled(True)
         self.btn_cancel.setEnabled(False)
-        self.btn_export.setEnabled(True)
-        self.btn_copy_ai.setEnabled(True)
+        self.btn_export.setEnabled(has_old)
+        self.btn_copy_ai.setEnabled(has_old)
+        if hasattr(self, "btn_copy_card"):
+            self.btn_copy_card.setEnabled(has_old)
+        if hasattr(self, "btn_export_badcases"):
+            self.btn_export_badcases.setEnabled(has_old)
+        if hasattr(self, "btn_jump_tl"):
+            self.btn_jump_tl.setEnabled(has_old)
+        if hasattr(self, "btn_ev_jump_tl"):
+            self.btn_ev_jump_tl.setEnabled(has_old)
+        if hasattr(self, "btn_replay_segment"):
+            self.btn_replay_segment.setEnabled(has_old)
+        if hasattr(self, "btn_retest_clip"):
+            self.btn_retest_clip.setEnabled(bool(self._active_evidence_target and not self._active_evidence_target.is_source))
+        if hasattr(self, "btn_open_blind_pair"):
+            self.btn_open_blind_pair.setEnabled(has_old)
+        self.btn_back_to_stage.setVisible(False)
+        self.progress.set_state("error" if is_error else "idle")
+        self.eval_stage.finish_run(ok=False)
+        self.right_stack.setCurrentIndex(0)
+        short_msg = str(reason_msg or "").splitlines()[0] if reason_msg else ""
+        self.lbl_status.setText(tr("cmp.status_aborted", msg=short_msg))
+        if has_old and hasattr(self, "lbl_retest_notice"):
+            tok = get_theme_tokens(get_current_theme())
+            self.lbl_retest_notice.setText(tr("cmp.ev_retest_failed_keep", msg=short_msg))
+            self.lbl_retest_notice.setStyleSheet(
+                f"color:{tok['crimson']};background:{tok['crimson_soft']};border:1px solid {tok['crimson_border']};"
+                "padding:1px 8px;font-size:11px;font-weight:600;"
+            )
+            self.lbl_retest_notice.setVisible(True)
+
+    def _on_finished(self, results: List[SampleEvalResult], save_history: bool = True) -> None:
+        snap = self._pending_run_snapshot
+        is_retest = bool(snap and snap.get("is_retest"))
+        eval_cfg = copy.deepcopy(snap["pending_run_cfg"]) if (snap and snap.get("pending_run_cfg")) else self._build_eval_cfg()
+
+        # For single-clip re-test (D-3=A), never overwrite previous valid results if worker returned finished_ok
+        # with zero valid candidate evidence (e.g. source OK, candidate all-failed).
+        if is_retest:
+            cand_rows = [r for r in (results or []) if not getattr(r, "is_source", False)]
+            has_usable = any(
+                (is_result_rank_eligible(r, eval_cfg) or get_result_eval_coverage(r, eval_cfg)["dim_count"] > 0)
+                for r in cand_rows
+            )
+            if not cand_rows or not has_usable:
+                self._restore_after_aborted_or_failed_run(tr("cmp.no_evidence_badge"), is_error=True)
+                return
+
+        self._pending_run_snapshot = None
+        if snap is not None:
+            self._last_ref_text = snap.get("pending_ref_text")
+            self._last_source_path = snap.get("pending_source_path")
+        self._last_run_cfg = copy.deepcopy(eval_cfg)
+        self._current_is_retest_result = is_retest
+        self.results = results
+        self._eval_running = False
+        self._set_weight_controls_enabled(True)
+        self.btn_run.setEnabled(True)
+        self.btn_cancel.setEnabled(False)
+        self.btn_export.setEnabled(bool(results))
+        self.btn_copy_ai.setEnabled(bool(results))
         if hasattr(self, "btn_copy_card"):
             self.btn_copy_card.setEnabled(bool(results))
         self.btn_back_to_stage.setVisible(False)
         if hasattr(self, "btn_export_badcases"):
-            self.btn_export_badcases.setEnabled(True)
+            self.btn_export_badcases.setEnabled(bool(results))
         self.progress.set_state("done")
         self.progress.setValue(100)
         self.eval_stage.finish_run(ok=True)
@@ -1684,12 +1949,9 @@ class CompareTab(QWidget):
         self._render_results()
         if save_history and results:
             try:
-                run_cfg = copy.deepcopy(self.cfg)
-                run_cfg["weights"] = self.get_speech_weights()
-                run_cfg["singing_weights"] = self.get_singing_weights()
                 save_run_to_history(
                     results,
-                    run_cfg,
+                    eval_cfg,
                     ref_text=self._last_ref_text,
                     source_path=self._last_source_path,
                 )
@@ -1699,15 +1961,9 @@ class CompareTab(QWidget):
         self.results_updated.emit(results)
 
     def _on_failed(self, err: str) -> None:
-        self._eval_running = False
-        self.btn_run.setEnabled(True)
-        self.btn_cancel.setEnabled(False)
-        self.btn_back_to_stage.setVisible(False)
-        self.progress.set_state("error")
-        self.eval_stage.finish_run(ok=False)
-        self.right_stack.setCurrentIndex(0)
-        self.lbl_status.setText(tr("cmp.status_aborted", msg=err.splitlines()[0]))
-        if "取消" not in err and "cancel" not in err.lower():
+        is_cancel = ("取消" in err) or ("cancel" in err.lower())
+        self._restore_after_aborted_or_failed_run(err, is_error=not is_cancel)
+        if not is_cancel:
             QMessageBox.critical(self, tr("cmp.msg_eval_err_title"), err)
 
     def _render_results(self) -> None:
@@ -1723,8 +1979,19 @@ class CompareTab(QWidget):
             return
         if hasattr(self, "ov_state_stack"):
             self.ov_state_stack.setCurrentIndex(1)
-        run_cfg = copy.deepcopy(self.cfg)
-        run_cfg["weights"] = self.get_current_weights()
+        ensure_canonical_sample_uids(self.results)
+        run_cfg = copy.deepcopy(self._last_run_cfg) if self._last_run_cfg else self._build_eval_cfg()
+        if hasattr(self, "lbl_retest_notice"):
+            if self._current_is_retest_result:
+                tok_rn = get_theme_tokens(get_current_theme())
+                self.lbl_retest_notice.setText(tr("cmp.ev_retest_banner"))
+                self.lbl_retest_notice.setStyleSheet(
+                    f"color:{tok_rn['accent']};background:{tok_rn['accent_soft']};border:1px solid {tok_rn['hairline_strong']};"
+                    "padding:1px 8px;font-size:11px;font-weight:600;"
+                )
+                self.lbl_retest_notice.setVisible(True)
+            else:
+                self.lbl_retest_notice.setVisible(False)
 
         summary = generate_plain_summary(self.results, run_cfg)
         self.lbl_headline.setText(summary["headline"])
@@ -1790,11 +2057,17 @@ class CompareTab(QWidget):
         pal = dark_pal if is_dark else GOOGLE_PALETTE
         all_cts_disp = {get_result_content_type(r, run_cfg) for r in display_rows if not r.is_source}
         show_ct_badge = len(all_cts_disp) > 1 or ("singing" in all_cts_disp)
+        is_single_vc = len(vc_ranked) == 1
+        disambig_labels = format_disambiguated_sample_labels(display_rows)
+        self._uid_to_result = {}
+        for ru in display_rows:
+            self._uid_to_result[get_sample_uid(ru)] = ru
         dom_rank_counters: Dict[str, int] = {}
         top_by_ct: Dict[str, SampleEvalResult] = {}
         for er in eligible_vcs:
             top_by_ct.setdefault(get_result_content_type(er, run_cfg), er)
         for row_idx, r in enumerate(display_rows):
+            r_uid = get_sample_uid(r)
             r_ct = get_result_content_type(r, run_cfg)
             cov_r = get_result_eval_coverage(r, run_cfg)
             r_elig = bool(cov_r["rank_eligible"])
@@ -1806,10 +2079,14 @@ class CompareTab(QWidget):
                 rank_str = tr("cmp.rank_source")
                 rank_num = 0
             elif r_elig:
-                dom_k = r_ct if is_mixed_dom else "all"
-                dom_rank_counters[dom_k] = dom_rank_counters.get(dom_k, 0) + 1
-                rank_num = dom_rank_counters[dom_k]
-                rank_str = f"#{rank_num}"
+                if is_single_vc:
+                    rank_num = 0
+                    rank_str = tr("cmp.rank_single")
+                else:
+                    dom_k = r_ct if is_mixed_dom else "all"
+                    dom_rank_counters[dom_k] = dom_rank_counters.get(dom_k, 0) + 1
+                    rank_num = dom_rank_counters[dom_k]
+                    rank_str = f"#{rank_num}"
             else:
                 rank_num = 0
                 rank_str = "—"
@@ -1817,26 +2094,37 @@ class CompareTab(QWidget):
             color_hex = tok["ink_muted"] if r.is_source else pal[vc_color_idx % len(pal)]
             if not r.is_source:
                 vc_color_idx += 1
-                if r_elig:
+                if r_elig and not is_single_vc:
                     sidebar_rank_map[str(Path(r.path).resolve())] = (rank_num, rank_str, color_hex)
 
             same_src_ref = src_by_ct.get(r_ct)
             same_top_ref = top_by_ct.get(r_ct) if is_mixed_dom else top_ref
             rel_info = None
+            has_any_src_row = bool(src_rows)
+            has_src_input_flag = bool((r.dsp or {}).get("has_source_input")) if "has_source_input" in (r.dsp or {}) else has_any_src_row
             if r.is_source:
                 delta_txt = tr("cmp.delta_base_src")
             elif not r_elig or disp_tot is None:
-                delta_txt = "—"
-            elif same_src_ref is not None and are_results_comparable(r, same_src_ref, run_cfg):
-                rel_info = r.relative_to_source or classify_relative_to_source(disp_tot, float(same_src_ref.total_score))
-                delta_txt = f"{tr(rel_info['label_key'])} ({rel_info['delta']:+.3f} / {rel_info['retention_pct']:.0f}%)"
+                delta_txt = tr("cmp.delta_no_evidence")
+            elif same_src_ref is not None:
+                if are_results_comparable(r, same_src_ref, run_cfg):
+                    rel_info = r.relative_to_source or classify_relative_to_source(disp_tot, float(same_src_ref.total_score))
+                    delta_txt = f"{tr(rel_info['label_key'])} ({rel_info['delta']:+.3f} / {rel_info['retention_pct']:.0f}%)"
+                else:
+                    delta_txt = tr("cmp.delta_src_incomplete")
+            elif has_any_src_row:
+                delta_txt = tr("cmp.delta_cross_domain")
+            elif has_src_input_flag:
+                delta_txt = tr("cmp.delta_src_incomplete")
+            elif is_single_vc:
+                delta_txt = tr("cmp.delta_no_src")
             elif same_top_ref is not None and are_results_comparable(r, same_top_ref, run_cfg):
                 if r is same_top_ref:
                     delta_txt = tr("cmp.delta_base_top")
                 else:
                     delta_txt = f"{disp_tot - float(same_top_ref.total_score):+.3f}"
             else:
-                delta_txt = "—"
+                delta_txt = tr("cmp.delta_no_src")
 
             gate_st = str((r.dsp or {}).get("deid_gate_status") or (r.raw_metrics or {}).get("deid_gate_status") or "")
             raw_tot = (r.dsp or {}).get("raw_total_score")
@@ -1877,9 +2165,12 @@ class CompareTab(QWidget):
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 if c != 1:
                     item.setTextAlignment(Qt.AlignCenter)
+                if c == 0:
+                    item.setData(Qt.UserRole, r_uid)
                 if c == 1:
                     item.setIcon(make_rank_badge_icon(color_hex))
                     item.setData(Qt.UserRole, str(r.path))
+                    item.setData(Qt.UserRole + 1, r_uid)
                     tip_s = f"{r.name}\n{r.path}"
                     if is_gated and raw_tot is not None:
                         tip_s = tr("cmp.deid_cap_tip", code=gate_st[:2], cap=r.total_score, raw=float(raw_tot)) + "\n" + tip_s
@@ -1966,6 +2257,7 @@ class CompareTab(QWidget):
                     item.setForeground(QColor(tok["accent"]))
                 self.tbl_rank.setItem(row_idx, c, item)
         self.tbl_rank.blockSignals(False)
+        self._adjust_rank_table_columns()
         self.vc_list.set_rank_badges(sidebar_rank_map)
         self._apply_smart_rank_layout(len(display_rows))
         if hasattr(self, "btn_copy_card"):
@@ -1974,9 +2266,12 @@ class CompareTab(QWidget):
         self.cmb_insight_target.blockSignals(True)
         self.cmb_insight_target.clear()
         for r in (vc_ranked if vc_ranked else display_rows):
-            self.cmb_insight_target.addItem(r.name)
+            ru_id = get_sample_uid(r)
+            self.cmb_insight_target.addItem(disambig_labels.get(ru_id, r.name), ru_id)
         self.cmb_insight_target.blockSignals(False)
         self.btn_jump_tl.setEnabled(bool(display_rows))
+        if hasattr(self, "btn_ev_jump_tl"):
+            self.btn_ev_jump_tl.setEnabled(bool(display_rows))
         self._render_insights_for_selected()
 
         self._last_radar_highlight = None
@@ -2201,10 +2496,11 @@ class CompareTab(QWidget):
                 content_type=r_ct_d,
                 source_ref=None if r.is_source else same_src_d,
             )
-            attr_d = r.defect_attribution if (not r.is_source and isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source")) else None
+            attr_d = r.defect_attribution if (not r.is_source and isinstance(r.defect_attribution, dict)) else None
             has_any_alert = False
             if attr_d is not None:
                 m_iss = attr_d.get("model_issues") or []
+                u_iss = attr_d.get("unattributed_or_unknown") or []
                 m_imp = attr_d.get("model_improved") or []
                 s_inh = attr_d.get("source_inherited") or []
                 if m_iss:
@@ -2212,12 +2508,19 @@ class CompareTab(QWidget):
                     m_msgs = localize_diagnostics([str(x.get("message", "")) for x in m_iss])
                     d_li = "".join(f"<li style='color:{tok['crimson']};'>{html_lib.escape(str(d))}</li>" for d in m_msgs)
                     html_parts.append(f"<p style='color:{tok['crimson']};margin-bottom:2px;'><b>{tr('diag.model_issues_label')}</b></p><ul style='margin-top:2px;'>{d_li}</ul>")
+                if u_iss:
+                    has_any_alert = True
+                    u_msgs = localize_diagnostics([str(x.get("message", "")) for x in u_iss])
+                    u_li = "".join(f"<li style='color:{tok['gold']};'>{html_lib.escape(str(d))}</li>" for d in u_msgs)
+                    html_parts.append(f"<p style='color:{tok['gold']};margin-bottom:2px;'><b>{tr('diag.unattributed_label')}</b></p><ul style='margin-top:2px;'>{u_li}</ul>")
                 if m_imp:
-                    p_li = "".join(f"<li style='color:{tok['emerald']};'>{html_lib.escape(str(x.get('message', '')))}</li>" for x in m_imp)
+                    p_msgs = localize_diagnostics([str(x.get("message", "")) for x in m_imp])
+                    p_li = "".join(f"<li style='color:{tok['emerald']};'>{html_lib.escape(str(d))}</li>" for d in p_msgs)
                     html_parts.append(f"<p style='color:{tok['emerald']};margin-bottom:2px;'><b>{tr('diag.model_improved_label')}</b></p><ul style='margin-top:2px;'>{p_li}</ul>")
                 if s_inh:
                     has_any_alert = True
-                    s_li = "".join(f"<li style='color:{tok['ink_sub']};'>{html_lib.escape(str(x.get('message', '')))}</li>" for x in s_inh)
+                    s_msgs = localize_diagnostics([str(x.get("message", "")) for x in s_inh])
+                    s_li = "".join(f"<li style='color:{tok['ink_sub']};'>{html_lib.escape(str(d))}</li>" for d in s_msgs)
                     html_parts.append(f"<p style='color:{tok['ink_sub']};margin-bottom:2px;'><b>{tr('diag.source_inherited_label')}</b></p><ul style='margin-top:2px;'>{s_li}</ul>")
             else:
                 loc_diags = localize_diagnostics(r.diagnostics) if r.diagnostics else []
@@ -2249,8 +2552,7 @@ class CompareTab(QWidget):
     def copy_ai_debug_log(self) -> None:
         if not self.results:
             return
-        run_cfg = copy.deepcopy(self.cfg)
-        run_cfg["weights"] = self.get_current_weights()
+        run_cfg = copy.deepcopy(self._last_run_cfg) if self._last_run_cfg else self._build_eval_cfg()
         md = build_ai_debug_markdown(
             self.results,
             run_cfg,
@@ -2283,11 +2585,7 @@ class CompareTab(QWidget):
     def export_current(self) -> None:
         if not self.results:
             return
-        run_cfg = copy.deepcopy(self.cfg)
-        run_cfg["weights"] = self.get_current_weights()
-        run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile()
-        run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model()
-        run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode()
+        run_cfg = copy.deepcopy(self._last_run_cfg) if self._last_run_cfg else self._build_eval_cfg()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         out = export_artifacts(
             self.results,
@@ -2439,23 +2737,93 @@ class CompareTab(QWidget):
                 it_d.setFont(f_d)
             self.tbl_eng.setItem(row_idx, len(headers) - 1, it_d)
 
+    def _get_selected_insight_sample(self) -> Optional[SampleEvalResult]:
+        if not self.results:
+            return None
+        uid = str(self.cmb_insight_target.currentData() or "")
+        if uid and uid in self._uid_to_result:
+            return self._uid_to_result[uid]
+        for r in self.results:
+            if uid and get_sample_uid(r) == uid:
+                return r
+        target_name = self.cmb_insight_target.currentText()
+        return next((r for r in self.results if r.name == target_name), self.results[0])
+
     def _render_insights_for_selected(self) -> None:
         if not self.results:
             return
-        target_name = self.cmb_insight_target.currentText()
-        target = next((r for r in self.results if r.name == target_name), self.results[0])
-        target_ct = get_result_content_type(target, self.cfg)
+        eval_cfg = self._build_eval_cfg()
+        target = self._get_selected_insight_sample()
+        if target is None:
+            return
+        target_ct = get_result_content_type(target, eval_cfg)
         srcs = [r for r in self.results if r.is_source]
-        src_by_ct = {get_result_content_type(r, self.cfg): r for r in srcs}
-        vcs = sort_results_for_display([r for r in self.results if not r.is_source], self.cfg)
-        peer = next(
-            (r for r in vcs if r.name != target.name and are_results_comparable(target, r, self.cfg)),
-            None,
-        )
+        src_by_ct = {get_result_content_type(r, eval_cfg): r for r in srcs}
+        vcs = [r for r in self.results if not r.is_source]
+        peer = find_closest_comparable_peer(target, vcs, eval_cfg) if not target.is_source else None
         same_src = None if target.is_source else src_by_ct.get(target_ct)
+
+        # Build & populate persistent top Evidence Banner Card (P1-1 / P1-2 / P1-3 / P1-4)
+        ev = build_listening_evidence_summary(
+            target,
+            source=same_src if same_src is not None else (srcs[0] if srcs else None),
+            peer=peer,
+            cfg=eval_cfg,
+            all_candidates=vcs,
+        )
+        self._active_evidence = ev
+        self._active_evidence_target = target
+        tok = get_theme_tokens(get_current_theme())
+        b_vc = ev["attribution_buckets"]["new_in_vc"]
+        b_src = ev["attribution_buckets"]["inherited_from_source"]
+        b_unk = ev["attribution_buckets"]["unknown_or_unmeasured"]
+
+        if hasattr(self, "lbl_ev_sample"):
+            self.lbl_ev_sample.setText(target.name)
+            self.lbl_ev_sample.setStyleSheet(
+                f"background:{tok['inset']};color:{tok['ink']};border:1px solid {tok['hairline']};"
+                "padding:1px 7px;font-size:11.5px;font-weight:700;"
+            )
+            self.lbl_ev_verdict.setText(ev["verdict_line"])
+            self.lbl_ev_verdict.setToolTip(ev["verdict_line"] + "\n" + ev["next_action"])
+            self.lbl_ev_chip_vc.setText(tr("cmp.ev_chip_vc", n=len(b_vc)))
+            self.lbl_ev_chip_vc.setStyleSheet(
+                f"background:{tok['crimson_soft'] if b_vc else tok['inset']};"
+                f"color:{tok['crimson'] if b_vc else tok['ink_muted']};"
+                f"border:1px solid {tok['crimson_border'] if b_vc else tok['hairline']};"
+                "padding:0px 7px;font-size:10.5px;font-weight:600;"
+            )
+            self.lbl_ev_chip_src.setText(tr("cmp.ev_chip_src", n=len(b_src)))
+            self.lbl_ev_chip_src.setStyleSheet(
+                f"background:{tok['inset']};color:{tok['ink_sub']};border:1px solid {tok['hairline']};"
+                "padding:0px 7px;font-size:10.5px;font-weight:600;"
+            )
+            self.lbl_ev_chip_unk.setText(tr("cmp.ev_chip_unk", n=len(b_unk)))
+            self.lbl_ev_chip_unk.setStyleSheet(
+                f"background:{tok['gold_soft'] if b_unk else tok['inset']};"
+                f"color:{tok['gold'] if b_unk else tok['ink_muted']};"
+                f"border:1px solid {tok['gold_border'] if b_unk else tok['hairline']};"
+                "padding:0px 7px;font-size:10.5px;font-weight:600;"
+            )
+            seg = ev.get("audition_segment")
+            if seg is not None:
+                s_lo, s_hi = float(seg["raw_start_sec"]), float(seg["raw_end_sec"])
+                self.lbl_ev_seg.setText(tr("cmp.ev_seg_at", s=s_lo, e=s_hi, label=seg["label"]))
+                self.lbl_ev_seg.setToolTip(ev["next_action"])
+                self.btn_replay_segment.setText(tr("cmp.ev_btn_replay_seg", s=s_lo, e=s_hi))
+            else:
+                self.lbl_ev_seg.setText(tr("cmp.ev_seg_whole"))
+                self.lbl_ev_seg.setToolTip(ev["next_action"])
+                self.btn_replay_segment.setText(tr("cmp.ev_btn_replay_full"))
+            has_path = bool(target.path)
+            self.btn_replay_segment.setEnabled(has_path and not self._eval_running)
+            self.btn_ev_jump_tl.setEnabled(has_path and not self._eval_running)
+            self.btn_retest_clip.setEnabled((not target.is_source) and has_path and not self._eval_running)
+            self.btn_open_blind_pair.setVisible(bool(ev.get("close_peer")))
+            self.btn_open_blind_pair.setEnabled(bool(ev.get("close_peer")) and not self._eval_running)
+
         recs = build_actionable_recommendations(target, source=same_src, peer=peer)
 
-        tok = get_theme_tokens(get_current_theme())
         sev_style = {
             "high": (tok["crimson_soft"], tok["crimson"], tok["crimson_border"]),
             "medium": (tok["gold_soft"], tok["gold"], tok["gold_border"]),
@@ -2463,6 +2831,23 @@ class CompareTab(QWidget):
         }
         cards_html: List[str] = []
         card_bg = tok["inset"] if get_current_theme() == "dark" else tok["surface_alt"]
+
+        # Compact 3-bucket attribution details right above detailed tuning cards
+        for b_title, b_list, b_fg in (
+            (tr("cmp.ev_chip_vc", n=len(b_vc)), b_vc, tok["crimson"]),
+            (tr("cmp.ev_chip_unk", n=len(b_unk)), b_unk, tok["gold"]),
+            (tr("cmp.ev_chip_src", n=len(b_src)), b_src, tok["ink_sub"]),
+        ):
+            if not b_list:
+                continue
+            loc_list = localize_diagnostics(b_list)
+            items_s = "".join(f"<li>{html_lib.escape(str(x))}</li>" for x in loc_list[:4])
+            cards_html.append(
+                f"<div style='margin-bottom:6px;padding:5px 8px;background:{card_bg};border-left:3px solid {b_fg};'>"
+                f"<b style='color:{b_fg};font-size:11px;'>{html_lib.escape(b_title)}</b>"
+                f"<ul style='margin:2px 0 0 16px;padding:0;font-size:11px;color:{tok['ink_sub']};'>{items_s}</ul></div>"
+            )
+
         for idx_r, rec in enumerate(recs, start=1):
             bg, fg, bd = sev_style.get(rec.get("severity", "medium"), (tok["surface_alt"], tok["ink_sub"], tok["hairline"]))
             cards_html.append(
@@ -2481,11 +2866,56 @@ class CompareTab(QWidget):
             )
         self.txt_insights.setHtml("".join(cards_html))
 
+    def _replay_evidence_segment(self) -> None:
+        target = self._active_evidence_target or self._get_selected_insight_sample()
+        ev = self._active_evidence
+        if target is None or not target.path:
+            return
+        seg = ev.get("audition_segment") if isinstance(ev, dict) else None
+        if isinstance(seg, dict) and (float(seg["raw_end_sec"]) - float(seg["raw_start_sec"])) >= 0.15:
+            lo = float(seg["raw_start_sec"])
+            hi = float(seg["raw_end_sec"])
+            self.loop_range_changed.emit((lo, hi))
+            self.seek_play_requested.emit(str(target.path), str(target.name), lo)
+        else:
+            self.loop_range_changed.emit(None)
+            self.seek_play_requested.emit(str(target.path), str(target.name), 0.0)
+
+    def _retest_selected_clip(self) -> None:
+        target = self._active_evidence_target or self._get_selected_insight_sample()
+        if target is None or target.is_source or not target.path:
+            return
+        ctype = get_result_content_type(target, self._build_eval_cfg())
+        self._start_eval_for_items([(str(target.path), str(target.name), ctype)], is_retest=True)
+
+    def _open_blind_for_close_pair(self) -> None:
+        target = self._active_evidence_target or self._get_selected_insight_sample()
+        ev = self._active_evidence or {}
+        cp = ev.get("close_peer") if isinstance(ev, dict) else None
+        if target is None or not isinstance(cp, dict) or not target.path or not cp.get("path"):
+            return
+        self.open_blind_pair_requested.emit(
+            [(str(target.path), str(target.name)), (str(cp["path"]), str(cp["name"]))]
+        )
+
     def _jump_to_timeline_for_insight(self) -> None:
+        target = self._active_evidence_target or self._get_selected_insight_sample()
+        if target is None:
+            return
+        t_uid = get_sample_uid(target)
+        ev = self._active_evidence if (isinstance(self._active_evidence, dict) and self._active_evidence.get("sample_uid") == t_uid) else None
+        seg = ev.get("audition_segment") if ev else None
         self.res_tabs.setCurrentWidget(self.timeline_widget)
-        target_name = self.cmb_insight_target.currentText()
-        if target_name:
-            self.timeline_widget.switch_to_sample_name(target_name)
+        if isinstance(seg, dict):
+            self.timeline_widget.focus_raw_segment(
+                t_uid,
+                raw_start_sec=float(seg["raw_start_sec"]),
+                raw_end_sec=float(seg["raw_end_sec"]),
+                raw_focus_sec=float(seg["raw_focus_sec"]),
+                auto_play=True,
+            )
+        else:
+            self.timeline_widget.focus_raw_segment(t_uid, None, None, None, auto_play=True)
 
     def _on_rank_row_selected(self) -> None:
         if self._syncing_selection or not self._rank_display_rows:
@@ -2497,10 +2927,11 @@ class CompareTab(QWidget):
         if not (0 <= idx < len(self._rank_display_rows)):
             return
         r = self._rank_display_rows[idx]
+        r_uid = get_sample_uid(r)
         self._syncing_selection = True
         try:
             self.vc_list.select_by_path("" if r.is_source else r.path)
-            c_idx = self.cmb_insight_target.findText(r.name)
+            c_idx = self.cmb_insight_target.findData(r_uid)
             if c_idx >= 0 and self.cmb_insight_target.currentIndex() != c_idx:
                 self.cmb_insight_target.setCurrentIndex(c_idx)
         finally:
@@ -2523,11 +2954,11 @@ class CompareTab(QWidget):
         ideal_top = hdr_h + max(2, row_count) * row_h + 36
         handle_w = self.ov_splitter.handleWidth()
         if row_count >= 6:
-            max_top = max(248, min(int(avail_h * 0.60), avail_h - 200 - handle_w))
+            max_top = max(258, min(int(avail_h * 0.65), avail_h - 165 - handle_w))
         else:
-            max_top = max(210, min(int(avail_h * 0.50), avail_h - 216))
+            max_top = max(210, min(int(avail_h * 0.52), avail_h - 205))
         top_h = max(142, min(ideal_top, max_top))
-        bot_h = max(200, avail_h - top_h - handle_w)
+        bot_h = max(165 if row_count >= 6 else 200, avail_h - top_h - handle_w)
         self.ov_splitter.setSizes([top_h, bot_h])
 
     def toggle_expand_rank(self, expanded: Optional[bool] = None) -> None:
@@ -2550,13 +2981,9 @@ class CompareTab(QWidget):
                 self.ov_splitter.setSizes(self._saved_ov_splitter_sizes)
             else:
                 self._apply_smart_rank_layout(len(self._rank_display_rows))
+        self._adjust_rank_table_columns()
 
-    def _get_weight_pill_summary(self) -> str:
-        w = self.get_current_weights()
-        n = int(round(w.get("naturalness", 0.3) * 100))
-        a = int(round(w.get("acoustic", 0.3) * 100))
-        i = int(round(w.get("intelligibility", 0.2) * 100))
-        s = int(round(w.get("stability", 0.2) * 100))
+    def _get_weight_pill_summary(self, results: Optional[List[SampleEvalResult]] = None) -> str:
         src_map = {
             "default": "top.wpill_default",
             "preset:balanced": "top.wpill_balanced",
@@ -2573,20 +3000,43 @@ class CompareTab(QWidget):
             "blind": "top.wpill_blind",
             "saved": "top.wpill_saved",
         }
-        lbl = tr(src_map.get(getattr(self, "_weight_source", "default"), "top.wpill_manual"))
-        return f"{lbl} {n}/{a}/{i}/{s}"
+
+        def _fmt_dom(w: dict, src_key: str) -> str:
+            n = int(round(w.get("naturalness", 0.3) * 100))
+            a = int(round(w.get("acoustic", 0.3) * 100))
+            i = int(round(w.get("intelligibility", 0.2) * 100))
+            s = int(round(w.get("stability", 0.2) * 100))
+            lbl = tr(src_map.get(src_key, "top.wpill_manual"))
+            return f"{lbl} {n}/{a}/{i}/{s}"
+
+        res_list = results if results is not None else (getattr(self, "results", None) or [])
+        if res_list:
+            pool = [r for r in res_list if not r.is_source] or list(res_list)
+            cts = {get_result_content_type(r, self.cfg) for r in pool}
+            if cts == {"singing"}:
+                return _fmt_dom(self.get_singing_weights(), getattr(self, "_singing_weight_source", "preset:singing"))
+            if cts == {"speech"}:
+                return _fmt_dom(self.get_speech_weights(), getattr(self, "_weight_source", "default"))
+            if len(cts) > 1:
+                sp_s = _fmt_dom(self.get_speech_weights(), getattr(self, "_weight_source", "default"))
+                sg_s = _fmt_dom(self.get_singing_weights(), getattr(self, "_singing_weight_source", "preset:singing"))
+                return f"{tr('cmp.type_badge_speech')}: {sp_s} | {tr('cmp.type_badge_singing')}: {sg_s}"
+
+        if getattr(self, "_editing_weight_domain", "speech") == "singing":
+            return _fmt_dom(self.get_singing_weights(), getattr(self, "_singing_weight_source", "preset:singing"))
+        return _fmt_dom(self.get_speech_weights(), getattr(self, "_weight_source", "default"))
 
     def copy_comparison_card(self, save_file: bool = True):
         """Render a full-length HD comparison image (ALL rows, zero scrollbar), copy to clipboard & optionally save PNG."""
         if not self.results:
             return None, None
-        run_cfg = copy.deepcopy(self.cfg)
-        run_cfg["weights"] = self.get_current_weights()
-        hl_name = self.cmb_insight_target.currentText() if hasattr(self, "cmb_insight_target") else None
+        run_cfg = copy.deepcopy(self._last_run_cfg) if self._last_run_cfg else self._build_eval_cfg()
+        hl_target = self._get_selected_insight_sample()
+        hl_name = hl_target.name if hl_target is not None else (self.cmb_insight_target.currentText() if hasattr(self, "cmb_insight_target") else None)
         pix = render_comparison_card_pixmap(
             self.results,
             run_cfg,
-            weight_pill_text=self._get_weight_pill_summary(),
+            weight_pill_text=self._get_weight_pill_summary(self.results),
             highlight_name=hl_name or None,
             theme=get_current_theme(),
         )
@@ -2632,7 +3082,8 @@ class CompareTab(QWidget):
                     self.tbl_rank.blockSignals(True)
                     self.tbl_rank.selectRow(row_idx)
                     self.tbl_rank.blockSignals(False)
-                    c_idx = self.cmb_insight_target.findText(r.name)
+                    r_uid = get_sample_uid(r)
+                    c_idx = self.cmb_insight_target.findData(r_uid)
                     if c_idx >= 0 and self.cmb_insight_target.currentIndex() != c_idx:
                         self.cmb_insight_target.setCurrentIndex(c_idx)
                     break
@@ -2649,12 +3100,93 @@ class CompareTab(QWidget):
     def toggle_sidebar(self) -> None:
         self.set_sidebar_collapsed(not self._sidebar_collapsed)
 
+    def _adjust_rank_table_columns(self) -> None:
+        """Size leaderboard columns to localized content while protecting sample name readability on narrow windows."""
+        tbl = getattr(self, "tbl_rank", None)
+        if tbl is None:
+            return
+        hdr = tbl.horizontalHeader()
+        fm = tbl.fontMetrics()
+        row_cnt = tbl.rowCount()
+
+        def _col_text_w(col: int) -> tuple[int, int]:
+            from PySide6.QtGui import QFont, QFontMetrics
+
+            hi = tbl.horizontalHeaderItem(col)
+            hw = 0
+            if hi is not None:
+                h_txt = hi.text()
+                hf_semi = QFont(hdr.font())
+                hf_semi.setWeight(QFont.DemiBold)
+                hf_bold = QFont(hdr.font())
+                hf_bold.setWeight(QFont.Bold)
+                hw = max(
+                    QFontMetrics(hf_semi).horizontalAdvance(h_txt),
+                    QFontMetrics(hf_bold).horizontalAdvance(h_txt),
+                )
+            cw = 0
+            for r_i in range(row_cnt):
+                it = tbl.item(r_i, col)
+                if it is not None:
+                    cf = it.font() if it.font().family() else tbl.font()
+                    cw = max(cw, QFontMetrics(cf).horizontalAdvance(it.text()))
+            # Account for QSS bold cell text (col 0 / col 8) when item.font() isn't explicitly bolded.
+            if col in (0, 8) and cw > 0:
+                bf = QFont(tbl.font())
+                bf.setBold(True)
+                cw = max(cw, QFontMetrics(bf).horizontalAdvance(max(
+                    (tbl.item(r_i, col).text() for r_i in range(row_cnt) if tbl.item(r_i, col) is not None),
+                    key=len,
+                    default="",
+                )))
+            return hw, cw
+
+        hw0, cw0 = _col_text_w(0)
+        hw2, _ = _col_text_w(2)
+        hw7, _ = _col_text_w(7)
+        hw8, cw8 = _col_text_w(8)
+
+        # QHeaderView::section uses font-weight: 600; padding: 9px 8px; (+8px margin -> +24px total).
+        col_widths = {
+            0: max(70, hw0 + 24, cw0 + 28),
+            2: max(50, min(68, hw2 + 24)),
+            7: max(62, min(78, hw7 + 24)),
+            8: max(188, min(260, max(hw8 + 24, cw8 + 38))),
+        }
+        for c_i in (3, 4, 5, 6):
+            hw_c, _ = _col_text_w(c_i)
+            col_widths[c_i] = max(62, min(84, hw_c + 24))
+
+        for col, w in col_widths.items():
+            hdr.setSectionResizeMode(col, QHeaderView.Fixed)
+            tbl.setColumnWidth(col, w)
+
+        _, cw1 = _col_text_w(1)
+        min_name_w = max(148, min(200, cw1 + 42))
+        fixed_sum = sum(col_widths.values())
+        avail = tbl.viewport().width()
+        if avail <= 100 or (avail - fixed_sum) >= min_name_w:
+            hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        else:
+            hdr.setSectionResizeMode(1, QHeaderView.Interactive)
+            tbl.setColumnWidth(1, min_name_w)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._adjust_rank_table_columns()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._adjust_rank_table_columns()
+
     def set_sidebar_collapsed(self, collapsed: bool) -> None:
         """Explicitly collapse or expand CompareTab's left parameter sidebar."""
         self._sidebar_collapsed = bool(collapsed)
         self._sidebar.setVisible(not self._sidebar_collapsed)
         self.btn_global_sidebar.setText(tr("cmp.sidebar_expand") if self._sidebar_collapsed else tr("cmp.sidebar_collapse"))
         self.timeline_widget.set_sidebar_collapsed_state(self._sidebar_collapsed)
+        self._adjust_rank_table_columns()
+        QTimer.singleShot(0, self, self._adjust_rank_table_columns)
 
     def _open_results_dir(self) -> None:
         open_in_file_manager(ROOT_DIR / "results")

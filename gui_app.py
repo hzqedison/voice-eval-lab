@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import subprocess
 import sys
@@ -1772,6 +1773,7 @@ class VCEvalMainWindow(QMainWindow):
             lambda rng: self.player_bar.set_loop_range(*(rng if rng else (None, None)))
         )
         self.tab_compare.open_blind_requested.connect(self._on_open_blind_from_weights)
+        self.tab_compare.open_blind_pair_requested.connect(self._on_open_blind_pair_from_compare)
         self.tab_compare.weights_changed.connect(self._on_session_weights_changed)
         self.tab_compare.engines_changed.connect(lambda _m: self._refresh_weight_pill())
         self.player_bar.position_updated.connect(self.tab_compare.timeline_widget.set_playhead_position)
@@ -1920,16 +1922,31 @@ class VCEvalMainWindow(QMainWindow):
     def _sync_player_ab_pair(self, results: list) -> None:
         if not hasattr(self, "player_bar") or not results:
             return
-        src = next((r for r in results if getattr(r, "is_source", False) and getattr(r, "path", "")), None)
-        vcs = sorted(
-            [r for r in results if not getattr(r, "is_source", False) and getattr(r, "path", "")],
-            key=lambda x: float(getattr(x, "total_score", 0.0)),
-            reverse=True,
+        from vc_eval.scoring import display_total_score, is_result_rank_eligible, sort_results_for_display
+
+        eval_cfg = (
+            self.tab_compare._build_eval_cfg()
+            if hasattr(self, "tab_compare") and hasattr(self.tab_compare, "_build_eval_cfg")
+            else self.cfg
         )
-        if src and vcs:
-            self.player_bar.set_ab_pair(src.path, src.name, vcs[0].path, vcs[0].name)
-        elif len(vcs) >= 2:
-            self.player_bar.set_ab_pair(vcs[0].path, vcs[0].name, vcs[1].path, vcs[1].name)
+        src = next((r for r in results if getattr(r, "is_source", False) and getattr(r, "path", "")), None)
+        vc_raw = [r for r in results if not getattr(r, "is_source", False) and getattr(r, "path", "")]
+        vcs_sorted = sort_results_for_display(vc_raw, eval_cfg)
+        eligible_vcs = [
+            r
+            for r in vcs_sorted
+            if is_result_rank_eligible(r, eval_cfg) and display_total_score(r, eval_cfg) is not None
+        ]
+        # Audition-only fallback to vc_raw when no rank-eligible candidates exist (never designates a winner).
+        ordered = eligible_vcs if eligible_vcs else []
+        if src and ordered:
+            self.player_bar.set_ab_pair(src.path, src.name, ordered[0].path, ordered[0].name)
+        elif len(ordered) >= 2:
+            self.player_bar.set_ab_pair(ordered[0].path, ordered[0].name, ordered[1].path, ordered[1].name)
+        elif src and vc_raw:
+            self.player_bar.set_ab_pair(src.path, src.name, vc_raw[0].path, vc_raw[0].name)
+        elif len(vc_raw) >= 2:
+            self.player_bar.set_ab_pair(vc_raw[0].path, vc_raw[0].name, vc_raw[1].path, vc_raw[1].name)
         else:
             self.player_bar.set_ab_pair(None, "", None, "")
 
@@ -2088,6 +2105,12 @@ class VCEvalMainWindow(QMainWindow):
             self.tab_blind.import_from_compare_and_start()
         self._switch_page(2)
 
+    def _on_open_blind_pair_from_compare(self, pair_items: object) -> None:
+        if isinstance(pair_items, (list, tuple)) and len(pair_items) == 2:
+            a, b = pair_items[0], pair_items[1]
+            self.tab_blind.import_specific_pair_and_start(a, b)
+        self._switch_page(2)
+
     def _on_wizard_send_to_compare(self, lang: str, source_path: str, vc_entries: list, auto_start: bool) -> None:
         self.tab_compare.load_from_wizard(lang, source_path, vc_entries, auto_start=bool(auto_start))
         if self._ui_mode == "guided":
@@ -2199,6 +2222,18 @@ class VCEvalMainWindow(QMainWindow):
             "sub": self.tab_compare.res_tabs.currentIndex(),
             "weights": self.tab_compare.get_current_weights(),
             "w_src": self.tab_compare.get_weight_source(),
+            "speech_w_src": getattr(self.tab_compare, "_weight_source", "default"),
+            "speech_weights": self.tab_compare.get_speech_weights(),
+            "singing_weights": self.tab_compare.get_singing_weights(),
+            "singing_w_src": getattr(self.tab_compare, "_singing_weight_source", "preset:singing"),
+            "edit_w_dom": getattr(self.tab_compare, "_editing_weight_domain", "speech"),
+            "is_retest_result": bool(getattr(self.tab_compare, "_current_is_retest_result", False)),
+            "last_ref_text": getattr(self.tab_compare, "_last_ref_text", None),
+            "last_source_path": getattr(self.tab_compare, "_last_source_path", None),
+            "last_run_cfg": copy.deepcopy(getattr(self.tab_compare, "_last_run_cfg", None)),
+            "badcases_enabled": bool(
+                hasattr(self.tab_compare, "btn_export_badcases") and self.tab_compare.btn_export_badcases.isEnabled()
+            ),
             "ctype": self.tab_compare.get_content_type(),
             "speech_lang": self.tab_compare.get_language(),
             "dev_id": self.player_bar.get_output_device_id(),
@@ -2266,9 +2301,16 @@ class VCEvalMainWindow(QMainWindow):
             self.tab_compare.inp_hotwords.setText(snap["hotwords"])
         self.tab_compare._sync_asr_routing_ui()
         self.tab_compare._sync_engine_count_label()
-        self.tab_compare.apply_external_weights(snap["weights"], source=snap["w_src"])
-        if snap["dev_id"]:
-            self.player_bar.set_output_device(snap["dev_id"])
+        if "speech_weights" in snap and "singing_weights" in snap:
+            self.tab_compare._speech_weights = self.tab_compare._normalize_weight_dict(snap["speech_weights"])
+            self.tab_compare._weight_source = str(snap.get("speech_w_src") or snap.get("w_src") or "default")
+            self.tab_compare._singing_weights = self.tab_compare._normalize_weight_dict(snap["singing_weights"])
+            self.tab_compare._singing_weight_source = str(snap.get("singing_w_src") or "preset:singing")
+            self.tab_compare.set_weight_edit_domain(str(snap.get("edit_w_dom") or "speech"))
+        else:
+            self.tab_compare.apply_external_weights(snap["weights"], source=snap["w_src"])
+        if dev_id := snap.get("dev_id"):
+            self.player_bar.set_output_device(dev_id)
         if snap["blind_cache"]:
             self.tab_blind.eval_cache.update(snap["blind_cache"])
         if snap["blind_mode"] == "mushra" and snap["mushra_trials"]:
@@ -2293,9 +2335,15 @@ class VCEvalMainWindow(QMainWindow):
         if snap["items"]:
             self.tab_compare.vc_list.add_named_items(snap["items"])
         if snap["results"]:
+            self.tab_compare._current_is_retest_result = bool(snap.get("is_retest_result", False))
+            self.tab_compare._last_ref_text = snap.get("last_ref_text")
+            self.tab_compare._last_source_path = snap.get("last_source_path")
+            self.tab_compare._last_run_cfg = copy.deepcopy(snap.get("last_run_cfg"))
             self.tab_compare.results = snap["results"]
             self.tab_compare.btn_copy_ai.setEnabled(True)
             self.tab_compare.btn_export.setEnabled(True)
+            if hasattr(self.tab_compare, "btn_export_badcases"):
+                self.tab_compare.btn_export_badcases.setEnabled(bool(snap.get("badcases_enabled", True)))
             self.tab_compare._render_results()
             self._cache_player_loudness(snap["results"])
             self._sync_player_ab_pair(snap["results"])

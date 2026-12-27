@@ -846,7 +846,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             self._send_bytes(
                 HTTPStatus.OK,
                 "application/javascript; charset=utf-8",
-                b"window.__VC_EVAL_STATIC_DATA__ = null;\n",
+                b'window.__VC_EVAL_RUNTIME_MODE__ = "server";\nwindow.__VC_EVAL_STATIC_DATA__ = null;\n',
             )
             return
 

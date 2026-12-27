@@ -2386,7 +2386,12 @@ def export_static_web_arena(out_dir: str | Path, showcase_cfg: Optional[Dict[str
         "rules_breakdown": rules_breakdown,
         "latency_demo": latency_demo,
     }
-    static_js = "window.__VC_EVAL_STATIC_DATA__ = " + json.dumps(static_data, ensure_ascii=False, indent=2) + ";\n"
+    static_js = (
+        'window.__VC_EVAL_RUNTIME_MODE__ = "static";\n'
+        + "window.__VC_EVAL_STATIC_DATA__ = "
+        + json.dumps(static_data, ensure_ascii=False, indent=2)
+        + ";\n"
+    )
     (dest / "static_data.js").write_text(static_js, encoding="utf-8")
 
     copied_files: List[str] = ["static_data.js"]
@@ -2395,6 +2400,18 @@ def export_static_web_arena(out_dir: str | Path, showcase_cfg: Optional[Dict[str
         if src_asset.is_file():
             shutil.copy2(src_asset, dest / asset_name)
             copied_files.append(asset_name)
+
+    # Inject static runtime mode meta strictly AFTER shutil.copy2 finishes so it is never overwritten.
+    index_path = dest / "index.html"
+    if index_path.is_file():
+        idx_html = index_path.read_text(encoding="utf-8")
+        meta_tag = '<meta name="vc-eval-runtime-mode" content="static" />'
+        if 'name="vc-eval-runtime-mode"' not in idx_html:
+            if "<head>" in idx_html:
+                idx_html = idx_html.replace("<head>", f"<head>\n  {meta_tag}", 1)
+            else:
+                idx_html = f"{meta_tag}\n{idx_html}"
+            index_path.write_text(idx_html, encoding="utf-8")
 
     wav_count = sum(1 for _ in media_dest.rglob("*.wav"))
     return {

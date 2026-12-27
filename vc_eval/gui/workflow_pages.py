@@ -808,13 +808,30 @@ class WorkflowImportPage(QWidget):
             else:
                 src_s = tr("wf.ready_src_yes") if self.inp_src_dir.text().strip() else ""
                 self.lbl_ready.setText(tr("wf.ready_batch", n=n, clips=clips, src=src_s))
+            self.btn_skip_blind.setObjectName("TonalBtn")
+            self.btn_next_blind.setObjectName("PrimaryBtn")
+            for b in (self.btn_skip_blind, self.btn_next_blind):
+                b.style().unpolish(b)
+                b.style().polish(b)
         else:
             n = len(self.single_vc_list.get_items())
             if n == 0:
                 self.lbl_ready.setText(tr("wf.ready_empty"))
+                self.btn_skip_blind.setObjectName("TonalBtn")
+                self.btn_next_blind.setObjectName("PrimaryBtn")
+            elif n == 1:
+                src_s = tr("wf.ready_src_yes") if self.single_source.file_path else ""
+                self.lbl_ready.setText(tr("wf.ready_single_one", src=src_s))
+                self.btn_skip_blind.setObjectName("PrimaryBtn")
+                self.btn_next_blind.setObjectName("TonalBtn")
             else:
                 src_s = tr("wf.ready_src_yes") if self.single_source.file_path else ""
                 self.lbl_ready.setText(tr("wf.ready_single", n=n, src=src_s))
+                self.btn_skip_blind.setObjectName("TonalBtn")
+                self.btn_next_blind.setObjectName("PrimaryBtn")
+            for b in (self.btn_skip_blind, self.btn_next_blind):
+                b.style().unpolish(b)
+                b.style().polish(b)
 
     def _on_next_blind_clicked(self) -> None:
         if self.material_mode == "batch" and len(self.folder_box.get_systems()) < 2:

@@ -1428,17 +1428,26 @@ class BatchTab(QWidget):
                 else "-"
             )
 
-            attr = r.defect_attribution if isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source") else None
+            attr = r.defect_attribution if isinstance(r.defect_attribution, dict) else None
             if attr is not None:
                 m_msgs = [str(x.get("message", "")) for x in (attr.get("model_issues") or [])]
+                u_msgs = [str(x.get("message", "")) for x in (attr.get("unattributed_or_unknown") or [])]
                 s_msgs = [str(x.get("message", "")) for x in (attr.get("source_inherited") or [])]
                 p_msgs = [str(x.get("message", "")) for x in (attr.get("model_improved") or [])]
             else:
-                m_msgs = [str(d) for d in (r.diagnostics or [])]
+                m_msgs = []
+                u_msgs = [str(d) for d in (r.diagnostics or [])]
                 s_msgs = []
                 p_msgs = []
 
-            m_txt = tr("batch.clip_issues_fmt", n=len(m_msgs), first=m_msgs[0][:28]) if m_msgs else tr("batch.clip_issues_none")
+            if m_msgs:
+                m_txt = tr("batch.clip_issues_fmt", n=len(m_msgs), first=m_msgs[0][:28])
+            elif u_msgs:
+                m_txt = tr("batch.attr_unattributed", n=len(u_msgs), first=u_msgs[0][:24])
+            else:
+                m_txt = tr("batch.clip_issues_none")
+            if m_msgs and u_msgs:
+                m_txt = f"{m_txt} | " + tr("batch.attr_unattributed", n=len(u_msgs), first=u_msgs[0][:18])
             s_txt = tr("batch.clip_issues_fmt", n=len(s_msgs), first=s_msgs[0][:24]) if s_msgs else "-"
             p_txt = tr("batch.clip_issues_fmt", n=len(p_msgs), first=p_msgs[0][:24]) if p_msgs else "-"
 

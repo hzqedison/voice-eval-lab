@@ -282,14 +282,17 @@ def render_comparison_card_pixmap(
 
     if weight_pill_text:
         p.setFont(f_pill)
-        pw = QFontMetrics(f_pill).horizontalAdvance(weight_pill_text) + 22
+        fm_pill = QFontMetrics(f_pill)
+        max_pill_w = max(120, int(width - pad_x * 2 - ts_w - 300))
+        pill_txt = fm_pill.elidedText(weight_pill_text, Qt.ElideRight, max(20, max_pill_w - 22))
+        pw = min(max_pill_w, fm_pill.horizontalAdvance(pill_txt) + 22)
         px = width - pad_x - ts_w - pw - 10
         pill_r = QRectF(px, y + 4, pw, 24)
         p.setPen(QPen(QColor(tok["accent_border"]), 1.0))
         p.setBrush(QColor(tok["accent_soft"]))
         p.drawRoundedRect(pill_r, 8.0, 8.0)
         p.setPen(QColor(tok["accent"]))
-        p.drawText(pill_r, Qt.AlignCenter, weight_pill_text)
+        p.drawText(pill_r, Qt.AlignCenter, pill_txt)
 
     y += 46
 

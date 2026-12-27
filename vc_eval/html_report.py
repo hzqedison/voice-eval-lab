@@ -17,7 +17,7 @@ import soundfile as sf
 from .audio_io import load_audio_single, resample_deterministic
 from .diagnostics_ai import detect_timeline_anomalies
 from .engines import get_all_plugins, get_score_columns
-from .i18n import get_ui_language, resolve_speech_language, tr, tr_score_col
+from .i18n import get_ui_language, localize_diagnostics, resolve_speech_language, tr, tr_score_col
 from .scoring import (
     GROUP_META,
     SampleEvalResult,
@@ -342,38 +342,47 @@ def build_interactive_html_report(
         </div>
         """
 
-    # Embedded A/B audio deck + clickable anomaly jump pills
+    # Diagnostic attribution cards (always rendered) + optional embedded A/B audio deck
     audition_cards: List[str] = []
-    if embed_audio:
-        src_ref_html = src_rows[0] if src_rows else None
+    if results:
+        src_by_ct_html: Dict[str, SampleEvalResult] = {get_result_content_type(s, cfg): s for s in src_rows}
         for idx, r in enumerate((src_rows[:1] + vc_ranked[:5])):
-            uri = _encode_audio_data_uri(r.path, max_sec=max_embed_sec) if r.path else None
+            uri = (_encode_audio_data_uri(r.path, max_sec=max_embed_sec) if (embed_audio and r.path) else None)
             r_ct = get_result_content_type(r, cfg)
-            anoms = detect_timeline_anomalies(
-                r,
-                content_type=r_ct,
-                source_ref=None if r.is_source else src_ref_html,
-            )[:6]
             aid = f"aud_{idx}"
-            pills = "".join(
-                f"<button class='anom-btn' onclick=\"seekPlay('{aid}', {float(a.get('start_sec', 0.0)):.2f})\">"
-                f"{'ℹ' if a.get('origin') == 'source_inherited' else '⚠'} {float(a.get('start_sec', 0.0)):.1f}s · {html_lib.escape(str(a.get('type', ''))[:24])}</button>"
-                for a in anoms
-            )
-            audio_tag = f"<audio id='{aid}' controls preload='none' src='{uri}'></audio>" if uri else "<em>Audio file not embedded</em>"
-            attr_h = r.defect_attribution if (not r.is_source and isinstance(r.defect_attribution, dict) and r.defect_attribution.get("has_source")) else None
-            if attr_h is not None:
-                m_li = "".join(
-                    f"<li><b>[Model]</b> {html_lib.escape(str(x.get('message', '')))}</li>"
-                    for x in (attr_h.get("model_issues") or [])[:4]
+            if embed_audio:
+                anoms = detect_timeline_anomalies(
+                    r,
+                    content_type=r_ct,
+                    source_ref=None if r.is_source else src_by_ct_html.get(r_ct),
+                )[:6]
+                pills = "".join(
+                    f"<button class='anom-btn' onclick=\"seekPlay('{aid}', {float(a.get('start_sec', 0.0)):.2f})\">"
+                    f"{'ℹ' if a.get('origin') == 'source_inherited' else '⚠'} {float(a.get('start_sec', 0.0)):.1f}s · {html_lib.escape(str(a.get('type', ''))[:24])}</button>"
+                    for a in anoms
                 )
-                s_li = "".join(
-                    f"<li class='muted'>[Source] {html_lib.escape(str(x.get('message', '')))}</li>"
-                    for x in (attr_h.get("source_inherited") or [])[:3]
-                )
-                diags = m_li + s_li
             else:
-                diags = "".join(f"<li>{html_lib.escape(d)}</li>" for d in (r.diagnostics or [])[:4])
+                pills = ""
+            audio_tag = (
+                f"<audio id='{aid}' controls preload='none' src='{uri}'></audio>"
+                if uri
+                else ("<em>Audio file not embedded</em>" if embed_audio else "")
+            )
+            attr_h = r.defect_attribution if (not r.is_source and isinstance(r.defect_attribution, dict)) else None
+            if attr_h is not None:
+                lbl_m = "模型" if ui_lang == "zh" else "Model"
+                lbl_u = "未归因" if ui_lang == "zh" else "Unattributed"
+                lbl_s = "原声" if ui_lang == "zh" else "Source"
+                m_msgs = localize_diagnostics([str(x.get("message", "")) for x in (attr_h.get("model_issues") or [])[:4]])
+                u_msgs = localize_diagnostics([str(x.get("message", "")) for x in (attr_h.get("unattributed_or_unknown") or [])[:4]])
+                s_msgs = localize_diagnostics([str(x.get("message", "")) for x in (attr_h.get("source_inherited") or [])[:3]])
+                m_li = "".join(f"<li><b>[{lbl_m}]</b> {html_lib.escape(m)}</li>" for m in m_msgs)
+                u_li = "".join(f"<li class='muted'><b>[{lbl_u}]</b> {html_lib.escape(m)}</li>" for m in u_msgs)
+                s_li = "".join(f"<li class='muted'>[{lbl_s}] {html_lib.escape(m)}</li>" for m in s_msgs)
+                diags = m_li + u_li + s_li
+            else:
+                loc_d = localize_diagnostics([str(d) for d in (r.diagnostics or [])[:4]])
+                diags = "".join(f"<li>{html_lib.escape(d)}</li>" for d in loc_d)
             rel_h = r.relative_to_source if isinstance(r.relative_to_source, dict) else None
             rel_badge_h = (
                 f" <span class='pill'>{html_lib.escape(tr(rel_h['label_key']))} ({rel_h['delta']:+.3f})</span>"
@@ -472,7 +481,7 @@ def build_interactive_html_report(
     </table>
   </div>
   {batch_html}
-  {f'<div class="card"><h2>Interactive A/B Audition &amp; Click-to-Seek Anomalies</h2>{"".join(audition_cards)}</div>' if audition_cards else ''}
+  {f'<div class="card"><h2>{"Interactive A/B Audition &amp; Click-to-Seek Anomalies" if embed_audio else ("诊断与问题归因" if ui_lang == "zh" else "Diagnostics &amp; Defect Attribution")}</h2>{"".join(audition_cards)}</div>' if audition_cards else ''}
   <div class="card">
     <h2>R&amp;D Recommendations</h2>
     {recs_html or '<div class="muted">No critical alerts.</div>'}

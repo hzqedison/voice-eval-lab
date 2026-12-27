@@ -958,6 +958,14 @@ class BlindCalibrationTab(QWidget):
         self._init_trials(pairs)
         return True
 
+    def import_specific_pair_and_start(self, item_a: Tuple[str, str], item_b: Tuple[str, str]) -> bool:
+        """Switch explicitly to A/B blind mode and start a session containing only the given pair."""
+        if not item_a or not item_b or len(item_a) < 2 or len(item_b) < 2:
+            return False
+        self.set_eval_mode("ab")
+        self._init_trials([(item_a, item_b)])
+        return True
+
     def load_from_workflow_materials(
         self,
         mode: str,

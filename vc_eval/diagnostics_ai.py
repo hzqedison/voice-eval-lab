@@ -376,6 +376,7 @@ def detect_timeline_anomalies(
                     "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                     "start_sec": pt["start"],
                     "end_sec": pt["end"],
+                    "kind": "utmos",
                     "type": "自然度骤降 (UTMOSv2)" if is_zh else "Naturalness Dip (UTMOSv2)",
                     "value": round(pt["score"], 3),
                     "delta_vs_mean": round(drop, 3),
@@ -392,6 +393,7 @@ def detect_timeline_anomalies(
                     "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                     "start_sec": pt["start"],
                     "end_sec": pt["end"],
+                    "kind": "scoreq",
                     "type": "泛化音质低谷 (SCOREQ)" if is_zh else "Perceptual Quality Dip (SCOREQ)",
                     "value": round(pt["score"], 3),
                     "delta_vs_mean": round(drop, 3),
@@ -406,6 +408,7 @@ def detect_timeline_anomalies(
                     "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                     "start_sec": pt["start"],
                     "end_sec": pt["end"],
+                    "kind": "timbre",
                     "type": "音色波动/漂移 (CAM++)" if is_zh else "Timbre Drift (CAM++)",
                     "value": round(pt["sim"], 3),
                     "delta_vs_mean": round(pt["sim"] - float(result.raw_metrics.get("timbre_consistency_mean") or pt["sim"]), 3),
@@ -419,6 +422,7 @@ def detect_timeline_anomalies(
             "time_range": f"00:00.0-{_fmt_sec(dsp['head_lead_sec'])}",
             "start_sec": 0.0,
             "end_sec": float(dsp["head_lead_sec"]),
+            "kind": "head_noise",
             "type": "句首非语音杂音泄漏 (DSP)" if is_zh else "Leading Non-Speech Noise Leak (DSP)",
             "value": dsp["head_noise_peak_db"],
             "delta_vs_mean": None,
@@ -431,6 +435,7 @@ def detect_timeline_anomalies(
             "time_range": f"{_fmt_sec(st)}-{_fmt_sec(dur)}",
             "start_sec": round(st, 2),
             "end_sec": round(dur, 2),
+            "kind": "tail_noise",
             "type": "句尾按键/底噪泄漏 (DSP)" if is_zh else "Trailing Keyclick / Noise Leak (DSP)",
             "value": dsp["tail_noise_peak_db"],
             "delta_vs_mean": None,
@@ -442,6 +447,8 @@ def detect_timeline_anomalies(
     smear_spans: List[Dict[str, Any]] = []
     mud_spans: List[Dict[str, Any]] = []
     for pt in cl_tl:
+        if pt.get("start") is None or pt.get("end") is None:
+            continue
         sm_p = float(pt.get("smear_pct") or 0.0)
         mh = pt.get("mid_hnr")
         if sm_p >= 25.0:
@@ -463,6 +470,7 @@ def detect_timeline_anomalies(
             "time_range": f"{_fmt_sec(sp['start_sec'])}-{_fmt_sec(sp['end_sec'])}",
             "start_sec": sp["start_sec"],
             "end_sec": sp["end_sec"],
+            "kind": "wet_smear",
             "type": "湿糊气声/痰音涂抹 (0.5s 声学)" if is_zh else "Wet-Breath / Phlegm Smear (0.5s DSP)",
             "value": f"{sp['value']:.0f}%",
             "delta_vs_mean": None,
@@ -473,6 +481,7 @@ def detect_timeline_anomalies(
             "time_range": f"{_fmt_sec(mp['start_sec'])}-{_fmt_sec(mp['end_sec'])}",
             "start_sec": mp["start_sec"],
             "end_sec": mp["end_sec"],
+            "kind": "mid_hnr",
             "type": "中高频谐波糊/含糊感 (MidHNR)" if is_zh else "Mid-Band Harmonic Muddiness (MidHNR)",
             "value": f"{mp['value']:+.1f} dB",
             "delta_vs_mean": None,
@@ -485,6 +494,7 @@ def detect_timeline_anomalies(
             "time_range": f"{_fmt_sec(me['start'])}-{_fmt_sec(me['end'])}",
             "start_sec": float(me["start"]),
             "end_sec": float(me["end"]),
+            "kind": "metallic",
             "type": "金属电音/声码器刺耳伪影 (DSP)" if is_zh else "Metallic / Robotic Ringing (DSP)",
             "value": round(float(me.get("harshness", 0.0)), 1),
             "delta_vs_mean": None,
@@ -503,6 +513,7 @@ def detect_timeline_anomalies(
                     "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                     "start_sec": float(pt["start"]),
                     "end_sec": float(pt["end"]),
+                    "kind": "singmos",
                     "type": "歌声自然度骤降 (SingMOS-Pro)" if is_zh else "Singing Naturalness Dip (SingMOS-Pro)",
                     "value": round(sc, 3),
                     "delta_vs_mean": round(drop, 3),
@@ -527,6 +538,7 @@ def detect_timeline_anomalies(
                 "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                 "start_sec": float(pt["start"]),
                 "end_sec": float(pt["end"]),
+                "kind": "sing_pitch",
                 "type": "歌声高音破音/跑调 (SingPitch)" if is_zh else "Singing Pitch Off-Key / Break (SingPitch)",
                 "value": val_str,
                 "delta_vs_mean": None,
@@ -543,6 +555,7 @@ def detect_timeline_anomalies(
                 "time_range": f"{_fmt_sec(pt['start'])}-{_fmt_sec(pt['end'])}",
                 "start_sec": float(pt["start"]),
                 "end_sec": float(pt["end"]),
+                "kind": "aasist3",
                 "type": "声码器合成伪影 (AASIST3)" if is_zh else "Neural Vocoder Artifact (AASIST3)",
                 "value": f"{pv * 100:.1f}%",
                 "delta_vs_mean": None,
@@ -555,6 +568,7 @@ def detect_timeline_anomalies(
             "time_range": f"{_fmt_sec(pg['start'])}-{_fmt_sec(pg['end'])}",
             "start_sec": float(pg["start"]),
             "end_sec": float(pg["end"]),
+            "kind": "pitch_glitch",
             "type": "基频八度跳变/破音 (F0 Glitch)" if is_zh else "Pitch Octave-Jump / Crack (F0 Glitch)",
             "value": f"{float(pg.get('jump_st', 0.0)):.1f} st",
             "delta_vs_mean": None,
@@ -571,6 +585,7 @@ def detect_timeline_anomalies(
             "time_range": f"{_fmt_sec(ck['start'])}-{_fmt_sec(ck['end'])}",
             "start_sec": float(ck["start"]),
             "end_sec": float(ck["end"]),
+            "kind": "chunk_click",
             "type": "流式分块咔嗒爆音 (Chunk Click)" if is_zh else "Streaming Chunk Click / Pop (DSP)",
             "value": f"+{float(ck.get('peak_ratio_db', 0.0)):.1f} dB",
             "delta_vs_mean": None,
@@ -578,14 +593,54 @@ def detect_timeline_anomalies(
         })
 
     anomalies.sort(key=lambda x: x["start_sec"])
-    if source_ref is not None and not result.is_source:
-        src_anoms = detect_timeline_anomalies(source_ref, content_type=content_type, source_ref=None)
+    if not result.is_source:
+        def _src_has_baseline_for_kind(src_obj: Optional[SampleEvalResult], kind: str) -> bool:
+            if src_obj is None:
+                return False
+            tl_s = src_obj.timelines or {}
+            dsp_s = src_obj.dsp or {}
+            if kind == "utmos":
+                return bool(tl_s.get("utmos"))
+            if kind == "scoreq":
+                return bool(tl_s.get("scoreq"))
+            if kind == "timbre":
+                return bool(tl_s.get("timbre"))
+            if kind == "singmos":
+                return bool(tl_s.get("singmos"))
+            if kind == "sing_pitch":
+                return bool(tl_s.get("sing_pitch"))
+            if kind == "pitch_glitch":
+                return bool(tl_s.get("pitch_glitches")) or (dsp_s.get("pitch_glitch_count") is not None)
+            if kind == "aasist3":
+                return bool(tl_s.get("aasist3"))
+            if kind == "chunk_click":
+                return ("clicks" in tl_s) or (dsp_s.get("chunk_click_count") is not None)
+            if kind == "head_noise":
+                return dsp_s.get("head_noise_peak_db") is not None
+            if kind == "tail_noise":
+                return dsp_s.get("tail_noise_peak_db") is not None
+            if kind == "metallic":
+                return bool(tl_s.get("metallic")) or (dsp_s.get("metallic_harshness_index") is not None)
+            if kind == "wet_smear":
+                return any(isinstance(p, dict) and p.get("smear_pct") is not None for p in (tl_s.get("clarity") or [])) or (dsp_s.get("wet_smear_pct") is not None)
+            if kind == "mid_hnr":
+                return any(isinstance(p, dict) and p.get("mid_hnr") is not None for p in (tl_s.get("clarity") or [])) or (dsp_s.get("mid_hnr_db") is not None)
+            return False
+
+        src_anoms = (
+            detect_timeline_anomalies(source_ref, content_type=content_type, source_ref=None)
+            if source_ref is not None
+            else []
+        )
         for a in anomalies:
             a_st = float(a.get("start_sec", 0.0))
             a_en = float(a.get("end_sec", a_st))
-            a_type = str(a.get("type", ""))
+            a_kind = str(a.get("kind", ""))
+            if not _src_has_baseline_for_kind(source_ref, a_kind):
+                a["origin"] = "unattributed"
+                continue
             inherited = any(
-                (str(sa.get("type", "")) == a_type)
+                (str(sa.get("kind", "")) == a_kind)
                 and (float(sa.get("start_sec", 0.0)) <= a_en + 1.2)
                 and (float(sa.get("end_sec", 0.0)) >= a_st - 1.2)
                 for sa in src_anoms
@@ -658,11 +713,11 @@ def build_ai_debug_payload(
 
     manifest = get_local_model_manifest()
     model_versions = {k: v["local_version"] for k, v in manifest.items() if v.get("ready")}
-    eff_weights_ai = (
-        {"naturalness": 0.35, "acoustic": 0.25, "intelligibility": 0.10, "stability": 0.30}
-        if ctype_ai == "singing"
-        else cfg.get("weights", {})
-    )
+    from .scoring import DEFAULT_SINGING_WEIGHTS
+
+    speech_w = dict(cfg.get("weights") or {})
+    singing_w = dict(cfg.get("singing_weights") or DEFAULT_SINGING_WEIGHTS)
+    eff_weights_ai = singing_w if ctype_ai == "singing" else speech_w
 
     return {
         "schema_version": "vc-eval-ai-debug-v1",
@@ -671,6 +726,8 @@ def build_ai_debug_payload(
         "content_type": ctype_ai,
         "language": resolve_speech_language(str(cfg.get("runtime", {}).get("language", "auto"))),
         "weights": eff_weights_ai,
+        "speech_weights": speech_w,
+        "singing_weights": singing_w,
         "model_versions": model_versions,
         "reference_text": ref_text,
         "summary": summary,
@@ -812,14 +869,19 @@ def build_ai_debug_markdown(
                 f"(保持率 `{float(rel_info.get('retention_pct', 0.0)):.1f}%`，原声基准 `{float(rel_info.get('source_score', 0.0)):.4f}`)"
             )
         attr_info = s.get("defect_attribution")
-        if isinstance(attr_info, dict) and attr_info.get("has_source"):
+        if isinstance(attr_info, dict):
             m_iss = attr_info.get("model_issues") or []
+            u_iss = attr_info.get("unattributed_or_unknown") or []
             s_inh = attr_info.get("source_inherited") or []
             m_imp = attr_info.get("model_improved") or []
             if m_iss:
                 lines.append("- **需模型优化（变声新引入/恶化）**：")
                 for it_m in m_iss:
                     lines.append(f"  - [{it_m.get('category', 'model_introduced')}] {it_m.get('message', '')}")
+            if u_iss:
+                lines.append("- **未归因 / 待核查（缺原声基线或非声学告警）**：")
+                for it_u in u_iss:
+                    lines.append(f"  - [{it_u.get('category', 'unattributed')}] {it_u.get('message', '')}")
             if m_imp:
                 lines.append("- **变声正向改善（优于原声）**：")
                 for it_p in m_imp:

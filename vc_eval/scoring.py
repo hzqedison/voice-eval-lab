@@ -25,6 +25,68 @@ DEFAULT_SINGING_WEIGHTS: Dict[str, float] = {
     "stability": 0.30,
 }
 
+BLIND_SUGGEST_MARGIN: float = 0.08
+
+
+def get_sample_uid(result: Any, fallback_idx: int = 0) -> str:
+    """Return stable canonical identifier for a SampleEvalResult (compatible with legacy cached objects)."""
+    dsp = getattr(result, "dsp", None) or {}
+    existing = str(dsp.get("sample_uid") or "").strip()
+    if existing:
+        return existing
+    role = "src" if bool(getattr(result, "is_source", False)) else "vc"
+    ct = normalize_content_type(getattr(result, "content_type", "speech"))
+    p_raw = str(getattr(result, "path", "") or "").strip()
+    p_norm = ""
+    if p_raw:
+        try:
+            p_norm = str(Path(p_raw).resolve())
+        except Exception:
+            p_norm = p_raw
+    nm = str(getattr(result, "name", "") or "").strip()
+    return f"{role}|{ct}|{p_norm or nm}|{int(fallback_idx)}"
+
+
+def ensure_canonical_sample_uids(results: List[Any]) -> None:
+    """Assign and persist unique canonical sample_uid into r.dsp once for legacy/new results."""
+    seen: set[str] = set()
+    for idx, r in enumerate(results or []):
+        dsp = getattr(r, "dsp", None)
+        if not isinstance(dsp, dict):
+            dsp = {}
+            try:
+                r.dsp = dsp
+            except Exception:
+                continue
+        existing = str(dsp.get("sample_uid") or "").strip()
+        uid = existing if existing else get_sample_uid(r, idx)
+        if uid in seen:
+            suffix = 1
+            while f"{uid}#{suffix}" in seen:
+                suffix += 1
+            uid = f"{uid}#{suffix}"
+        seen.add(uid)
+        dsp["sample_uid"] = uid
+
+
+def format_disambiguated_sample_labels(results: List[Any]) -> Dict[str, str]:
+    """Build display labels keyed by sample_uid; appends [parent_dir] only when duplicate names exist."""
+    counts: Dict[str, int] = {}
+    for r in results:
+        nm = str(getattr(r, "name", "") or "")
+        counts[nm] = counts.get(nm, 0) + 1
+    out: Dict[str, str] = {}
+    for idx, r in enumerate(results):
+        uid = get_sample_uid(r, idx)
+        nm = str(getattr(r, "name", "") or "")
+        if counts.get(nm, 0) > 1:
+            p_raw = str(getattr(r, "path", "") or "")
+            parent = Path(p_raw).parent.name if p_raw else f"#{idx + 1}"
+            out[uid] = f"{nm} [{parent}]" if parent else f"{nm} [#{idx + 1}]"
+        else:
+            out[uid] = nm
+    return out
+
 _SINGING_ALIASES = frozenset({"singing", "sing", "song", "cover", "vocal_sing", "唱歌", "歌声", "翻唱", "清唱", "歌唱"})
 _SPEECH_ALIASES = frozenset({"speech", "talk", "speak", "voice", "说话", "人声", "语音", "对白", "朗读"})
 _SINGING_DIR_RE = re.compile(
@@ -261,7 +323,7 @@ METRIC_TOOLTIPS: Dict[str, str] = {
 }
 
 
-SCORING_VERSION = "0.70.1"
+SCORING_VERSION = "0.71.0"
 ALL_DIM_KEYS: Tuple[str, ...] = ("naturalness", "acoustic", "intelligibility", "stability")
 
 
@@ -797,21 +859,138 @@ def _finite_float(val: Any) -> Optional[float]:
         return None
 
 
+_NON_ACOUSTIC_DIAG_PATTERNS = (
+    "评测引擎异常",
+    "引擎异常",
+    "引擎失败",
+    "超时",
+    "timeout",
+    "error",
+    "failed",
+    "缺失",
+    "未测",
+    "跳过",
+    "不可用",
+    "unmeasured",
+    "missing",
+    "exception",
+)
+
+
+def _has_any_finite_metric(container: Dict[str, Any], keys: Tuple[str, ...], positive_only: bool = False) -> bool:
+    for k in keys:
+        fv = _finite_float(container.get(k))
+        if fv is None:
+            continue
+        if positive_only and fv <= 0.0:
+            continue
+        return True
+    return False
+
+
+def _source_supports_diagnostic(
+    msg: str,
+    sd: Dict[str, Any],
+    sm: Dict[str, Any],
+    vd: Optional[Dict[str, Any]] = None,
+    vm: Optional[Dict[str, Any]] = None,
+    *,
+    is_singing: bool = False,
+) -> bool:
+    """Return True only when source_ref carries the real finite baseline metric(s) needed to attribute this diagnostic."""
+    low = msg.lower()
+    vd = vd or {}
+    vm = vm or {}
+    if any(pat in low for pat in _NON_ACOUSTIC_DIAG_PATTERNS):
+        return False
+
+    def _check_mid_hnr() -> bool:
+        vc_h = _finite_float(vd.get("mid_hnr_db"))
+        vc_p20 = _finite_float(vd.get("mid_hnr_p20_db"))
+        need_mean = vc_h is not None and vc_h < -1.5
+        need_p20 = vc_p20 is not None and vc_p20 < -5.5
+        if not need_mean and not need_p20:
+            if "p20" in low or "最差20%" in msg:
+                return _has_any_finite_metric(sd, ("mid_hnr_p20_db",))
+            return _has_any_finite_metric(sd, ("mid_hnr_db",))
+        if need_mean and not _has_any_finite_metric(sd, ("mid_hnr_db",)):
+            return False
+        if need_p20 and not _has_any_finite_metric(sd, ("mid_hnr_p20_db",)):
+            return False
+        return True
+
+    def _check_metallic() -> bool:
+        metal_thr = 65.0 if is_singing else 48.0
+        buzz_thr = 50.0 if is_singing else 38.0
+        vc_met = _finite_float(vd.get("metallic_harshness_index"))
+        vc_buz = _finite_float(vd.get("vocoder_buzz_index"))
+        need_met = vc_met is not None and vc_met >= metal_thr
+        need_buz = vc_buz is not None and vc_buz >= buzz_thr
+        if not need_met and not need_buz:
+            return _has_any_finite_metric(sd, ("metallic_harshness_index",)) and _has_any_finite_metric(sd, ("vocoder_buzz_index",))
+        if need_met and not _has_any_finite_metric(sd, ("metallic_harshness_index",)):
+            return False
+        if need_buz and not _has_any_finite_metric(sd, ("vocoder_buzz_index",)):
+            return False
+        return True
+
+    def _check_pitch_glitch() -> bool:
+        vc_pgc = _finite_float(vd.get("pitch_glitch_count"))
+        vc_pgp = _finite_float(vd.get("pitch_glitch_pct"))
+        need_cnt = vc_pgc is not None and vc_pgc >= 3
+        need_pct = (vc_pgp is not None and vc_pgp >= 2.5) or ("%" in low)
+        if not need_cnt and not need_pct:
+            return _has_any_finite_metric(sd, ("pitch_glitch_count",))
+        if need_cnt and not _has_any_finite_metric(sd, ("pitch_glitch_count",)):
+            return False
+        if need_pct and not _has_any_finite_metric(sd, ("pitch_glitch_pct",)):
+            return False
+        return True
+
+    checks = (
+        (("nisqa_col",), lambda: _has_any_finite_metric(sm, ("nisqa_col",))),
+        (("nisqa_dis",), lambda: _has_any_finite_metric(sm, ("nisqa_dis",))),
+        (("nisqa_noi",), lambda: _has_any_finite_metric(sm, ("nisqa_noi",))),
+        (("utmosv2 最低窗",), lambda: _has_any_finite_metric(sm, ("utmosv2_min",))),
+        (("singmos",), lambda: _has_any_finite_metric(sm, ("singmos_min",))),
+        (("背景噪声", "dnsmos"), lambda: _has_any_finite_metric(sm, ("dns_bak", "dnsmos_bak"))),
+        (("削波爆音", "clipping"), lambda: _has_any_finite_metric(sd, ("clip_pct",))),
+        (("高频带宽偏窄", "发闷", "bandwidth"), lambda: _has_any_finite_metric(sd, ("effective_bw98_hz",), positive_only=True)),
+        (("中高频谐波发糊", "mid_hnr"), _check_mid_hnr),
+        (("湿糊气声", "wet smear"), lambda: _has_any_finite_metric(sd, ("wet_smear_pct",))),
+        (("峰值逼近 0 dbfs", "peak", "limiter"), lambda: _has_any_finite_metric(sd, ("peak_db",))),
+        (("机械金属感", "电音嗡鸣", "metallic", "buzz"), _check_metallic),
+        (("临床 cpps", "沙哑", "cpps"), lambda: _has_any_finite_metric(sd, ("cpps_db",), positive_only=True)),
+        (("基频八度跳变", "八度破音", "pitch glitch"), _check_pitch_glitch),
+        (("咔嗒爆音", "分块爆音", "chunk click"), lambda: _has_any_finite_metric(sd, ("chunk_click_count",))),
+        (("流式分块抽搐", "能量周期起伏", "pumping"), lambda: _has_any_finite_metric(sd, ("chunk_pumping_index",))),
+        (("句首", "head noise"), lambda: _has_any_finite_metric(sd, ("head_noise_peak_db",))),
+        (("句尾", "tail noise"), lambda: _has_any_finite_metric(sd, ("tail_noise_peak_db",))),
+        (("[去原声硬门控", "de-id"), lambda: _has_any_finite_metric(sm, ("src_speaker_sim", "wavlm_src_sim", "redimnet2_src_sim"))),
+    )
+    for patterns, fn in checks:
+        if any(p in low for p in patterns):
+            return bool(fn())
+    # Default-safe: unmapped diagnostic strings must NEVER be blamed as model_introduced without explicit baseline proof.
+    return False
+
+
 def attribute_sample_defects(
     result: SampleEvalResult,
     source_ref: Optional[SampleEvalResult],
     cfg: Optional[dict] = None,
 ) -> Dict[str, Any]:
-    """Separate detected defects into model-introduced/worsened, source-inherited, and model-improved."""
+    """Separate detected defects into model-introduced/worsened, source-inherited, model-improved, and unattributed_or_unknown."""
     if source_ref is None or result.is_source:
         return {
             "has_source": False,
-            "model_issues": [
-                {"key": f"diag_{idx}", "category": "model_introduced", "message": str(d)}
-                for idx, d in enumerate(result.diagnostics or [])
-            ],
+            "model_issues": [],
             "source_inherited": [],
             "model_improved": [],
+            "unattributed_or_unknown": [
+                {"key": f"diag_{idx}", "category": "unattributed", "message": str(d)}
+                for idx, d in enumerate(result.diagnostics or [])
+            ],
         }
 
     is_singing = get_result_content_type(result, cfg) == "singing"
@@ -823,6 +1002,7 @@ def attribute_sample_defects(
     model_issues: List[Dict[str, Any]] = []
     source_inherited: List[Dict[str, Any]] = []
     model_improved: List[Dict[str, Any]] = []
+    unattributed_or_unknown: List[Dict[str, Any]] = []
 
     # Map diagnostic substring patterns to attribution bucket so every existing diagnostic alert is classified cleanly
     inherited_matchers: List[str] = []
@@ -889,15 +1069,41 @@ def attribute_sample_defects(
                 src_bw,
             )
 
-    # 3. Mid-high harmonic muddiness (mid_hnr_db)
+    # 3. Mid-high harmonic muddiness (mid_hnr_db / mid_hnr_p20_db)
     vc_hnr, src_hnr = _finite_float(vd.get("mid_hnr_db")), _finite_float(sd.get("mid_hnr_db"))
     vc_p20, src_p20 = _finite_float(vd.get("mid_hnr_p20_db")), _finite_float(sd.get("mid_hnr_p20_db"))
-    if vc_hnr is not None and src_hnr is not None:
-        vc_mud = (vc_hnr < -1.5) or (vc_p20 is not None and vc_p20 < -5.5)
-        src_mud = (src_hnr < -1.5) or (src_p20 is not None and src_p20 < -5.5)
-        if vc_mud:
-            if src_mud and (src_hnr - vc_hnr) <= 1.0:
-                inherited_matchers.append("中高频谐波发糊")
+    vc_mean_mud = (vc_hnr is not None) and (vc_hnr < -1.5)
+    vc_p20_mud = (vc_p20 is not None) and (vc_p20 < -5.5)
+    vc_mud = vc_mean_mud or vc_p20_mud
+    if vc_mud:
+        # Check each triggered sub-metric independently against its matching source baseline.
+        mean_inherited = vc_mean_mud and (src_hnr is not None) and (src_hnr < -1.5) and ((src_hnr - vc_hnr) <= 1.0)
+        p20_inherited = vc_p20_mud and (src_p20 is not None) and (src_p20 < -5.5) and ((src_p20 - vc_p20) <= 1.0)
+        mean_worsened = vc_mean_mud and (src_hnr is not None) and (src_hnr < -1.5) and ((src_hnr - vc_hnr) > 1.0)
+        p20_worsened = vc_p20_mud and (src_p20 is not None) and (src_p20 < -5.5) and ((src_p20 - vc_p20) > 1.0)
+        mean_ok = (not vc_mean_mud) or mean_inherited
+        p20_ok = (not vc_p20_mud) or p20_inherited
+        if mean_ok and p20_ok:
+            inherited_matchers.append("中高频谐波发糊")
+            if vc_mean_mud and vc_p20_mud:
+                _add_issue(
+                    source_inherited,
+                    "mid_hnr",
+                    "source_inherited",
+                    f"中高频谐波发糊（原声中位数 {src_hnr:+.1f} dB / 第20百分位(P20) {src_p20:+.1f} dB → 变声 {vc_hnr:+.1f} dB / P20 {vc_p20:+.1f} dB）",
+                    vc_hnr,
+                    src_hnr,
+                )
+            elif vc_p20_mud:
+                _add_issue(
+                    source_inherited,
+                    "mid_hnr",
+                    "source_inherited",
+                    f"中高频谐波发糊（原声第20百分位(P20)已为 {src_p20:+.1f} dB → 变声 {vc_p20:+.1f} dB）",
+                    vc_p20,
+                    src_p20,
+                )
+            else:
                 _add_issue(
                     source_inherited,
                     "mid_hnr",
@@ -906,17 +1112,23 @@ def attribute_sample_defects(
                     vc_hnr,
                     src_hnr,
                 )
-            elif src_mud:
-                worsened_notes["中高频谐波发糊"] = f"原声 {src_hnr:+.1f} dB → 变声恶化至 {vc_hnr:+.1f} dB"
-        elif src_hnr < -2.0 and (vc_hnr - src_hnr) >= 1.5:
-            _add_issue(
-                model_improved,
-                "mid_hnr",
-                "model_improved",
-                f"中高频清晰度改善（谐噪比原声 {src_hnr:+.1f} dB → 变声 {vc_hnr:+.1f} dB）",
-                vc_hnr,
-                src_hnr,
+        elif mean_worsened and p20_worsened:
+            worsened_notes["中高频谐波发糊"] = (
+                f"原声中位数 {src_hnr:+.1f} dB / P20 {src_p20:+.1f} dB → 变声恶化至 {vc_hnr:+.1f} dB / P20 {vc_p20:+.1f} dB"
             )
+        elif mean_worsened:
+            worsened_notes["中高频谐波发糊"] = f"原声 {src_hnr:+.1f} dB → 变声恶化至 {vc_hnr:+.1f} dB"
+        elif p20_worsened:
+            worsened_notes["中高频谐波发糊"] = f"原声第20百分位(P20) {src_p20:+.1f} dB → 变声恶化至 {vc_p20:+.1f} dB"
+    elif vc_hnr is not None and src_hnr is not None and src_hnr < -2.0 and (vc_hnr - src_hnr) >= 1.5:
+        _add_issue(
+            model_improved,
+            "mid_hnr",
+            "model_improved",
+            f"中高频清晰度改善（谐噪比原声 {src_hnr:+.1f} dB → 变声 {vc_hnr:+.1f} dB）",
+            vc_hnr,
+            src_hnr,
+        )
 
     # 4. Wet breathy smear
     wet_thr = 35.0 if is_singing else 10.0
@@ -1083,15 +1295,24 @@ def attribute_sample_defects(
 
     # 11. Pitch breaks / Clicks / Pumping
     vc_pgc, src_pgc = _finite_float(vd.get("pitch_glitch_count")), _finite_float(sd.get("pitch_glitch_count"))
-    if vc_pgc is not None and src_pgc is not None and vc_pgc >= 3 and src_pgc >= 3 and (vc_pgc - src_pgc) <= 1:
+    vc_pgp, src_pgp = _finite_float(vd.get("pitch_glitch_pct")), _finite_float(sd.get("pitch_glitch_pct"))
+    vc_pg_trig = (vc_pgc is not None and vc_pgc >= 3) or (vc_pgp is not None and vc_pgp >= 2.5)
+    src_pg_trig = (src_pgc is not None and src_pgc >= 3) or (src_pgp is not None and src_pgp >= 2.5)
+    pg_cnt_ok = (vc_pgc - src_pgc) <= 1 if (vc_pgc is not None and src_pgc is not None) else (vc_pgc is None or vc_pgc < 3)
+    pg_pct_ok = (vc_pgp - src_pgp) <= 1.0 if (vc_pgp is not None and src_pgp is not None) else (vc_pgp is None or vc_pgp < 2.5)
+    if vc_pg_trig and src_pg_trig and pg_cnt_ok and pg_pct_ok:
         inherited_matchers.append("基频八度跳变")
+        cnt_s = f"{int(src_pgc)} 处" if src_pgc is not None else ""
+        pct_s = f"{src_pgp:.1f}%" if src_pgp is not None else ""
+        vc_cnt_s = f"{int(vc_pgc)} 处" if vc_pgc is not None else ""
+        vc_pct_s = f"{vc_pgp:.1f}%" if vc_pgp is not None else ""
         _add_issue(
             source_inherited,
             "pitch_glitch",
             "source_inherited",
-            f"基频跳变/破音（原声自带 {int(src_pgc)} 处 → 变声 {int(vc_pgc)} 处）",
-            vc_pgc,
-            src_pgc,
+            f"基频跳变/破音（原声自带 {cnt_s}{' ' if cnt_s and pct_s else ''}{pct_s} → 变声 {vc_cnt_s}{' ' if vc_cnt_s and vc_pct_s else ''}{vc_pct_s}）",
+            vc_pgc if vc_pgc is not None else vc_pgp,
+            src_pgc if src_pgc is not None else src_pgp,
         )
     vc_clk, src_clk = _finite_float(vd.get("chunk_click_count")), _finite_float(sd.get("chunk_click_count"))
     if vc_clk is not None and src_clk is not None and vc_clk >= 3 and src_clk >= 3 and (vc_clk - src_clk) <= 1:
@@ -1116,10 +1337,14 @@ def attribute_sample_defects(
             src_pmp,
         )
 
-    # Classify every remaining diagnostic in result.diagnostics cleanly into model_issues (unless matched as source_inherited)
+    # Classify remaining diagnostics: only baseline-verified acoustic issues enter model_issues;
+    # engine failures, unmapped diagnostics, and alerts lacking source baseline metrics go to unattributed_or_unknown.
     for idx, diag_msg in enumerate(result.diagnostics or []):
         msg_s = str(diag_msg)
         if any(pat in msg_s for pat in inherited_matchers):
+            continue
+        if not _source_supports_diagnostic(msg_s, sd, sm, vd=vd, vm=vm, is_singing=is_singing):
+            _add_issue(unattributed_or_unknown, f"unk_{idx}", "unattributed", msg_s)
             continue
         worsened_note = next((note for pat, note in worsened_notes.items() if pat in msg_s), None)
         cat = "model_worsened" if worsened_note else "model_introduced"
@@ -1131,6 +1356,7 @@ def attribute_sample_defects(
         "model_issues": model_issues,
         "source_inherited": source_inherited,
         "model_improved": model_improved,
+        "unattributed_or_unknown": unattributed_or_unknown,
     }
 
 
@@ -2112,21 +2338,27 @@ def compute_scores(
 
     result.grade = assign_grade(result.total_score)[0] if rank_eligible else "N/A"
     result.diagnostics = diags
-    if source_ref is not None and not result.is_source:
-        same_domain_src = get_result_content_type(source_ref, eff_cfg) == content_type
-        result.defect_attribution = attribute_sample_defects(result, source_ref, eff_cfg) if same_domain_src else None
-        src_cov = get_result_eval_coverage(source_ref, eff_cfg)
-        src_tot = getattr(source_ref, "total_score", None)
-        if (
-            same_domain_src
-            and rank_eligible
-            and src_cov["rank_eligible"]
-            and eval_cov["comparable_scope"] == src_cov["comparable_scope"]
-            and result.total_score is not None
-            and src_tot is not None
-            and float(src_tot) > 0.0
-        ):
-            result.relative_to_source = classify_relative_to_source(float(result.total_score), float(src_tot))
+    if not result.is_source:
+        same_domain_src = (
+            source_ref is not None
+            and get_result_content_type(source_ref, eff_cfg) == content_type
+        )
+        eff_attr_src = source_ref if same_domain_src else None
+        result.defect_attribution = attribute_sample_defects(result, eff_attr_src, eff_cfg)
+        if same_domain_src and source_ref is not None:
+            src_cov = get_result_eval_coverage(source_ref, eff_cfg)
+            src_tot = getattr(source_ref, "total_score", None)
+            if (
+                rank_eligible
+                and src_cov["rank_eligible"]
+                and eval_cov["comparable_scope"] == src_cov["comparable_scope"]
+                and result.total_score is not None
+                and src_tot is not None
+                and float(src_tot) > 0.0
+            ):
+                result.relative_to_source = classify_relative_to_source(float(result.total_score), float(src_tot))
+            else:
+                result.relative_to_source = None
         else:
             result.relative_to_source = None
     else:
@@ -2142,6 +2374,7 @@ def recompute_all(
     singing_weights_override: Optional[Dict[str, float]] = None,
 ) -> List[SampleEvalResult]:
     """Instant in-memory score recomputation when user drags weight sliders or toggles gates."""
+    ensure_canonical_sample_uids(results)
     src_by_ct: Dict[str, SampleEvalResult] = {}
     for r in results:
         if not r.is_source:
@@ -3003,6 +3236,226 @@ def build_actionable_recommendations(
     return recs
 
 
+def find_closest_comparable_peer(
+    target: SampleEvalResult,
+    candidates: List[SampleEvalResult],
+    cfg: Optional[dict] = None,
+) -> Optional[SampleEvalResult]:
+    """Return the rank-eligible comparable candidate with smallest total_score distance to target."""
+    if not is_result_rank_eligible(target, cfg):
+        return None
+    t_tot = _finite_float(display_total_score(target, cfg))
+    if t_tot is None:
+        return None
+    t_uid = get_sample_uid(target)
+    best_peer: Optional[SampleEvalResult] = None
+    best_diff: Optional[float] = None
+    for idx, cand in enumerate(candidates or []):
+        if cand is target or getattr(cand, "is_source", False):
+            continue
+        if get_sample_uid(cand, idx) == t_uid and (cand.path == target.path and cand.name == target.name):
+            continue
+        if not are_results_comparable(target, cand, cfg):
+            continue
+        c_tot = _finite_float(display_total_score(cand, cfg))
+        if c_tot is None:
+            continue
+        diff = abs(t_tot - c_tot)
+        if best_diff is None or diff < best_diff:
+            best_diff = diff
+            best_peer = cand
+    return best_peer
+
+
+def build_listening_evidence_summary(
+    target: SampleEvalResult,
+    source: Optional[SampleEvalResult] = None,
+    peer: Optional[SampleEvalResult] = None,
+    cfg: Optional[dict] = None,
+    all_candidates: Optional[List[SampleEvalResult]] = None,
+) -> Dict[str, Any]:
+    """Build listener-first plain summary, 3-bucket attribution boundaries, real audition segment & next action."""
+    from .diagnostics_ai import detect_timeline_anomalies
+    from .i18n import get_ui_language, tr
+
+    is_zh = get_ui_language() == "zh"
+    cov = get_result_eval_coverage(target, cfg)
+    tot = _finite_float(display_total_score(target, cfg))
+    target_ct = get_result_content_type(target, cfg)
+    same_src = (
+        source
+        if (source is not None and not target.is_source and get_result_content_type(source, cfg) == target_ct)
+        else None
+    )
+
+    if peer is None and all_candidates is not None and not target.is_source:
+        peer = find_closest_comparable_peer(target, all_candidates, cfg)
+
+    # 1. Honest 3-bucket attribution boundaries
+    attr = target.defect_attribution if isinstance(target.defect_attribution, dict) else attribute_sample_defects(target, same_src, cfg)
+    new_in_vc = [str(x.get("message", "")) for x in (attr.get("model_issues") or []) if x.get("message")]
+    inherited = [str(x.get("message", "")) for x in (attr.get("source_inherited") or []) if x.get("message")]
+    attr_unknown_alerts = [str(x.get("message", "")) for x in (attr.get("unattributed_or_unknown") or []) if x.get("message")]
+    boundary_notes: List[str] = []
+
+    dsp = target.dsp or {}
+    rm = target.raw_metrics or {}
+    if not target.is_source:
+        # Source presence boundary
+        if same_src is None:
+            has_src_in = bool(dsp.get("has_source_input")) if "has_source_input" in dsp else False
+            if source is not None and get_result_content_type(source, cfg) != target_ct:
+                boundary_notes.append(tr("cmp.ev_unk_cross_domain_src"))
+            elif has_src_in:
+                boundary_notes.append(tr("cmp.ev_unk_src_failed"))
+            else:
+                boundary_notes.append(tr("cmp.ev_unk_no_src"))
+        else:
+            src_cov = get_result_eval_coverage(same_src, cfg)
+            if not src_cov["rank_eligible"]:
+                boundary_notes.append(tr("cmp.ev_unk_src_incomplete"))
+
+        # Target speaker reference 3-state boundary (with legacy fallback)
+        has_any_tgt_sim = _has_any_finite_metric(rm, ("tgt_speaker_sim", "wavlm_tgt_sim", "redimnet2_tgt_sim"))
+        if "has_target_ref_input" in dsp:
+            has_tgt_in = bool(dsp.get("has_target_ref_input"))
+            if not has_tgt_in:
+                boundary_notes.append(tr("cmp.ev_unk_no_tgt_ref"))
+            elif not has_any_tgt_sim:
+                boundary_notes.append(tr("cmp.ev_unk_tgt_unmeasured"))
+        else:
+            if not has_any_tgt_sim:
+                boundary_notes.append(tr("cmp.ev_unk_tgt_legacy"))
+
+    # Missing dims / failed engines boundary
+    if cov["has_failed_engines"]:
+        fail_names = ", ".join(sorted((cov.get("failed_engines") or {}).keys()))
+        boundary_notes.append(tr("cmp.ev_unk_failed_engines", names=fail_names))
+    if cov["missing_dims"]:
+        boundary_notes.append(tr("cmp.ev_unk_missing_dims", n=cov["dim_count"], m=cov["expected_dim_count"]))
+
+    unknown_items = attr_unknown_alerts + boundary_notes
+
+    # 2. Close-score peer check (0.08 blind suggestion threshold with float tolerance)
+    close_peer_info: Optional[Dict[str, Any]] = None
+    if (
+        peer is not None
+        and not target.is_source
+        and tot is not None
+        and are_results_comparable(target, peer, cfg)
+    ):
+        p_tot = _finite_float(display_total_score(peer, cfg))
+        if p_tot is not None:
+            diff_abs = abs(tot - p_tot)
+            if diff_abs <= (BLIND_SUGGEST_MARGIN + 1e-9):
+                close_peer_info = {
+                    "name": peer.name,
+                    "path": peer.path,
+                    "sample_uid": get_sample_uid(peer),
+                    "score_diff": round(diff_abs, 4),
+                    "peer_score": round(p_tot, 4),
+                }
+
+    # 3. Real timestamped audition segment (bidirectional min-window expansion; NEVER fabricate timestamps)
+    dur = _finite_float(dsp.get("duration_sec"))
+    audition_segment: Optional[Dict[str, Any]] = None
+    whole_clip_only = True
+    if dur is not None and dur > 0.25:
+        anoms = detect_timeline_anomalies(target, content_type=target_ct, source_ref=same_src)
+        valid_anoms: List[Dict[str, Any]] = []
+        for a in anoms:
+            st = _finite_float(a.get("start_sec"))
+            en = _finite_float(a.get("end_sec"))
+            if st is None:
+                continue
+            if en is None:
+                en = st
+            if st < 0.0 or en < st or st > dur:
+                continue
+            en_c = min(en, dur)
+            valid_anoms.append({**a, "_st": st, "_en": en_c})
+        if valid_anoms:
+            # Prefer non-source_inherited anomalies (model_introduced first, then unattributed, then inherited)
+            def _anom_prio(item: Dict[str, Any]) -> Tuple[int, float]:
+                org = str(item.get("origin") or "unattributed")
+                rank = 0 if org == "model_introduced" else (1 if org == "unattributed" else 2)
+                return (rank, float(item["_st"]))
+
+            picked = sorted(valid_anoms, key=_anom_prio)[0]
+            min_win = min(0.8, dur)
+            lo = max(0.0, min(float(picked["_st"]), dur))
+            hi = max(lo, min(float(picked["_en"]), dur))
+            focus = round(0.5 * (lo + hi), 3)
+            if (hi - lo) < min_win:
+                mid = 0.5 * (lo + hi)
+                lo = mid - 0.5 * min_win
+                hi = mid + 0.5 * min_win
+                if lo < 0.0:
+                    hi = min(dur, hi - lo)
+                    lo = 0.0
+                if hi > dur:
+                    lo = max(0.0, lo - (hi - dur))
+                    hi = dur
+            audition_segment = {
+                "raw_start_sec": round(lo, 3),
+                "raw_end_sec": round(hi, 3),
+                "raw_focus_sec": focus,
+                "duration_sec": round(dur, 3),
+                "label": str(picked.get("type") or ""),
+                "origin": str(picked.get("origin") or "unattributed"),
+                "whole_clip_only": False,
+            }
+            whole_clip_only = False
+
+    # 4. Plain-language listener verdict & next action (no raw MidHNR/CPPS jargon in headline!)
+    if (not cov["rank_eligible"]) or tot is None:
+        if cov["has_failed_engines"]:
+            verdict_line = tr("cmp.ev_verdict_failed")
+        elif cov["dim_count"] == 0:
+            verdict_line = tr("cmp.ev_verdict_no_evidence")
+        else:
+            verdict_line = tr("cmp.ev_verdict_partial", n=cov["dim_count"], m=cov["expected_dim_count"])
+        next_action = tr("cmp.ev_next_retest")
+    elif close_peer_info is not None:
+        verdict_line = tr("cmp.ev_verdict_close", peer=close_peer_info["name"], diff=close_peer_info["score_diff"])
+        next_action = tr("cmp.ev_next_blind")
+    elif new_in_vc:
+        verdict_line = tr("cmp.ev_verdict_vc_issues", n=len(new_in_vc))
+        next_action = tr("cmp.ev_next_replay") if audition_segment is not None else tr("cmp.ev_next_replay_full")
+    elif attr_unknown_alerts and not new_in_vc and bool(attr.get("has_source")):
+        verdict_line = tr("cmp.ev_verdict_unattributed", n=len(attr_unknown_alerts))
+        next_action = tr("cmp.ev_next_replay") if audition_segment is not None else tr("cmp.ev_next_replay_full")
+    elif inherited and not new_in_vc and not attr_unknown_alerts:
+        verdict_line = tr("cmp.ev_verdict_src_only", n=len(inherited))
+        next_action = tr("cmp.ev_next_replay_full")
+    elif tot >= 4.0:
+        verdict_line = tr("cmp.ev_verdict_good", score=tot)
+        next_action = tr("cmp.ev_next_replay_full") if whole_clip_only else tr("cmp.ev_next_replay")
+    elif tot >= 3.2:
+        verdict_line = tr("cmp.ev_verdict_ok", score=tot)
+        next_action = tr("cmp.ev_next_replay") if audition_segment is not None else tr("cmp.ev_next_replay_full")
+    else:
+        verdict_line = tr("cmp.ev_verdict_weak", score=tot)
+        next_action = tr("cmp.ev_next_replay") if audition_segment is not None else tr("cmp.ev_next_replay_full")
+
+    return {
+        "sample_uid": get_sample_uid(target),
+        "verdict_line": verdict_line,
+        "attribution_buckets": {
+            "new_in_vc": new_in_vc,
+            "inherited_from_source": inherited,
+            "unknown_or_unmeasured": unknown_items,
+            "unattributed_alerts": attr_unknown_alerts,
+            "boundary_notes": boundary_notes,
+        },
+        "audition_segment": audition_segment,
+        "whole_clip_only": whole_clip_only,
+        "close_peer": close_peer_info,
+        "next_action": next_action,
+        "is_zh": is_zh,
+    }
+
+
 def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[str, Any]:
     """Generate human-readable one-line conclusion & key bullets (localized via vc_eval.i18n)."""
     from .i18n import tr
@@ -3208,17 +3661,20 @@ def generate_plain_summary(results: List[SampleEvalResult], cfg: dict) -> Dict[s
             bullets.append(tr("fair.bullet_fmt", msg=fw["message"], advice=fw["advice"]))
 
     attr_best = best.defect_attribution if isinstance(best.defect_attribution, dict) else None
-    if attr_best and attr_best.get("has_source"):
+    if attr_best is not None:
         m_issues = attr_best.get("model_issues") or []
+        u_issues = attr_best.get("unattributed_or_unknown") or []
         s_inh = attr_best.get("source_inherited") or []
         if m_issues:
             bullets.append(tr("sum.alerts", name=best.name, alerts="; ".join(x["message"] for x in m_issues[:3])))
+        elif u_issues:
+            bullets.append(tr("sum.unattributed_alerts", name=best.name, n=len(u_issues), alerts="; ".join(x["message"] for x in u_issues[:2])))
         elif s_inh:
             bullets.append(tr("sum.source_only_issues", name=best.name, n=len(s_inh)))
         else:
             bullets.append(tr("sum.healthy", name=best.name))
     elif best.diagnostics:
-        bullets.append(tr("sum.alerts", name=best.name, alerts="; ".join(best.diagnostics[:3])))
+        bullets.append(tr("sum.unattributed_alerts", name=best.name, n=len(best.diagnostics), alerts="; ".join(best.diagnostics[:2])))
     else:
         bullets.append(tr("sum.healthy", name=best.name))
 

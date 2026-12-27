@@ -9,6 +9,24 @@
 
 ---
 
+## [v0.71.0] - 2026-12-25
+
+### Single-Clip Workflow, Plain-Language Evidence, Honest Attribution & Mobile Zero-Upload UX
+- **Non-Blocking Single-Clip & Optional-Source Workflow (`vc_eval/gui/tab_compare.py`, `vc_eval/gui/workflow_pages.py`)**:
+  - Allowed running Mode 1 evaluations with optional source reference directly from the Professional Workbench (`D-1=B`), added dynamic run button labeling, and highlighted skipping blind listening in Guided Single mode (`n == 1`).
+  - Single-clip re-tests («复测本条», `D-3=A`) keep the full left candidate list, per-item speech/singing types, and history intact while displaying the single-clip result with an explicit notice banner and restoring previous export state/buttons cleanly on cancel or all-failed runs.
+- **Plain-Language Evidence Summary, Aligned Jump-to-Listen & Duplicate-Name Safety (`vc_eval/scoring.py`, `vc_eval/audio_io.py`, `vc_eval/gui/debug_charts.py`, `vc_eval/gui/tab_compare.py`)**:
+  - Added a persistent top `evidence_banner_card` (visible even when the rank table is expanded) showing plain verdict, 3-bucket evidence boundaries (including 3-state target reference tracking with legacy fallback), and one-click aligned jump-to-listen.
+  - Added bidirectional short-segment expansion (`min_win = min(0.8, dur)`) without inventing timestamps beyond audio duration, and keyed onset offsets, series artists, anomalies, and playback targets by unique `sample_uid` to eliminate duplicate-basename collisions.
+- **Honest Unattributed Defect Bucket & Per-Domain Weight Isolation (`vc_eval/scoring.py`, `vc_eval/diagnostics_ai.py`, `vc_eval/html_report.py`, `vc_eval/gui/tab_batch.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/battle_card.py`)**:
+  - Added `unattributed_or_unknown` so missing-source runs, engine errors, unmapped diagnostics, and missing source baselines are never mislabeled as model defects or false healthy summaries; fixed `_source_supports_diagnostic` to check actual metric keys (`effective_bw98_hz`, `peak_db`, `nisqa_*`, `utmosv2_min`, `singmos_min`, `clip_pct`, `mid_hnr_db`, `cpps_db`).
+  - Isolated per-domain weights (`_build_eval_cfg()` / `_get_weight_pill_summary`), fixed single-clip `Single` / 5-state delta labels, and elided long dual-domain battle-card weight pills cleanly.
+- **Close-Score Blind A/B Entry (`vc_eval/scoring.py`, `vc_eval/gui/tab_blind.py`, `gui_app.py`)**:
+  - Added `find_closest_comparable_peer` (`BLIND_SUGGEST_MARGIN = 0.08`), fixed `_sync_player_ab_pair` against `total_score=None` crashes, and added `import_specific_pair_and_start` switching directly into A/B mode with the exact close-score pair.
+- **Web Static/Mobile Zero-Upload First-Screen UX & Async Guards (`vc_eval/web/server.py`, `vc_eval/web/showcase.py`, `vc_eval/web/static/index.html`, `vc_eval/web/static/styles.css`, `vc_eval/web/static/app.js`)**:
+  - Added explicit runtime mode markers (`<meta name="vc-eval-runtime-mode" content="static" />` + `window.__VC_EVAL_RUNTIME_MODE__`) and strict `state.mode === "server" && state.modeConfirmed` guards so static, broken, or unconfirmed pages never `POST /api/evaluate` (`D-2=A`).
+  - Added mobile first-screen outcome/error focus (`focusMobileOutcome`), persistent error/retry banner, mobile action bar, monotonic `evalSessionSeq` / `blindSessionSeq` / `_deckVersion` guards, frozen run input snapshots, unified `recomputeDebounce` cancellation, and strict blind candidate eligibility filtering (excluding demo bundles, `invalid_silence`, and `invalid_short_noise` without falling back to Showcase).
+
 ## [v0.70.1] - 2026-12-25
 
 ### Evaluation Reliability, Comparability, Mode-Sync & Batch Source Pairing Hotfix

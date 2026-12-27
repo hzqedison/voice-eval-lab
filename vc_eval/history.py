@@ -278,7 +278,13 @@ def build_history_trend_series(
 
         if run_obj:
             lang = str(run_obj.get("language") or "-")
-            weights_str = _format_weights_compact(run_obj.get("weights"))
+            ct_run = str(run_obj.get("content_type") or "").strip().lower()
+            if ct_run == "singing" and isinstance(run_obj.get("singing_weights"), dict):
+                weights_str = _format_weights_compact(run_obj.get("singing_weights"))
+            elif ct_run == "mixed" and isinstance(run_obj.get("speech_weights"), dict) and isinstance(run_obj.get("singing_weights"), dict):
+                weights_str = f"S:{_format_weights_compact(run_obj['speech_weights'])}|G:{_format_weights_compact(run_obj['singing_weights'])}"
+            else:
+                weights_str = _format_weights_compact(run_obj.get("weights"))
             vcs = []
             for s in run_obj.get("samples", []):
                 if s.get("is_source"):

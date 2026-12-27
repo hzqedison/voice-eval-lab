@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice Eval Lab v0.70.1 — Cloud Indigo Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
+  <title>Voice Eval Lab v0.71.0 — Cloud Indigo Acoustic Studio, Latency Lab &amp; Perceptual Calibration</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='8' fill='%234B6BFB'/%3E%3Cpath d='M10 12v8M16 8v16M22 11v10' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -30,7 +30,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <span class="brand-name">Voice Eval Lab</span>
-              <span class="version-pill" id="appVersionBadge">v0.70.1</span>
+              <span class="version-pill" id="appVersionBadge">v0.71.0</span>
             </div>
           </div>
         </div>
@@ -137,6 +137,10 @@
           <!-- LEFT 310px PRECISION PARAMETER SIDEBAR -->
           <aside class="eval-sidebar card" id="evalSidebar" aria-label="Evaluation Controls">
             <div class="sidebar-scroll">
+              <!-- Static Local-Only Boundary Notice (visible ONLY when state.mode === 'static') -->
+              <div class="sidebar-local-banner" id="evalStaticLocalBanner" hidden>
+                <span data-i18n="eval.static_local_banner">纯本地信号检查与 A/B 盲听（录音不上传，不输出未验证听感评分）</span>
+              </div>
               <!-- Mode Segmented Switch -->
               <div class="sidebar-section">
                 <div class="segmented-control" role="group" aria-label="Comparison Mode">
@@ -372,8 +376,22 @@
               </div>
             </div>
 
+            <!-- Run Error / Retry Banner (clear, focusable, never hides behind demo scores) -->
+            <div id="evalRunErrorBanner" class="card eval-run-error-banner" role="alert" tabindex="-1" hidden>
+              <div class="eval-run-error-text" id="evalRunErrorText"></div>
+              <div class="eval-run-error-actions">
+                <button type="button" class="btn-primary btn-sm" id="retryEvalBtn" data-i18n="eval.retry_btn">重试评测</button>
+                <button type="button" class="btn-secondary btn-sm" id="errorModifyBtn" data-i18n="eval.modify_btn">修改音频/参数</button>
+              </div>
+            </div>
+
             <!-- Results Workspace (Hero Verdict + C2 Merged KPI Deck + 5 Sub-Tabs) -->
             <div id="evalResultsWrap">
+              <div class="mobile-outcome-actions" id="evalMobileActionBar">
+                <button type="button" class="btn-secondary btn-xs" id="mobileModifyBtn" data-i18n="eval.modify_btn">修改音频/参数</button>
+                <button type="button" class="btn-secondary btn-xs" id="mobileRerunBtn" data-i18n="eval.rerun_btn">重新检测</button>
+                <button type="button" class="btn-secondary btn-xs" id="mobileBlindBtn" data-i18n="eval.mobile_blind_btn">A/B 盲听</button>
+              </div>
               <div class="merged-kpi-card" id="evalMergedKpiCard">
                 <div class="merged-kpi-cell merged-kpi-cell-active">
                   <div class="merged-kpi-lbl" data-i18n="batch.kpi_top_score">榜首加权分</div>
@@ -403,7 +421,7 @@
                       <span class="hero-rolling-score mono-score" id="evalRollingScore">0.000</span>
                       <span class="hero-score-max mono-text">/ 5.000</span>
                     </div>
-                    <h1 class="hero-headline" id="evalResultsHeadline">Voice Eval Studio</h1>
+                    <h1 class="hero-headline" id="evalResultsHeadline" tabindex="-1">Voice Eval Studio</h1>
                     <p class="hero-subline" id="evalResultsSub">—</p>
                   </div>
                   <div class="hero-dim-mini" id="evalHeroDimPills"></div>

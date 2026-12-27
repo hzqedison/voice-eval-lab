@@ -593,7 +593,11 @@ def _rms_envelope_10ms(path: str) -> np.ndarray | None:
         return None
 
 
-def compute_speech_onset_offsets(results: Sequence[Any], max_lag_sec: float = 4.5) -> Dict[str, float]:
+def compute_speech_onset_offsets(
+    results: Sequence[Any],
+    max_lag_sec: float = 4.5,
+    key_fn: Optional[Any] = None,
+) -> Dict[str, float]:
     """Estimate per-sample lead-in lag (seconds) relative to the source/first sample via 10ms energy cross-correlation."""
     offsets: Dict[str, float] = {}
     if not results:
@@ -605,21 +609,21 @@ def compute_speech_onset_offsets(results: Sequence[Any], max_lag_sec: float = 4.
     max_k = max(10, int(round(float(max_lag_sec) * 100.0)))
 
     for r in results:
-        name = str(getattr(r, "name", "") or "")
+        key = str(key_fn(r)) if callable(key_fn) else str(getattr(r, "name", "") or "")
         if r is ref:
-            offsets[name] = 0.0
+            offsets[key] = 0.0
             continue
         cand_head = float(((getattr(r, "dsp", None) or {}).get("head_lead_sec")) or 0.0)
         fallback = round(cand_head - ref_head, 3)
         cand_env = _rms_envelope_10ms(str(getattr(r, "path", "") or "")) if ref_env is not None else None
         if ref_env is None or cand_env is None or ref_norm <= 1e-8:
-            offsets[name] = fallback
+            offsets[key] = fallback
             continue
 
         cand_norm = float(np.linalg.norm(cand_env))
         global_denom = ref_norm * cand_norm
         if global_denom <= 1e-8:
-            offsets[name] = fallback
+            offsets[key] = fallback
             continue
 
         best_lag = 0
@@ -641,5 +645,5 @@ def compute_speech_onset_offsets(results: Sequence[Any], max_lag_sec: float = 4.
                 best_corr = corr
                 best_lag = lag
 
-        offsets[name] = round(best_lag * 0.01, 3) if best_corr >= 0.25 else fallback
+        offsets[key] = round(best_lag * 0.01, 3) if best_corr >= 0.25 else fallback
     return offsets

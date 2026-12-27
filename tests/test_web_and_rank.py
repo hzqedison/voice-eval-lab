@@ -627,9 +627,14 @@ class TestWebAndRank(unittest.TestCase):
                 self.assertGreater(fp.stat().st_size, 100)
 
             js_txt = (out_dir / "static_data.js").read_text(encoding="utf-8")
+            mode_line = 'window.__VC_EVAL_RUNTIME_MODE__ = "static";'
+            self.assertIn(mode_line, js_txt)
             prefix = "window.__VC_EVAL_STATIC_DATA__ = "
-            self.assertTrue(js_txt.startswith(prefix))
-            data = json.loads(js_txt[len(prefix) :].rstrip(" ;\r\n"))
+            pos = js_txt.find(prefix)
+            self.assertGreaterEqual(pos, 0)
+            data = json.loads(js_txt[pos + len(prefix) :].rstrip(" ;\r\n"))
+            idx_html = (out_dir / "index.html").read_text(encoding="utf-8")
+            self.assertIn('<meta name="vc-eval-runtime-mode" content="static" />', idx_html)
             self.assertEqual(data["mode"], "static")
             self.assertEqual(len(data["scenarios"]), 4)
             self.assertEqual(data["rank_audit"]["passed"], 12)
@@ -1222,7 +1227,10 @@ class TestWebAndRank(unittest.TestCase):
                 exp_dir = td / "static_v0580"
                 export_static_web_arena(exp_dir)
                 sdata_txt = (exp_dir / "static_data.js").read_text(encoding="utf-8")
-                sdata = json.loads(sdata_txt[len("window.__VC_EVAL_STATIC_DATA__ = ") :].rstrip(" ;\r\n"))
+                self.assertIn('window.__VC_EVAL_RUNTIME_MODE__ = "static";', sdata_txt)
+                prefix = "window.__VC_EVAL_STATIC_DATA__ = "
+                sdata = json.loads(sdata_txt[sdata_txt.index(prefix) + len(prefix) :].rstrip(" ;\r\n"))
+                self.assertIn('<meta name="vc-eval-runtime-mode" content="static" />', (exp_dir / "index.html").read_text(encoding="utf-8"))
                 self.assertIn("rules_breakdown", sdata)
                 self.assertIn("anomalies", sdata["scenarios"][0]["candidates"][0]["timelines"])
                 for asset_name in ("index.html", "styles.css", "app.js"):
@@ -1564,7 +1572,10 @@ class TestWebAndRank(unittest.TestCase):
             exp_dir = td / "static_v0590"
             export_static_web_arena(exp_dir)
             sdata_txt = (exp_dir / "static_data.js").read_text(encoding="utf-8")
-            sdata = json.loads(sdata_txt[len("window.__VC_EVAL_STATIC_DATA__ = ") :].rstrip(" ;\r\n"))
+            self.assertIn('window.__VC_EVAL_RUNTIME_MODE__ = "static";', sdata_txt)
+            prefix = "window.__VC_EVAL_STATIC_DATA__ = "
+            sdata = json.loads(sdata_txt[sdata_txt.index(prefix) + len(prefix) :].rstrip(" ;\r\n"))
+            self.assertIn('<meta name="vc-eval-runtime-mode" content="static" />', (exp_dir / "index.html").read_text(encoding="utf-8"))
             self.assertIn("latency_demo", sdata)
             ldemo = sdata["latency_demo"]
             self.assertTrue(ldemo["ok"])
