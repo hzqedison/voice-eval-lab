@@ -8,7 +8,12 @@ For MVC2 acoustic detector changes, follow the [independent acoustic review prot
 
 ## Antigravity × Codex Plan Review Protocol
 
-For non-trivial feature designs, architectural changes, multi-file refactors, bugfixes with tradeoffs, or PR merge decisions, **Antigravity** (as Proposer) follows the [Codex plan review protocol](docs/CODEX_PLAN_REVIEW_PROTOCOL.md) and iterates with local read-only **Codex** review until `Status: APPROVED` or `Status: NEED_USER_DECISION`. **Codex** acts strictly as read-only Reviewer and does not recursively invoke itself or edit repository files. When user decisions are required, sync prior context and agreed conclusions in 3–5 sentences before presenting concise options. Keep per-task review drafts in the agent's conversation scratch folder (never commit them to this repository).
+For non-trivial feature designs, architectural changes, multi-file refactors, bugfixes with tradeoffs, or PR merge decisions, **Antigravity** (as Proposer) follows the [Codex plan review protocol](docs/CODEX_PLAN_REVIEW_PROTOCOL.md) with local read-only **Codex** review:
+- **Chat-visible supervision**: Present every Codex review round directly in the user-facing chat in concise dialogue format (`🤖 Codex（Round N）审核：` + `🛠️ Antigravity 回应：`).
+- **High-signal only, max 2 rounds**: Codex surfaces only the **1–3 highest-impact issues** (crashes, wrong results, data loss, privacy/security, severe regressions) and must NOT block `APPROVED` on minor pixel spacing, wording polish, or test-style nitpicks. Default cap is **2 rounds**.
+- **Self-evolving default + plain-language before/after confirmation**: Iterate autonomously without frequent micro-confirmations; when final confirmation or a `[D-x]` decision is needed, present a plain-language **改前 vs 改后** diff and a concise **To-Do** checklist.
+- **Read-only Reviewer**: **Codex** does not recursively invoke itself or edit repository files. Keep per-task review drafts in the agent's conversation scratch folder (never commit them to this repository).
+- **Version release GitHub sync**: Every version update/release MUST be synced to GitHub (`git commit`, `git tag -a vX.Y.Z`, `git push origin main --tags`, storefront docs & screenshots in sync) once review passes.
 
 ## 0. Mandatory Git Sync & Smart Merge Workflow (Before Every New Iteration!)
 - **Before starting any new version iteration (and immediately after completing an iteration)**:
