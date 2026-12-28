@@ -1852,17 +1852,31 @@ class VCEvalMainWindow(QMainWindow):
 
             w = BlindCalibrationTab(
                 self.cfg,
-                get_compare_items_fn=self.tab_compare.get_loaded_vc_items,
+                get_compare_items_fn=self.tab_compare.get_loaded_vc_items_with_types,
                 get_engines_fn=self.tab_compare.get_selected_engines,
                 get_language_fn=self.tab_compare.get_language,
                 get_content_type_fn=self.tab_compare.get_content_type,
                 get_voip_profile_fn=self.tab_compare.get_voip_profile,
                 get_whisper_model_fn=self.tab_compare.get_whisper_model,
                 get_voicejudge_mode_fn=self.tab_compare.get_voicejudge_mode,
+                get_domain_weights_fn=lambda dom: (
+                    self.tab_compare.get_singing_weights()
+                    if str(dom or "").strip().lower() == "singing"
+                    else self.tab_compare.get_speech_weights()
+                ),
+                is_compare_running_fn=lambda: bool(getattr(self.tab_compare, "_eval_running", False)),
             )
             w.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
             w.toggle_play_requested.connect(self.player_bar.toggle_play)
-            w.weights_calibrated.connect(lambda nw: self.tab_compare.apply_external_weights(nw, source="blind"))
+            w.weights_calibrated.connect(
+                lambda nw, _w=w: self.tab_compare.apply_external_weights(
+                    nw, source="blind", domain=_w.get_last_fit_content_type()
+                )
+            )
+            if hasattr(self.tab_compare, "cmb_content_type") and hasattr(w, "on_content_type_changed"):
+                self.tab_compare.cmb_content_type.currentIndexChanged.connect(
+                    lambda _idx, _w=w: _w.on_content_type_changed(self.tab_compare.get_content_type())
+                )
             w.blind_finished_requested.connect(self._wf_goto_eval_step)
             w.calibration_completed.connect(self._on_wf_calib_done)
             w.calibration_failed.connect(self._on_wf_calib_failed)

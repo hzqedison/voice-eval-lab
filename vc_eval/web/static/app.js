@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.72.1 — Kettu Workbench Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.72.2 — Kettu Workbench Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -271,6 +271,8 @@
       "eval.cross_domain_pending": "已切换为{domain}配置，重新评测后生效",
       "eval.domain_speech": "说话语音",
       "eval.domain_singing": "歌声演唱",
+      "blind.mixed_domain_blocked": "说话语音与歌声样本不可合并拟合权重，请按内容类型分别校准",
+      "blind.cross_domain_apply_blocked": "该校准结果属于{blindDomain}，无法直接应用到当前{evalDomain}结果",
       "latency.static_zip_disabled": "离线静态模式不支持服务端 ZIP 导入，请使用本机浏览器双路采集或本地服务模式",
       "toast.sent_to_blind": "已将当前评测样本导入双盲校准工作台",
       "latency.mode_zip_dual": "ZIP / 双轨测速模式",
@@ -617,6 +619,8 @@
       "eval.cross_domain_pending": "Switched to {domain} config — re-run evaluation to apply",
       "eval.domain_speech": "Speech",
       "eval.domain_singing": "Singing",
+      "blind.mixed_domain_blocked": "Mixed speech and singing samples cannot be calibrated together; please split by content type.",
+      "blind.cross_domain_apply_blocked": "Calibrated weights belong to {blindDomain} and cannot be applied to current {evalDomain} results.",
       "latency.static_zip_disabled": "ZIP import requires Live Server mode; use browser dual-mic capture or local server.",
       "toast.sent_to_blind": "Loaded current evaluation clips into Blind Calibration!",
       "latency.mode_zip_dual": "ZIP / Dual-Track Mode",
@@ -963,6 +967,8 @@
       "eval.cross_domain_pending": "{domain}設定に切替済み — 再評価後に反映されます",
       "eval.domain_speech": "話し声",
       "eval.domain_singing": "歌声",
+      "blind.mixed_domain_blocked": "話し声と歌声の混在サンプルは同時に校正できません。ドメイン別に分けて校正してください。",
+      "blind.cross_domain_apply_blocked": "この校正重みは{blindDomain}向けのため、現在の{evalDomain}結果には適用できません。",
       "latency.static_zip_disabled": "静的モードではZIP取込不可（ローカルサーバー起動後に利用可能）",
       "toast.sent_to_blind": "現在のサンプルを二重盲検へ読み込みました",
       "latency.mode_zip_dual": "ZIP / デュアルトラック",
@@ -1309,6 +1315,8 @@
       "eval.cross_domain_pending": "{domain} 설정으로 전환됨 — 재평가 후 적용됩니다",
       "eval.domain_speech": "음성",
       "eval.domain_singing": "노래",
+      "blind.mixed_domain_blocked": "음성과 노래 샘플이 섞여 있어 함께 교정할 수 없습니다. 유형별로 나누어 진행하세요.",
+      "blind.cross_domain_apply_blocked": "이 교정 가중치는 {blindDomain} 전용이므로 현재 {evalDomain} 결과에 적용할 수 없습니다.",
       "latency.static_zip_disabled": "정적 모드에서는 ZIP 가져오기를 지원하지 않습니다 (로컬 서버 필요)",
       "toast.sent_to_blind": "현재 평가 샘플을 블라인드 교정으로 불러왔습니다",
       "latency.mode_zip_dual": "ZIP / 듀얼 트랙 모드",
@@ -1462,6 +1470,7 @@
     recomputeReqSeq: 0,
     blindSessionSeq: 0,
     blindCalibSeq: 0,
+    blindCalibrating: false,
     blindSessionSignature: "",
     pendingCrossDomain: false,
     lastEvalError: null,
@@ -3356,6 +3365,7 @@
   function setEvalRunningUi(running) {
     const isBusy = Boolean(running);
     const hasSamples = state.evalSampleFiles.length > 0;
+    const hasAnyFiles = Boolean(state.evalSourceFile || hasSamples);
     const btnIds = [
       "runEvalBtn",
       "retryEvalBtn",
@@ -3363,7 +3373,9 @@
       "addSampleQuickBtn",
       "loadDemoSamplesBtn",
       "clearEvalBtn",
+      "micDrawerToggleBtn",
       "micRecordBtn",
+      "micTargetSelect",
       "sourceFileInput",
       "samplesFileInput",
       "evalLangSelect",
@@ -3378,9 +3390,18 @@
       if (!el) return;
       if (id === "runEvalBtn" || id === "retryEvalBtn" || id === "mobileRerunBtn") {
         el.disabled = isBusy || !hasSamples;
+      } else if (id === "clearEvalBtn") {
+        el.disabled = isBusy || !hasAnyFiles;
       } else {
         el.disabled = isBusy;
       }
+    });
+    ["sourceDropZone", "samplesDropZone"].forEach((id) => {
+      const dz = document.getElementById(id);
+      if (dz) dz.classList.toggle("is-disabled", isBusy);
+    });
+    document.querySelectorAll(".remove-chip-btn").forEach((el) => {
+      el.disabled = isBusy;
     });
     const runLabel = document.querySelector("#runEvalBtn span");
     if (runLabel) runLabel.textContent = isBusy ? t("eval.running_btn") : t("eval.run_btn");
@@ -3389,6 +3410,8 @@
     document.querySelectorAll(".studio-slider[data-wdim], [data-wpreset], [data-deid-mode], #resetWeightsBtn").forEach((el) => {
       el.disabled = isBusy;
     });
+    const applyBtn = document.getElementById("applyCalibratedWeightsBtn");
+    if (applyBtn) applyBtn.disabled = isBusy || !canApplyCalibrationReport(state.calibrationReport);
   }
 
   function renderEvalAttachments() {
@@ -3451,11 +3474,14 @@
     }
 
     const noSamples = state.evalSampleFiles.length === 0;
+    const hasAnyFiles = Boolean(state.evalSourceFile || !noSamples);
     if (runBtn) runBtn.disabled = state.evalRunning || noSamples;
     const retryBtn = document.getElementById("retryEvalBtn");
     const mobileRerunBtn = document.getElementById("mobileRerunBtn");
+    const clearBtn = document.getElementById("clearEvalBtn");
     if (retryBtn) retryBtn.disabled = state.evalRunning || noSamples;
     if (mobileRerunBtn) mobileRerunBtn.disabled = state.evalRunning || noSamples;
+    if (clearBtn) clearBtn.disabled = state.evalRunning || !hasAnyFiles;
     if (stopBtn) stopBtn.disabled = !state.evalRunning;
   }
 
@@ -4621,6 +4647,11 @@
     const sample = samples[state.timelineSampleIdx] || samples[0];
     const data = getTimelineSeriesForSample(sample, Boolean(state.evalResult?.isDemo));
     if (countPill) countPill.textContent = data.hasMeasuredSeries ? `${data.anomalies.length} anomalies` : "—";
+    const hasAnoms = Boolean(data.hasMeasuredSeries && data.anomalies.length > 0);
+    const prevAnomBtn = document.getElementById("timelinePrevAnomalyBtn");
+    const nextAnomBtn = document.getElementById("timelineNextAnomalyBtn");
+    if (prevAnomBtn) prevAnomBtn.disabled = !hasAnoms;
+    if (nextAnomBtn) nextAnomBtn.disabled = !hasAnoms;
 
     if (listWrap) {
       if (!data.hasMeasuredSeries) {
@@ -4684,7 +4715,7 @@
     const activeWeights = state.evalResult.applied_weights || state.weights;
     const activeDeid = state.evalResult.applied_deid_mode || state.deidMode;
     const lines = [
-      `# Voice Eval Lab v0.72.1 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.72.2 — AI Acoustic Diagnostic Log`,
       `- Mode: ${evalMode || "server"} | Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(activeWeights)} | De-ID Gate: ${activeDeid}`,
       ``,
       `## Results`,
@@ -4763,7 +4794,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.72.1  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.72.2  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -4830,7 +4861,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.72.1`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.72.2`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -4916,29 +4947,72 @@
     switchTab("blind", "session");
   }
 
+  function resolveBlindDatasetContentType(candidates, fallbackCt = null) {
+    const cts = new Set();
+    (candidates || []).forEach((c) => {
+      const ct = String(c?.content_type || "").trim().toLowerCase();
+      if (ct === "speech" || ct === "singing") cts.add(ct);
+    });
+    if (cts.size > 1) return "mixed";
+    if (cts.size === 1) return Array.from(cts)[0];
+    const fb = String(fallbackCt || "").trim().toLowerCase();
+    return (fb === "speech" || fb === "singing" || fb === "mixed") ? fb : "speech";
+  }
+
   function resolveBlindDataset() {
     if (state.blindSourceKey === "current_eval") {
       const srcBundle = state.blindCustomBundle || state.evalResult;
       const all = Array.isArray(srcBundle?.samples) ? srcBundle.samples : (Array.isArray(srcBundle?.results) ? srcBundle.results : []);
       const src = (!srcBundle?.isDemo) ? (all.find((s) => s.is_source) || null) : null;
       const cands = getEligibleCurrentEvalBlindCandidates(srcBundle);
+      const bundleCt = resolveBlindDatasetContentType(cands, srcBundle?.certificate?.content_type);
       if (cands.length < 2) {
-        return { scenario_id: null, job_id: null, source: null, candidates: [], insufficient_current_candidates: true };
+        return { scenario_id: null, job_id: null, source: null, candidates: [], content_type: bundleCt, insufficient_current_candidates: true };
       }
-      return { scenario_id: null, job_id: srcBundle?.job_id || null, source: src, candidates: cands };
+      return { scenario_id: null, job_id: srcBundle?.job_id || null, source: src, candidates: cands, content_type: bundleCt };
     }
     const scenarios = state.showcase?.scenarios || [];
     const sc = scenarios.find((s) => s.id === state.blindSourceKey) || scenarios[0];
-    if (!sc) return { scenario_id: null, job_id: null, source: null, candidates: [] };
+    if (!sc) return { scenario_id: null, job_id: null, source: null, candidates: [], content_type: "speech" };
+    const scCt = String(sc.content_type || "speech").trim().toLowerCase();
+    const mappedCands = (sc.candidates || []).map((c) => ({
+      ...c,
+      name: pickL10n(c.brand_name || c.name || c.id),
+      content_type: String(c.content_type || scCt || "speech").trim().toLowerCase(),
+    }));
     return {
       scenario_id: sc.id,
       job_id: null,
       source: sc.source || null,
-      candidates: (sc.candidates || []).map((c) => ({
-        ...c,
-        name: pickL10n(c.brand_name || c.name || c.id),
-      })),
+      candidates: mappedCands,
+      content_type: resolveBlindDatasetContentType(mappedCands, scCt),
     };
+  }
+
+  function hasCurrentBlindRatings() {
+    if (state.blindProtocol === "mushra") {
+      if (!state.mushraTrial || !Array.isArray(state.mushraTrial.stimuli) || !state.mushraTrial.stimuli.length) return false;
+      return Object.values(state.mushraScores || {}).some((v) => typeof v === "number" && Number.isFinite(v));
+    }
+    return state.abPairs.length > 0 && state.abVotes.length > 0;
+  }
+
+  function syncBlindCalibrateButton() {
+    const runCalBtn = document.getElementById("runCalibrateBtn");
+    if (!runCalBtn) return;
+    runCalBtn.disabled = Boolean(state.blindCalibrating || !hasCurrentBlindRatings());
+  }
+
+  function getBlindCalibrationBaselineWeights(ds) {
+    const blindCt = ds?.content_type === "singing" ? "singing" : "speech";
+    const resCt = getEvalResultContentType(state.evalResult);
+    if (state.blindSourceKey === "current_eval" && resCt === blindCt && state.evalResult?.applied_weights) {
+      return { ...state.evalResult.applied_weights };
+    }
+    if (getSelectedEvalContentType() === blindCt) {
+      return { ...state.weights };
+    }
+    return { ...(blindCt === "singing" ? WEIGHT_PRESETS.singing_pro : WEIGHT_PRESETS.balanced) };
   }
 
   function computeBlindSessionSignature(ds) {
@@ -5026,8 +5100,12 @@
 
     const myBlindSeq = ++state.blindSessionSeq;
     state.blindCalibSeq = (state.blindCalibSeq || 0) + 1;
+    state.blindCalibrating = false;
     state.calibrationReport = null;
     state.blindSessionSignature = sig;
+    state.mushraTrial = null;
+    state.mushraScores = {};
+    state.mushraTimbreScores = {};
     renderCalibrationReport();
     const cands = ds.candidates || [];
 
@@ -5042,6 +5120,7 @@
     state.abPairs = pairs;
     state.abPairIdx = 0;
     state.abVotes = [];
+    syncBlindCalibrateButton();
 
     if (cands.length < 2) {
       state.mushraTrial = null;
@@ -5054,6 +5133,10 @@
     if (state.blindProtocol === "ab") {
       renderBlindAbPair(ds);
     } else {
+      const mList = document.getElementById("mushraStimuliList");
+      if (mList) mList.innerHTML = "";
+      const playRefBtn = document.getElementById("mushraPlayRefBtn");
+      if (playRefBtn) playRefBtn.disabled = true;
       await buildMushraTrial(ds, myBlindSeq);
     }
   }
@@ -5077,8 +5160,7 @@
       const b = document.getElementById(id);
       if (b) b.disabled = !pair;
     });
-    const runCalBtn = document.getElementById("runCalibrateBtn");
-    if (runCalBtn) runCalBtn.disabled = !pair;
+    syncBlindCalibrateButton();
     if (!pair) {
       transport.stop();
       transport.setDeck("blind", []);
@@ -5296,10 +5378,9 @@
     const listEl = document.getElementById("mushraStimuliList");
     const idPill = document.getElementById("mushraTrialIdPill");
     const playRefBtn = document.getElementById("mushraPlayRefBtn");
-    const runCalBtn = document.getElementById("runCalibrateBtn");
     const hasRefAudio = Boolean(trial && (trial.source_audio_url || trial.source_file || trial.source_buffer));
     if (playRefBtn) playRefBtn.disabled = !hasRefAudio;
-    if (runCalBtn) runCalBtn.disabled = !trial;
+    syncBlindCalibrateButton();
     if (!listEl || !trial) return;
     if (idPill) idPill.textContent = `Trial ${String(trial.trial_id || "").slice(0, 10)}`;
 
@@ -5377,6 +5458,7 @@
         state.mushraScores[sid] = Number(sl.value);
         sl.nextElementSibling.textContent = sl.value;
         invalidateBlindCalibrationReport();
+        syncBlindCalibrateButton();
       });
     });
     listEl.querySelectorAll("[data-mushra-timbre]").forEach((sl) => {
@@ -5391,175 +5473,206 @@
   }
 
   async function runBlindCalibration() {
+    const _hasRatings = typeof hasCurrentBlindRatings === "function"
+      ? hasCurrentBlindRatings()
+      : (state.blindProtocol === "mushra"
+        ? Boolean(state.mushraTrial && Object.values(state.mushraScores || {}).some((v) => typeof v === "number" && Number.isFinite(v)))
+        : (Array.isArray(state.abPairs) && state.abPairs.length > 0 && Array.isArray(state.abVotes) && state.abVotes.length > 0));
+    if (state.blindCalibrating || !_hasRatings) return;
+    const ds = resolveBlindDataset();
+    if (ds.content_type === "mixed") {
+      if (typeof showToast === "function") showToast(typeof t === "function" ? t("blind.mixed_domain_blocked") : "Mixed speech and singing samples cannot be calibrated together.");
+      return;
+    }
+    const blindCt = ds.content_type === "singing" ? "singing" : "speech";
+    const baselineWeights = typeof getBlindCalibrationBaselineWeights === "function"
+      ? getBlindCalibrationBaselineWeights(ds)
+      : { ...(state.weights || {}) };
     const myBlindSeq = state.blindSessionSeq;
     const myCalibSeq = state.blindCalibSeq || 0;
     const myProto = state.blindProtocol;
-    const ds = resolveBlindDataset();
     let report = null;
 
-    if (state.mode === "server" && state.modeConfirmed) {
-      try {
-        const body = {
-          mode: state.blindProtocol,
-          rating_style: state.mushraRatingStyle,
-          orthogonal_2d: state.mushra2d,
-          scenario_id: ds.scenario_id,
-          current_weights: state.weights,
-          eval_records: ds.candidates.map((c) => ({
-            name: c.name,
-            total_score: c.total_score,
-            dim_scores: c.dim_scores,
-            engine_scores: c.engine_scores,
-          })),
-        };
-        if (state.blindProtocol === "mushra" && state.mushraTrial) {
-          body.trial_id = state.mushraTrial.trial_id;
-          body.scores = state.mushraScores;
-          body.timbre_scores = state.mushraTimbreScores;
-          body.stimuli = state.mushraTrial.stimuli;
-        } else {
-          body.votes = state.abVotes;
-        }
-        const resp = await fetch("/api/blind/calibrate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
-        if (resp.ok) {
-          report = await resp.json();
-          if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
-          if (report?.vote_stats) {
-            state.voteStats = report.vote_stats;
-            updateAgreementMeter();
+    state.blindCalibrating = true;
+    if (typeof syncBlindCalibrateButton === "function") syncBlindCalibrateButton();
+    try {
+      if (state.mode === "server" && state.modeConfirmed) {
+        try {
+          const body = {
+            mode: state.blindProtocol,
+            content_type: blindCt,
+            rating_style: state.mushraRatingStyle,
+            orthogonal_2d: state.mushra2d,
+            scenario_id: ds.scenario_id,
+            current_weights: baselineWeights,
+            eval_records: ds.candidates.map((c) => ({
+              name: c.name,
+              content_type: c.content_type || blindCt,
+              total_score: c.total_score,
+              dim_scores: c.dim_scores,
+              engine_scores: c.engine_scores,
+            })),
+          };
+          if (state.blindProtocol === "mushra" && state.mushraTrial) {
+            body.trial_id = state.mushraTrial.trial_id;
+            body.scores = state.mushraScores;
+            body.timbre_scores = state.mushraTimbreScores;
+            body.stimuli = state.mushraTrial.stimuli;
+          } else {
+            body.votes = state.abVotes;
           }
-        } else {
-          let errMsg = `HTTP ${resp.status}`;
-          try { const ej = await resp.json(); if (ej?.error) errMsg = ej.error; } catch (_) {}
-          showToast(`Calibration failed: ${errMsg}`);
+          const resp = await fetch("/api/blind/calibrate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
+          if (resp.ok) {
+            report = await resp.json();
+            if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
+            if (report?.vote_stats) {
+              state.voteStats = report.vote_stats;
+              updateAgreementMeter();
+            }
+          } else {
+            let errMsg = `HTTP ${resp.status}`;
+            try { const ej = await resp.json(); if (ej?.error) errMsg = ej.error; } catch (_) {}
+            showToast(`Calibration failed: ${errMsg}`);
+            return;
+          }
+        } catch (err) {
+          if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
+          showToast(`Calibration failed: ${String(err?.message || err)}`);
           return;
         }
-      } catch (err) {
-        if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
-        showToast(`Calibration failed: ${String(err?.message || err)}`);
-        return;
       }
-    }
-    if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
+      if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
 
-    if (!report) {
-      // Honest local-only summary: NEVER fabricate AI scores, reliability %, PASS screening, engine agreement, or fitted weights!
-      if (state.blindProtocol === "mushra" && state.mushraTrial) {
-        const revealed = state.mushraTrial.stimuli.map((s) => ({
-          id: s.id,
-          blind_label: s.blind_label,
-          true_name: s.true_name || s.id,
-          is_anchor: Boolean(s.is_anchor),
-          is_reference: Boolean(s.is_reference),
-          score: state.mushraScores[s.id] ?? null,
-          timbre_score: state.mushra2d ? (state.mushraTimbreScores[s.id] ?? null) : null,
-        }));
-        report = {
-          ok: true,
-          is_local_only: true,
-          revealed_stimuli: revealed,
-          screening: {
-            passed: null,
-            status: "LOCAL_ONLY",
-            anchor_mean: null,
-            ref_score: null,
-            reliability_pct: null,
-            reasons: ["Local-only mode: showing recorded listener ratings only; no statistical screening or weight fitting."],
-          },
-          bradley_terry: [],
-          engine_agreement: [],
-          new_weights: null,
-          before_after: [],
-          timbre_bias_alerts: [],
-        };
-      } else {
-        const candKey = (c, idx = 0) => String(c.id || c.name || `c_${idx}`);
-        const tally = new Map();
-        ds.candidates.forEach((c, idx) => {
-          tally.set(candKey(c, idx), { name: c.name, wins: 0, losses: 0, ties: 0 });
-        });
-        state.abVotes.forEach((v) => {
-          const lk = String(v.left_id || v.left_name);
-          const rk = String(v.right_id || v.right_name);
-          const l = tally.get(lk) || { name: v.left_name, wins: 0, losses: 0, ties: 0 };
-          const r = tally.get(rk) || { name: v.right_name, wins: 0, losses: 0, ties: 0 };
-          if (v.choice === "A") { l.wins += 1; r.losses += 1; }
-          else if (v.choice === "B") { r.wins += 1; l.losses += 1; }
-          else { l.ties += 1; r.ties += 1; }
-          tally.set(lk, l);
-          tally.set(rk, r);
-        });
-        let revealed = [];
-        if (state.abVotes.length === 1) {
-          const v0 = state.abVotes[0];
-          const lk = String(v0.left_id || v0.left_name);
-          const rk = String(v0.right_id || v0.right_name);
-          const lInfo = tally.get(lk) || { wins: 0, losses: 0, ties: 0 };
-          const rInfo = tally.get(rk) || { wins: 0, losses: 0, ties: 0 };
-          revealed = [
-            { id: lk, blind_label: v0.left_label || "Voice A", true_name: v0.left_name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: lInfo.wins, losses: lInfo.losses, ties: lInfo.ties },
-            { id: rk, blind_label: v0.right_label || "Voice B", true_name: v0.right_name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: rInfo.wins, losses: rInfo.losses, ties: rInfo.ties },
-          ];
-        } else if (state.abPairs.length === 1 && state.abVotes.length === 0) {
-          const p0 = state.abPairs[0];
-          revealed = [
-            { id: candKey(p0.left, 0), blind_label: "Voice A", true_name: p0.left.name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: 0, losses: 0, ties: 0 },
-            { id: candKey(p0.right, 1), blind_label: "Voice B", true_name: p0.right.name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: 0, losses: 0, ties: 0 },
-          ];
+      if (!report) {
+        // Honest local-only summary: NEVER fabricate AI scores, reliability %, PASS screening, engine agreement, or fitted weights!
+        if (state.blindProtocol === "mushra" && state.mushraTrial) {
+          const revealed = state.mushraTrial.stimuli.map((s) => ({
+            id: s.id,
+            blind_label: s.blind_label,
+            true_name: s.true_name || s.id,
+            is_anchor: Boolean(s.is_anchor),
+            is_reference: Boolean(s.is_reference),
+            score: state.mushraScores[s.id] ?? null,
+            timbre_score: state.mushra2d ? (state.mushraTimbreScores[s.id] ?? null) : null,
+          }));
+          report = {
+            ok: true,
+            is_local_only: true,
+            content_type: blindCt,
+            revealed_stimuli: revealed,
+            screening: {
+              passed: null,
+              status: "LOCAL_ONLY",
+              anchor_mean: null,
+              ref_score: null,
+              reliability_pct: null,
+              reasons: ["Local-only mode: showing recorded listener ratings only; no statistical screening or weight fitting."],
+            },
+            bradley_terry: [],
+            engine_agreement: [],
+            new_weights: null,
+            before_after: [],
+            timbre_bias_alerts: [],
+          };
         } else {
-          revealed = ds.candidates.map((c, i) => {
-            const k = candKey(c, i);
-            const tInfo = tally.get(k) || { wins: 0, losses: 0, ties: 0 };
-            return {
-              id: k,
-              blind_label: `#${i + 1}`,
-              true_name: c.name,
-              is_anchor: false,
-              is_reference: false,
-              score: null,
-              timbre_score: null,
-              wins: tInfo.wins,
-              losses: tInfo.losses,
-              ties: tInfo.ties,
-            };
+          const candKey = (c, idx = 0) => String(c.id || c.name || `c_${idx}`);
+          const tally = new Map();
+          ds.candidates.forEach((c, idx) => {
+            tally.set(candKey(c, idx), { name: c.name, wins: 0, losses: 0, ties: 0 });
           });
+          state.abVotes.forEach((v) => {
+            const lk = String(v.left_id || v.left_name);
+            const rk = String(v.right_id || v.right_name);
+            const l = tally.get(lk) || { name: v.left_name, wins: 0, losses: 0, ties: 0 };
+            const r = tally.get(rk) || { name: v.right_name, wins: 0, losses: 0, ties: 0 };
+            if (v.choice === "A") { l.wins += 1; r.losses += 1; }
+            else if (v.choice === "B") { r.wins += 1; l.losses += 1; }
+            else { l.ties += 1; r.ties += 1; }
+            tally.set(lk, l);
+            tally.set(rk, r);
+          });
+          let revealed = [];
+          if (state.abVotes.length === 1) {
+            const v0 = state.abVotes[0];
+            const lk = String(v0.left_id || v0.left_name);
+            const rk = String(v0.right_id || v0.right_name);
+            const lInfo = tally.get(lk) || { wins: 0, losses: 0, ties: 0 };
+            const rInfo = tally.get(rk) || { wins: 0, losses: 0, ties: 0 };
+            revealed = [
+              { id: lk, blind_label: v0.left_label || "Voice A", true_name: v0.left_name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: lInfo.wins, losses: lInfo.losses, ties: lInfo.ties },
+              { id: rk, blind_label: v0.right_label || "Voice B", true_name: v0.right_name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: rInfo.wins, losses: rInfo.losses, ties: rInfo.ties },
+            ];
+          } else if (state.abPairs.length === 1 && state.abVotes.length === 0) {
+            const p0 = state.abPairs[0];
+            revealed = [
+              { id: candKey(p0.left, 0), blind_label: "Voice A", true_name: p0.left.name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: 0, losses: 0, ties: 0 },
+              { id: candKey(p0.right, 1), blind_label: "Voice B", true_name: p0.right.name, is_anchor: false, is_reference: false, score: null, timbre_score: null, wins: 0, losses: 0, ties: 0 },
+            ];
+          } else {
+            revealed = ds.candidates.map((c, i) => {
+              const k = candKey(c, i);
+              const tInfo = tally.get(k) || { wins: 0, losses: 0, ties: 0 };
+              return {
+                id: k,
+                blind_label: `#${i + 1}`,
+                true_name: c.name,
+                is_anchor: false,
+                is_reference: false,
+                score: null,
+                timbre_score: null,
+                wins: tInfo.wins,
+                losses: tInfo.losses,
+                ties: tInfo.ties,
+              };
+            });
+          }
+          const voteCount = state.abVotes.length;
+          report = {
+            ok: true,
+            is_local_only: true,
+            content_type: blindCt,
+            vote_count: voteCount,
+            revealed_stimuli: revealed,
+            screening: {
+              passed: null,
+              status: "LOCAL_ONLY",
+              anchor_mean: null,
+              ref_score: null,
+              reliability_pct: null,
+              reasons: [
+                voteCount === 0
+                  ? "Local-only mode: 0 A/B votes recorded yet. No perceptual scores, reliability %, or weights generated."
+                  : `Local-only mode: summarized ${voteCount} real A/B vote(s). No unverified AI scores or weight fitting performed.`,
+              ],
+            },
+            bradley_terry: [],
+            engine_agreement: [],
+            new_weights: null,
+            before_after: [],
+            timbre_bias_alerts: [],
+          };
         }
-        const voteCount = state.abVotes.length;
-        report = {
-          ok: true,
-          is_local_only: true,
-          vote_count: voteCount,
-          revealed_stimuli: revealed,
-          screening: {
-            passed: null,
-            status: "LOCAL_ONLY",
-            anchor_mean: null,
-            ref_score: null,
-            reliability_pct: null,
-            reasons: [
-              voteCount === 0
-                ? "Local-only mode: 0 A/B votes recorded yet. No perceptual scores, reliability %, or weights generated."
-                : `Local-only mode: summarized ${voteCount} real A/B vote(s). No unverified AI scores or weight fitting performed.`,
-            ],
-          },
-          bradley_terry: [],
-          engine_agreement: [],
-          new_weights: null,
-          before_after: [],
-          timbre_bias_alerts: [],
-        };
       }
-    }
 
-    if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
-    state.calibrationReport = { ...report, _blindSessionSeq: myBlindSeq, _blindCalibSeq: myCalibSeq };
-    renderCalibrationReport();
-    switchBlindSubView("report");
+      if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
+      const effReportCt = String(report.content_type || blindCt).trim().toLowerCase() === "singing" ? "singing" : "speech";
+      state.calibrationReport = {
+        ...report,
+        _blindSessionSeq: myBlindSeq,
+        _blindCalibSeq: myCalibSeq,
+        _blindContentType: effReportCt,
+      };
+      renderCalibrationReport();
+      switchBlindSubView("report");
+    } finally {
+      state.blindCalibrating = false;
+      if (typeof syncBlindCalibrateButton === "function") syncBlindCalibrateButton();
+    }
   }
 
   function renderCalibrationReport() {
@@ -5671,7 +5784,7 @@
 
     const calMeta = rep.calibration || {};
     const fittedW = calMeta.new_weights || rep.new_weights || rep.calibrated_weights || null;
-    if (applyBtn) applyBtn.disabled = !canApplyCalibrationReport(rep);
+    if (applyBtn) applyBtn.disabled = state.evalRunning || !canApplyCalibrationReport(rep);
     const accNote = calMeta.matched_pairs > 0
       ? `  |  Acc ${fmtNum(calMeta.before_acc, 1)}%→${fmtNum(calMeta.after_acc, 1)}% · τ=${fmtNum(calMeta.ktau_after, 2)}${calMeta.promotion_blocked_reason ? ` (${calMeta.promotion_blocked_reason})` : ""}`
       : "";
@@ -8484,14 +8597,15 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
 
   function wireDropZone(zoneEl, inputEl, target) {
     if (!zoneEl || !inputEl) return;
-    zoneEl.addEventListener("click", () => inputEl.click());
+    zoneEl.addEventListener("click", () => { if (!state.evalRunning) inputEl.click(); });
     zoneEl.addEventListener("keydown", (ev) => {
+      if (state.evalRunning) return;
       if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); inputEl.click(); }
     });
     inputEl.addEventListener("change", () => { addFilesToEval(inputEl.files, target); inputEl.value = ""; });
-    zoneEl.addEventListener("dragover", (ev) => { ev.preventDefault(); zoneEl.classList.add("drag-over"); });
+    zoneEl.addEventListener("dragover", (ev) => { ev.preventDefault(); if (!state.evalRunning) zoneEl.classList.add("drag-over"); });
     zoneEl.addEventListener("dragleave", () => zoneEl.classList.remove("drag-over"));
-    zoneEl.addEventListener("drop", (ev) => { ev.preventDefault(); zoneEl.classList.remove("drag-over"); addFilesToEval(ev.dataTransfer?.files, target); });
+    zoneEl.addEventListener("drop", (ev) => { ev.preventDefault(); zoneEl.classList.remove("drag-over"); if (!state.evalRunning) addFilesToEval(ev.dataTransfer?.files, target); });
   }
 
   function init() {
@@ -8793,11 +8907,35 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     document.getElementById("abVoteBBtn").addEventListener("click", () => recordAbVote("B"));
     document.getElementById("runCalibrateBtn").addEventListener("click", runBlindCalibration);
     document.getElementById("applyCalibratedWeightsBtn").addEventListener("click", () => {
-      if (!canApplyCalibrationReport(state.calibrationReport)) return;
-      const nw = state.calibrationReport?.calibration?.new_weights
-        || state.calibrationReport?.new_weights
-        || state.calibrationReport?.calibrated_weights;
+      if (state.evalRunning || !canApplyCalibrationReport(state.calibrationReport)) return;
+      const rep = state.calibrationReport;
+      const blindCt = String(rep._blindContentType || rep.content_type || "speech").trim().toLowerCase() === "singing" ? "singing" : "speech";
+      const resCt = getEvalResultContentType(state.evalResult);
+      if (resCt && resCt !== "mixed" && blindCt !== resCt) {
+        const blindLbl = blindCt === "singing" ? t("eval.domain_singing") : t("eval.domain_speech");
+        const evalLbl = resCt === "singing" ? t("eval.domain_singing") : t("eval.domain_speech");
+        showToast(
+          t("blind.cross_domain_apply_blocked")
+            .replace("{blindDomain}", blindLbl)
+            .replace("{evalDomain}", evalLbl)
+        );
+        return;
+      }
+      const nw = rep?.calibration?.new_weights
+        || rep?.new_weights
+        || rep?.calibrated_weights;
       if (nw) {
+        const contentSel = document.getElementById("evalContentSelect");
+        const presetSel = document.getElementById("evalPresetSelect");
+        if (contentSel) contentSel.value = blindCt;
+        if (presetSel) {
+          const curPreset = String(presetSel.value || "").trim().toLowerCase();
+          if (blindCt === "singing" && curPreset !== "singing_pro") {
+            presetSel.value = "singing_pro";
+          } else if (blindCt === "speech" && (curPreset === "singing_pro" || curPreset === "singing")) {
+            presetSel.value = "balanced";
+          }
+        }
         state.weightPreset = "custom";
         state.weights = { ...nw };
         scheduleRecompute(false);

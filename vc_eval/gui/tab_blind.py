@@ -116,7 +116,20 @@ class BlindCalibrationTab(QWidget):
     calibration_failed = Signal(str)
     calibration_state_changed = Signal()
 
-    def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None, get_voip_profile_fn=None, get_whisper_model_fn=None, get_voicejudge_mode_fn=None) -> None:
+    def __init__(
+        self,
+        cfg: dict,
+        get_compare_items_fn,
+        get_engines_fn,
+        get_language_fn=None,
+        parent=None,
+        get_content_type_fn=None,
+        get_voip_profile_fn=None,
+        get_whisper_model_fn=None,
+        get_voicejudge_mode_fn=None,
+        get_domain_weights_fn=None,
+        is_compare_running_fn=None,
+    ) -> None:
         super().__init__(parent)
         self.setProperty("pageRoot", True)
         self.cfg = cfg
@@ -129,6 +142,8 @@ class BlindCalibrationTab(QWidget):
         self.get_voicejudge_mode_fn = get_voicejudge_mode_fn or (
             lambda: str(self.cfg.get("runtime", {}).get("voicejudge_mode", "win6s")).strip().lower() or "win6s"
         )
+        self.get_domain_weights_fn = get_domain_weights_fn
+        self.is_compare_running_fn = is_compare_running_fn or (lambda: False)
 
         # Each trial: {left_path, left_name, right_path, right_name, vote: None|'A'|'B'|'TIE'}
         self.eval_mode: str = "ab"  # 'ab' | 'mushra'
@@ -141,22 +156,105 @@ class BlindCalibrationTab(QWidget):
         self._mushra_tmp_dir: Optional[tempfile.TemporaryDirectory] = None
         self.cur_idx: int = 0
         self.eval_cache: Dict[str, dict] = {}
+        self._eval_cache_by_domain: Dict[str, Dict[str, dict]] = {"speech": {}, "singing": {}}
         self.last_fit: Optional[dict] = None
         self._last_fit_mode: Optional[str] = None
         self._last_fit_eligible: bool = False
+        self._last_fit_content_type: str = "speech"
         self._calibrating: bool = False
+        self._calib_seq: int = 0
+        self._active_calib_seq: int = 0
+        self._active_calib_mode: Optional[str] = None
+        self._active_calib_ctype: Optional[str] = None
         self._last_reliability_stats: Optional[Dict[str, Any]] = None
         self.worker: Optional[EvalWorker] = None
         self._active_playing_path: str = ""
 
         self._build_ui()
 
-    def cache_eval_results(self, results: List[SampleEvalResult]) -> None:
-        """Reuse already-computed objective results from Tab 1 / Tab 2 to avoid duplicate GPU runs."""
+    @staticmethod
+    def _norm_content_type(val: Any) -> Optional[str]:
+        s = str(val or "").strip().lower()
+        return s if s in ("speech", "singing") else None
+
+    def _get_cached_record_for_domain(self, resolved_path: str, ctype: str) -> Optional[dict]:
+        ct = self._norm_content_type(ctype) or "speech"
+        dom_hit = self._eval_cache_by_domain.get(ct, {}).get(resolved_path)
+        if dom_hit is not None:
+            return dom_hit
+        legacy = self.eval_cache.get(resolved_path)
+        if isinstance(legacy, dict):
+            leg_ct = self._norm_content_type(legacy.get("content_type"))
+            if leg_ct is None or leg_ct == ct:
+                return legacy
+        return None
+
+    def _get_domain_eval_cache_map(self, ctype: str) -> Dict[str, dict]:
+        ct = self._norm_content_type(ctype) or "speech"
+        merged: Dict[str, dict] = {}
+        for k, rec in self.eval_cache.items():
+            if not isinstance(rec, dict):
+                continue
+            leg_ct = self._norm_content_type(rec.get("content_type"))
+            if leg_ct is None or leg_ct == ct:
+                merged[k] = rec
+        merged.update(self._eval_cache_by_domain.get(ct, {}))
+        return merged
+
+    def _resolve_active_blind_content_type(self) -> str:
+        """Resolve canonical content_type ('speech' | 'singing' | 'mixed') for active blind trials."""
+        explicit: set[str] = set()
+        if self.eval_mode == "mushra":
+            for mt in self.mushra_trials:
+                for st in mt.get("stimuli") or []:
+                    if st.get("is_anchor") or st.get("is_reference"):
+                        continue
+                    ct = self._norm_content_type(st.get("content_type"))
+                    if ct:
+                        explicit.add(ct)
+        else:
+            voted = [t for t in self.trials if t.get("vote") is not None]
+            pool = voted if voted else self.trials
+            for t in pool:
+                for ck in ("left_content_type", "right_content_type"):
+                    ct = self._norm_content_type(t.get(ck))
+                    if ct:
+                        explicit.add(ct)
+        if len(explicit) > 1:
+            return "mixed"
+        if len(explicit) == 1:
+            return next(iter(explicit))
+        return self._norm_content_type(self.get_content_type_fn()) or "speech"
+
+    def get_last_fit_content_type(self) -> str:
+        return self._norm_content_type(self._last_fit_content_type) or "speech"
+
+    def on_content_type_changed(self, _ctype: Optional[str] = None) -> None:
+        """Invalidate domain-dependent calibration and any stale in-flight worker when top content type changes."""
+        active_ct = self._resolve_active_blind_content_type()
+        if self._calibrating and self._active_calib_ctype and active_ct != self._active_calib_ctype:
+            self._calib_seq += 1
+            self._calibrating = False
+            self._active_calib_seq = 0
+            self._active_calib_mode = None
+            self._active_calib_ctype = None
+            if hasattr(self, "progress"):
+                self.progress.setVisible(False)
+            if hasattr(self, "btn_reveal"):
+                self.btn_reveal.setEnabled(self._has_current_mode_ratings())
+            self.calibration_state_changed.emit()
+        if self.last_fit and active_ct != self._last_fit_content_type:
+            self._invalidate_calibration()
+
+    def cache_eval_results(self, results: List[SampleEvalResult], content_type: Optional[str] = None) -> None:
+        """Reuse already-computed objective results from Tab 1 / Tab 2 while isolating speech vs singing."""
+        fallback_ct = self._norm_content_type(content_type) or self._norm_content_type(self.get_content_type_fn()) or "speech"
         for r in results:
+            ct = self._norm_content_type(getattr(r, "content_type", None)) or fallback_ct
             rec = {
                 "name": r.name,
                 "path": r.path,
+                "content_type": ct,
                 "total_score": r.total_score,
                 "is_source": r.is_source,
                 "dsp_metallic_harshness_index": r.dsp.get("metallic_harshness_index"),
@@ -166,7 +264,9 @@ class BlindCalibrationTab(QWidget):
                 rec[f"dim_{k}"] = v
             for k, v in r.engine_scores.items():
                 rec[f"eng_{k}"] = v
-            self.eval_cache[str(Path(r.path).resolve())] = rec
+            rp = str(Path(r.path).resolve())
+            self._eval_cache_by_domain.setdefault(ct, {})[rp] = rec
+            self.eval_cache[rp] = rec
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
@@ -478,15 +578,17 @@ class BlindCalibrationTab(QWidget):
             QMessageBox.warning(self, "Voice Eval Lab", str(TEMPLATE))
 
     def _load_active_disputed_pairs(self) -> None:
-        if len(self.eval_cache) < 2:
+        cur_ct = self._norm_content_type(self.get_content_type_fn()) or "speech"
+        dom_map = self._get_domain_eval_cache_map(cur_ct)
+        if len(dom_map) < 2:
             QMessageBox.information(self, tr("blind.btn_active_pick"), tr("blind.active_none"))
             return
         voted_existing = [(t["left_path"], t["right_path"], t["vote"]) for t in self.trials if t.get("vote")]
-        picks = suggest_active_blind_pairs(list(self.eval_cache.values()), existing_votes=voted_existing, top_k=8)
+        picks = suggest_active_blind_pairs(list(dom_map.values()), existing_votes=voted_existing, top_k=8)
         if not picks:
             QMessageBox.information(self, tr("blind.btn_active_pick"), tr("blind.active_none"))
             return
-        pairs = [((pk["left_path"], pk["left_name"]), (pk["right_path"], pk["right_name"])) for pk in picks]
+        pairs = [((pk["left_path"], pk["left_name"], cur_ct), (pk["right_path"], pk["right_name"], cur_ct)) for pk in picks]
         self._init_trials(pairs)
         tok = get_theme_tokens(get_current_theme())
         self.txt_cal.setHtml(
@@ -534,12 +636,25 @@ class BlindCalibrationTab(QWidget):
         return any(x.get("vote") is not None for x in self.trials)
 
     def _invalidate_calibration(self) -> None:
-        had_state = bool(self.last_fit or self._last_fit_eligible or self._last_fit_mode)
+        self._calib_seq += 1
+        had_state = bool(self.last_fit or self._last_fit_eligible or self._last_fit_mode or self._calibrating)
         self.last_fit = None
         self._last_fit_mode = None
         self._last_fit_eligible = False
+        if self._calibrating:
+            self._calibrating = False
+            self._active_calib_seq = 0
+            self._active_calib_mode = None
+            self._active_calib_ctype = None
+            if hasattr(self, "progress"):
+                self.progress.setVisible(False)
+            if hasattr(self, "btn_reveal"):
+                self.btn_reveal.setEnabled(self._has_current_mode_ratings())
         if hasattr(self, "btn_apply"):
             self.btn_apply.setEnabled(False)
+        if had_state and hasattr(self, "txt_cal"):
+            tok = get_theme_tokens(get_current_theme())
+            self.txt_cal.setHtml(f"<div style='color:{tok['ink_sub']};'>{tr('blind.idle_html')}</div>")
         if had_state:
             self.calibration_state_changed.emit()
 
@@ -608,7 +723,17 @@ class BlindCalibrationTab(QWidget):
 
     def set_eval_mode(self, mode: str) -> None:
         m = "mushra" if str(mode).strip().lower() == "mushra" else "ab"
+        mode_changed = m != self.eval_mode
         self.eval_mode = m
+        if mode_changed:
+            self._calib_seq += 1
+            if self._calibrating and self._active_calib_mode and self._active_calib_mode != m:
+                self._calibrating = False
+                self._active_calib_seq = 0
+                self._active_calib_mode = None
+                self._active_calib_ctype = None
+                if hasattr(self, "progress"):
+                    self.progress.setVisible(False)
         self.btn_mode_ab.setChecked(m == "ab")
         self.btn_mode_mushra.setChecked(m == "mushra")
         self.aud_stack.setCurrentIndex(1 if m == "mushra" else 0)
@@ -1137,7 +1262,7 @@ class BlindCalibrationTab(QWidget):
         pairs = [((str(m1[k].resolve()), f"{p1.name}/{m1[k].name}"), (str(m2[k].resolve()), f"{p2.name}/{m2[k].name}")) for k in common]
         self._init_trials(pairs)
 
-    def _init_trials(self, pairs: List[Tuple[Tuple[str, str], Tuple[str, str]]]) -> None:
+    def _init_trials(self, pairs: List[Tuple[tuple, tuple]]) -> None:
         self.trials = []
         rng = random.Random()  # True random shuffling for unbiased double-blind presentation
         for a, b in pairs:
@@ -1145,13 +1270,20 @@ class BlindCalibrationTab(QWidget):
                 left, right = a, b
             else:
                 left, right = b, a
-            self.trials.append({
+            rec = {
                 "left_path": left[0],
                 "left_name": left[1],
                 "right_path": right[0],
                 "right_name": right[1],
                 "vote": None,
-            })
+            }
+            l_ct = self._norm_content_type(left[2]) if len(left) >= 3 else None
+            r_ct = self._norm_content_type(right[2]) if len(right) >= 3 else None
+            if l_ct:
+                rec["left_content_type"] = l_ct
+            if r_ct:
+                rec["right_content_type"] = r_ct
+            self.trials.append(rec)
         rng.shuffle(self.trials)
         self.cur_idx = 0
         self._invalidate_calibration()
@@ -1355,8 +1487,11 @@ class BlindCalibrationTab(QWidget):
             return
         if self.worker is w:
             self.worker = None
-            if self._calibrating:
+            if self._calibrating and getattr(w, "_calib_seq", None) == self._active_calib_seq:
                 self._calibrating = False
+                self._active_calib_seq = 0
+                self._active_calib_mode = None
+                self._active_calib_ctype = None
                 self.btn_reveal.setEnabled(self._has_current_mode_ratings())
                 self.calibration_state_changed.emit()
         self._delete_finished_worker(w)
@@ -1372,12 +1507,24 @@ class BlindCalibrationTab(QWidget):
         worker.finished.connect(self._on_worker_finished)
 
     def _on_worker_progress(self, pct: int, _msg: str) -> None:
+        w = self.sender()
+        if w is not None and getattr(w, "_calib_seq", None) not in (None, self._active_calib_seq):
+            return
         self.progress.setValue(pct)
 
     def _start_reveal_and_calibrate(self) -> None:
-        if self._worker_running(self.worker):
+        if self._calibrating or self._worker_running(self.worker):
             return
-        if self.eval_mode == "mushra":
+        my_ctype = self._resolve_active_blind_content_type()
+        if my_ctype == "mixed":
+            err_msg = "Mixed speech and singing samples cannot be calibrated together; please split by content type."
+            tok = get_theme_tokens(get_current_theme())
+            self._invalidate_calibration()
+            self.txt_cal.setHtml(f"<p style='color:{tok['crimson']};'><b>[Blocked]</b> {err_msg}</p>")
+            self.calibration_failed.emit(err_msg)
+            return
+        my_mode = self.eval_mode
+        if my_mode == "mushra":
             if not self.mushra_trials:
                 return
             self._refresh_mushra_table(revealed=True)
@@ -1387,10 +1534,10 @@ class BlindCalibrationTab(QWidget):
                     if st.get("is_anchor") or st.get("is_reference"):
                         continue
                     rp = str(Path(st["path"]).resolve())
-                    if rp not in self.eval_cache:
+                    if self._get_cached_record_for_domain(rp, my_ctype) is None:
                         needed[rp] = str(st.get("system") or st.get("true_name") or Path(rp).stem)
             if not needed:
-                self._finish_calibration()
+                self._finish_calibration(ctype=my_ctype)
                 return
             items = [
                 {
@@ -1402,9 +1549,15 @@ class BlindCalibrationTab(QWidget):
                     "source_path": None,
                     "target_path": None,
                     "is_source": False,
+                    "content_type": my_ctype,
                 }
                 for p, name in needed.items()
             ]
+            self._calib_seq += 1
+            my_seq = self._calib_seq
+            self._active_calib_seq = my_seq
+            self._active_calib_mode = my_mode
+            self._active_calib_ctype = my_ctype
             self._calibrating = True
             self.btn_reveal.setEnabled(False)
             self.btn_apply.setEnabled(False)
@@ -1413,10 +1566,9 @@ class BlindCalibrationTab(QWidget):
             self.progress.setValue(5)
             self.txt_cal.setHtml(f"<p style='color:{get_theme_tokens(get_current_theme())['blue']};'>{tr('blind.running_missing')}</p>")
             lang = self.get_language_fn()
-            ctype = self.get_content_type_fn()
             run_cfg = copy.deepcopy(self.cfg)
             run_cfg.setdefault("runtime", {})["language"] = lang
-            run_cfg.setdefault("runtime", {})["content_type"] = ctype
+            run_cfg.setdefault("runtime", {})["content_type"] = my_ctype
             run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile_fn()
             run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
             run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode_fn()
@@ -1428,6 +1580,9 @@ class BlindCalibrationTab(QWidget):
                 language=lang,
                 parent=self,
             )
+            worker._calib_seq = my_seq
+            worker._calib_mode = my_mode
+            worker._calib_ctype = my_ctype
             self._bind_worker(worker)
             worker.progress.connect(self._on_worker_progress)
             worker.finished_ok.connect(self._on_missing_eval_done)
@@ -1440,16 +1595,16 @@ class BlindCalibrationTab(QWidget):
             return
         self._refresh_trials_table(revealed=True)
 
-        # Check which unique audio paths still need objective scoring
+        # Check which unique audio paths still need objective scoring for my_ctype
         needed: Dict[str, str] = {}
         for t in voted:
             for pk, nk in (("left_path", "left_name"), ("right_path", "right_name")):
                 rp = str(Path(t[pk]).resolve())
-                if rp not in self.eval_cache:
+                if self._get_cached_record_for_domain(rp, my_ctype) is None:
                     needed[rp] = t[nk]
 
         if not needed:
-            self._finish_calibration()
+            self._finish_calibration(ctype=my_ctype)
             return
 
         # Run objective engines automatically on missing clips
@@ -1463,9 +1618,15 @@ class BlindCalibrationTab(QWidget):
                 "source_path": None,
                 "target_path": None,
                 "is_source": False,
+                "content_type": my_ctype,
             }
             for p, name in needed.items()
         ]
+        self._calib_seq += 1
+        my_seq = self._calib_seq
+        self._active_calib_seq = my_seq
+        self._active_calib_mode = my_mode
+        self._active_calib_ctype = my_ctype
         self._calibrating = True
         self.btn_reveal.setEnabled(False)
         self.btn_apply.setEnabled(False)
@@ -1475,10 +1636,9 @@ class BlindCalibrationTab(QWidget):
         self.txt_cal.setHtml(f"<p style='color:{get_theme_tokens(get_current_theme())['blue']};'>{tr('blind.running_missing')}</p>")
 
         lang = self.get_language_fn()
-        ctype = self.get_content_type_fn()
         run_cfg = copy.deepcopy(self.cfg)
         run_cfg.setdefault("runtime", {})["language"] = lang
-        run_cfg.setdefault("runtime", {})["content_type"] = ctype
+        run_cfg.setdefault("runtime", {})["content_type"] = my_ctype
         run_cfg.setdefault("runtime", {})["voip_profile"] = self.get_voip_profile_fn()
         run_cfg.setdefault("runtime", {})["whisper_model"] = self.get_whisper_model_fn()
         run_cfg.setdefault("runtime", {})["voicejudge_mode"] = self.get_voicejudge_mode_fn()
@@ -1490,6 +1650,9 @@ class BlindCalibrationTab(QWidget):
             language=lang,
             parent=self,
         )
+        worker._calib_seq = my_seq
+        worker._calib_mode = my_mode
+        worker._calib_ctype = my_ctype
         self._bind_worker(worker)
         worker.progress.connect(self._on_worker_progress)
         worker.finished_ok.connect(self._on_missing_eval_done)
@@ -1497,15 +1660,36 @@ class BlindCalibrationTab(QWidget):
         worker.start()
 
     def _on_missing_eval_done(self, results: List[SampleEvalResult]) -> None:
-        self.cache_eval_results(results)
+        w = self.sender()
+        w_seq = getattr(w, "_calib_seq", None) if w is not None else (self._active_calib_seq or None)
+        w_mode = getattr(w, "_calib_mode", None) if w is not None else self._active_calib_mode
+        w_ctype = getattr(w, "_calib_ctype", None) if w is not None else self._active_calib_ctype
+        eff_ct = self._norm_content_type(w_ctype) or self._resolve_active_blind_content_type()
+        self.cache_eval_results(results, content_type=eff_ct)
+        if w_seq is not None and (
+            w_seq != self._calib_seq
+            or (w_mode and w_mode != self.eval_mode)
+            or (w_ctype and w_ctype != self._resolve_active_blind_content_type())
+        ):
+            return
         self._calibrating = False
+        self._active_calib_seq = 0
+        self._active_calib_mode = None
+        self._active_calib_ctype = None
         self.progress.setVisible(False)
         self.btn_reveal.setEnabled(self._has_current_mode_ratings())
         self.calibration_state_changed.emit()
-        self._finish_calibration()
+        self._finish_calibration(ctype=eff_ct)
 
     def _on_missing_eval_err(self, err: str) -> None:
+        w = self.sender()
+        w_seq = getattr(w, "_calib_seq", None) if w is not None else (self._active_calib_seq or None)
+        if w_seq is not None and w_seq != self._calib_seq:
+            return
         self._calibrating = False
+        self._active_calib_seq = 0
+        self._active_calib_mode = None
+        self._active_calib_ctype = None
         self.progress.setVisible(False)
         self.btn_reveal.setEnabled(self._has_current_mode_ratings())
         self.btn_apply.setEnabled(self.can_apply_calibration())
@@ -1513,7 +1697,35 @@ class BlindCalibrationTab(QWidget):
         self.calibration_failed.emit(err)
         QMessageBox.critical(self, tr("blind.err_title"), err)
 
-    def _finish_calibration(self) -> None:
+    def _build_domain_fit_cfg(self, ctype: str) -> dict:
+        ct = self._norm_content_type(ctype) or "speech"
+        fit_cfg = copy.deepcopy(self.cfg)
+        fit_cfg.setdefault("runtime", {})["content_type"] = ct
+        base_w = None
+        if callable(self.get_domain_weights_fn):
+            try:
+                base_w = self.get_domain_weights_fn(ct)
+            except Exception:
+                base_w = None
+        if not isinstance(base_w, dict) or not base_w:
+            base_w = fit_cfg.get("singing_weights") if ct == "singing" else fit_cfg.get("weights")
+        if isinstance(base_w, dict) and base_w:
+            fit_cfg["weights"] = copy.deepcopy(base_w)
+            if ct == "singing":
+                fit_cfg["singing_weights"] = copy.deepcopy(base_w)
+        return fit_cfg
+
+    def _finish_calibration(self, ctype: Optional[str] = None) -> None:
+        eff_ct = self._norm_content_type(ctype) or self._resolve_active_blind_content_type()
+        if eff_ct == "mixed":
+            err_msg = "Mixed speech and singing samples cannot be calibrated together; please split by content type."
+            tok = get_theme_tokens(get_current_theme())
+            self._invalidate_calibration()
+            self.txt_cal.setHtml(f"<p style='color:{tok['crimson']};'><b>[Blocked]</b> {err_msg}</p>")
+            self.calibration_failed.emit(err_msg)
+            return
+        dom_cache_map = self._get_domain_eval_cache_map(eff_ct)
+        fit_cfg = self._build_domain_fit_cfg(eff_ct)
         if self.eval_mode == "mushra":
             if not self.mushra_trials:
                 return
@@ -1525,14 +1737,16 @@ class BlindCalibrationTab(QWidget):
             votes_tuples = conv.get("rich_votes") or conv["votes"]
             is_scr_ok = bool(scr.get("accepted"))
             fit = fit_weights_from_votes(
-                list(self.eval_cache.values()),
+                list(dom_cache_map.values()),
                 votes_tuples,
-                self.cfg,
+                fit_cfg,
                 region=str(self.get_language_fn() or "global"),
                 persist=is_scr_ok,
             )
+            fit["content_type"] = eff_ct
             self.last_fit = fit
             self._last_fit_mode = "mushra"
+            self._last_fit_content_type = eff_ct
             self._last_fit_eligible = bool(is_scr_ok and fit.get("promoted"))
             self.btn_apply.setEnabled(self.can_apply_calibration())
             scr_msg = (
@@ -1635,14 +1849,16 @@ class BlindCalibrationTab(QWidget):
                 win_counts[grp] = win_counts.get(grp, 0) + 1
 
         fit = fit_weights_from_votes(
-            list(self.eval_cache.values()),
+            list(dom_cache_map.values()),
             votes_tuples,
-            self.cfg,
+            fit_cfg,
             region=str(self.get_language_fn() or "global"),
             persist=True,
         )
+        fit["content_type"] = eff_ct
         self.last_fit = fit
         self._last_fit_mode = "ab"
+        self._last_fit_content_type = eff_ct
         self._last_fit_eligible = bool(fit.get("promoted"))
         self.btn_apply.setEnabled(self.can_apply_calibration())
 
@@ -1659,7 +1875,7 @@ class BlindCalibrationTab(QWidget):
             f"<li>{tr(f'grp.{k}')}：{fit['old_weights'][k]*100:.1f}% → <b style='color:{tok['emerald']};'>{fit['new_weights'][k]*100:.1f}%</b></li>"
             for k in fit["new_weights"]
         )
-        preview_rows = build_blind_before_after_rows(self.eval_cache, voted, fit["old_weights"], fit["new_weights"])
+        preview_rows = build_blind_before_after_rows(dom_cache_map, voted, fit["old_weights"], fit["new_weights"])
         preview_html = ""
         if preview_rows:
             p_trs = []
@@ -1732,9 +1948,15 @@ class BlindCalibrationTab(QWidget):
     def _apply_calibrated_weights(self) -> None:
         if not self.can_apply_calibration():
             return
+        if callable(self.is_compare_running_fn) and self.is_compare_running_fn():
+            return
         new_w = dict(self.last_fit["new_weights"])
+        fit_ct = self.get_last_fit_content_type()
         out_cfg = copy.deepcopy(self.cfg)
-        out_cfg["weights"] = new_w
+        if fit_ct == "singing":
+            out_cfg["singing_weights"] = new_w
+        else:
+            out_cfg["weights"] = new_w
         out_path = ROOT_DIR / "config_calibrated.yaml"
         with open(out_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(out_cfg, f, allow_unicode=True, sort_keys=False)

@@ -83,15 +83,21 @@ def build_mushra_trial(
     wdir.mkdir(parents=True, exist_ok=True)
 
     stimuli: List[Dict[str, Any]] = []
-    for p_str, name in items:
-        stimuli.append({
+    for item in items:
+        p_str = item[0]
+        name = item[1]
+        ctype = str(item[2]).strip().lower() if len(item) >= 3 and item[2] else None
+        st_rec: Dict[str, Any] = {
             "id": f"{trial_id}_{len(stimuli)+1}",
             "path": str(Path(p_str).resolve()),
             "true_name": str(name),
             "system": str(name),
             "is_anchor": False,
             "is_reference": False,
-        })
+        }
+        if ctype in ("speech", "singing"):
+            st_rec["content_type"] = ctype
+        stimuli.append(st_rec)
 
     ref_src_for_anchor = Path(source_path).resolve() if source_path and Path(source_path).is_file() else None
     if include_hidden_ref and ref_src_for_anchor is not None:

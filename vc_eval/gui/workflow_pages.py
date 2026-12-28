@@ -867,6 +867,7 @@ class WorkflowEvalCalibPage(QWidget):
         super().__init__(parent)
         self.setProperty("pageRoot", True)
         self._eval_done = False
+        self._preview_showing_calib = False
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -1065,6 +1066,11 @@ class WorkflowEvalCalibPage(QWidget):
             self.btn_apply_calib.setEnabled(False)
         if calib_html:
             self.txt_preview.setHtml(calib_html)
+            self._preview_showing_calib = True
+        elif self._preview_showing_calib:
+            tok = get_theme_tokens(get_current_theme())
+            self.txt_preview.setHtml(f"<p style='color:{tok['ink_sub']};'>{tr('wf.eval_idle')}</p>")
+            self._preview_showing_calib = False
 
     def _set_stage_page(self, idx: int) -> None:
         self.body_stack.setCurrentIndex(idx)
@@ -1117,6 +1123,7 @@ class WorkflowEvalCalibPage(QWidget):
         self._set_stage_page(0)
         if summary_html:
             self.txt_preview.setHtml(summary_html)
+            self._preview_showing_calib = False
 
     def set_failed(self, err_msg: str) -> None:
         self.progress.set_state("error")
@@ -1129,6 +1136,7 @@ class WorkflowEvalCalibPage(QWidget):
         self._set_stage_page(0)
         tok = get_theme_tokens(get_current_theme())
         self.txt_preview.setHtml(f"<p style='color:{tok['crimson']};'>{err_msg}</p>")
+        self._preview_showing_calib = False
 
     def apply_theme(self, theme: Optional[str] = None) -> None:
         if hasattr(self, "eval_stage"):

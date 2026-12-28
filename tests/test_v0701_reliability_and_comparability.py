@@ -910,17 +910,17 @@ assert.strictEqual(recomputed[1].rank, null);
         from vc_eval.gui.workflow_pages import WorkflowImportPage
         from vc_eval.rank_audit import run_perceptual_rank_audit
 
-        self.assertEqual(__version__, "0.72.1")
+        self.assertEqual(__version__, "0.72.2")
         audit = run_perceptual_rank_audit()
         self.assertTrue(audit["ok"])
         self.assertEqual(audit["evidence_scope"], "controlled_rank_regression")
 
         readme_zh = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
         readme_en = (ROOT_DIR / "docs" / "i18n" / "README_EN.md").read_text(encoding="utf-8")
-        self.assertIn("v0.72.1", readme_zh)
+        self.assertIn("v0.72.2", readme_zh)
         self.assertIn("12 项排序回归通过", readme_zh)
         self.assertNotIn("与人耳感知严丝合缝", readme_zh)
-        self.assertIn("v0.72.1", readme_en)
+        self.assertIn("v0.72.2", readme_en)
         self.assertIn("12/12 Rank Regression Passed", readme_en)
 
         app = QApplication.instance() or QApplication([])

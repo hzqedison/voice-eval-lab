@@ -1641,6 +1641,9 @@ class CompareTab(QWidget):
     def get_loaded_vc_items(self) -> List[tuple]:
         return self.vc_list.get_items()
 
+    def get_loaded_vc_items_with_types(self) -> List[tuple]:
+        return self.vc_list.get_items_with_types()
+
     def get_voip_profile(self) -> str:
         return str(self.cmb_voip_profile.currentData() or "none") if hasattr(self, "cmb_voip_profile") else "none"
 
@@ -2898,8 +2901,21 @@ class CompareTab(QWidget):
         cp = ev.get("close_peer") if isinstance(ev, dict) else None
         if target is None or not isinstance(cp, dict) or not target.path or not cp.get("path"):
             return
+        t_ct = str(getattr(target, "content_type", "") or self.get_content_type() or "speech").strip().lower()
+        cp_ct = str(cp.get("content_type") or "").strip().lower()
+        if not cp_ct:
+            cp_path_str = str(cp["path"])
+            for r in self.results:
+                if str(r.path) == cp_path_str:
+                    cp_ct = str(getattr(r, "content_type", "") or "").strip().lower()
+                    break
+        if cp_ct not in ("speech", "singing"):
+            cp_ct = t_ct
         self.open_blind_pair_requested.emit(
-            [(str(target.path), str(target.name)), (str(cp["path"]), str(cp["name"]))]
+            [
+                (str(target.path), str(target.name), t_ct),
+                (str(cp["path"]), str(cp["name"]), cp_ct),
+            ]
         )
 
     def _jump_to_timeline_for_insight(self) -> None:

@@ -1808,8 +1808,13 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
         scenario_id = str(obj.get("scenario_id") or "").strip()
 
         eff_cfg = _load_eval_cfg()
-        if isinstance(obj.get("current_weights"), dict):
-            eff_cfg["weights"] = _normalize_weights_dict(obj["current_weights"], fallback=eff_cfg.get("weights"))
+        req_ct_raw = str(obj.get("content_type") or "").strip().lower()
+        if req_ct_raw == "mixed":
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "Mixed speech and singing samples cannot be calibrated together; please evaluate by content type."},
+            )
+            return
 
         cached_entry: Optional[Dict[str, Any]] = None
         if trial_id:
@@ -1956,6 +1961,38 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
                     scenario_id = str(sc_fallback["id"])
                     matched_sc = sc_fallback
 
+        # Validate domain consistency on raw_eval BEFORE _to_aligner_record strips content_type
+        raw_cts = {
+            str(r.get("content_type") or "").strip().lower()
+            for r in (raw_eval or [])
+            if isinstance(r, dict) and not r.get("is_source")
+        }
+        raw_cts = {ct for ct in raw_cts if ct in ("speech", "singing")}
+        if len(raw_cts) > 1:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "Mixed speech and singing samples cannot be calibrated together; please evaluate by content type."},
+            )
+            return
+        sc_ct = str((matched_sc or {}).get("content_type") or "").strip().lower()
+        if len(raw_cts) == 1:
+            eff_ct = next(iter(raw_cts))
+        elif req_ct_raw in ("speech", "singing"):
+            eff_ct = req_ct_raw
+        elif sc_ct in ("speech", "singing"):
+            eff_ct = sc_ct
+        else:
+            eff_ct = "speech"
+        eff_cfg.setdefault("runtime", {})["content_type"] = eff_ct
+        domain_default_w = eff_cfg.get("singing_weights") if eff_ct == "singing" else eff_cfg.get("weights")
+        if isinstance(obj.get("current_weights"), dict):
+            eff_w = _normalize_weights_dict(obj["current_weights"], fallback=domain_default_w)
+        else:
+            eff_w = _normalize_weights_dict(domain_default_w)
+        eff_cfg["weights"] = eff_w
+        if eff_ct == "singing":
+            eff_cfg["singing_weights"] = dict(eff_w)
+
         norm_records = [self._to_aligner_record(r) for r in (raw_eval or []) if isinstance(r, dict) and not r.get("is_source")]
 
         # Align vote names with eval_records when showcase id vs brand_name alias used
@@ -2088,6 +2125,7 @@ class WebEvalRequestHandler(BaseHTTPRequestHandler):
             {
                 "ok": True,
                 "mode": mode,
+                "content_type": eff_ct,
                 "scenario_id": scenario_id,
                 "trial_id": trial_id,
                 "revealed_stimuli": revealed_stimuli,

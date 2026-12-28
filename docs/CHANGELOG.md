@@ -9,6 +9,21 @@
 
 ---
 
+## [v0.72.2] - 2026-12-29
+
+### Live-Verified UI Interaction, Domain-Isolated Calibration & Tablet Responsive Fixes
+- **Web Studio Blind Calibration & Cross-Domain Integrity (`vc_eval/web/static/app.js`, `vc_eval/web/server.py`, `vc_eval/web/static/styles.css`)**:
+  - Disabled `#runCalibrateBtn` at `0` A/B votes and unrated (`null`-initialized) MUSHRA sessions while preserving legitimate `0`-point scores (`hasCurrentBlindRatings()`), synchronously cleared old MUSHRA trials/scores before async rebuild fetches, and locked calibration during in-flight requests to block double-submit races.
+  - Made Web blind calibration strictly domain-aware (`speech` vs `singing`, rejecting `mixed` on both client and `/api/blind/calibrate` server BEFORE record normalization): submits the blind dataset's real `content_type` and domain-matched baseline weights instead of mutated opposite-domain sidebar weights, reconciles `evalContentSelect`/`evalPresetSelect` on `#applyCalibratedWeightsBtn` so calibrated weights actually recompute matching results, and blocks cross-domain weight application or applying while an evaluation is running.
+  - Locked `.remove-chip-btn`, `#micDrawerToggleBtn`, `#micTargetSelect`, dropzones (`.is-disabled` + click/drop guards), and `#applyCalibratedWeightsBtn` while `state.evalRunning` is active; disabled empty `#clearEvalBtn` and 0-anomaly Timeline Prev/Next buttons.
+  - Fixed `<=1380px` `.status-chip` mid-label truncation (`● 本地推理 15/22`) and `768px` tablet bottom transport dock right-edge timecode clipping.
+- **Desktop PySide6 Domain-Isolated Calibration & Stale Preview Cleanup (`vc_eval/gui/tab_blind.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/workflow_pages.py`, `vc_eval/mushra.py`, `gui_app.py`)**:
+  - Cleared stale calibration reports from both `BlindCalibrationTab.txt_cal` and Guided Step 3 `WorkflowEvalCalibPage.txt_preview` on invalidation (without clobbering machine evaluation summaries from `set_done()`).
+  - Added monotonic `_calib_seq` + active mode/domain guards on background `EvalWorker` completion/error callbacks so mid-flight mode/domain switches or edits never commit stale calibration results.
+  - Preserved per-row `content_type` (`speech` / `singing`) when importing Compare items or close-pair blind handoffs into A/B or MUSHRA (`get_loaded_vc_items_with_types()` + `build_mushra_trial()`), isolated `eval_cache` per domain (`_eval_cache_by_domain`), rejected mixed speech+singing combined calibration, fitted against the matching domain's baseline weights, and exported/applied calibrated weights strictly to the matching domain (`weights` vs `singing_weights`) while guarding active Compare runs.
+- **Scoring & Checkpoint Continuity**:
+  - Kept `SCORING_VERSION = "0.71.1"` untouched.
+
 ## [v0.72.1] - 2026-12-29
 
 ### UI Interaction & State Logic Hardening (Desktop PySide6 + Web Studio)

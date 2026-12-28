@@ -670,14 +670,18 @@ class TestV0710SingleEvidenceMobileUX(unittest.TestCase):
                             await page.locator("#mobileBlindBtn").click();
                             await page.waitForTimeout(300);
                             if (await page.locator("#blindViewSession").isHidden()) failures.push("P1-1: blindViewSession should be visible");
+                            // v0.72.2: 0-vote calibrate CTA MUST be disabled until at least 1 vote is recorded
+                            if (!(await page.locator("#runCalibrateBtn").isDisabled())) failures.push("v0.72.2: runCalibrateBtn must be disabled at 0 votes");
+                            await page.locator("#abVoteABtn").click();
+                            await page.waitForTimeout(100);
                             await page.locator("#runCalibrateBtn").click();
                             await page.waitForTimeout(250);
                             const badge0 = (await page.locator("#calScreeningBadge").textContent() || "").trim();
                             const metrics0 = await page.locator("#calScreeningMetrics").textContent() || "";
                             const applyDisabled0 = await page.locator("#applyCalibratedWeightsBtn").isDisabled();
                             const engTxt0 = await page.locator("#calEngineAgreeBars").textContent() || "";
-                            if (badge0 !== "LOCAL ONLY") failures.push(`P0-1: expected LOCAL ONLY badge (0 votes), got ${badge0}`);
-                            if (!metrics0.includes("Reliability: —") || metrics0.includes("94.0%")) failures.push(`P0-1: fabricated reliability in 0-vote report: ${metrics0}`);
+                            if (badge0 !== "LOCAL ONLY") failures.push(`P0-1: expected LOCAL ONLY badge (static vote), got ${badge0}`);
+                            if (!metrics0.includes("Reliability: —") || metrics0.includes("94.0%")) failures.push(`P0-1: fabricated reliability in static report: ${metrics0}`);
                             if (engTxt0.includes("UTMOSv2")) failures.push(`P0-1: fabricated engine agreement in static mode: ${engTxt0}`);
                             if (!applyDisabled0) failures.push("P0-1: applyCalibratedWeightsBtn must be disabled in local-only mode");
 
@@ -1663,7 +1667,7 @@ class TestV0710SingleEvidenceMobileUX(unittest.TestCase):
         from vc_eval.gui.workers import EvalWorker
         from vc_eval.web.server import _serialize_eval_results, create_web_server
 
-        self.assertEqual(__version__, "0.72.1")
+        self.assertEqual(__version__, "0.72.2")
         cfg = _load_cfg()
 
         # P1-1: Web singing eval serialization + /api/recompute apply singing_weights (NOT speech weights)
