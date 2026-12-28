@@ -1,4 +1,4 @@
-/* Voice Eval Lab v0.72.0 — Kettu Workbench Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.72.1 — Kettu Workbench Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
@@ -268,6 +268,10 @@
       "modal.sc_help": "打开本规则与快捷键指南",
       "toast.copied": "已复制 AI 排障 Markdown 日志",
       "toast.weights_applied": "已将人耳校准权重应用到评测台！",
+      "eval.cross_domain_pending": "已切换为{domain}配置，重新评测后生效",
+      "eval.domain_speech": "说话语音",
+      "eval.domain_singing": "歌声演唱",
+      "latency.static_zip_disabled": "离线静态模式不支持服务端 ZIP 导入，请使用本机浏览器双路采集或本地服务模式",
       "toast.sent_to_blind": "已将当前评测样本导入双盲校准工作台",
       "latency.mode_zip_dual": "ZIP / 双轨测速模式",
       "latency.mode_wasapi": "WASAPI QPC 双路就绪",
@@ -610,6 +614,10 @@
       "modal.sc_help": "Open Rules & Shortcuts guide",
       "toast.copied": "AI troubleshooting Markdown log copied!",
       "toast.weights_applied": "Calibrated weights applied to Studio!",
+      "eval.cross_domain_pending": "Switched to {domain} config — re-run evaluation to apply",
+      "eval.domain_speech": "Speech",
+      "eval.domain_singing": "Singing",
+      "latency.static_zip_disabled": "ZIP import requires Live Server mode; use browser dual-mic capture or local server.",
       "toast.sent_to_blind": "Loaded current evaluation clips into Blind Calibration!",
       "latency.mode_zip_dual": "ZIP / Dual-Track Mode",
       "latency.mode_wasapi": "WASAPI QPC Ready",
@@ -952,6 +960,10 @@
       "modal.sc_help": "ルール＆ショートカット表示",
       "toast.copied": "AI 診断 Markdown ログをコピーしました",
       "toast.weights_applied": "校正済み重みを比較評価台に適用しました！",
+      "eval.cross_domain_pending": "{domain}設定に切替済み — 再評価後に反映されます",
+      "eval.domain_speech": "話し声",
+      "eval.domain_singing": "歌声",
+      "latency.static_zip_disabled": "静的モードではZIP取込不可（ローカルサーバー起動後に利用可能）",
       "toast.sent_to_blind": "現在のサンプルを二重盲検へ読み込みました",
       "latency.mode_zip_dual": "ZIP / デュアルトラック",
       "latency.mode_wasapi": "WASAPI QPC 準備完了",
@@ -1294,6 +1306,10 @@
       "modal.sc_help": "규칙 및 단축키 가이드 열기",
       "toast.copied": "AI 진단 Markdown 로그가 복사되었습니다",
       "toast.weights_applied": "교정된 가중치가 스튜디오에 적용되었습니다!",
+      "eval.cross_domain_pending": "{domain} 설정으로 전환됨 — 재평가 후 적용됩니다",
+      "eval.domain_speech": "음성",
+      "eval.domain_singing": "노래",
+      "latency.static_zip_disabled": "정적 모드에서는 ZIP 가져오기를 지원하지 않습니다 (로컬 서버 필요)",
       "toast.sent_to_blind": "현재 평가 샘플을 블라인드 교정으로 불러왔습니다",
       "latency.mode_zip_dual": "ZIP / 듀얼 트랙 모드",
       "latency.mode_wasapi": "WASAPI QPC 준비 완료",
@@ -1424,6 +1440,18 @@
     clarity_first: { naturalness: 0.25, acoustic: 0.25, intelligibility: 0.35, stability: 0.15 },
     singing_pro: { naturalness: 0.40, acoustic: 0.30, intelligibility: 0.10, stability: 0.20 },
   };
+  const SIDEBAR_TO_WEIGHT_PRESET = {
+    balanced: "balanced",
+    strict_naturalness: "strict_naturalness",
+    voip_comm: "clarity_first",
+    singing_pro: "singing_pro",
+  };
+  const WEIGHT_TO_SIDEBAR_PRESET = {
+    balanced: "balanced",
+    strict_naturalness: "strict_naturalness",
+    clarity_first: "voip_comm",
+    singing_pro: "singing_pro",
+  };
 
   const state = {
     theme: "light",
@@ -1433,6 +1461,9 @@
     evalSessionSeq: 0,
     recomputeReqSeq: 0,
     blindSessionSeq: 0,
+    blindCalibSeq: 0,
+    blindSessionSignature: "",
+    pendingCrossDomain: false,
     lastEvalError: null,
     activeTab: "eval",
     evalSubTab: "overview",
@@ -2080,19 +2111,21 @@
     async toggleSourceCandidateAB() {
       if (!this.trackOrder.length) return false;
       const current = this.tracks.get(this.activeKey);
-      if (this.sourceKey && current && !current.isSource) {
+      if (this.sourceKey && current && !current.isSource && this.sourceKey !== this.activeKey) {
         await this.switchTrack(this.sourceKey, false);
         return true;
       }
-      if (this.lastCandidateKey && this.tracks.has(this.lastCandidateKey)) {
+      if (this.lastCandidateKey && this.lastCandidateKey !== this.activeKey && this.tracks.has(this.lastCandidateKey)) {
         await this.switchTrack(this.lastCandidateKey, false);
         return true;
       }
       if (this.trackOrder.length >= 2) {
         const idx = this.trackOrder.indexOf(this.activeKey);
         const nextKey = this.trackOrder[(idx + 1) % this.trackOrder.length];
-        await this.switchTrack(nextKey, false);
-        return true;
+        if (nextKey && nextKey !== this.activeKey) {
+          await this.switchTrack(nextKey, false);
+          return true;
+        }
       }
       return false;
     }
@@ -2767,7 +2800,41 @@
     };
   }
 
-  async function refreshRulesBreakdown(expectedReqSeq = null, expectedSessionSeq = null) {
+  function getSelectedEvalContentType() {
+    const presetVal = String(document.getElementById("evalPresetSelect")?.value || "").trim().toLowerCase();
+    const contentVal = String(document.getElementById("evalContentSelect")?.value || "speech").trim().toLowerCase();
+    return (presetVal === "singing_pro" || presetVal === "singing" || contentVal === "singing") ? "singing" : "speech";
+  }
+
+  function getEvalResultContentType(res = state.evalResult) {
+    if (!res || !Array.isArray(res.samples) || !res.samples.length) return null;
+    const cts = new Set(
+      res.samples
+        .filter((s) => s && !s.is_source && s.content_type)
+        .map((s) => String(s.content_type).trim().toLowerCase())
+    );
+    if (cts.size === 1) return Array.from(cts)[0];
+    if (cts.size > 1) return "mixed";
+    const certCt = String(res?.certificate?.content_type || "").trim().toLowerCase();
+    return (certCt === "speech" || certCt === "singing") ? certCt : null;
+  }
+
+  function updateCrossDomainPendingFlag(notify = false) {
+    const resCt = getEvalResultContentType(state.evalResult);
+    const nextCt = getSelectedEvalContentType();
+    const pending = Boolean(resCt && resCt !== "mixed" && resCt !== nextCt);
+    state.pendingCrossDomain = pending;
+    const lbl = document.getElementById("recomputeStatusLabel");
+    if (pending) {
+      const domLbl = nextCt === "singing" ? t("eval.domain_singing") : t("eval.domain_speech");
+      const msg = t("eval.cross_domain_pending").replace("{domain}", domLbl);
+      if (lbl) lbl.textContent = msg;
+      if (notify) showToast(msg);
+    }
+    return pending;
+  }
+
+  async function refreshRulesBreakdown(expectedReqSeq = null, expectedSessionSeq = null, opts = null) {
     const isStale = () => (
       (expectedReqSeq !== null && expectedReqSeq !== state.recomputeReqSeq)
       || (expectedSessionSeq !== null && expectedSessionSeq !== state.evalSessionSeq)
@@ -2776,24 +2843,30 @@
     if (state.mode === "server" && state.modeConfirmed) {
       try {
         const w = state.weights;
+        const previewSelected = Boolean(opts && opts.previewSelectedDomain);
         const _rs = Array.isArray(state.evalResult?.samples) ? state.evalResult.samples : [];
         const _cts = new Set(
           _rs
             .filter((s) => s && !s.is_source && s.content_type)
             .map((s) => String(s.content_type).trim().toLowerCase())
         );
-        const ctype =
-          _cts.size === 1
-            ? Array.from(_cts)[0]
-            : String(
-                state.evalResult?.certificate?.content_type ||
-                  (document.getElementById("evalPresetSelect")?.value === "singing"
-                    ? "singing"
-                    : document.getElementById("evalContentSelect")?.value) ||
-                  "speech"
-              )
-                .trim()
-                .toLowerCase();
+        const selPreset = String(document.getElementById("evalPresetSelect")?.value || "").trim().toLowerCase();
+        const selCt = (selPreset === "singing_pro" || selPreset === "singing")
+          ? "singing"
+          : String(document.getElementById("evalContentSelect")?.value || "speech").trim().toLowerCase();
+        const ctype = previewSelected
+          ? selCt
+          : (
+              _cts.size === 1
+                ? Array.from(_cts)[0]
+                : String(
+                    state.evalResult?.certificate?.content_type ||
+                      selCt ||
+                      "speech"
+                  )
+                    .trim()
+                    .toLowerCase()
+            );
         const q = new URLSearchParams({
           w_nat: String(w.naturalness),
           w_aco: String(w.acoustic),
@@ -2843,6 +2916,11 @@
     document.querySelectorAll("[data-deid-mode]").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-deid-mode") === state.deidMode);
     });
+    const presetSel = document.getElementById("evalPresetSelect");
+    const mappedSidebar = WEIGHT_TO_SIDEBAR_PRESET[state.weightPreset];
+    if (presetSel && mappedSidebar && presetSel.value !== mappedSidebar) {
+      presetSel.value = mappedSidebar;
+    }
   }
 
   let recomputeDebounce = null;
@@ -2853,9 +2931,15 @@
       recomputeDebounce = null;
     }
   }
-  function scheduleRecompute() {
+  function scheduleRecompute(notifyCrossDomain = false) {
     syncWeightControlsUI();
     cancelPendingRecompute();
+    if (updateCrossDomainPendingFlag(notifyCrossDomain)) {
+      const reqSeq = state.recomputeReqSeq;
+      const sessSeq = state.evalSessionSeq;
+      refreshRulesBreakdown(reqSeq, sessSeq, { previewSelectedDomain: true });
+      return;
+    }
     const scheduledSeq = state.evalSessionSeq;
     recomputeDebounce = setTimeout(() => {
       recomputeDebounce = null;
@@ -2966,6 +3050,11 @@
 
   async function runLiveRecompute(scheduledSeq = state.evalSessionSeq) {
     if (scheduledSeq !== state.evalSessionSeq || state.evalRunning) return;
+    if (state.pendingCrossDomain) {
+      const myReqSeq = ++state.recomputeReqSeq;
+      await refreshRulesBreakdown(myReqSeq, scheduledSeq, { previewSelectedDomain: true });
+      return;
+    }
     const myReqSeq = ++state.recomputeReqSeq;
     const lbl = document.getElementById("recomputeStatusLabel");
     if (lbl) lbl.textContent = "Recomputing...";
@@ -3014,6 +3103,8 @@
               ...state.evalResult,
               samples: data.samples,
               summary: data.summary || state.evalResult.summary,
+              applied_weights: { ...reqWeights },
+              applied_deid_mode: reqDeidMode,
             };
             if (data.rules_breakdown) state.rulesData = data.rules_breakdown;
             renderEvalResults(state.evalResult, false);
@@ -3029,6 +3120,8 @@
     state.evalResult = {
       ...state.evalResult,
       samples: clientFallbackRecompute(reqSamples, reqWeights, reqDeidMode),
+      applied_weights: { ...reqWeights },
+      applied_deid_mode: reqDeidMode,
     };
     await refreshRulesBreakdown(myReqSeq, scheduledSeq);
     if (myReqSeq !== state.recomputeReqSeq || scheduledSeq !== state.evalSessionSeq || state.evalRunning || !state.evalResult) return;
@@ -3136,6 +3229,7 @@
     const scenarios = state.showcase?.scenarios || [];
     if (!scenarios.length) return null;
     const sc = scenarios[0];
+    const demoContentType = String(sc.content_type || "speech").trim().toLowerCase() === "singing" ? "singing" : "speech";
     const samplesOut = [];
 
     if (sc.source) {
@@ -3143,6 +3237,7 @@
         id: sc.source.id || "source",
         name: `${sc.source.name || "Source Reference"}`,
         is_source: true,
+        content_type: demoContentType,
         audio_url: sc.source.audio_url,
         waveform: sc.source.waveform,
         duration_sec: sc.source.duration_sec,
@@ -3184,6 +3279,7 @@
         id: c.id || `cand_${idx}`,
         name: pickL10n(c.brand_name || c.name || `Candidate ${idx + 1}`),
         is_source: false,
+        content_type: String(c.content_type || demoContentType).trim().toLowerCase(),
         audio_url: c.audio_url,
         waveform: c.waveform,
         duration_sec: c.duration_sec,
@@ -3209,6 +3305,9 @@
     return {
       isDemo: true,
       mode: state.mode === "static" ? "demo_static" : "demo_server",
+      certificate: { content_type: demoContentType },
+      applied_weights: { ...state.weights },
+      applied_deid_mode: state.deidMode,
       samples: samplesOut,
       summary: {
         headline: lead ? `${pickL10n(lead.brand_name || lead.name)} — ${pickL10n(sc.title)}` : "Studio Demo Ready",
@@ -3256,6 +3355,7 @@
 
   function setEvalRunningUi(running) {
     const isBusy = Boolean(running);
+    const hasSamples = state.evalSampleFiles.length > 0;
     const btnIds = [
       "runEvalBtn",
       "retryEvalBtn",
@@ -3266,12 +3366,18 @@
       "micRecordBtn",
       "sourceFileInput",
       "samplesFileInput",
+      "evalLangSelect",
+      "evalContentSelect",
+      "evalPresetSelect",
+      "evalVoipSelect",
+      "modeSrcVsVcBtn",
+      "modeDirectPkBtn",
     ];
     btnIds.forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
-      if (id === "runEvalBtn") {
-        el.disabled = isBusy || state.evalSampleFiles.length === 0;
+      if (id === "runEvalBtn" || id === "retryEvalBtn" || id === "mobileRerunBtn") {
+        el.disabled = isBusy || !hasSamples;
       } else {
         el.disabled = isBusy;
       }
@@ -3344,7 +3450,12 @@
       });
     }
 
-    if (runBtn) runBtn.disabled = state.evalRunning || state.evalSampleFiles.length === 0;
+    const noSamples = state.evalSampleFiles.length === 0;
+    if (runBtn) runBtn.disabled = state.evalRunning || noSamples;
+    const retryBtn = document.getElementById("retryEvalBtn");
+    const mobileRerunBtn = document.getElementById("mobileRerunBtn");
+    if (retryBtn) retryBtn.disabled = state.evalRunning || noSamples;
+    if (mobileRerunBtn) mobileRerunBtn.disabled = state.evalRunning || noSamples;
     if (stopBtn) stopBtn.disabled = !state.evalRunning;
   }
 
@@ -3853,7 +3964,13 @@
           { name: "Biquad LF/HF", status: "done" },
           { name: "96-bin Env", status: "done" },
         ]);
-        state.evalResult = { ...res, isDemo: false };
+        state.pendingCrossDomain = false;
+        state.evalResult = {
+          ...res,
+          isDemo: false,
+          applied_weights: { ...state.weights },
+          applied_deid_mode: state.deidMode,
+        };
         if (runErrEl) runErrEl.hidden = true;
         renderEvalResults(state.evalResult, true);
         focusMobileOutcome(document.getElementById("evalResultsHeadline"));
@@ -3917,7 +4034,13 @@
           updateProgress(pct, evt.stage || "Evaluating neural engines...", evt.message || "", chips);
         });
         if (myEvalSeq !== state.evalSessionSeq) return;
-        state.evalResult = { ...finalRes, isDemo: false };
+        state.pendingCrossDomain = false;
+        state.evalResult = {
+          ...finalRes,
+          isDemo: false,
+          applied_weights: { ...state.weights },
+          applied_deid_mode: state.deidMode,
+        };
         if (runErrEl) runErrEl.hidden = true;
         renderEvalResults(state.evalResult, true);
         focusMobileOutcome(document.getElementById("evalResultsHeadline"));
@@ -4558,9 +4681,11 @@
     if (!state.evalResult || !Array.isArray(state.evalResult.samples)) return;
     const samples = state.evalResult.samples;
     const evalMode = state.evalResult.mode || null;
+    const activeWeights = state.evalResult.applied_weights || state.weights;
+    const activeDeid = state.evalResult.applied_deid_mode || state.deidMode;
     const lines = [
-      `# Voice Eval Lab v0.72.0 — AI Acoustic Diagnostic Log`,
-      `- Mode: ${evalMode || "server"} | Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
+      `# Voice Eval Lab v0.72.1 — AI Acoustic Diagnostic Log`,
+      `- Mode: ${evalMode || "server"} | Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(activeWeights)} | De-ID Gate: ${activeDeid}`,
       ``,
       `## Results`,
     ];
@@ -4638,12 +4763,14 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.72.0  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.72.1  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
+    const activeWeights = state.evalResult.applied_weights || state.weights;
+    const activeDeid = state.evalResult.applied_deid_mode || state.deidMode;
     const modeTag = `${certMeta.engines_used?.length || 11}-ENGINE NEURAL + DSP (${certMeta.accel || "CPU"})`;
-    ctx.fillText(`LAB ID ${labId}  ·  ${modeTag}  ·  W=${formatWeightPillText(state.weights)}  ·  De-ID:${state.deidMode}  ·  ITU-R BS.1534`, 40, 78);
+    ctx.fillText(`LAB ID ${labId}  ·  ${modeTag}  ·  W=${formatWeightPillText(activeWeights)}  ·  De-ID:${activeDeid}  ·  ITU-R BS.1534`, 40, 78);
 
     const ranked = [...scoredVcs].sort((a, b) => (a.rank || 99) - (b.rank || 99) || (Number(b.total_score) - Number(a.total_score)));
     const isMixedCert = Boolean(state.evalResult.summary && typeof state.evalResult.summary === "object" && state.evalResult.summary.is_mixed_domains);
@@ -4703,7 +4830,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.72.0`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.72.1`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;
@@ -4778,6 +4905,8 @@
     state.abVotes = [];
     state.abPairIdx = 0;
     state.blindSessionSeq += 1;
+    state.blindCalibSeq = (state.blindCalibSeq || 0) + 1;
+    state.blindSessionSignature = "";
     const abBtn = document.getElementById("protoAbBtn");
     const mBtn = document.getElementById("protoMushraBtn");
     if (abBtn) abBtn.classList.add("active");
@@ -4812,10 +4941,94 @@
     };
   }
 
-  async function buildBlindSession() {
-    const myBlindSeq = ++state.blindSessionSeq;
+  function computeBlindSessionSignature(ds) {
+    const cands = Array.isArray(ds?.candidates) ? ds.candidates : [];
+    const ids = cands.map((c, i) => String(c.id || c.name || i)).join(",");
+    return [
+      state.blindSourceKey,
+      state.blindProtocol,
+      state.blindProtocol === "mushra" ? String(Boolean(state.mushraAnchor)) : "ab",
+      state.blindSourceKey === "current_eval" ? String(state.evalSessionSeq) : "sc",
+      ids,
+    ].join("|");
+  }
+
+  function invalidateBlindCalibrationReport() {
+    state.blindCalibSeq = (state.blindCalibSeq || 0) + 1;
+    state.calibrationReport = null;
+    renderCalibrationReport();
+  }
+
+  function canApplyCalibrationReport(rep) {
+    if (!rep || rep.is_local_only) return false;
+    if (rep._blindSessionSeq != null && rep._blindSessionSeq !== state.blindSessionSeq) return false;
+    if (rep._blindCalibSeq != null && rep._blindCalibSeq !== (state.blindCalibSeq || 0)) return false;
+    const scr = rep.screening || {};
+    if (scr.status === "LOCAL_ONLY" || scr.accepted === false || scr.passed === false) return false;
+    const calMeta = rep.calibration || {};
+    if (calMeta.promoted === false || rep.promoted === false) return false;
+    const fittedW = calMeta.new_weights || rep.new_weights || rep.calibrated_weights || null;
+    return Boolean(fittedW);
+  }
+
+  async function buildBlindSession(forceRebuild = true) {
     populateBlindSourceSelect();
     const ds = resolveBlindDataset();
+    const sig = computeBlindSessionSignature(ds);
+    const hasExisting = state.blindProtocol === "mushra"
+      ? Boolean(state.mushraTrial && Array.isArray(state.mushraTrial.stimuli) && state.mushraTrial.stimuli.length)
+      : state.abPairs.length > 0;
+
+    if (!forceRebuild && hasExisting && state.blindSessionSignature === sig) {
+      if (state.blindProtocol === "ab") {
+        renderBlindAbPair(ds);
+      } else {
+        const trial = state.mushraTrial;
+        const abCont = document.getElementById("blindAbContainer");
+        const mushraCont = document.getElementById("blindMushraContainer");
+        const mBar = document.getElementById("mushraOptionsBar");
+        if (abCont) abCont.hidden = true;
+        if (mushraCont) mushraCont.hidden = false;
+        if (mBar) mBar.hidden = false;
+        if (state.activeTab === "blind" && state.blindSubView === "session" && trial) {
+          const specs = trial.stimuli.map((s, idx) => ({
+            key: `mushra_${s.id}`,
+            label: s.blind_label || `S${idx + 1}`,
+            isSource: false,
+            url: s.audio_url,
+            file: s.file,
+            buffer: s.buffer,
+            lowpassHz: s.lowpassHz || 0,
+            waveform: s.waveform,
+            durationSec: s.duration_sec,
+            rmsDb: s.rms_db,
+            color: getPaletteColor(idx),
+          }));
+          if (trial.source_audio_url || trial.source_file || trial.source_buffer) {
+            specs.push({
+              key: "mushra_ref",
+              label: "Ref (Source)",
+              isSource: true,
+              url: trial.source_audio_url,
+              file: trial.source_file,
+              buffer: trial.source_buffer,
+              waveform: trial.source_waveform,
+              durationSec: trial.duration_sec,
+              color: "#8A8880",
+            });
+          }
+          transport.setDeck("blind", specs);
+        }
+        renderMushraList();
+      }
+      return;
+    }
+
+    const myBlindSeq = ++state.blindSessionSeq;
+    state.blindCalibSeq = (state.blindCalibSeq || 0) + 1;
+    state.calibrationReport = null;
+    state.blindSessionSignature = sig;
+    renderCalibrationReport();
     const cands = ds.candidates || [];
 
     // Build A/B pairs
@@ -4831,6 +5044,7 @@
     state.abVotes = [];
 
     if (cands.length < 2) {
+      state.mushraTrial = null;
       transport.stop();
       transport.setDeck("blind", []);
       renderBlindAbPair(ds);
@@ -4859,6 +5073,12 @@
     document.getElementById("abProgressPill").textContent = `${state.abVotes.length} / ${total}`;
 
     const grid = document.getElementById("abPairGrid");
+    ["abVoteABtn", "abVoteTieBtn", "abVoteBBtn"].forEach((id) => {
+      const b = document.getElementById(id);
+      if (b) b.disabled = !pair;
+    });
+    const runCalBtn = document.getElementById("runCalibrateBtn");
+    if (runCalBtn) runCalBtn.disabled = !pair;
     if (!pair) {
       transport.stop();
       transport.setDeck("blind", []);
@@ -4925,6 +5145,9 @@
       right_label: "Voice B",
       choice,
     });
+    state.blindCalibSeq = (state.blindCalibSeq || 0) + 1;
+    state.calibrationReport = null;
+    if (typeof renderCalibrationReport === "function") renderCalibrationReport();
     if (state.abPairIdx + 1 < state.abPairs.length) {
       state.abPairIdx += 1;
     } else {
@@ -5072,6 +5295,11 @@
     const trial = state.mushraTrial;
     const listEl = document.getElementById("mushraStimuliList");
     const idPill = document.getElementById("mushraTrialIdPill");
+    const playRefBtn = document.getElementById("mushraPlayRefBtn");
+    const runCalBtn = document.getElementById("runCalibrateBtn");
+    const hasRefAudio = Boolean(trial && (trial.source_audio_url || trial.source_file || trial.source_buffer));
+    if (playRefBtn) playRefBtn.disabled = !hasRefAudio;
+    if (runCalBtn) runCalBtn.disabled = !trial;
     if (!listEl || !trial) return;
     if (idPill) idPill.textContent = `Trial ${String(trial.trial_id || "").slice(0, 10)}`;
 
@@ -5139,6 +5367,7 @@
       btn.addEventListener("click", () => {
         const sid = btn.getAttribute("data-mushra-5");
         state.mushraScores[sid] = Number(btn.getAttribute("data-val"));
+        invalidateBlindCalibrationReport();
         renderMushraList();
       });
     });
@@ -5147,6 +5376,7 @@
         const sid = sl.getAttribute("data-mushra-sl");
         state.mushraScores[sid] = Number(sl.value);
         sl.nextElementSibling.textContent = sl.value;
+        invalidateBlindCalibrationReport();
       });
     });
     listEl.querySelectorAll("[data-mushra-timbre]").forEach((sl) => {
@@ -5154,6 +5384,7 @@
         const sid = sl.getAttribute("data-mushra-timbre");
         state.mushraTimbreScores[sid] = Number(sl.value);
         sl.nextElementSibling.textContent = sl.value;
+        invalidateBlindCalibrationReport();
       });
     });
     refreshTransportVisuals();
@@ -5161,6 +5392,7 @@
 
   async function runBlindCalibration() {
     const myBlindSeq = state.blindSessionSeq;
+    const myCalibSeq = state.blindCalibSeq || 0;
     const myProto = state.blindProtocol;
     const ds = resolveBlindDataset();
     let report = null;
@@ -5193,10 +5425,10 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
+        if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
         if (resp.ok) {
           report = await resp.json();
-          if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
+          if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
           if (report?.vote_stats) {
             state.voteStats = report.vote_stats;
             updateAgreementMeter();
@@ -5208,12 +5440,12 @@
           return;
         }
       } catch (err) {
-        if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
+        if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
         showToast(`Calibration failed: ${String(err?.message || err)}`);
         return;
       }
     }
-    if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
+    if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
 
     if (!report) {
       // Honest local-only summary: NEVER fabricate AI scores, reliability %, PASS screening, engine agreement, or fitted weights!
@@ -5324,8 +5556,8 @@
       }
     }
 
-    if (myBlindSeq !== state.blindSessionSeq || myProto !== state.blindProtocol) return;
-    state.calibrationReport = { ...report, _blindSessionSeq: myBlindSeq };
+    if (myBlindSeq !== state.blindSessionSeq || myCalibSeq !== (state.blindCalibSeq || 0) || myProto !== state.blindProtocol) return;
+    state.calibrationReport = { ...report, _blindSessionSeq: myBlindSeq, _blindCalibSeq: myCalibSeq };
     renderCalibrationReport();
     switchBlindSubView("report");
   }
@@ -5335,7 +5567,11 @@
     const emptyEl = document.getElementById("calibrationReportEmpty");
     const bodyEl = document.getElementById("calibrationReportBody");
     const applyBtn = document.getElementById("applyCalibratedWeightsBtn");
-    if (!rep || (rep._blindSessionSeq != null && rep._blindSessionSeq !== state.blindSessionSeq)) {
+    if (
+      !rep
+      || (rep._blindSessionSeq != null && rep._blindSessionSeq !== state.blindSessionSeq)
+      || (rep._blindCalibSeq != null && rep._blindCalibSeq !== (state.blindCalibSeq || 0))
+    ) {
       if (emptyEl) emptyEl.hidden = false;
       if (bodyEl) bodyEl.hidden = true;
       if (applyBtn) applyBtn.disabled = true;
@@ -5435,7 +5671,7 @@
 
     const calMeta = rep.calibration || {};
     const fittedW = calMeta.new_weights || rep.new_weights || rep.calibrated_weights || null;
-    if (applyBtn) applyBtn.disabled = !fittedW || Boolean(rep.is_local_only);
+    if (applyBtn) applyBtn.disabled = !canApplyCalibrationReport(rep);
     const accNote = calMeta.matched_pairs > 0
       ? `  |  Acc ${fmtNum(calMeta.before_acc, 1)}%→${fmtNum(calMeta.after_acc, 1)}% · τ=${fmtNum(calMeta.ktau_after, 2)}${calMeta.promotion_blocked_reason ? ` (${calMeta.promotion_blocked_reason})` : ""}`
       : "";
@@ -5473,7 +5709,7 @@
     document.getElementById("blindViewReport").hidden = viewName !== "report";
     document.getElementById("blindViewAudit").hidden = viewName !== "audit";
     if (viewName === "session") {
-      buildBlindSession();
+      buildBlindSession(false);
     } else if (viewName === "report") {
       renderCalibrationReport();
     } else if (viewName === "audit") {
@@ -6188,6 +6424,9 @@
 
   // ========================== 12. TRANSPORT VISUAL SYNC & THEME/LANG ==========================
   function refreshTransportVisuals() {
+    const playBtn = document.getElementById("dockPlayBtn");
+    const stopBtn = document.getElementById("dockStopBtn");
+    const abBtn = document.getElementById("dockAbFlashBtn");
     const playIco = document.getElementById("dockPlayIcon");
     const pauseIco = document.getElementById("dockPauseIcon");
     const playLbl = document.getElementById("dockPlayLabel");
@@ -6196,6 +6435,10 @@
     const activePill = document.getElementById("dockActiveTrackPill");
     const timeReadout = document.getElementById("dockTimeReadout");
     const dockCanvas = document.getElementById("dockWaveformCanvas");
+    const trackCount = transport.trackOrder.length;
+    if (playBtn) playBtn.disabled = trackCount === 0;
+    if (stopBtn) stopBtn.disabled = trackCount === 0 && !transport.isPlaying;
+    if (abBtn) abBtn.disabled = trackCount < 2;
 
     if (playIco && pauseIco && playLbl) {
       playIco.hidden = transport.isPlaying;
@@ -6300,14 +6543,27 @@
     if (subLine) {
       subLine.textContent = state.theme === "dark" ? t("header.sub_dark") : t("header.sub_light");
     }
+    const themeLbl = document.getElementById("themeToggleLabel");
+    if (themeLbl) {
+      themeLbl.textContent = state.theme === "dark" ? t("theme.dark") : t("theme.light");
+    }
 
     updateModeStatusUI();
     if (state.evalResult) renderEvalResults(state.evalResult, false);
+    if (state.activeTab === "blind") {
+      if (state.blindSubView === "session") {
+        if (state.blindProtocol === "mushra") renderMushraList();
+        else renderBlindAbPair();
+      } else if (state.blindSubView === "report") {
+        renderCalibrationReport();
+      }
+    }
     renderEnginesArsenal();
     renderArena();
     renderRankAudit();
     renderRulesModalContent();
     if (state.latency.initialized) renderLatencyAll();
+    updateCrossDomainPendingFlag(false);
   }
 
   function updateModeStatusUI() {
@@ -7468,6 +7724,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       const totSec = st === "recording" ? (state.latency.durationSec || dur) : dur;
       timerEl.textContent = `${fmtMmSs(elSec)} / ${fmtMmSs(totSec)}`;
     }
+    const zipImportBtn = document.getElementById("latencyImportZipBtn");
+    if (zipImportBtn) {
+      const zipAllowed = state.mode === "server" && state.modeConfirmed;
+      zipImportBtn.disabled = !zipAllowed;
+      zipImportBtn.title = zipAllowed ? "" : t("latency.static_zip_disabled");
+    }
     const noteEl = document.getElementById("latencyStatusNote");
     if (noteEl) {
       noteEl.textContent = state.latency.lastError ? `Error: ${state.latency.lastError}` : "";
@@ -7530,6 +7792,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     const kMatch = document.getElementById("latencyKpiMatch");
     const kCorr = document.getElementById("latencyKpiCorr");
 
+    const playIn = document.getElementById("latencyPlayInBtn");
+    const playOut = document.getElementById("latencyPlayOutBtn");
+    const rean = document.getElementById("latencyReanalyzeBtn");
+    const repBtn = document.getElementById("latencyReportHtmlBtn");
+    const zipBtn = document.getElementById("latencyExportZipBtn");
+
     if (!data || !st) {
       if (titleEl) titleEl.textContent = "No Latency Session Selected";
       if (valEl) valEl.textContent = "—";
@@ -7537,6 +7805,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
       if (protoEl) protoEl.textContent = "—";
       if (limitEl) limitEl.textContent = "Select a history record, upload Dual-Track WAV, or run live dual capture.";
       [kMed, kRng, kMatch, kCorr].forEach((el) => { if (el) el.textContent = "—"; });
+      [playIn, playOut, rean, repBtn, zipBtn].forEach((el) => { if (el) el.disabled = true; });
       return;
     }
 
@@ -7604,15 +7873,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     const envCorr = lat.envelope?.correlation ?? lat.correlation;
     if (kCorr) kCorr.textContent = envCorr != null ? `r = ${fmtNum(envCorr, 3)}` : "—";
 
-    const playIn = document.getElementById("latencyPlayInBtn");
-    const playOut = document.getElementById("latencyPlayOutBtn");
-    const rean = document.getElementById("latencyReanalyzeBtn");
-    const repBtn = document.getElementById("latencyReportHtmlBtn");
-    const zipBtn = document.getElementById("latencyExportZipBtn");
     const hasServerSess = state.mode === "server" && Boolean(state.latency.activeSessionName) && !data.isBrowserSession;
     const hasReport = hasServerSess || Boolean(data.isBrowserSession);
-    if (playIn) playIn.disabled = !(data.input_audio_url || data.input_waveform);
-    if (playOut) playOut.disabled = !(data.output_audio_url || data.output_waveform);
+    if (playIn) playIn.disabled = !Boolean(data.input_audio_url || data.inputBuffer);
+    if (playOut) playOut.disabled = !Boolean(data.output_audio_url || data.outputBuffer);
     if (rean) rean.disabled = !hasServerSess;
     if (repBtn) repBtn.disabled = !hasReport;
     if (zipBtn) zipBtn.disabled = !hasServerSess;
@@ -8383,31 +8647,78 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     document.getElementById("timelinePrevAnomalyBtn").addEventListener("click", () => jumpAnomaly(-1));
     document.getElementById("timelineNextAnomalyBtn").addEventListener("click", () => jumpAnomaly(1));
 
-    // Weights & De-ID Mode Live Sync (Sidebar + SubTab 5 + Rules Modal)
+    // Weights, Preset, Content Type & De-ID Mode Live Sync (Sidebar + SubTab 5 + Rules Modal)
+    document.getElementById("evalPresetSelect")?.addEventListener("change", (ev) => {
+      if (state.evalRunning) return;
+      const presetVal = String(ev.target.value || "balanced").trim().toLowerCase();
+      const mappedKey = SIDEBAR_TO_WEIGHT_PRESET[presetVal] || "balanced";
+      const contentSel = document.getElementById("evalContentSelect");
+      if (presetVal === "singing_pro") {
+        if (contentSel) contentSel.value = "singing";
+      } else if (contentSel && contentSel.value === "singing") {
+        contentSel.value = "speech";
+      }
+      if (WEIGHT_PRESETS[mappedKey]) {
+        state.weightPreset = mappedKey;
+        state.weights = { ...WEIGHT_PRESETS[mappedKey] };
+      }
+      scheduleRecompute(true);
+    });
+    document.getElementById("evalContentSelect")?.addEventListener("change", (ev) => {
+      if (state.evalRunning) return;
+      const contentVal = String(ev.target.value || "speech").trim().toLowerCase();
+      const presetSel = document.getElementById("evalPresetSelect");
+      if (contentVal === "singing") {
+        if (presetSel) presetSel.value = "singing_pro";
+        state.weightPreset = "singing_pro";
+        state.weights = { ...WEIGHT_PRESETS.singing_pro };
+      } else if (presetSel && (presetSel.value === "singing_pro" || state.weightPreset === "singing_pro")) {
+        presetSel.value = "balanced";
+        state.weightPreset = "balanced";
+        state.weights = { ...WEIGHT_PRESETS.balanced };
+      }
+      scheduleRecompute(true);
+    });
     document.querySelectorAll("[data-deid-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (state.evalRunning) return;
         state.deidMode = btn.getAttribute("data-deid-mode") === "mild_beautify" ? "mild_beautify" : "standard";
-        scheduleRecompute();
+        scheduleRecompute(false);
       });
     });
     document.querySelectorAll("[data-wpreset]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (state.evalRunning) return;
         const key = btn.getAttribute("data-wpreset");
         if (WEIGHT_PRESETS[key]) {
           state.weightPreset = key;
           state.weights = { ...WEIGHT_PRESETS[key] };
-          scheduleRecompute();
+          const contentSel = document.getElementById("evalContentSelect");
+          if (key === "singing_pro") {
+            if (contentSel) contentSel.value = "singing";
+          } else if (contentSel && contentSel.value === "singing") {
+            contentSel.value = "speech";
+          }
+          scheduleRecompute(true);
         }
       });
     });
     document.getElementById("resetWeightsBtn").addEventListener("click", () => {
-      state.weightPreset = "balanced";
-      state.weights = { ...WEIGHT_PRESETS.balanced };
+      if (state.evalRunning) return;
+      const resCt = getEvalResultContentType(state.evalResult);
+      const isSingRes = resCt === "singing";
+      const contentSel = document.getElementById("evalContentSelect");
+      const presetSel = document.getElementById("evalPresetSelect");
+      if (contentSel) contentSel.value = isSingRes ? "singing" : "speech";
+      if (presetSel) presetSel.value = isSingRes ? "singing_pro" : "balanced";
+      state.weightPreset = isSingRes ? "singing_pro" : "balanced";
+      state.weights = { ...(isSingRes ? WEIGHT_PRESETS.singing_pro : WEIGHT_PRESETS.balanced) };
       state.deidMode = "standard";
-      scheduleRecompute();
+      scheduleRecompute(false);
     });
     document.querySelectorAll(".studio-slider[data-wdim]").forEach((sl) => {
       sl.addEventListener("input", () => {
+        if (state.evalRunning) return;
         const dim = sl.getAttribute("data-wdim");
         const raw = Math.max(1, Number(sl.value || 1));
         state.weightPreset = "custom";
@@ -8417,7 +8728,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
         const rem = 1.0 - newTarget;
         state.weights[dim] = newTarget;
         others.forEach((k) => { state.weights[k] = (state.weights[k] / otherSum) * rem; });
-        scheduleRecompute();
+        scheduleRecompute(false);
       });
     });
 
@@ -8427,44 +8738,54 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     });
     document.getElementById("blindSourceSelect").addEventListener("change", (ev) => {
       state.blindSourceKey = ev.target.value;
-      buildBlindSession();
+      buildBlindSession(true);
     });
     document.getElementById("protoAbBtn").addEventListener("click", () => {
+      if (state.blindProtocol === "ab") return;
       state.blindProtocol = "ab";
       document.getElementById("protoAbBtn").classList.add("active");
       document.getElementById("protoMushraBtn").classList.remove("active");
-      buildBlindSession();
+      buildBlindSession(true);
       syncHashRoute(false);
     });
     document.getElementById("protoMushraBtn").addEventListener("click", () => {
+      if (state.blindProtocol === "mushra") return;
       state.blindProtocol = "mushra";
       document.getElementById("protoMushraBtn").classList.add("active");
       document.getElementById("protoAbBtn").classList.remove("active");
-      buildBlindSession();
+      buildBlindSession(true);
       syncHashRoute(false);
     });
-    document.getElementById("rebuildBlindTrialBtn").addEventListener("click", buildBlindSession);
+    document.getElementById("rebuildBlindTrialBtn").addEventListener("click", () => buildBlindSession(true));
     document.getElementById("mushra5LevelBtn").addEventListener("click", () => {
+      const changed = state.mushraRatingStyle !== "5level";
       state.mushraRatingStyle = "5level";
       document.getElementById("mushra5LevelBtn").classList.add("active");
       document.getElementById("mushraSliderBtn").classList.remove("active");
+      if (changed) invalidateBlindCalibrationReport();
       renderMushraList();
     });
     document.getElementById("mushraSliderBtn").addEventListener("click", () => {
+      const changed = state.mushraRatingStyle !== "slider100";
       state.mushraRatingStyle = "slider100";
       document.getElementById("mushraSliderBtn").classList.add("active");
       document.getElementById("mushra5LevelBtn").classList.remove("active");
+      if (changed) invalidateBlindCalibrationReport();
       renderMushraList();
     });
     document.getElementById("mushra2dCheckbox").addEventListener("change", (ev) => {
-      state.mushra2d = Boolean(ev.target.checked);
+      const nxt = Boolean(ev.target.checked);
+      const changed = nxt !== state.mushra2d;
+      state.mushra2d = nxt;
+      if (changed) invalidateBlindCalibrationReport();
       renderMushraList();
     });
     document.getElementById("mushraAnchorCheckbox").addEventListener("change", (ev) => {
       state.mushraAnchor = Boolean(ev.target.checked);
-      buildBlindSession();
+      buildBlindSession(true);
     });
     document.getElementById("mushraPlayRefBtn").addEventListener("click", () => {
+      if (!transport.tracks.has("mushra_ref")) return;
       transport.switchTrack("mushra_ref", true);
     });
     document.getElementById("abVoteABtn").addEventListener("click", () => recordAbVote("A"));
@@ -8472,14 +8793,14 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
     document.getElementById("abVoteBBtn").addEventListener("click", () => recordAbVote("B"));
     document.getElementById("runCalibrateBtn").addEventListener("click", runBlindCalibration);
     document.getElementById("applyCalibratedWeightsBtn").addEventListener("click", () => {
-      if (!state.calibrationReport || state.calibrationReport.is_local_only || state.calibrationReport._blindSessionSeq !== state.blindSessionSeq) return;
+      if (!canApplyCalibrationReport(state.calibrationReport)) return;
       const nw = state.calibrationReport?.calibration?.new_weights
         || state.calibrationReport?.new_weights
         || state.calibrationReport?.calibrated_weights;
       if (nw) {
         state.weightPreset = "custom";
         state.weights = { ...nw };
-        scheduleRecompute();
+        scheduleRecompute(false);
         showToast(t("toast.weights_applied"));
       }
     });
@@ -8530,6 +8851,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;b
 
     // Tab 5: End-to-End Voice Latency Lab
     document.getElementById("latencyImportZipBtn").addEventListener("click", () => {
+      if (state.mode !== "server" || !state.modeConfirmed) {
+        showToast(t("latency.static_zip_disabled"));
+        return;
+      }
       document.getElementById("latencyImportZipInput").click();
     });
     document.getElementById("latencyImportZipInput").addEventListener("change", (ev) => {

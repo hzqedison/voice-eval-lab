@@ -813,7 +813,7 @@ class CompareTab(QWidget):
         self.btn_open_blind_pair = QPushButton(tr("cmp.ev_btn_blind_pair"))
         self.btn_open_blind_pair.setObjectName("PrimaryBtn")
         self.btn_open_blind_pair.setFixedHeight(23)
-        self.btn_open_blind_pair.setStyleSheet("padding: 1px 10px; font-size: 11.5px;")
+        self.btn_open_blind_pair.setStyleSheet("min-height: 0px; padding: 1px 10px; font-size: 11.5px;")
         self.btn_open_blind_pair.setVisible(False)
         self.btn_open_blind_pair.clicked.connect(self._open_blind_for_close_pair)
 
@@ -1883,14 +1883,18 @@ class CompareTab(QWidget):
             self.btn_export_badcases.setEnabled(has_old)
         if hasattr(self, "btn_jump_tl"):
             self.btn_jump_tl.setEnabled(has_old)
-        if hasattr(self, "btn_ev_jump_tl"):
-            self.btn_ev_jump_tl.setEnabled(has_old)
-        if hasattr(self, "btn_replay_segment"):
-            self.btn_replay_segment.setEnabled(has_old)
-        if hasattr(self, "btn_retest_clip"):
-            self.btn_retest_clip.setEnabled(bool(self._active_evidence_target and not self._active_evidence_target.is_source))
-        if hasattr(self, "btn_open_blind_pair"):
-            self.btn_open_blind_pair.setEnabled(has_old)
+        if has_old:
+            self._render_insights_for_selected()
+        else:
+            if hasattr(self, "btn_ev_jump_tl"):
+                self.btn_ev_jump_tl.setEnabled(False)
+            if hasattr(self, "btn_replay_segment"):
+                self.btn_replay_segment.setEnabled(False)
+            if hasattr(self, "btn_retest_clip"):
+                self.btn_retest_clip.setEnabled(False)
+            if hasattr(self, "btn_open_blind_pair"):
+                self.btn_open_blind_pair.setVisible(False)
+                self.btn_open_blind_pair.setEnabled(False)
         self.btn_back_to_stage.setVisible(False)
         self.progress.set_state("error" if is_error else "idle")
         self.eval_stage.finish_run(ok=False)
@@ -3148,14 +3152,14 @@ class CompareTab(QWidget):
 
         # QHeaderView::section uses font-weight: 600; padding: 9px 8px; (+8px margin -> +24px total).
         col_widths = {
-            0: max(70, hw0 + 24, cw0 + 28),
-            2: max(50, min(68, hw2 + 24)),
-            7: max(62, min(78, hw7 + 24)),
-            8: max(188, min(260, max(hw8 + 24, cw8 + 38))),
+            0: max(64, hw0 + 22, cw0 + 26),
+            2: max(50, min(68, hw2 + 22)),
+            7: max(62, min(78, hw7 + 22)),
+            8: max(180, min(252, max(hw8 + 22, cw8 + 26))),
         }
         for c_i in (3, 4, 5, 6):
             hw_c, _ = _col_text_w(c_i)
-            col_widths[c_i] = max(62, min(84, hw_c + 24))
+            col_widths[c_i] = max(62, min(84, hw_c + 22))
 
         for col, w in col_widths.items():
             hdr.setSectionResizeMode(col, QHeaderView.Fixed)

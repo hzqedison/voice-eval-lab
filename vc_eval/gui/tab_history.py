@@ -519,6 +519,8 @@ class HistoryTab(QWidget):
         md = build_cross_version_diff_md(old_run, new_run)
         self._current_md = md
         self.viewer.setMarkdown(md)
+        if hasattr(self, "right_tabs"):
+            self.right_tabs.setCurrentIndex(0)
 
     def _copy_md(self) -> None:
         if not self._current_md:
@@ -535,4 +537,6 @@ class HistoryTab(QWidget):
             return
         for rid in ids:
             delete_history_run(rid)
+        self._current_md = ""
+        self.viewer.setPlainText(tr("hist.viewer_idle"))
         self.refresh()

@@ -114,6 +114,7 @@ class BlindCalibrationTab(QWidget):
     blind_finished_requested = Signal()
     calibration_completed = Signal(dict)
     calibration_failed = Signal(str)
+    calibration_state_changed = Signal()
 
     def __init__(self, cfg: dict, get_compare_items_fn, get_engines_fn, get_language_fn=None, parent=None, get_content_type_fn=None, get_voip_profile_fn=None, get_whisper_model_fn=None, get_voicejudge_mode_fn=None) -> None:
         super().__init__(parent)
@@ -141,6 +142,9 @@ class BlindCalibrationTab(QWidget):
         self.cur_idx: int = 0
         self.eval_cache: Dict[str, dict] = {}
         self.last_fit: Optional[dict] = None
+        self._last_fit_mode: Optional[str] = None
+        self._last_fit_eligible: bool = False
+        self._calibrating: bool = False
         self._last_reliability_stats: Optional[Dict[str, Any]] = None
         self.worker: Optional[EvalWorker] = None
         self._active_playing_path: str = ""
@@ -395,6 +399,7 @@ class BlindCalibrationTab(QWidget):
         self.btn_mushra_save_next = QPushButton(tr("blind.mushra_save_next"))
         self.btn_mushra_save_next.setObjectName("PrimaryBtn")
         self.btn_mushra_save_next.setFixedHeight(32)
+        self.btn_mushra_save_next.setEnabled(False)
         self.btn_mushra_save_next.clicked.connect(self._save_mushra_and_next)
         mu_foot.addWidget(self.lbl_mh, 1)
         mu_foot.addWidget(self.btn_mushra_save_next)
@@ -511,10 +516,40 @@ class BlindCalibrationTab(QWidget):
         self.btn_from_dirs.setVisible(not enabled)
         self._reveal_bar.setVisible(not enabled)
 
+    def can_apply_calibration(self) -> bool:
+        """Return True only when the active mode has a current, gate-approved calibration fit."""
+        return bool(
+            self.last_fit
+            and self._last_fit_eligible
+            and self._last_fit_mode == self.eval_mode
+            and not self._calibrating
+        )
+
+    def is_calibrating(self) -> bool:
+        return bool(self._calibrating)
+
+    def _has_current_mode_ratings(self) -> bool:
+        if self.eval_mode == "mushra":
+            return any(bool(x.get("rated")) for x in self.mushra_trials)
+        return any(x.get("vote") is not None for x in self.trials)
+
+    def _invalidate_calibration(self) -> None:
+        had_state = bool(self.last_fit or self._last_fit_eligible or self._last_fit_mode)
+        self.last_fit = None
+        self._last_fit_mode = None
+        self._last_fit_eligible = False
+        if hasattr(self, "btn_apply"):
+            self.btn_apply.setEnabled(False)
+        if had_state:
+            self.calibration_state_changed.emit()
+
     def set_mushra_rating_style(self, style: str) -> None:
         """Toggle between 5-Level Quick Buttons ('5level') and 0-100 Precision Slider ('slider100')."""
         s = "slider100" if str(style).strip().lower() == "slider100" else "5level"
+        changed = s != self.mushra_rating_style
         self.mushra_rating_style = s
+        if changed:
+            self._invalidate_calibration()
         self.btn_mushra_style_5.blockSignals(True)
         self.btn_mushra_style_100.blockSignals(True)
         self.btn_mushra_style_5.setChecked(s == "5level")
@@ -533,7 +568,11 @@ class BlindCalibrationTab(QWidget):
 
     def set_mushra_orthogonal_2d(self, enabled: bool) -> None:
         """Toggle orthogonal 2D MUSHRA rating (Naturalness/Cleanliness vs Target Timbre Fit)."""
-        self.mushra_orthogonal_2d = bool(enabled)
+        nxt = bool(enabled)
+        changed = nxt != self.mushra_orthogonal_2d
+        self.mushra_orthogonal_2d = nxt
+        if changed:
+            self._invalidate_calibration()
         if hasattr(self, "btn_mushra_2d"):
             self.btn_mushra_2d.blockSignals(True)
             self.btn_mushra_2d.setChecked(self.mushra_orthogonal_2d)
@@ -574,10 +613,32 @@ class BlindCalibrationTab(QWidget):
         self.btn_mode_mushra.setChecked(m == "mushra")
         self.aud_stack.setCurrentIndex(1 if m == "mushra" else 0)
         self.aud_stack.setMaximumHeight(16777215 if m == "mushra" else 104)
-        if m == "mushra" and self.mushra_trials:
-            self._goto(min(self.cur_idx, len(self.mushra_trials) - 1))
-        elif m == "ab" and self.trials:
-            self._goto(min(self.cur_idx, len(self.trials) - 1))
+        revealed_now = bool(self.last_fit and self._last_fit_mode == m)
+        if m == "mushra":
+            self._refresh_mushra_table(revealed=revealed_now)
+            if self.mushra_trials:
+                self._goto(min(self.cur_idx, len(self.mushra_trials) - 1))
+            else:
+                self.lbl_q.setText(tr("blind.empty_q"))
+                self.btn_prev.setEnabled(False)
+                self.btn_next.setEnabled(False)
+                self.btn_mushra_save_next.setEnabled(False)
+                self.btn_reveal.setEnabled(False)
+                self._render_current_mushra_sliders()
+        else:
+            self._refresh_trials_table(revealed=revealed_now)
+            if self.trials:
+                self._goto(min(self.cur_idx, len(self.trials) - 1))
+            else:
+                self.lbl_q.setText(tr("blind.empty_q"))
+                self.btn_prev.setEnabled(False)
+                self.btn_next.setEnabled(False)
+                for btn in (self.btn_play_a, self.btn_play_b, self.btn_vote_a, self.btn_vote_tie, self.btn_vote_b):
+                    btn.setEnabled(False)
+                self.btn_reveal.setEnabled(False)
+                self._sync_play_buttons_visual()
+        self.btn_apply.setEnabled(self.can_apply_calibration())
+        self.calibration_state_changed.emit()
 
     def _load_from_compare(self) -> None:
         items = self.get_compare_items_fn()
@@ -605,8 +666,7 @@ class BlindCalibrationTab(QWidget):
             copy_t["rated"] = bool(tr_obj.get("rated", False))
             self.mushra_trials.append(copy_t)
         self.cur_idx = 0
-        self.last_fit = None
-        self.btn_apply.setEnabled(False)
+        self._invalidate_calibration()
         self.btn_reveal.setEnabled(False)
         self.set_eval_mode("mushra")
         self._refresh_mushra_table(revealed=False)
@@ -689,7 +749,8 @@ class BlindCalibrationTab(QWidget):
                 trial_dict.setdefault(s_field, {})[s_id] = float(val)
                 trial_dict.setdefault("_touched_ids", set()).add(s_id)
                 trial_dict["rated"] = True
-                self.btn_reveal.setEnabled(True)
+                self._invalidate_calibration()
+                self.btn_reveal.setEnabled(not self._calibrating)
                 for rb in r_btns:
                     rb.style().unpolish(rb)
                     rb.style().polish(rb)
@@ -717,7 +778,8 @@ class BlindCalibrationTab(QWidget):
             trial_dict.setdefault(s_field, {})[s_id] = float(val)
             trial_dict.setdefault("_touched_ids", set()).add(s_id)
             trial_dict["rated"] = True
-            self.btn_reveal.setEnabled(True)
+            self._invalidate_calibration()
+            self.btn_reveal.setEnabled(not self._calibrating)
 
         sl.valueChanged.connect(_on_val)
         target_lay.addWidget(sl, 1)
@@ -817,6 +879,7 @@ class BlindCalibrationTab(QWidget):
         if not self.mushra_trials or not (0 <= self.cur_idx < len(self.mushra_trials)):
             return
         self.mushra_trials[self.cur_idx]["rated"] = True
+        self._invalidate_calibration()
         self._refresh_mushra_table(revealed=False)
         if self.cur_idx < len(self.mushra_trials) - 1:
             self._goto(self.cur_idx + 1)
@@ -915,9 +978,10 @@ class BlindCalibrationTab(QWidget):
                 for a, b, w in raw_votes
             ]
         self.cur_idx = 0
+        self._invalidate_calibration()
         self.set_eval_mode("ab")
         self._refresh_trials_table(revealed=False)
-        self.btn_reveal.setEnabled(bool(self.trials))
+        self.btn_reveal.setEnabled(bool(self.trials) and not self._calibrating)
         self.txt_cal.setHtml(
             f"<p style='color:#137333;font-weight:600;'>{tr('blind.pack_imported_votes', n=len(self.trials))}</p>"
         )
@@ -1090,8 +1154,7 @@ class BlindCalibrationTab(QWidget):
             })
         rng.shuffle(self.trials)
         self.cur_idx = 0
-        self.last_fit = None
-        self.btn_apply.setEnabled(False)
+        self._invalidate_calibration()
         self.btn_reveal.setEnabled(False)
         self._refresh_trials_table(revealed=False)
         self._goto(0)
@@ -1114,10 +1177,11 @@ class BlindCalibrationTab(QWidget):
             )
             self.btn_prev.setEnabled(self.cur_idx > 0)
             self.btn_next.setEnabled(self.cur_idx < len(self.mushra_trials) - 1)
+            self.btn_mushra_save_next.setEnabled(True)
             self.btn_mushra_save_next.setText(
                 tr("blind.mushra_finish_next") if self.cur_idx >= len(self.mushra_trials) - 1 else tr("blind.mushra_save_next")
             )
-            self.btn_reveal.setEnabled(done_cnt > 0)
+            self.btn_reveal.setEnabled(done_cnt > 0 and not self._calibrating)
             if 0 <= self.cur_idx < self.tbl_trials.rowCount():
                 self.tbl_trials.blockSignals(True)
                 self.tbl_trials.selectRow(self.cur_idx)
@@ -1136,7 +1200,7 @@ class BlindCalibrationTab(QWidget):
         self.btn_next.setEnabled(self.cur_idx < len(self.trials) - 1)
         for btn in (self.btn_play_a, self.btn_play_b, self.btn_vote_a, self.btn_vote_tie, self.btn_vote_b):
             btn.setEnabled(True)
-        self.btn_reveal.setEnabled(voted_cnt > 0)
+        self.btn_reveal.setEnabled(voted_cnt > 0 and not self._calibrating)
         if 0 <= self.cur_idx < self.tbl_trials.rowCount():
             self.tbl_trials.blockSignals(True)
             self.tbl_trials.selectRow(self.cur_idx)
@@ -1242,6 +1306,7 @@ class BlindCalibrationTab(QWidget):
         if not self.trials:
             return
         self.trials[self.cur_idx]["vote"] = choice
+        self._invalidate_calibration()
         self._refresh_trials_table(revealed=False)
         if self.cur_idx < len(self.trials) - 1:
             self._goto(self.cur_idx + 1)
@@ -1290,6 +1355,10 @@ class BlindCalibrationTab(QWidget):
             return
         if self.worker is w:
             self.worker = None
+            if self._calibrating:
+                self._calibrating = False
+                self.btn_reveal.setEnabled(self._has_current_mode_ratings())
+                self.calibration_state_changed.emit()
         self._delete_finished_worker(w)
 
     def _bind_worker(self, worker: EvalWorker) -> None:
@@ -1336,7 +1405,10 @@ class BlindCalibrationTab(QWidget):
                 }
                 for p, name in needed.items()
             ]
+            self._calibrating = True
             self.btn_reveal.setEnabled(False)
+            self.btn_apply.setEnabled(False)
+            self.calibration_state_changed.emit()
             self.progress.setVisible(True)
             self.progress.setValue(5)
             self.txt_cal.setHtml(f"<p style='color:{get_theme_tokens(get_current_theme())['blue']};'>{tr('blind.running_missing')}</p>")
@@ -1394,7 +1466,10 @@ class BlindCalibrationTab(QWidget):
             }
             for p, name in needed.items()
         ]
+        self._calibrating = True
         self.btn_reveal.setEnabled(False)
+        self.btn_apply.setEnabled(False)
+        self.calibration_state_changed.emit()
         self.progress.setVisible(True)
         self.progress.setValue(5)
         self.txt_cal.setHtml(f"<p style='color:{get_theme_tokens(get_current_theme())['blue']};'>{tr('blind.running_missing')}</p>")
@@ -1423,13 +1498,18 @@ class BlindCalibrationTab(QWidget):
 
     def _on_missing_eval_done(self, results: List[SampleEvalResult]) -> None:
         self.cache_eval_results(results)
+        self._calibrating = False
         self.progress.setVisible(False)
-        self.btn_reveal.setEnabled(True)
+        self.btn_reveal.setEnabled(self._has_current_mode_ratings())
+        self.calibration_state_changed.emit()
         self._finish_calibration()
 
     def _on_missing_eval_err(self, err: str) -> None:
+        self._calibrating = False
         self.progress.setVisible(False)
-        self.btn_reveal.setEnabled(True)
+        self.btn_reveal.setEnabled(self._has_current_mode_ratings())
+        self.btn_apply.setEnabled(self.can_apply_calibration())
+        self.calibration_state_changed.emit()
         self.calibration_failed.emit(err)
         QMessageBox.critical(self, tr("blind.err_title"), err)
 
@@ -1452,7 +1532,9 @@ class BlindCalibrationTab(QWidget):
                 persist=is_scr_ok,
             )
             self.last_fit = fit
-            self.btn_apply.setEnabled(bool(is_scr_ok and fit.get("promoted")))
+            self._last_fit_mode = "mushra"
+            self._last_fit_eligible = bool(is_scr_ok and fit.get("promoted"))
+            self.btn_apply.setEnabled(self.can_apply_calibration())
             scr_msg = (
                 tr("blind.mushra_screen_pass", acc=1, tot=1, am=scr.get("anchor_mean") or 0.0)
                 if is_scr_ok
@@ -1515,6 +1597,7 @@ class BlindCalibrationTab(QWidget):
                 f"<p>{tr('blind.res_acc', before=fit['before_acc'], after=fit['after_acc'])}<br>{cv_line}</p>"
                 f"<ul>{w_lines}</ul>"
             )
+            self.calibration_state_changed.emit()
             self.calibration_completed.emit(fit)
             return
 
@@ -1559,7 +1642,9 @@ class BlindCalibrationTab(QWidget):
             persist=True,
         )
         self.last_fit = fit
-        self.btn_apply.setEnabled(True)
+        self._last_fit_mode = "ab"
+        self._last_fit_eligible = bool(fit.get("promoted"))
+        self.btn_apply.setEnabled(self.can_apply_calibration())
 
         win_lines = "".join(tr("blind.res_win_item", k=k, v=v) for k, v in sorted(win_counts.items(), key=lambda x: -x[1]))
         if ties:
@@ -1641,10 +1726,11 @@ class BlindCalibrationTab(QWidget):
             f"<ul>{w_lines}</ul>{preview_html}"
         )
         self.txt_cal.setHtml(html)
+        self.calibration_state_changed.emit()
         self.calibration_completed.emit(fit)
 
     def _apply_calibrated_weights(self) -> None:
-        if not self.last_fit:
+        if not self.can_apply_calibration():
             return
         new_w = dict(self.last_fit["new_weights"])
         out_cfg = copy.deepcopy(self.cfg)

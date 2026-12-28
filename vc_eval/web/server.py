@@ -722,6 +722,21 @@ class WebEvalServer(ThreadingHTTPServer):
             keep_dirs=active_mushra_dirs,
         )
 
+    def shutdown_request(self, request: Any) -> None:
+        import sys
+
+        if sys.platform == "win32":
+            # On Windows loopback, calling SHUT_WR immediately after a multi-KB Content-Length
+            # write with Connection: close can trigger WSAECONNRESET (10054) before the client
+            # drains the receive buffer; briefly wait for client EOF first.
+            try:
+                request.settimeout(0.15)
+                while request.recv(4096):
+                    pass
+            except OSError:
+                pass
+        super().shutdown_request(request)
+
     def handle_error(self, request: Any, client_address: Any) -> None:
         import sys
 

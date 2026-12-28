@@ -837,7 +837,7 @@ QPushButton#PrimaryBtn {
     color: {{primary_fg}};
     border: 1px solid {{primary_bg}};
     border-radius: 10px;
-    min-height: 34px;
+    min-height: 24px;
     padding: 0px 18px;
     font-size: 13px;
     font-weight: 600;

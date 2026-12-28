@@ -1866,6 +1866,8 @@ class VCEvalMainWindow(QMainWindow):
             w.blind_finished_requested.connect(self._wf_goto_eval_step)
             w.calibration_completed.connect(self._on_wf_calib_done)
             w.calibration_failed.connect(self._on_wf_calib_failed)
+            if hasattr(w, "calibration_state_changed"):
+                w.calibration_state_changed.connect(self._refresh_wf_eval_context)
             w.set_mushra_rating_style(self._mushra_rating_style_pref)
             if self._pending_blind_results:
                 w.cache_eval_results(self._pending_blind_results)
@@ -2528,7 +2530,7 @@ class VCEvalMainWindow(QMainWindow):
     def _apply_sidebar_visual_state(self) -> None:
         if not hasattr(self, "nav_sidebar"):
             return
-        w = 52 if self._sidebar_collapsed else 146
+        w = 52 if self._sidebar_collapsed else 158
         self.nav_sidebar.setFixedWidth(w)
         tok = get_theme_tokens(self._ui_theme)
         is_pro = self._ui_mode == "pro"
@@ -2623,7 +2625,8 @@ class VCEvalMainWindow(QMainWindow):
             return
         mat_sum = self._loaded_tabs[6].get_summary_badge() if 6 in self._loaded_tabs else ""
         rated_cnt = 0
-        has_fit = False
+        can_apply = False
+        calibrating = False
         calib_html = ""
         if 2 in self._loaded_tabs:
             btab = self._loaded_tabs[2]
@@ -2631,15 +2634,16 @@ class VCEvalMainWindow(QMainWindow):
                 rated_cnt = sum(1 for t in btab.mushra_trials if t.get("rated"))
             else:
                 rated_cnt = sum(1 for t in btab.trials if t.get("vote") is not None)
-            has_fit = bool(btab.last_fit)
-            if has_fit:
+            can_apply = bool(btab.can_apply_calibration()) if hasattr(btab, "can_apply_calibration") else bool(btab.last_fit and btab.btn_apply.isEnabled())
+            calibrating = bool(btab.is_calibrating()) if hasattr(btab, "is_calibrating") else False
+            if btab.last_fit:
                 calib_html = btab.txt_cal.toHtml()
         w = self.tab_compare.get_current_weights()
         w_str = "/".join(
             str(int(round(float(w.get(k, 0.25)) * 100)))
             for k in ("naturalness", "acoustic", "intelligibility", "stability")
         )
-        self.wf_eval.refresh_context(mat_sum, rated_cnt, w_str, has_fit, calib_html)
+        self.wf_eval.refresh_context(mat_sum, rated_cnt, w_str, can_apply, calib_html, calibrating=calibrating)
 
     def _wf_start_machine_eval(self) -> None:
         if 6 in self._loaded_tabs:
@@ -2761,6 +2765,7 @@ class VCEvalMainWindow(QMainWindow):
     def _on_wf_calib_failed(self, err: str) -> None:
         if 7 in self._loaded_tabs:
             self.wf_eval.set_failed(err)
+            self._refresh_wf_eval_context()
 
     def _wf_apply_blind_calib(self) -> None:
         if 2 in self._loaded_tabs:
@@ -2809,7 +2814,7 @@ class VCEvalMainWindow(QMainWindow):
             for i, (btn, (icon_kind, _key, _t)) in enumerate(zip(self.nav_btns, self._pro_nav_specs)):
                 active = i == index
                 btn.setChecked(active)
-                btn.setIcon(make_studio_icon(icon_kind, color=tok["accent_fg"] if active else tok["ink_sub"], size=15))
+                btn.setIcon(make_studio_icon(icon_kind, color=tok["ink"] if active else tok["ink_sub"], size=15))
                 btn.style().unpolish(btn)
                 btn.style().polish(btn)
             self.stepper_bar.setVisible(False)
@@ -2821,7 +2826,7 @@ class VCEvalMainWindow(QMainWindow):
         for i, (btn, (icon_kind, _key, _slot)) in enumerate(zip(self.nav_btns, self._nav_specs)):
             active = i == unit
             btn.setChecked(active)
-            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent_fg"] if active else tok["ink_sub"], size=15))
+            btn.setIcon(make_studio_icon(icon_kind, color=tok["ink"] if active else tok["ink_sub"], size=15))
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 

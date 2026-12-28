@@ -1048,17 +1048,21 @@ class WorkflowEvalCalibPage(QWidget):
         weights_str: str,
         has_fit: bool,
         calib_html: str = "",
+        calibrating: bool = False,
     ) -> None:
         self.lbl_mat_info.setText(material_summary or tr("wf.need_materials"))
         if rated_count > 0:
             self.lbl_blind_info.setText(tr("wf.blind_status_done", n=rated_count))
             self.btn_reveal_calib.setVisible(True)
+            self.btn_reveal_calib.setEnabled(not bool(calibrating))
             self.btn_apply_calib.setVisible(True)
-            self.btn_apply_calib.setEnabled(bool(has_fit))
+            self.btn_apply_calib.setEnabled(bool(has_fit) and not bool(calibrating))
         else:
             self.lbl_blind_info.setText(tr("wf.blind_status_skip", w=weights_str))
             self.btn_reveal_calib.setVisible(False)
+            self.btn_reveal_calib.setEnabled(False)
             self.btn_apply_calib.setVisible(False)
+            self.btn_apply_calib.setEnabled(False)
         if calib_html:
             self.txt_preview.setHtml(calib_html)
 

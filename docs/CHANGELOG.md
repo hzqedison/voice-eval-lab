@@ -9,6 +9,28 @@
 
 ---
 
+## [v0.72.1] - 2026-12-29
+
+### UI Interaction & State Logic Hardening (Desktop PySide6 + Web Studio)
+- **Desktop PySide6 Clickability & State Sync (`gui_app.py`, `vc_eval/gui/tab_blind.py`, `vc_eval/gui/workflow_pages.py`, `vc_eval/gui/tab_batch.py`, `vc_eval/gui/tab_compare.py`, `vc_eval/gui/tab_history.py`, `vc_eval/gui/styles.py`)**:
+  - Fixed invisible white active sidebar nav icons on Kettu Light theme (`_switch_page` now uses `tok["ink"]` consistently with `_apply_sidebar_visual_state`).
+  - Synchronized Blind Tab A/B ↔ MUSHRA mode switching (`set_eval_mode`): refreshes trial table, question banner, and empty-state buttons (`btn_mushra_save_next` starts disabled), preventing stale rows or dead enabled buttons.
+  - Unified Desktop calibration gating across A/B, MUSHRA, and Guided Mode Step 3: enforces promotion/screening gates (`can_apply_calibration()`), invalidates stale `last_fit` on vote/rating/rating-style/2D-mode edits, disables reveal during background calibration, and reliably re-enables retry after calibration failure.
+  - Fixed Batch Tab `_on_err()` rollback to restore `btn_export_badcases`, `btn_open_html`, and `btn_open_wb` when previous results/reports exist.
+  - Fixed Compare Tab `_restore_after_aborted_or_failed_run()` so single-clip evidence buttons (`btn_open_blind_pair`, `btn_replay_segment`, `btn_ev_jump_tl`) match exact peer/path eligibility instead of enabling dead controls.
+  - Fixed History Tab `_compare_selected()` to switch back to the Details sub-tab automatically and `_delete_selected()` to clear stale deleted details; resolved `PrimaryBtn` `min-height` conflict with compact 23px/32px buttons.
+- **Web Studio Clickability, Transport & Cross-Domain Protection (`vc_eval/web/static/app.js`, `index.html`, `styles.css`)**:
+  - Fixed bottom transport `⇄ A/B 瞬切` (`toggleSourceCandidateAB`) getting stuck on itself in Direct PK and Blind A/B modes (added `this.lastCandidateKey !== this.activeKey`), and synced `dockPlayBtn`/`dockStopBtn`/`dockAbFlashBtn` disabled states with track count.
+  - Preserved Blind Session A/B votes, MUSHRA ratings, and Calibration Report when switching across `session` / `report` / `audit` sub-views unless dataset/protocol/anchor changes or user clicks Shuffle/Rebuild.
+  - Hardened Web calibration gating: editing A/B votes, MUSHRA ratings, 2D toggle, or 5-level ↔ 0–100 rating style invalidates stale reports and in-flight requests (`blindCalibSeq`), and `canApplyCalibrationReport()` enforces both screening pass and promotion gate on button state and click handler.
+  - Connected sidebar `evalPresetSelect` (`voip_comm` ↔ `clarity_first`, `singing_pro`, etc.) and `evalContentSelect` bidirectionally with weight presets and rules, locked all config controls during active evaluation, and isolated cross-domain pending configs (`pendingCrossDomain`) so switching Speech ↔ Singing never recomputes old-domain results or mislabels exported certificates/logs.
+  - Fixed dead/unclickable-looking buttons across mobile rerun/retry, empty Blind/MUSHRA ref controls, empty/waveform-only/static Latency actions, initial `Kettu Light` label, and added unified `:disabled` CSS states.
+  - Hardened Windows loopback `Connection: close` responses in `vc_eval/web/server.py` (`WebEvalServer.shutdown_request`) to drain peer EOF briefly before `SHUT_WR`, preventing sporadic `WSAECONNRESET (10054)` on multi-KB API responses.
+- **Scoring & Checkpoint Continuity**:
+  - Kept `SCORING_VERSION = "0.71.1"` untouched.
+
+---
+
 ## [v0.72.0] - 2026-12-29
 
 ### Kettu Workbench UI Overhaul (Desktop PySide6 + Web Studio + Mobile + Workbench & Listening)

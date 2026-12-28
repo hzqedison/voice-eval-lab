@@ -1663,7 +1663,7 @@ class TestV0710SingleEvidenceMobileUX(unittest.TestCase):
         from vc_eval.gui.workers import EvalWorker
         from vc_eval.web.server import _serialize_eval_results, create_web_server
 
-        self.assertEqual(__version__, "0.72.0")
+        self.assertEqual(__version__, "0.72.1")
         cfg = _load_cfg()
 
         # P1-1: Web singing eval serialization + /api/recompute apply singing_weights (NOT speech weights)
@@ -1728,10 +1728,12 @@ class TestV0710SingleEvidenceMobileUX(unittest.TestCase):
                     "timelines": {},
                 }
 
+                _direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
                 def _post_recompute(w_dict):
                     body = json.dumps({"content_type": "singing", "weights": w_dict, "samples": [sample_payload]}).encode("utf-8")
                     req = urllib.request.Request(f"{base_url}/api/recompute", data=body, headers={"Content-Type": "application/json"}, method="POST")
-                    with urllib.request.urlopen(req, timeout=10) as resp:
+                    with _direct_opener.open(req, timeout=10) as resp:
                         return json.loads(resp.read().decode("utf-8"))
 
                 r_low = _post_recompute(w_low_nat)
