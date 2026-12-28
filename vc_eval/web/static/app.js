@@ -1,12 +1,12 @@
-/* Voice Eval Lab v0.71.1 — Cloud Indigo Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
+/* Voice Eval Lab v0.72.0 — Kettu Workbench Acoustic Studio, Latency Lab & Perceptual Calibration SPA */
 (() => {
   "use strict";
 
   // ========================== 1. I18N CATALOG (zh / en / ja / ko) ==========================
   const I18N = {
     zh: {
-      "header.sub_dark": "Obsidian Indigo · 21 引擎声学工作站",
-      "header.sub_light": "Cloud Indigo · 21 引擎声学工作站",
+      "header.sub_dark": "Kettu Dark · 21 引擎纯炭灰工作站",
+      "header.sub_light": "Kettu Light · 21 引擎声学工作站",
       "nav.eval": "对比评测",
       "nav.blind": "双盲校准",
       "nav.engines": "引擎矩阵",
@@ -14,8 +14,8 @@
       "nav.latency": "延迟测速",
       "mode.server": "本地推理",
       "mode.static": "静态离线",
-      "theme.light": "Cloud Indigo",
-      "theme.dark": "Obsidian",
+      "theme.light": "Kettu Light",
+      "theme.dark": "Kettu Dark",
       "audit.header_pill": "排序回归",
       "transport.play": "播放",
       "transport.pause": "暂停",
@@ -347,8 +347,8 @@
       "latency.status_browser_dual": "浏览器双路估计（本机 · 无 QPC 硬件校准）",
     },
     en: {
-      "header.sub_dark": "Obsidian Indigo · 21-Engine VC Studio",
-      "header.sub_light": "Cloud Indigo · 21-Engine VC Studio",
+      "header.sub_dark": "Kettu Dark · 21-Engine Obsidian Studio",
+      "header.sub_light": "Kettu Light · 21-Engine Acoustic Studio",
       "nav.eval": "Compare",
       "nav.blind": "Blind Align",
       "nav.engines": "Engines",
@@ -356,8 +356,8 @@
       "nav.latency": "Latency",
       "mode.server": "Live Server",
       "mode.static": "Static DSP",
-      "theme.light": "Cloud Indigo",
-      "theme.dark": "Obsidian",
+      "theme.light": "Kettu Light",
+      "theme.dark": "Kettu Dark",
       "audit.header_pill": "Regression",
       "transport.play": "Play",
       "transport.pause": "Pause",
@@ -689,8 +689,8 @@
       "latency.status_browser_dual": "Browser Dual-Track Est. (Local · No QPC)",
     },
     ja: {
-      "header.sub_dark": "Obsidian Indigo · 21エンジン音響スタジオ",
-      "header.sub_light": "Cloud Indigo · 21エンジン音響スタジオ",
+      "header.sub_dark": "Kettu Dark · 21エンジン純炭灰スタジオ",
+      "header.sub_light": "Kettu Light · 21エンジン音響スタジオ",
       "nav.eval": "比較評価",
       "nav.blind": "二重盲検",
       "nav.engines": "エンジン",
@@ -698,8 +698,8 @@
       "nav.latency": "遅延測定",
       "mode.server": "ローカル",
       "mode.static": "静的DSP",
-      "theme.light": "Cloud Indigo",
-      "theme.dark": "Obsidian",
+      "theme.light": "Kettu Light",
+      "theme.dark": "Kettu Dark",
       "audit.header_pill": "順位回帰",
       "transport.play": "再生",
       "transport.pause": "一時停止",
@@ -1031,8 +1031,8 @@
       "latency.status_browser_dual": "ブラウザデュアル推定（ローカル · QPC無校正）",
     },
     ko: {
-      "header.sub_dark": "Obsidian Indigo · 21엔진 음향 스튜디오",
-      "header.sub_light": "Cloud Indigo · 21엔진 음향 스튜디오",
+      "header.sub_dark": "Kettu Dark · 21엔진 차콜 스튜디오",
+      "header.sub_light": "Kettu Light · 21엔진 음향 스튜디오",
       "nav.eval": "비교평가",
       "nav.blind": "블라인드",
       "nav.engines": "엔진행렬",
@@ -1040,8 +1040,8 @@
       "nav.latency": "지연측정",
       "mode.server": "로컬",
       "mode.static": "정적DSP",
-      "theme.light": "Cloud Indigo",
-      "theme.dark": "Obsidian",
+      "theme.light": "Kettu Light",
+      "theme.dark": "Kettu Dark",
       "audit.header_pill": "순위 회귀",
       "transport.play": "재생",
       "transport.pause": "일시정지",
@@ -1400,21 +1400,21 @@
     ],
   };
 
-  const PALETTE_LIGHT = ["#4B6BFB", "#16A34A", "#D97706", "#DC2626", "#7C3AED", "#0EA5E9"];
-  const PALETTE_DARK = ["#6382FF", "#34D399", "#FBBF24", "#F87171", "#A78BFA", "#38BDF8"];
+  const PALETTE_LIGHT = ["#F2581B", "#3B82F6", "#16A34A", "#D97706", "#8B5CF6", "#06B6D4"];
+  const PALETTE_DARK = ["#F2581B", "#60A5FA", "#4ADE80", "#FCD34D", "#C4B5FD", "#38BDF8"];
 
   const GRADE_COLORS = {
     light: {
-      S: { fg: "#16A34A", bg: "#ECFDF3", ring: "#BBF7D0" },
-      A: { fg: "#4B6BFB", bg: "#F2F7FF", ring: "#4E93E6" },
-      B: { fg: "#D97706", bg: "#FFF7E8", ring: "#F5DFB8" },
-      C: { fg: "#DC2626", bg: "#FEF2F2", ring: "#FECACA" },
+      S: { fg: "#15803D", bg: "#ECFDF5", ring: "#BBF7D0" },
+      A: { fg: "#1D4ED8", bg: "#EFF6FF", ring: "#BFDBFE" },
+      B: { fg: "#B45309", bg: "#FFFBEB", ring: "#FDE68A" },
+      C: { fg: "#BE123C", bg: "#FFF1F2", ring: "#FECDD3" },
     },
     dark: {
-      S: { fg: "#34D399", bg: "rgba(52, 211, 153, 0.14)", ring: "rgba(52, 211, 153, 0.45)" },
-      A: { fg: "#6382FF", bg: "rgba(99, 130, 255, 0.14)", ring: "rgba(99, 130, 255, 0.45)" },
-      B: { fg: "#FBBF24", bg: "rgba(251, 191, 36, 0.14)", ring: "rgba(251, 191, 36, 0.45)" },
-      C: { fg: "#F87171", bg: "rgba(248, 113, 113, 0.14)", ring: "rgba(248, 113, 113, 0.45)" },
+      S: { fg: "#86EFAC", bg: "rgba(74, 222, 128, 0.14)", ring: "rgba(74, 222, 128, 0.42)" },
+      A: { fg: "#93C5FD", bg: "rgba(96, 165, 250, 0.15)", ring: "rgba(96, 165, 250, 0.42)" },
+      B: { fg: "#FCD34D", bg: "rgba(251, 191, 36, 0.14)", ring: "rgba(251, 191, 36, 0.42)" },
+      C: { fg: "#FDA4AF", bg: "rgba(251, 113, 133, 0.14)", ring: "rgba(251, 113, 133, 0.42)" },
     },
   };
 
@@ -1426,7 +1426,7 @@
   };
 
   const state = {
-    theme: "dark",
+    theme: "light",
     lang: "zh",
     mode: "unknown",
     modeConfirmed: false,
@@ -4559,7 +4559,7 @@
     const samples = state.evalResult.samples;
     const evalMode = state.evalResult.mode || null;
     const lines = [
-      `# Voice Eval Lab v0.71.1 — AI Acoustic Diagnostic Log`,
+      `# Voice Eval Lab v0.72.0 — AI Acoustic Diagnostic Log`,
       `- Mode: ${evalMode || "server"} | Weights (Nat/Aco/Int/Sta): ${formatWeightPillText(state.weights)} | De-ID Gate: ${state.deidMode}`,
       ``,
       `## Results`,
@@ -4638,7 +4638,7 @@
     const labId = certMeta.certificate_id || `VEL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
     ctx.fillStyle = ink;
     ctx.font = "700 20px Inter, 'PingFang SC', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillText("Voice Eval Lab  v0.71.1  —  Laboratory Acoustic Certificate", 40, 56);
+    ctx.fillText("Voice Eval Lab  v0.72.0  —  Laboratory Acoustic Certificate", 40, 56);
 
     ctx.fillStyle = inkMuted;
     ctx.font = "600 11.5px 'JetBrains Mono', monospace";
@@ -4703,7 +4703,7 @@
     });
 
     ctx.fillStyle = inkMuted; ctx.font = "500 11px Inter, sans-serif";
-    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.71.1`, 40, height - 30);
+    ctx.fillText(`ITU-R BS.1534 · Deterministic Objective Audit (12-Case Rank Regression) · Voice Eval Lab v0.72.0`, 40, height - 30);
 
     const link = document.createElement("a");
     link.download = `voice-eval-certificate-${labId}.png`;

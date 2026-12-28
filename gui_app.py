@@ -273,10 +273,11 @@ class ScoringRulesAndWeightsDialog(QDialog):
         bl.setContentsMargins(12, 8, 12, 8)
         bl.setSpacing(6)
         self._dim_bars: dict[str, tuple[QProgressBar, QLabel]] = {}
+        tok_dlg = get_theme_tokens(get_current_theme())
         bar_colors = {
-            "naturalness": "#4B6BFB",
-            "acoustic": "#16A34A",
-            "intelligibility": "#6A63FF",
+            "naturalness": "#F2581B",
+            "acoustic": "#3B82F6",
+            "intelligibility": "#16A34A",
             "stability": "#D97706",
         }
         for r_i, gkey in enumerate(("naturalness", "acoustic", "intelligibility", "stability")):
@@ -287,7 +288,7 @@ class ScoringRulesAndWeightsDialog(QDialog):
             bar.setFixedHeight(10)
             col_hex = bar_colors[gkey]
             bar.setStyleSheet(
-                f"QProgressBar {{ background:#EEF1F9; border:none; border-radius:5px; }}"
+                f"QProgressBar {{ background:{tok_dlg['inset']}; border:none; border-radius:5px; }}"
                 f"QProgressBar::chunk {{ background:{col_hex}; border-radius:5px; }}"
             )
             lbl_v = QLabel("25%")
@@ -304,7 +305,7 @@ class ScoringRulesAndWeightsDialog(QDialog):
         # Quick 1-click preset switcher
         if self.on_apply_preset is not None:
             lbl_qp = QLabel(tr("guide.quick_presets_lbl"))
-            lbl_qp.setStyleSheet("font-weight:600; color:#3C4043; font-size:12px;")
+            lbl_qp.setStyleSheet(f"font-weight:600; color:{tok_dlg['ink_sub']}; font-size:12px;")
             t1_l.addWidget(lbl_qp)
             qp_grid = QGridLayout()
             qp_grid.setSpacing(6)
@@ -358,7 +359,7 @@ class ScoringRulesAndWeightsDialog(QDialog):
         self.chk_deid_gate = QCheckBox(tr("guide.deid_gate_chk"))
         self.chk_deid_gate.setChecked(bool(dg_cfg.get("enabled", True)))
         lbl_dgm = QLabel(tr("guide.deid_mode_lbl"))
-        lbl_dgm.setStyleSheet("font-weight:600; color:#3C4043;")
+        lbl_dgm.setStyleSheet(f"font-weight:600; color:{tok_dlg['ink_sub']};")
         self.cmb_deid_mode = QComboBox()
         self.cmb_deid_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cmb_deid_mode.setMinimumContentsLength(12)
@@ -1642,17 +1643,17 @@ class VCEvalMainWindow(QMainWindow):
         main_lay.addWidget(topbar)
         self._refresh_update_pill()
 
-        # ===== Body: Unified Cloud Mist Left Nav Sidebar + Workspace =====
+        # ===== Body: Frameless Kettu Sidebar + Floating Rounded Workspace Sheet =====
         body_w = QWidget()
         body_lay = QHBoxLayout(body_w)
-        body_lay.setContentsMargins(0, 0, 0, 0)
-        body_lay.setSpacing(0)
+        body_lay.setContentsMargins(4, 0, 4, 2)
+        body_lay.setSpacing(6)
 
         self.nav_sidebar = QFrame()
         self.nav_sidebar.setObjectName("AppNavSidebar")
         sb_lay = QVBoxLayout(self.nav_sidebar)
-        sb_lay.setContentsMargins(8, 12, 8, 10)
-        sb_lay.setSpacing(5)
+        sb_lay.setContentsMargins(4, 6, 4, 6)
+        sb_lay.setSpacing(3)
 
         for btn in self._pro_nav_btns:
             sb_lay.addWidget(btn)
@@ -1688,7 +1689,9 @@ class VCEvalMainWindow(QMainWindow):
         self.nav_sidebar.setVisible(True)
         body_lay.addWidget(self.nav_sidebar)
 
-        right_col = QWidget()
+        self._workspace_sheet = QFrame()
+        self._workspace_sheet.setObjectName("FloatingWorkspaceSheet")
+        right_col = self._workspace_sheet
         right_lay = QVBoxLayout(right_col)
         right_lay.setContentsMargins(0, 0, 0, 0)
         right_lay.setSpacing(0)
@@ -1759,11 +1762,16 @@ class VCEvalMainWindow(QMainWindow):
         body_lay.addWidget(right_col, 1)
         main_lay.addWidget(body_w, 1)
 
-        # ===== Minimal Bottom Audio Audition Bar =====
+        # ===== Floating Bottom Kettu Audio Transport Capsule =====
+        player_wrap = QWidget()
+        player_wrap_lay = QHBoxLayout(player_wrap)
+        player_wrap_lay.setContentsMargins(4, 0, 4, 2)
+        player_wrap_lay.setSpacing(0)
         self.player_bar = AudioPlayerBar()
         if self.session.output_device_id:
             self.player_bar.set_output_device(self.session.output_device_id)
-        main_lay.addWidget(self.player_bar)
+        player_wrap_lay.addWidget(self.player_bar)
+        main_lay.addWidget(player_wrap)
 
         # Always wire Tab 0 (CompareTab) + player bar immediately
         self.tab_compare.play_requested.connect(lambda p, n: self.player_bar.play_file(p, n, 0.0))
@@ -2198,7 +2206,7 @@ class VCEvalMainWindow(QMainWindow):
         ):
             b.blockSignals(True)
             b.setChecked(chk)
-            b.setIcon(make_studio_icon(kind, color="#FFFFFF" if chk else tok["ink_sub"], size=13))
+            b.setIcon(make_studio_icon(kind, color=tok["ink"] if chk else tok["ink_sub"], size=13))
             b.blockSignals(False)
             b.style().unpolish(b)
             b.style().polish(b)
@@ -2520,14 +2528,14 @@ class VCEvalMainWindow(QMainWindow):
     def _apply_sidebar_visual_state(self) -> None:
         if not hasattr(self, "nav_sidebar"):
             return
-        w = 52 if self._sidebar_collapsed else 158
+        w = 52 if self._sidebar_collapsed else 146
         self.nav_sidebar.setFixedWidth(w)
         tok = get_theme_tokens(self._ui_theme)
         is_pro = self._ui_mode == "pro"
         for btn, (icon_kind, key, _idx) in zip(self._pro_nav_btns, self._pro_nav_specs):
             btn.setVisible(is_pro)
             label = tr(key)
-            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent_fg"] if btn.isChecked() else tok["ink_sub"], size=15))
+            btn.setIcon(make_studio_icon(icon_kind, color=tok["ink"] if btn.isChecked() else tok["ink_sub"], size=15))
             btn.setText("" if self._sidebar_collapsed else f" {label}")
             btn.setToolTip(label)
             btn.setProperty("compact", self._sidebar_collapsed)
@@ -2536,7 +2544,7 @@ class VCEvalMainWindow(QMainWindow):
         for btn, (icon_kind, key, _slot) in zip(self._guided_nav_btns, self._nav_specs):
             btn.setVisible(not is_pro)
             label = tr(key)
-            btn.setIcon(make_studio_icon(icon_kind, color=tok["accent_fg"] if btn.isChecked() else tok["ink_sub"], size=15))
+            btn.setIcon(make_studio_icon(icon_kind, color=tok["ink"] if btn.isChecked() else tok["ink_sub"], size=15))
             btn.setText("" if self._sidebar_collapsed else f" {label}")
             btn.setToolTip(label)
             btn.setProperty("compact", self._sidebar_collapsed)

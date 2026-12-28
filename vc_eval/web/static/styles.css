@@ -1,73 +1,95 @@
-/* Voice Eval Lab v0.70.0 — Cloud Indigo Soft-SaaS (Light Default) & Obsidian Indigo (Dark) */
+/* Voice Eval Lab v0.72.0 — Kettu Workbench (Light Default) & Pure Obsidian Charcoal (Dark) */
 
 :root,
 html[data-theme="dark"] {
-  --canvas: #0B0E17;
-  --surface: #121726;
-  --surface-alt: #0E1320;
-  --surface-glass: rgba(18, 23, 38, 0.86);
-  --inset: #171E30;
-  --hover-bg: #1E273E;
-  --hairline: #232C42;
-  --hairline-strong: #323F5E;
-  --ink: #F2F4F8;
-  --ink-sub: #9CA6BC;
-  --ink-muted: #6B7792;
-  --accent: #6382FF;
-  --accent-end: #8178FF;
-  --accent-hover: #7692FF;
+  --desk: #0E0E10;
+  --canvas: #0E0E10;
+  --surface: #161618;
+  --surface-alt: #0E0E10;
+  --surface-card: #1D1D20;
+  --surface-glass: rgba(22, 22, 24, 0.90);
+  --inset: #212124;
+  --raised: #2A2A2D;
+  --hover-bg: #242428;
+  --selected-bg: #27272B;
+  --hairline: #26262A;
+  --hairline-strong: #35353B;
+  --ink: #EDEDEF;
+  --ink-sub: #A1A1AA;
+  --ink-muted: #71717A;
+  --primary-bg: #F4F4F5;
+  --primary-hover: #FFFFFF;
+  --primary-fg: #141416;
+  --accent: #F2581B;
+  --accent-end: #FF6A2B;
+  --accent-hover: #FF6A2B;
   --accent-fg: #FFFFFF;
-  --accent-soft: rgba(99, 130, 255, 0.14);
-  --accent-border: #5E8BFF;
-  --brand-grad-a: #4B6BFB;
-  --brand-grad-b: #8178FF;
-  --gold: #FBBF24;
-  --gold-soft: rgba(251, 191, 36, 0.12);
+  --accent-soft: rgba(255, 106, 43, 0.14);
+  --accent-border: rgba(242, 88, 27, 0.42);
+  --accent-text: #F2A27C;
+  --blue: #93C5FD;
+  --blue-soft: rgba(96, 165, 250, 0.15);
+  --blue-border: rgba(96, 165, 250, 0.28);
+  --brand-grad-a: #27272A;
+  --brand-grad-b: #18181B;
+  --gold: #FCD34D;
+  --gold-soft: rgba(251, 191, 36, 0.14);
   --gold-border: rgba(251, 191, 36, 0.34);
-  --emerald: #34D399;
-  --emerald-soft: rgba(52, 211, 153, 0.12);
-  --emerald-border: rgba(52, 211, 153, 0.34);
-  --crimson: #F87171;
-  --crimson-soft: rgba(248, 113, 113, 0.13);
-  --crimson-border: rgba(248, 113, 113, 0.34);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.36), 0 10px 28px rgba(0, 0, 0, 0.25);
-  --shadow-glow: 0 4px 20px rgba(99, 130, 255, 0.28);
-  --shadow-focus: 0 0 0 3px rgba(99, 130, 255, 0.26);
+  --emerald: #86EFAC;
+  --emerald-soft: rgba(74, 222, 128, 0.14);
+  --emerald-border: rgba(74, 222, 128, 0.34);
+  --crimson: #FDA4AF;
+  --crimson-soft: rgba(251, 113, 133, 0.14);
+  --crimson-border: rgba(251, 113, 133, 0.34);
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-glow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-focus: 0 0 0 3px rgba(242, 88, 27, 0.26);
   color-scheme: dark;
 }
 
 html[data-theme="light"] {
-  --canvas: #FFFFFF;
+  --desk: #F0F0F2;
+  --canvas: #F0F0F2;
   --surface: #FFFFFF;
-  --surface-alt: #F7F8FC;
-  --surface-glass: rgba(255, 255, 255, 0.90);
-  --inset: #F4F6FB;
-  --hover-bg: #EEF2FF;
-  --hairline: #E8ECF4;
-  --hairline-strong: #DCE3F0;
-  --ink: #1F2329;
-  --ink-sub: #5E6673;
-  --ink-muted: #86909C;
-  --accent: #4B6BFB;
-  --accent-end: #6A63FF;
-  --accent-hover: #3B5BDB;
+  --surface-alt: #F4F4F5;
+  --surface-card: #FAFAFB;
+  --surface-glass: rgba(255, 255, 255, 0.92);
+  --inset: #F4F4F5;
+  --raised: #FFFFFF;
+  --hover-bg: #EAEAEF;
+  --selected-bg: #E6E6EB;
+  --hairline: #E7E7EB;
+  --hairline-strong: #D4D4D8;
+  --ink: #1F1F22;
+  --ink-sub: #52525B;
+  --ink-muted: #71717A;
+  --primary-bg: #18181B;
+  --primary-hover: #27272A;
+  --primary-fg: #FFFFFF;
+  --accent: #F2581B;
+  --accent-end: #EA4C10;
+  --accent-hover: #D9460F;
   --accent-fg: #FFFFFF;
-  --accent-soft: #F2F7FF;
-  --accent-border: #4E93E6;
-  --brand-grad-a: #4B6BFB;
-  --brand-grad-b: #6A63FF;
-  --gold: #D97706;
-  --gold-soft: #FFF7E8;
-  --gold-border: #F5DFB8;
-  --emerald: #16A34A;
-  --emerald-soft: #ECFDF3;
+  --accent-soft: rgba(242, 88, 27, 0.10);
+  --accent-border: rgba(242, 88, 27, 0.32);
+  --accent-text: #B93D10;
+  --blue: #1D4ED8;
+  --blue-soft: rgba(59, 130, 246, 0.10);
+  --blue-border: rgba(59, 130, 246, 0.22);
+  --brand-grad-a: #18181B;
+  --brand-grad-b: #27272A;
+  --gold: #B45309;
+  --gold-soft: #FFFBEB;
+  --gold-border: #FDE68A;
+  --emerald: #15803D;
+  --emerald-soft: #ECFDF5;
   --emerald-border: #BBF7D0;
-  --crimson: #DC2626;
-  --crimson-soft: #FEF2F2;
-  --crimson-border: #FECACA;
-  --shadow-card: 0 1px 3px rgba(31, 35, 41, 0.04), 0 8px 24px rgba(75, 107, 251, 0.05);
-  --shadow-glow: 0 4px 16px rgba(75, 107, 251, 0.26);
-  --shadow-focus: 0 0 0 3px rgba(75, 107, 251, 0.18);
+  --crimson: #BE123C;
+  --crimson-soft: #FFF1F2;
+  --crimson-border: #FECDD3;
+  --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.065), 0 4px 16px -6px rgba(0, 0, 0, 0.06);
+  --shadow-glow: 0 6px 18px -6px rgba(0, 0, 0, 0.20);
+  --shadow-focus: 0 0 0 3px rgba(242, 88, 27, 0.18);
   color-scheme: light;
 }
 
@@ -118,34 +140,37 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== Unified Cloud Mist Left Sidebar + Workspace Shell ===== */
+/* ===== Kettu Frameless Desk Sidebar + Floating Rounded Workspace Sheet ===== */
 .app-shell {
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   min-height: 100vh;
+  background: var(--desk);
+  gap: 8px;
+  padding: 8px;
 }
 
 .app-sidebar {
   position: sticky;
-  top: 0;
-  height: 100vh;
-  background: var(--surface-alt);
-  border-right: 1px solid var(--hairline);
+  top: 8px;
+  height: calc(100vh - 16px);
+  background: transparent;
+  border-right: none;
   display: flex;
   flex-direction: column;
-  padding: 14px 12px 76px;
+  padding: 10px 6px 76px;
   z-index: 46;
 }
 
 .sidebar-brand {
-  padding: 4px 6px 14px;
+  padding: 4px 8px 14px;
   border-bottom: 1px solid var(--hairline);
   margin-bottom: 12px;
 }
 
 .sidebar-meta-foot {
   margin-top: auto;
-  padding: 10px 6px 2px;
+  padding: 10px 8px 2px;
   border-top: 1px solid var(--hairline);
 }
 
@@ -153,7 +178,11 @@ body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--canvas);
+  background: var(--surface);
+  border-radius: 14px;
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-card);
+  overflow: clip;
 }
 
 /* ===== 52px Sticky Utility TopBar ===== */
@@ -279,9 +308,10 @@ body {
 }
 
 .nav-tab.active {
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-end) 100%);
-  color: #FFFFFF;
-  box-shadow: 0 4px 14px rgba(75, 107, 251, 0.28);
+  background: var(--selected-bg);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  box-shadow: none;
 }
 
 .header-controls {
@@ -483,21 +513,22 @@ button:focus-visible {
   justify-content: center;
   gap: 6px;
   padding: 7px 15px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--primary-bg);
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-end) 100%);
-  color: var(--accent-fg);
+  background: var(--primary-bg);
+  color: var(--primary-fg);
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
-  transition: filter 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-  border-color: var(--accent-hover);
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+  filter: none;
 }
 
 .btn-glow:not(:disabled) {
@@ -505,7 +536,10 @@ button:focus-visible {
 }
 
 .btn-primary:disabled {
-  opacity: 0.45;
+  background: var(--inset);
+  border-color: var(--hairline-strong);
+  color: var(--ink-muted);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -3862,6 +3896,14 @@ html[data-theme="light"] .engine-logo-badge.sm {
 @media (max-width: 960px) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+    gap: 0;
+  }
+  .app-workspace {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    box-shadow: none;
   }
   .app-shell > * {
     min-width: 0;

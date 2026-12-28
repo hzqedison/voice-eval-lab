@@ -62,8 +62,8 @@ def get_audio_filter() -> str:
 def get_video_filter() -> str:
     return tr("drop.filter_video")
 
-# Cloud Indigo Soft-SaaS palette (8 distinct high-contrast hues)
-GOOGLE_PALETTE = ["#4B6BFB", "#16A34A", "#3B82F6", "#EF4444", "#6A63FF", "#0EA5E9", "#D97706", "#5E667A"]
+# Kettu harmonious acoustic chart palette (8 distinct high-contrast hues)
+GOOGLE_PALETTE = ["#F2581B", "#3B82F6", "#16A34A", "#D97706", "#8B5CF6", "#06B6D4", "#EC4899", "#52525B"]
 
 
 def make_rank_badge_icon(color_hex: str, rank_text: str = "") -> QIcon:
@@ -234,6 +234,7 @@ class _WaveformScrubBar(QWidget):
         play_x = pad_x + usable * progress
 
         accent_c = QColor(tok["accent"])
+        played_c = QColor(tok["ink"])
         unplayed_c = QColor(tok["hairline_strong"])
         muted_c = QColor(tok["hairline"])
 
@@ -247,7 +248,7 @@ class _WaveformScrubBar(QWidget):
                 bh_half = max(1.5, min(max_half, float(pk) * max_half))
                 is_played = span > 0 and (bx + bar_w * 0.5) <= play_x
                 p.setPen(Qt.NoPen)
-                p.setBrush(accent_c if is_played else unplayed_c)
+                p.setBrush(played_c if is_played else unplayed_c)
                 p.drawRoundedRect(QRectF(bx, mid_y - bh_half, bar_w, bh_half * 2.0), 1.0, 1.0)
         else:
             # Clean idle precision rule ticks + centerline
@@ -339,7 +340,7 @@ class AudioPlayerBar(QFrame):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("PlayerBar")
-        self.setFixedHeight(52)
+        self.setFixedHeight(48)
 
         # Primary engine: low-latency stereo PortAudio (macOS Core Audio / Windows WASAPI)
         self._pa_player = PortAudioPlayer()
@@ -368,7 +369,7 @@ class AudioPlayerBar(QFrame):
         self._sync_timer.timeout.connect(self._poll_playhead)
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 7, 14, 7)
+        lay.setContentsMargins(14, 5, 14, 5)
         lay.setSpacing(8)
 
         self.btn_toggle = QPushButton(tr("player.play"))
@@ -452,7 +453,7 @@ class AudioPlayerBar(QFrame):
         tok = get_theme_tokens(get_current_theme())
         self.btn_toggle.setProperty("playing", bool(playing))
         self.btn_toggle.setIcon(
-            make_studio_icon("pause" if playing else "play", color="#FFFFFF" if playing else tok["ink"], size=12)
+            make_studio_icon("pause" if playing else "play", color=tok["primary_fg"] if playing else tok["ink"], size=12)
         )
         self.btn_toggle.setText(tr("player.pause") if playing else tr("player.play"))
         self.btn_toggle.style().unpolish(self.btn_toggle)

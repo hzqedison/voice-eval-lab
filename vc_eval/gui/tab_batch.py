@@ -499,10 +499,7 @@ class BatchTab(QWidget):
         self.tbl_sum.verticalHeader().setVisible(False)
         self.tbl_sum.verticalHeader().setDefaultSectionSize(42)
         self.tbl_sum.setSelectionBehavior(QTableWidget.SelectRows)
-        self.tbl_sum.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        for ci_f, w_f in ((0, 70), (2, 56), (3, 58), (4, 58), (5, 58), (6, 58), (7, 72)):
-            self.tbl_sum.horizontalHeader().setSectionResizeMode(ci_f, QHeaderView.Fixed)
-            self.tbl_sum.setColumnWidth(ci_f, w_f)
+        self._apply_sum_table_column_widths(has_mixed_dom=False, has_src_base=False)
         self.tbl_sum.setAlternatingRowColors(True)
         ll.addWidget(self.tbl_sum, 1)
         self.res_tabs.addTab(tab_lead, tr("batch.tab_leader"))
@@ -981,6 +978,40 @@ class BatchTab(QWidget):
     def get_clip_types(self) -> Dict[str, str]:
         return dict(self._resolved_clip_types)
 
+    def _apply_sum_table_column_widths(
+        self,
+        has_mixed_dom: bool = False,
+        has_src_base: bool = False,
+    ) -> Tuple[Optional[int], int]:
+        """Single source of truth for Batch leaderboard dynamic column widths (prevents truncation)."""
+        hdr = self.tbl_sum.horizontalHeader()
+        col_cnt = self.tbl_sum.columnCount()
+        hdr.setMinimumSectionSize(48)
+        for ci in range(col_cnt):
+            hdr.setSectionResizeMode(ci, QHeaderView.Fixed)
+        if col_cnt > 1:
+            hdr.setSectionResizeMode(1, QHeaderView.Stretch)  # Product / Version stretches cleanly
+        # Generous non-clipping widths so 3-decimal scores & PASS never truncate to "..."
+        col_widths: Dict[int, int] = {0: 68, 2: 58, 3: 70, 4: 70, 5: 70, 6: 70}
+        cur_c = 7
+        if has_mixed_dom:
+            col_widths[cur_c] = 74
+            col_widths[cur_c + 1] = 74
+            cur_c += 2
+        col_widths[cur_c] = 84  # Total
+        cur_c += 1
+        rel_col_idx: Optional[int] = None
+        if has_src_base:
+            rel_col_idx = cur_c
+            col_widths[cur_c] = 148
+            cur_c += 1
+        gate_col_idx = cur_c
+        col_widths[gate_col_idx] = 108
+        for ci_f, w_f in col_widths.items():
+            if 0 <= ci_f < col_cnt:
+                self.tbl_sum.setColumnWidth(ci_f, w_f)
+        return rel_col_idx, gate_col_idx
+
     def _refresh_resume_state(self) -> None:
         if not self._ckpt_path.is_file():
             self.btn_resume.setVisible(False)
@@ -1203,28 +1234,10 @@ class BatchTab(QWidget):
 
         self.tbl_sum.setColumnCount(len(sum_hdrs))
         self.tbl_sum.setHorizontalHeaderLabels(sum_hdrs)
-        hdr = self.tbl_sum.horizontalHeader()
-        for ci in range(len(sum_hdrs)):
-            hdr.setSectionResizeMode(ci, QHeaderView.Fixed)
-        hdr.setSectionResizeMode(1, QHeaderView.Stretch)  # Product / Version stretches cleanly
-        # Explicit non-clipping widths (2-decimal dims fit 58px cleanly, rank fits 74px)
-        col_widths: Dict[int, int] = {0: 74, 2: 56, 3: 58, 4: 58, 5: 58, 6: 58}
-        cur_c = 7
-        if has_mixed_dom:
-            col_widths[cur_c] = 68
-            col_widths[cur_c + 1] = 68
-            cur_c += 2
-        col_widths[cur_c] = 74  # Total
-        cur_c += 1
-        rel_col_idx: Optional[int] = None
-        if has_src_base:
-            rel_col_idx = cur_c
-            col_widths[cur_c] = 152
-            cur_c += 1
-        gate_col_idx = cur_c
-        col_widths[gate_col_idx] = 104
-        for ci_f, w_f in col_widths.items():
-            self.tbl_sum.setColumnWidth(ci_f, w_f)
+        rel_col_idx, gate_col_idx = self._apply_sum_table_column_widths(
+            has_mixed_dom=has_mixed_dom,
+            has_src_base=has_src_base,
+        )
 
         tok = get_theme_tokens(get_current_theme())
         self.tbl_sum.setRowCount(len(summary_rows))

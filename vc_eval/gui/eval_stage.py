@@ -295,16 +295,16 @@ class AuroraWaveCanvas(QWidget):
         p.save()
         p.setClipPath(card_path)
 
-        # Cloud Indigo Ambient Dot-Matrix Surface Backdrop
+        # Kettu Ambient Dot-Matrix Surface Backdrop (Pure Charcoal in Dark, Quiet White in Light)
         bg = QLinearGradient(0.0, 0.0, w, h)
         if is_dark:
-            bg.setColorAt(0.0, QColor("#0E1322"))
-            bg.setColorAt(0.5, QColor("#12182B"))
-            bg.setColorAt(1.0, QColor("#0E1424"))
+            bg.setColorAt(0.0, QColor("#141416"))
+            bg.setColorAt(0.5, QColor("#161618"))
+            bg.setColorAt(1.0, QColor("#1A1A1D"))
         else:
-            bg.setColorAt(0.0, QColor("#FAFBFD"))
+            bg.setColorAt(0.0, QColor("#FAFAFB"))
             bg.setColorAt(0.5, QColor("#FFFFFF"))
-            bg.setColorAt(1.0, QColor("#F7F9FE"))
+            bg.setColorAt(1.0, QColor("#F6F6F7"))
         p.fillRect(rect, QBrush(bg))
 
         # Subtle Soft-SaaS dot lattice reminiscent of Cloud Indigo map/grid

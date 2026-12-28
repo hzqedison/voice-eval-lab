@@ -2053,7 +2053,7 @@ class CompareTab(QWidget):
         self.tbl_rank.setRowCount(len(display_rows))
         vc_color_idx = 0
         sidebar_rank_map = {}
-        dark_pal = ["#6382FF", "#34D399", "#60A5FA", "#F87171", "#8178FF", "#2DD4BF", "#FBBF24", "#9CA3AF"]
+        dark_pal = ["#F2581B", "#4ADE80", "#60A5FA", "#FDA4AF", "#C4B5FD", "#2DD4BF", "#FCD34D", "#A1A1AA"]
         pal = dark_pal if is_dark else GOOGLE_PALETTE
         all_cts_disp = {get_result_content_type(r, run_cfg) for r in display_rows if not r.is_source}
         show_ct_badge = len(all_cts_disp) > 1 or ("singing" in all_cts_disp)

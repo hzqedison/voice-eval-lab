@@ -9,6 +9,24 @@
 
 ---
 
+## [v0.72.0] - 2026-12-29
+
+### Kettu Workbench UI Overhaul (Desktop PySide6 + Web Studio + Mobile + Workbench & Listening)
+- **Kettu Design System (`vc_eval/gui/styles.py`, `vc_eval/web/static/styles.css`)**:
+  - Rebuilt Light (default) and Dark palettes around Kettu's quiet gray desk (`#F0F0F2`) + floating rounded white sheets (`#FFFFFF`) in Light and pure achromatic charcoal (`#0E0E10` / `#161618` / `#1D1D20` / `#2A2A2D`, zero blue tint) in Dark.
+  - Adopted surgical Fox Orange (`#F2581B`) beacons, solid near-black (`#18181B`) / near-white (`#F4F4F5`) primary CTAs, tactile neutral segmented controls, and soft macOS semantic washes.
+- **Desktop PySide6 Floating Shell & Contrast Fixes (`gui_app.py`, `vc_eval/gui/shell.py`, `vc_eval/gui/widgets.py`, `vc_eval/gui/eval_stage.py`)**:
+  - Wrapped workspace in `QFrame#FloatingWorkspaceSheet` with frameless left sidebar and floating rounded `AudioPlayerBar` capsule featuring crisp ink waveform bars and Fox Orange playhead needle.
+  - Fixed active sidebar/mode/transport icon and text contrast for Kettu neutral surfaces, updated `AcousticScoreSeal` and brand squircle, and swept legacy blue/navy hexes across `eval_stage.py`, `tab_compare.py`, `tab_blind.py`, `tab_wizard.py`, `debug_charts.py`, `battle_card.py`, `guides.py`, and `splash.py`.
+- **Batch Table Truncation Fix (`vc_eval/gui/tab_batch.py`)**:
+  - Unified initialization and populated dynamic column widths (covering mixed speech/singing and paired source columns) via `_apply_sum_table_column_widths(...)` so 3-decimal metrics and `PASS` gate labels never truncate.
+- **Web Studio, Mobile, Workbench & Listening Sync**:
+  - Switched Web Studio desktop shell to floating rounded workspace sheet on quiet desk, defaulted `state.theme` to `"light"` while preserving saved user preference, verified tablet/mobile breakpoints (`<= 960px` / `<= 900px` / `<= 640px`), and synced `workbench/static/` and `web/static/listening.html`.
+- **Scoring & Checkpoint Continuity**:
+  - Kept `SCORING_VERSION = "0.71.1"` untouched so existing `v0.71.1` batch checkpoints resume seamlessly under `v0.72.0`.
+
+---
+
 ## [v0.71.1] - 2026-12-27
 
 ### Bugfixes (Codex Audit `VEL-20261227-01-AUDIT`)

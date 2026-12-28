@@ -10,9 +10,9 @@ _TABLE_STYLE = (
     "width:100%;border-collapse:collapse;border:1px solid #DADCE0;margin:6px 0 8px 0;font-size:12px;"
 )
 _TH_STYLE = "background:#F1F3F4;color:#202124;padding:5px 7px;text-align:left;border:1px solid #DADCE0;"
-_TD_STYLE = "padding:5px 7px;border:1px solid #E8EAED;vertical-align:top;color:#3C4043;"
+_TD_STYLE = "padding:5px 7px;border:1px solid #E7E7EB;vertical-align:top;color:#52525B;"
 _TIP_STYLE = (
-    "background:#EEF4FF;border-left:3px solid #1A73E8;color:#1E3A8A;"
+    "background:#FEF1EB;border-left:3px solid #F2581B;color:#9A3412;"
     "padding:6px 9px;border-radius:4px;font-size:11.8px;margin-top:6px;"
 )
 
@@ -36,7 +36,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>隐藏真实文件名盲听 A/B 打分，找出与你真实听感一致率最高的开源引擎，并自动拟合更贴近人耳的 4 组权重比例。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 怎么用（4 步）：</b></p>"
-            "<ol style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ol style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li>点击 <b>从对比评测页导入</b>（快速体验）或 <b>选择两个产品目录同名配对</b>（正式校准建议 ≥15 题）。</li>"
             "<li>建议勾选底部 <b>等响度试听</b>（可按需在底部下拉框切换耳机/外放），试听神秘声音 A / B 后凭直觉投票（支持平手、快捷键 A/B 与行点击跳转）。</li>"
             "<li>点击 <b>揭晓结果并校准多引擎权重</b>（已有缓存秒出结果），右侧将直接预览 <b>应用前 vs 应用后</b> 排名变化。</li>"
@@ -61,7 +61,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>把 UTMOSv2 自然度、0.5 秒 MidHNR 清脆度/卡痰、CAM++ 音色漂移与 <b>第 4 轨实时波形进度条</b> 锁死在同一时间轴上精听对比。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 高效快捷键与操作：</b></p>"
-            "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ul style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li><b>锁定选中声音看圆点与红叉：</b>点亮样本胶囊即锁定焦点——鼠标悬浮曲线普通圆点或红叉（或顶部卡点标签）只展示<b>当前声音</b>的数据与病因，绝不被背景曲线抢焦点。</li>"
             "<li><b>逐个排查与只看当前：</b>点【只看当前】或双击胶囊进入独显排查；点【上一卡点 / 下一卡点】顺序步进（同步显示 <code>2/6</code> 进度并高亮图内气泡）；拖动框选或用【设起点 A / B】循环对比，<code>Tab</code> / <code>1–9</code> 原地切模型。</li>"
             "</ul>"
@@ -83,7 +83,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 为什么默认是 30/30/20/20：</b>这并非学术唯一标准，而是针对实时变声的<b>通用工程起点</b>（自然度+声学 60% 守住听感底线，清晰度+稳定情感 40% 守住不吞字不露原声）。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 怎么用：</b></p>"
-            "<ol style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ol style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li>可直接点上方<b>场景预设</b>（均衡 / 娱乐主播 / 游戏开黑 / 🎤 唱歌翻唱 35/25/10/30）或拖动滑块实时重排；测唱歌时切左侧「🎤 唱歌评测」会自动激活 <code>SingMOS-Pro</code> 与 <code>歌声宽域音准</code>。</li>"
             "<li>不确定怎么拉时，点底部引导卡<b>一键导入当前样本去双盲校准</b>，靠人耳盲听反推比重。</li>"
             "<li>顶部徽标随时展示当前权重来源；点 <b>保存为默认权重</b> 才写入 <code>config.yaml</code>。</li>"
@@ -105,7 +105,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>同时拖入多个产品/迭代版本目录（每目录代表 1 个方案），批量跑全套客观评测并输出横向胜率汇总表。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 目录准备与步骤：</b></p>"
-            "<ol style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ol style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li>为每个方案建文件夹（如 <code>v2.4/</code>、<code>竞品A/</code>），拖入上方区域。</li>"
             "<li>可选填 <b>原声目录</b>（按<b>同名文件</b>自动配对算去原声与 F0 韵律）与 <b>文案表 TSV/CSV</b>。</li>"
             "<li>点击底部 <b>开始批量对标</b>，结束后自动汇总均分榜、明细表与可复制 AI 排障报告。</li>"
@@ -126,7 +126,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>自动保存每次评测完整指标、得分、ASR 文本与参数指纹，方便随时回看或做迭代前后量化对比。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 怎么用：</b></p>"
-            "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ul style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li><b>单击 1 条记录：</b>右侧直接查看结构化快照与各引擎明细。</li>"
             "<li><b>按住 Ctrl 选中 2 条记录 + 点【对比选中的 2 个版本】：</b>自动计算全维度分差（正负 Δ）与胜负变化，并支持一键复制给 AI 助手分析回归原因。</li>"
             "</ul>"
@@ -145,7 +145,7 @@ _ZH_GUIDES: Dict[str, Dict[str, str]] = {
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>① 一句话定位：</b>集中管理本机所有开源模型权重，默认锁版本保证 <code>0.0000</code> 确定性复现与断网本地秒跑。</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>② 常用操作：</b></p>"
-            "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ul style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li><b>国内无梯子 / 下载慢：</b>镜像策略选 <b>自动检测</b> 或 <b>强制国内镜像</b> → 点应用，再点 <b>补齐 / 同步最新模型</b>。</li>"
             "<li><b>团队新电脑零下载部署：</b>在已就绪机器点 <b>导出离线模型包</b>（<code>models_cache.zip</code>），新机器直接点 <b>导入离线模型包</b> 即刻全绿就绪。</li>"
             "</ul>"
@@ -167,7 +167,7 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Present randomized A/B clips without filenames to measure how well each open-source engine agrees with human listening and fit balanced 4-group weights.</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>2. Workflow (4 Steps):</b></p>"
-            "<ol style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ol style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li>Click <b>Import from Compare</b> (quick try) or <b>Match Two Folders</b> (recommended ≥15 paired clips).</li>"
             "<li>Keep bottom <b>Equal Loudness</b> checked, audition A/B, and vote blindly.</li>"
             "<li>Click <b>Reveal & Calibrate Weights</b> to view engine agreement rankings plus a <b>Before vs After</b> preview table.</li>"
@@ -192,7 +192,7 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Lock UTMOSv2 naturalness, 0.5s MidHNR vocal clarity, CAM++ timbre stability, and a <b>4th 1:1 Waveform Scrub Bar</b> onto one pixel-aligned timeline.</p>"
             "<p style='margin:4px 0 4px 0;color:#202124;'><b>2. Precision Controls:</b></p>"
-            "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ul style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li><b>Locked Focus on Hover:</b> Click a sample pill to lock focus — hovering any curve node or red × only inspects the <b>selected voice</b> without cross-talk from dimmed curves.</li>"
             "<li><b>Solo Active & Step-by-Step Dip Triage:</b> Toggle <b>Solo Active</b> (or double-click a pill) to isolate one voice; use <b>Prev/Next Dip</b> to step sequentially with <code>2/6</code> progress & auto-callout, drag/Set A-B to loop, and press <code>Tab</code> or <code>1–9</code> to flip models.</li>"
             "</ul>"
@@ -227,7 +227,7 @@ _EN_GUIDES: Dict[str, Dict[str, str]] = {
         "subtitle": "Compare full folders across versions or competitors with Excel & AI reports",
         "html": (
             "<p style='margin:0 0 6px 0;color:#202124;'><b>1. Purpose:</b> Drop multiple system folders (one folder per product/version) to run multi-sentence statistical regression.</p>"
-            "<ul style='margin:0 0 6px 18px;padding:0;color:#3C4043;line-height:1.55;'>"
+            "<ul style='margin:0 0 6px 18px;padding:0;color:#52525B;line-height:1.55;'>"
             "<li>Match filenames across <b>Source Dir</b> and product folders (e.g. <code>clip_01.wav</code>) to enable de-ID & F0 prosody scoring.</li>"
             "<li>Outputs system-level mean leaderboards + Excel & Markdown AI debug logs.</li>"
             "</ul>"

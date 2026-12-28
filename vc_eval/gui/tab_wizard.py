@@ -1585,7 +1585,7 @@ class TestWizardTab(QWidget):
         self.audio_capture_starting.emit()
         self.btn_signal_check.setEnabled(False)
         self.lbl_probe_result.setVisible(True)
-        self.lbl_probe_result.setStyleSheet("color:#1A73E8;font-weight:600;")
+        self.lbl_probe_result.setStyleSheet(f"color:{get_theme_tokens(get_current_theme())['blue']};font-weight:600;")
         self.lbl_probe_result.setText(tr("wiz.s2_probe_running"))
 
         worker = SignalProbeWorker(int(play_d), recs, src_path=src_clip, parent=self)

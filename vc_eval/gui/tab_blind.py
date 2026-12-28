@@ -646,7 +646,7 @@ class BlindCalibrationTab(QWidget):
         score_field: str,
         five_tiers: tuple,
         init_v: int,
-        accent_color: str = "#1A73E8",
+        accent_color: str = "#F2581B",
     ) -> Tuple[object, QLabel]:
         score_map = mt.setdefault(score_field, {})
         score_map.setdefault(sid, float(init_v))
@@ -1339,7 +1339,7 @@ class BlindCalibrationTab(QWidget):
             self.btn_reveal.setEnabled(False)
             self.progress.setVisible(True)
             self.progress.setValue(5)
-            self.txt_cal.setHtml(f"<p style='color:#1A73E8;'>{tr('blind.running_missing')}</p>")
+            self.txt_cal.setHtml(f"<p style='color:{get_theme_tokens(get_current_theme())['blue']};'>{tr('blind.running_missing')}</p>")
             lang = self.get_language_fn()
             ctype = self.get_content_type_fn()
             run_cfg = copy.deepcopy(self.cfg)
@@ -1397,7 +1397,7 @@ class BlindCalibrationTab(QWidget):
         self.btn_reveal.setEnabled(False)
         self.progress.setVisible(True)
         self.progress.setValue(5)
-        self.txt_cal.setHtml(f"<p style='color:#1A73E8;'>{tr('blind.running_missing')}</p>")
+        self.txt_cal.setHtml(f"<p style='color:{get_theme_tokens(get_current_theme())['blue']};'>{tr('blind.running_missing')}</p>")
 
         lang = self.get_language_fn()
         ctype = self.get_content_type_fn()

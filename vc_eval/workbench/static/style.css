@@ -2,21 +2,21 @@
   box-sizing: border-box;
 }
 :root {
-  --ink: #181C26;
-  --muted: #5E667A;
-  --line: #EAECF2;
-  --line-strong: #D8DCE8;
-  --accent: #4B6BFB;
-  --accent-end: #6A63FF;
-  --accent-hover: #3B5BEB;
-  --accent-border: #4E93E6;
-  --wash: #F2F7FF;
-  --inset: #F3F5FA;
+  --ink: #1F1F22;
+  --muted: #52525B;
+  --line: #E7E7EB;
+  --line-strong: #D4D4D8;
+  --accent: #F2581B;
+  --accent-end: #EA4C10;
+  --accent-hover: #D9460F;
+  --accent-border: rgba(242, 88, 27, 0.35);
+  --wash: #FEF1EB;
+  --inset: #F4F4F5;
 }
 body {
-  background: #F7F8FC;
+  background: #F0F0F2;
   color: var(--ink);
-  font: 14px/1.6 "Segoe UI", "Microsoft Yahei", sans-serif;
+  font: 14px/1.6 "Inter", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
   margin: 0;
 }
 .wrap {
@@ -118,10 +118,10 @@ dialog,
   color: var(--ink);
 }
 .stat:first-child {
-  background: linear-gradient(135deg, var(--accent), var(--accent-end));
-  border-color: var(--accent);
-  color: #E5EEFF;
-  box-shadow: 0 6px 18px rgba(75, 107, 251, 0.22);
+  background: #18181B;
+  border-color: #18181B;
+  color: #D4D4D8;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.25);
 }
 .stat:first-child b {
   color: white;
@@ -175,12 +175,12 @@ button:hover,
 }
 .primary,
 .primary:hover {
-  background: linear-gradient(90deg, var(--accent), var(--accent-end));
+  background: #18181B;
   color: #FFFFFF;
-  border-color: var(--accent);
+  border-color: #18181B;
 }
 .primary:hover {
-  background: linear-gradient(90deg, var(--accent-hover), #5A52EB);
+  background: #27272A;
 }
 button:disabled {
   opacity: 0.55;
@@ -196,7 +196,7 @@ input:not([type="checkbox"]) {
   min-width: 0;
 }
 :focus-visible {
-  outline: 3px solid rgba(75, 107, 251, 0.35);
+  outline: 3px solid rgba(242, 88, 27, 0.28);
   outline-offset: 2px;
 }
 .scroll {
@@ -219,14 +219,14 @@ td {
 th {
   position: sticky;
   top: 0;
-  background: #F7F8FC;
+  background: #F4F4F5;
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
   z-index: 1;
 }
 tbody tr:hover {
-  background: #F7F9FF;
+  background: #FAFAFB;
 }
 td button,
 td select,

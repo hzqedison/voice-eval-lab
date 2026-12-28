@@ -422,7 +422,7 @@ class TimelineChartWidget(QWidget):
         self._anom_callout.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._anom_callout.setVisible(False)
         self._anom_callout.setStyleSheet(
-            "QFrame{background:#202124;border:1px solid #3C4043;border-left:4px solid #D93025;"
+            "QFrame{background:#1D1D20;border:1px solid #35353B;border-left:4px solid #F2581B;"
             "border-radius:8px;}"
         )
         co_lay = QVBoxLayout(self._anom_callout)
@@ -685,7 +685,7 @@ class TimelineChartWidget(QWidget):
         elif len(results) == 1:
             self._ab_pair = [self._sample_order[0]]
 
-        palette = ["#4B6BFB", "#16A34A", "#3B82F6", "#6A63FF", "#EF4444", "#0EA5E9"]
+        palette = ["#F2581B", "#3B82F6", "#16A34A", "#D97706", "#8B5CF6", "#06B6D4"]
         vc_i = 0
         if self._pill_lay.count() > 0:
             self._pill_lay.takeAt(self._pill_lay.count() - 1)
@@ -735,7 +735,7 @@ class TimelineChartWidget(QWidget):
         self._axes = (ax1, ax_cl, ax2, ax_wav)
         self._wave_ax = ax_wav
 
-        palette = ["#4B6BFB", "#16A34A", "#3B82F6", "#6A63FF", "#EF4444", "#0EA5E9"]
+        palette = ["#F2581B", "#3B82F6", "#16A34A", "#D97706", "#8B5CF6", "#06B6D4"]
         vc_i = 0
         has_ut = False
         has_cl = False
@@ -1946,7 +1946,7 @@ class TimelineChartWidget(QWidget):
             return
 
         is_anom = bool(anom.get("is_anomaly", True))
-        col_hex = str(anom.get("color", "#4B6BFB"))
+        col_hex = str(anom.get("color", "#F2581B"))
         accent = "#D93025" if is_anom else col_hex
         title_color = "#FCA5A5" if is_anom else "#F8FAFC"
 
@@ -1958,7 +1958,7 @@ class TimelineChartWidget(QWidget):
             halo.set_visible(True)
 
         self._anom_callout.setStyleSheet(
-            f"QFrame{{background:#202124;border:1px solid #3C4043;border-left:4px solid {accent};"
+            f"QFrame{{background:#1D1D20;border:1px solid #35353B;border-left:4px solid {accent};"
             "border-radius:8px;}"
         )
         col_esc = html_lib.escape(col_hex)

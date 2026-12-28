@@ -47,9 +47,9 @@
 }
 #listen [aria-pressed="true"],
 #listen [aria-current="true"] {
-  background: #eef1ff;
-  color: #354ed4;
-  border-color: #91a1fa;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border-color: #93C5FD;
 }
 #listen [data-l="dry"][aria-pressed="true"] {
   background: #e3f7f5;
@@ -84,7 +84,7 @@
   margin-top: 12px;
 }
 #listen canvas {
-  background: #fafbfe;
+  background: #FAFAFB;
   width: 100%;
   height: clamp(210px, 31vh, 330px);
   display: block;
@@ -110,7 +110,7 @@
 }
 #output-time {
   top: calc(50% + 24px);
-  color: #4055cf;
+  color: #B93D10;
 }
 #listen #scrub {
   width: 100%;

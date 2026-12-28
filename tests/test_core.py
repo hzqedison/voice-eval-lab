@@ -765,11 +765,11 @@ class TestVCEvalCore(unittest.TestCase):
         import vc_eval.model_updater as mu
         from vc_eval.net_env import check_models_cache_writable, configure_hf_mirror
 
-        # 1. Version 0.71.1 consistency across Python package & macOS Info.plist
-        self.assertEqual(vc_eval.__version__, "0.71.1")
+        # 1. Version 0.72.0 consistency across Python package & macOS Info.plist
+        self.assertEqual(vc_eval.__version__, "0.72.0")
         plist = plistlib.loads((ROOT / "scripts" / "macos" / "VoiceEvalLab.app" / "Contents" / "Info.plist").read_bytes())
-        self.assertEqual(plist["CFBundleShortVersionString"], "0.71.1")
-        self.assertEqual(plist["CFBundleVersion"], "0.71.1")
+        self.assertEqual(plist["CFBundleShortVersionString"], "0.72.0")
+        self.assertEqual(plist["CFBundleVersion"], "0.72.0")
 
         # 2. Live HF_ENDPOINT + huggingface_hub.constants.ENDPOINT synchronization + writability check
         ok_w, msg_w = check_models_cache_writable()
@@ -7683,7 +7683,7 @@ class TestVCEvalCore(unittest.TestCase):
             self.assertGreaterEqual(out_sq["squim_pesq"], 3.5)
 
     def test_v0630_cloud_indigo_theme_unified_sidebar_and_4_components(self) -> None:
-        """v0.63.0: Cloud Indigo Light default + Obsidian Indigo Dark, unified sidebar, 4 SaaS components & Web SPA sync."""
+        """v0.72.0: Kettu Workbench Light default + Pure Charcoal Dark, floating sheet, 4 components & Web SPA sync."""
         import copy
         from unittest import mock
 
@@ -7693,21 +7693,25 @@ class TestVCEvalCore(unittest.TestCase):
         from vc_eval.gui.styles import THEME_TOKENS
         from vc_eval.gui.tab_batch import BatchTab
 
-        # 1. Theme token contract: Cloud Indigo (Light) & Obsidian Indigo (Dark)
+        # 1. Theme token contract: Kettu Workbench (Light) & Pure Charcoal Obsidian (Dark)
         light = THEME_TOKENS["light"]
         dark = THEME_TOKENS["dark"]
-        self.assertEqual(light["canvas"], "#FFFFFF")
-        self.assertEqual(light["surface_alt"], "#F7F8FC")
-        self.assertEqual(light["accent"], "#4B6BFB")
-        self.assertEqual(light["accent_end"], "#6A63FF")
-        self.assertEqual(light["accent_soft"], "#F2F7FF")
-        self.assertEqual(light["accent_border"], "#4E93E6")
-        self.assertEqual(light["gold_soft"], "#FFF7E8")
-        self.assertEqual(dark["canvas"], "#0B0E17")
-        self.assertEqual(dark["accent"], "#6382FF")
-        self.assertEqual(dark["accent_end"], "#8178FF")
+        self.assertEqual(light["canvas"], "#F0F0F2")
+        self.assertEqual(light["surface"], "#FFFFFF")
+        self.assertEqual(light["surface_alt"], "#F4F4F5")
+        self.assertEqual(light["primary_bg"], "#18181B")
+        self.assertEqual(light["accent"], "#F2581B")
+        self.assertEqual(light["blue_soft"], "#EFF6FF")
+        self.assertEqual(dark["canvas"], "#0E0E10")
+        self.assertEqual(dark["surface"], "#161618")
+        self.assertEqual(dark["card"], "#1D1D20")
+        self.assertEqual(dark["raised"], "#2A2A2D")
+        self.assertEqual(dark["primary_bg"], "#F4F4F5")
+        self.assertEqual(dark["primary_fg"], "#141416")
+        self.assertEqual(dark["accent"], "#F2581B")
+        self.assertNotEqual(dark["canvas"], "#0B0E17")
 
-        # 2. Desktop UI: Unified left sidebar in both Pro & Guided modes + C1/C2/C4 widgets
+        # 2. Desktop UI: Unified left sidebar + FloatingWorkspaceSheet + C1/C2/C4 widgets
         app = QApplication.instance() or QApplication([])
         cfg_win = copy.deepcopy(self.cfg)
         cfg_win.setdefault("runtime", {})["ui_language"] = "zh"
@@ -7718,6 +7722,10 @@ class TestVCEvalCore(unittest.TestCase):
         ):
             win = gui_mod.VCEvalMainWindow(cfg_win)
             try:
+                self.assertEqual(win._ui_theme, "light")
+                self.assertIsNotNone(win.findChild(QWidget, "FloatingWorkspaceSheet"))
+                win.set_ui_theme("dark", save_pref=False)
+                app.processEvents()
                 win.set_ui_theme("light", save_pref=False)
                 win.resize(1280, 720)
                 win.show()
@@ -7740,19 +7748,28 @@ class TestVCEvalCore(unittest.TestCase):
                 self.assertIsNotNone(getattr(stage_w, "tri_deck", None))
                 self.assertEqual(stage_w.tri_deck.objectName(), "TriMetricDeck")
 
-                # C2: BatchTab has MergedKpiCard
+                # C2: BatchTab has MergedKpiCard + non-truncating unified column widths
                 batch_tab = win.findChild(BatchTab)
                 self.assertIsNotNone(batch_tab)
                 self.assertIsNotNone(getattr(batch_tab, "batch_kpi_card", None))
                 self.assertEqual(batch_tab.batch_kpi_card.objectName(), "MergedKpiCard")
+                batch_tab.tbl_sum.setColumnCount(9)
+                batch_tab._apply_sum_table_column_widths(has_mixed_dom=False, has_src_base=False)
+                for col_i in (3, 4, 5, 6):
+                    self.assertGreaterEqual(batch_tab.tbl_sum.columnWidth(col_i), 70)
+                self.assertGreaterEqual(batch_tab.tbl_sum.columnWidth(7), 84)
+                batch_tab.tbl_sum.setColumnCount(12)
+                batch_tab._apply_sum_table_column_widths(has_mixed_dom=True, has_src_base=True)
+                self.assertGreaterEqual(batch_tab.tbl_sum.columnWidth(9), 84)
+                self.assertGreaterEqual(batch_tab.tbl_sum.columnWidth(11), 108)
 
                 # C4: AppUpdateDialog uses StepListCard
                 dlg = gui_mod.AppUpdateDialog(
                     parent=win,
                     release_info={
-                        "current_version": "0.63.0",
-                        "latest_version": "0.63.1",
-                        "notes": "Cloud Indigo verification",
+                        "current_version": "0.72.0",
+                        "latest_version": "0.72.1",
+                        "notes": "Kettu verification",
                     },
                     auto_check=False,
                 )
@@ -7766,19 +7783,45 @@ class TestVCEvalCore(unittest.TestCase):
                 win.deleteLater()
                 app.processEvents()
 
-        # 3. Web Studio SPA sync assertions
+        # 3. Web Studio SPA, Workbench & Listening Pack sync assertions
         web_dir = ROOT / "vc_eval" / "web" / "static"
         idx_html = (web_dir / "index.html").read_text(encoding="utf-8")
         css_txt = (web_dir / "styles.css").read_text(encoding="utf-8")
         js_txt = (web_dir / "app.js").read_text(encoding="utf-8")
+        listen_html = (web_dir / "listening.html").read_text(encoding="utf-8")
+        wb_css = (ROOT / "vc_eval" / "workbench" / "static" / "style.css").read_text(encoding="utf-8")
         self.assertIn('data-theme="light"', idx_html)
         import vc_eval as _vc_ver
         self.assertIn(f"v{_vc_ver.__version__}", idx_html)
         for cls in ("app-sidebar", "tri-metric-deck", "merged-kpi-card", "step-list-card"):
             self.assertIn(cls, idx_html)
-        self.assertIn("#4B6BFB", css_txt)
-        self.assertIn("#6A63FF", css_txt)
-        self.assertIn("Cloud Indigo", js_txt)
+        self.assertIn("#F2581B", css_txt)
+        self.assertIn("#0E0E10", css_txt)
+        self.assertIn("#F0F0F2", css_txt)
+        self.assertIn('theme: "light"', js_txt)
+        self.assertIn("Kettu Light", js_txt)
+        self.assertNotIn("Cloud Indigo", js_txt)
+        self.assertIn("#F2581B", listen_html)
+        self.assertNotIn("#4B6BFB", listen_html)
+        self.assertIn("#F2581B", wb_css)
+        self.assertNotIn("#4B6BFB", wb_css)
+
+        # 4. Cross-version batch checkpoint continuity (SCORING_VERSION stays 0.71.1)
+        import tempfile
+        from vc_eval.batch_analytics import BatchCheckpointStore, compute_batch_config_sig
+        from vc_eval.scoring import SCORING_VERSION, SampleEvalResult
+
+        self.assertEqual(SCORING_VERSION, "0.71.1")
+        sig_cur = compute_batch_config_sig(self.cfg, {"utmos": True})
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = Path(td) / "ckpt.jsonl"
+            store = BatchCheckpointStore(ckpt, sig_cur)
+            store.record_ok(
+                "item_1",
+                SampleEvalResult(name="clip1.wav", path=str(Path(td) / "clip1.wav"), total_score=4.2),
+            )
+            reloaded = BatchCheckpointStore(ckpt, sig_cur)
+            self.assertEqual(len(reloaded.load_state()), 1)
 
     def test_v0660_intel_mac_compat_fallback(self) -> None:
         """v0.66.0: Intel Mac x86_64 CPU-only compatibility mode, pins, and automatic FunASR/Whisper fallback."""

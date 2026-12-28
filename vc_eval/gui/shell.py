@@ -151,27 +151,26 @@ def make_studio_icon(kind: str, color: str = "#575650", size: int = 14) -> QIcon
 
 
 def make_brand_badge_pixmap(size: int = 24, theme: Optional[str] = None) -> QPixmap:
-    """Render a high-DPI 2x squircle brand emblem with symmetric studio waveform bars."""
-    t_name = theme or get_current_theme()
-    tok = get_theme_tokens(t_name)
+    """Render a crisp Kettu-style 2x squircle brand emblem with Fox Orange center bar."""
+    t_name = "dark" if str(theme or get_current_theme()).strip().lower() == "dark" else "light"
     s = float(size * 2)
     px = QPixmap(size * 2, size * 2)
     px.fill(Qt.transparent)
     p = QPainter(px)
     p.setRenderHint(QPainter.Antialiasing, True)
 
-    grad = QLinearGradient(0.0, 0.0, s, s)
-    grad.setColorAt(0.0, QColor(tok["accent"]))
-    grad.setColorAt(1.0, QColor(tok.get("accent_end", tok["accent_pro"])))
-    p.setPen(QPen(QColor(tok["accent_border"]), 1.2))
-    p.setBrush(grad)
+    bg_col = QColor("#27272A" if t_name == "dark" else "#18181B")
+    bd_col = QColor("#3F3F46" if t_name == "dark" else "#18181B")
+    p.setPen(QPen(bd_col, 1.4))
+    p.setBrush(bg_col)
     p.drawRoundedRect(QRectF(1.5, 1.5, s - 3.0, s - 3.0), s * 0.24, s * 0.24)
 
-    bar_pen = QPen(QColor("#FFFFFF"), max(2.8, s * 0.085), Qt.SolidLine, Qt.RoundCap)
-    p.setPen(bar_pen)
-    bars = ((0.30, 0.37, 0.63), (0.50, 0.24, 0.76), (0.70, 0.35, 0.65))
-    for bx, by1, by2 in bars:
-        p.drawLine(QPointF(s * bx, s * by1), QPointF(s * bx, s * by2))
+    bar_w = max(2.8, s * 0.09)
+    p.setPen(QPen(QColor("#FFFFFF"), bar_w, Qt.SolidLine, Qt.RoundCap))
+    p.drawLine(QPointF(s * 0.30, s * 0.37), QPointF(s * 0.30, s * 0.63))
+    p.drawLine(QPointF(s * 0.70, s * 0.35), QPointF(s * 0.70, s * 0.65))
+    p.setPen(QPen(QColor("#F2581B"), bar_w, Qt.SolidLine, Qt.RoundCap))
+    p.drawLine(QPointF(s * 0.50, s * 0.24), QPointF(s * 0.50, s * 0.76))
 
     p.end()
     px.setDevicePixelRatio(2.0)
@@ -522,16 +521,16 @@ class AcousticScoreSeal(QWidget):
 
     _GRADE_PALETTE_BY_THEME = {
         "light": {
-            "S": ("#16A34A", "#ECFDF5", "#BBF7D0"),
-            "A": ("#4B6BFB", "#F2F7FF", "#4E93E6"),
-            "B": ("#9A671F", "#FFF7E8", "#F5DFB8"),
-            "C": ("#EF4444", "#FEF2F2", "#FECACA"),
+            "S": ("#15803D", "#ECFDF5", "#BBF7D0"),
+            "A": ("#1D4ED8", "#EFF6FF", "#BFDBFE"),
+            "B": ("#B45309", "#FFFBEB", "#FDE68A"),
+            "C": ("#BE123C", "#FFF1F2", "#FECDD3"),
         },
         "dark": {
-            "S": ("#34D399", "#102920", "#245844"),
-            "A": ("#6382FF", "#192342", "#3E5BB8"),
-            "B": ("#FBBF24", "#282112", "#5E4A1C"),
-            "C": ("#F87171", "#2C161B", "#662C34"),
+            "S": ("#86EFAC", "#12261C", "#24523B"),
+            "A": ("#93C5FD", "#172133", "#2C4369"),
+            "B": ("#FCD34D", "#292112", "#5C491F"),
+            "C": ("#FDA4AF", "#2D161C", "#6B2D3B"),
         },
     }
 

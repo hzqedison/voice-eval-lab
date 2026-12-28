@@ -196,7 +196,7 @@ def main() -> None:
 
     # Header: Brand dot, Title, Version pill & Subtitle
     font_family = "Microsoft YaHei UI" if sys.platform == "win32" else "Helvetica"
-    canvas.create_oval(22, 22, 34, 34, fill="#1A73E8", outline="")
+    canvas.create_oval(22, 22, 34, 34, fill="#F2581B", outline="")
     canvas.create_text(42, 28, text="Voice Eval Lab", anchor="w", font=(font_family, 14, "bold"), fill="#202124")
     if version:
         ver_txt = f"v{version}" if not version.startswith("v") else version
@@ -220,7 +220,7 @@ def main() -> None:
             canvas.create_rectangle(bx, w_mid - 2, bx + max(3.0, bar_span * 0.45), w_mid + 2, fill="#D2E3FC", outline="")
         )
 
-    wave_colors = ("#93C5FD", "#6366F1", "#1A73E8")
+    wave_colors = ("#FDBA74", "#71717A", "#F2581B")
     wave_widths = (1.6, 2.0, 2.5)
     wave_ids: List[int] = []
     for wc, ww in zip(wave_colors, wave_widths):
@@ -233,15 +233,15 @@ def main() -> None:
     prog_segs = 28
     prog_ids: List[int] = []
     for i_p in range(prog_segs):
-        prog_ids.append(canvas.create_rectangle(px1, py1, px1, py2, fill="#1A73E8", outline=""))
+        prog_ids.append(canvas.create_rectangle(px1, py1, px1, py2, fill="#F2581B", outline=""))
     shimmer_id = canvas.create_rectangle(px1, py1 + 1, px1, py2 - 1, fill="#B3E5FC", outline="")
 
     # Status Line + Elapsed & Percentage
     lbl_msg_id = canvas.create_text(
-        22, 189, text=stages[0][2], anchor="w", font=(font_family, 9), fill="#3C4043"
+        22, 189, text=stages[0][2], anchor="w", font=(font_family, 9), fill="#52525B"
     )
     lbl_pct_id = canvas.create_text(
-        w - 22, 189, text="10% · 0.0s", anchor="e", font=(font_family, 9, "bold"), fill="#1A73E8"
+        w - 22, 189, text="10% · 0.0s", anchor="e", font=(font_family, 9, "bold"), fill="#18181B"
     )
 
     # 4-Stage Milestone Strip
@@ -348,14 +348,14 @@ def main() -> None:
         canvas.itemconfig(
             lbl_pct_id,
             text=f"{int(round(pct_now))}% · {elapsed:.1f}s",
-            fill="#137333" if is_done else "#1A73E8",
+            fill="#15803D" if is_done else "#F2581B",
         )
         for idx, (did, tid) in enumerate(zip(stage_dot_ids, stage_txt_ids)):
             if idx < cur_idx or is_done:
                 canvas.itemconfig(did, fill="#137333")
                 canvas.itemconfig(tid, fill="#137333")
             elif idx == cur_idx:
-                pulse_col = "#1A73E8" if (st["frame"] // 6) % 2 == 0 else "#6366F1"
+                pulse_col = "#F2581B" if (st["frame"] // 6) % 2 == 0 else "#FB923C"
                 canvas.itemconfig(did, fill=pulse_col)
                 canvas.itemconfig(tid, fill="#1967D2")
             else:

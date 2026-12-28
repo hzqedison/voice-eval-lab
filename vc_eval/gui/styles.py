@@ -1,12 +1,13 @@
-"""Cloud Indigo Soft-SaaS (Light Default) & Obsidian Indigo (Dark) semantic token QSS engine for Voice Eval Lab.
+"""Kettu Workbench (Light Default) & Pure Obsidian Charcoal (Dark) semantic token QSS engine for Voice Eval Lab.
 
-Design tokens ("light" default — Cloud Mist Sidebar + Electric Indigo Gradient Pill + Soft-SaaS studio):
-  - Canvas:           #FFFFFF (crisp gallery white workspace)
-  - Sidebar / Alt:    #F7F8FC (cloud mist cool slate)
-  - Inset / Slot:     #F3F5FA (recessed pill tray)
-  - Hairline:         #EAECF2 / #D8DCE8
-  - Ink:              #181C26 (deep indigo charcoal), #5E667A (secondary), #8E95A9 (muted)
-  - Electric Indigo:  #4B6BFB -> #6A63FF gradient pills, #F2F7FF ice-blue selection, #4E93E6 border
+Design tokens ("light" default — Quiet Gray Desk + Floating Rounded White Sheets + Surgical Fox Orange):
+  - Desk / Canvas:    #F0F0F2 (light) / #0E0E10 (dark pure charcoal, zero blue tint)
+  - Floating Sheet:   #FFFFFF (light) / #161618 (dark)
+  - Inset / Track:    #F4F4F5 (light) / #212124 (dark)
+  - Raised Thumb:     #FFFFFF (light) / #2A2A2D (dark)
+  - Ink:              #1F1F22 (light) / #EDEDEF (dark)
+  - Primary CTA:      #18181B + #FFFFFF (light) / #F4F4F5 + #141416 (dark)
+  - Fox Orange:       #F2581B (surgical beacon accent only)
 """
 
 from __future__ import annotations
@@ -29,86 +30,108 @@ from PySide6.QtWidgets import (
 
 THEME_TOKENS: Dict[str, Dict[str, str]] = {
     "light": {
-        "canvas": "#FFFFFF",
+        "canvas": "#F0F0F2",
+        "desk": "#F0F0F2",
         "surface": "#FFFFFF",
-        "surface_alt": "#F7F8FC",
-        "inset": "#F3F5FA",
-        "hover_bg": "#EEF1F9",
-        "hairline": "#EAECF2",
-        "hairline_strong": "#D8DCE8",
-        "ink": "#181C26",
-        "ink_sub": "#5E667A",
-        "ink_muted": "#8E95A9",
-        "accent": "#4B6BFB",
-        "accent_end": "#6A63FF",
-        "accent_hover": "#3B5BEB",
+        "surface_alt": "#F4F4F5",
+        "card": "#FAFAFB",
+        "inset": "#F4F4F5",
+        "raised": "#FFFFFF",
+        "hover_bg": "#EAEAEF",
+        "selected_bg": "#E6E6EB",
+        "hairline": "#E7E7EB",
+        "hairline_strong": "#D4D4D8",
+        "ink": "#1F1F22",
+        "ink_sub": "#52525B",
+        "ink_muted": "#71717A",
+        "primary_bg": "#18181B",
+        "primary_hover": "#27272A",
+        "primary_fg": "#FFFFFF",
+        "accent": "#F2581B",
+        "accent_end": "#EA4C10",
+        "accent_hover": "#D9460F",
         "accent_fg": "#FFFFFF",
-        "accent_soft": "#F2F7FF",
-        "accent_soft_hover": "#E5EEFF",
-        "accent_border": "#4E93E6",
-        "accent_disabled": "#B8C7FA",
-        "accent_pro": "#4B6BFB",
-        "accent_pro_border": "#3B5BEB",
-        "accent_guided": "#6A63FF",
-        "accent_guided_border": "#5A52EB",
+        "accent_soft": "#FEF1EB",
+        "accent_soft_hover": "#FDE2D5",
+        "accent_border": "#F5B79B",
+        "accent_disabled": "#D4D4D8",
+        "accent_text": "#B93D10",
+        "accent_pro": "#18181B",
+        "accent_pro_border": "#27272A",
+        "accent_guided": "#F2581B",
+        "accent_guided_border": "#D9460F",
+        "blue": "#1D4ED8",
+        "blue_soft": "#EFF6FF",
+        "blue_border": "#BFDBFE",
         "chart_bar": "#3B82F6",
-        "gold": "#9A671F",
-        "gold_soft": "#FFF7E8",
-        "gold_soft_hover": "#FEEFD3",
-        "gold_border": "#F5DFB8",
-        "emerald": "#16A34A",
+        "gold": "#B45309",
+        "gold_soft": "#FFFBEB",
+        "gold_soft_hover": "#FEF3C7",
+        "gold_border": "#FDE68A",
+        "emerald": "#15803D",
         "emerald_soft": "#ECFDF5",
         "emerald_soft_hover": "#D1FAE5",
         "emerald_border": "#BBF7D0",
-        "crimson": "#EF4444",
-        "crimson_soft": "#FEF2F2",
-        "crimson_soft_hover": "#FEE2E2",
-        "crimson_border": "#FECACA",
-        "tooltip_bg": "#181C26",
-        "tooltip_border": "#31374A",
-        "scroll_handle": "#D6DAE6",
-        "scroll_hover": "#B6BDCE",
+        "crimson": "#BE123C",
+        "crimson_soft": "#FFF1F2",
+        "crimson_soft_hover": "#FFE4E6",
+        "crimson_border": "#FECDD3",
+        "tooltip_bg": "#18181B",
+        "tooltip_border": "#3F3F46",
+        "scroll_handle": "#D4D4D8",
+        "scroll_hover": "#A1A1AA",
     },
     "dark": {
-        "canvas": "#0B0E17",
-        "surface": "#141927",
-        "surface_alt": "#0F1320",
-        "inset": "#1A2033",
-        "hover_bg": "#212840",
-        "hairline": "#22293C",
-        "hairline_strong": "#333D58",
-        "ink": "#F3F5FC",
-        "ink_sub": "#A1AAC0",
-        "ink_muted": "#6D7791",
-        "accent": "#6382FF",
-        "accent_end": "#8178FF",
-        "accent_hover": "#7B96FF",
+        "canvas": "#0E0E10",
+        "desk": "#0E0E10",
+        "surface": "#161618",
+        "surface_alt": "#0E0E10",
+        "card": "#1D1D20",
+        "inset": "#212124",
+        "raised": "#2A2A2D",
+        "hover_bg": "#242428",
+        "selected_bg": "#27272B",
+        "hairline": "#26262A",
+        "hairline_strong": "#35353B",
+        "ink": "#EDEDEF",
+        "ink_sub": "#A1A1AA",
+        "ink_muted": "#71717A",
+        "primary_bg": "#F4F4F5",
+        "primary_hover": "#FFFFFF",
+        "primary_fg": "#141416",
+        "accent": "#F2581B",
+        "accent_end": "#FF6A2B",
+        "accent_hover": "#FF6A2B",
         "accent_fg": "#FFFFFF",
-        "accent_soft": "#192342",
-        "accent_soft_hover": "#223059",
-        "accent_border": "#3E5BB8",
-        "accent_disabled": "#2C3B66",
-        "accent_pro": "#6382FF",
-        "accent_pro_border": "#7B96FF",
-        "accent_guided": "#8178FF",
-        "accent_guided_border": "#9A92FF",
+        "accent_soft": "#2D1B14",
+        "accent_soft_hover": "#3A2218",
+        "accent_border": "#7C361A",
+        "accent_disabled": "#3F3F46",
+        "accent_text": "#F2A27C",
+        "accent_pro": "#F4F4F5",
+        "accent_pro_border": "#D4D4D8",
+        "accent_guided": "#F2581B",
+        "accent_guided_border": "#FF6A2B",
+        "blue": "#93C5FD",
+        "blue_soft": "#172133",
+        "blue_border": "#2C4369",
         "chart_bar": "#60A5FA",
-        "gold": "#FBBF24",
-        "gold_soft": "#282112",
-        "gold_soft_hover": "#362C17",
-        "gold_border": "#5E4A1C",
-        "emerald": "#34D399",
-        "emerald_soft": "#102920",
-        "emerald_soft_hover": "#16382B",
-        "emerald_border": "#245844",
-        "crimson": "#F87171",
-        "crimson_soft": "#2C161B",
-        "crimson_soft_hover": "#3A1D24",
-        "crimson_border": "#662C34",
-        "tooltip_bg": "#080A12",
-        "tooltip_border": "#333D58",
-        "scroll_handle": "#2F374E",
-        "scroll_hover": "#465273",
+        "gold": "#FCD34D",
+        "gold_soft": "#292112",
+        "gold_soft_hover": "#382D17",
+        "gold_border": "#5C491F",
+        "emerald": "#86EFAC",
+        "emerald_soft": "#12261C",
+        "emerald_soft_hover": "#183326",
+        "emerald_border": "#24523B",
+        "crimson": "#FDA4AF",
+        "crimson_soft": "#2D161C",
+        "crimson_soft_hover": "#3D1E26",
+        "crimson_border": "#6B2D3B",
+        "tooltip_bg": "#27272A",
+        "tooltip_border": "#3F3F46",
+        "scroll_handle": "#323238",
+        "scroll_hover": "#4A4A52",
     },
 }
 
@@ -141,9 +164,20 @@ QWidget {
     font-size: 13px;
 }
 
-QMainWindow, QDialog, QMessageBox, QWidget[pageRoot="true"], QStackedWidget#MainStack {
+QMainWindow, QDialog, QMessageBox {
     background-color: {{canvas}};
     color: {{ink}};
+}
+
+QWidget[pageRoot="true"], QStackedWidget#MainStack {
+    background-color: transparent;
+    color: {{ink}};
+}
+
+QFrame#FloatingWorkspaceSheet {
+    background-color: {{surface}};
+    border: 1px solid {{hairline}};
+    border-radius: 14px;
 }
 
 /* ===== Top-level Tabs & Clean SubTabs ===== */
@@ -169,7 +203,7 @@ QTabBar::tab {
 }
 
 QTabBar::tab:selected {
-    color: {{accent}};
+    color: {{ink}};
     border-bottom: 2px solid {{accent}};
     font-weight: 600;
 }
@@ -194,10 +228,10 @@ QTabWidget#SubTabs QTabBar::tab {
     font-size: 12.5px;
 }
 
-/* ===== Surfaces & Unified Studio Shell Containers ===== */
+/* ===== Surfaces & Kettu Desk / Floating Sheet Chrome ===== */
 QFrame#TopBar {
-    background-color: {{surface}};
-    border-bottom: 1px solid {{hairline}};
+    background-color: {{canvas}};
+    border-bottom: none;
 }
 
 QFrame#TopBarDivider {
@@ -221,39 +255,41 @@ QPushButton[navTab="true"][compactNav="true"] {
 }
 
 QPushButton[navTab="true"]:hover {
-    background-color: {{inset}};
+    background-color: {{hover_bg}};
     color: {{ink}};
 }
 
 QPushButton[navTab="true"]:checked {
-    background-color: {{accent_soft}};
-    color: {{accent}};
-    border: 1px solid {{accent_border}};
+    background-color: {{selected_bg}};
+    color: {{ink}};
+    border: 1px solid {{hairline}};
     font-weight: 600;
 }
 
 QPushButton#ThemeToggleBtn {
-    background-color: {{surface_alt}};
+    background-color: {{surface}};
     color: {{ink_sub}};
-    border: 1px solid {{hairline}};
+    border: 1px solid {{hairline_strong}};
     border-radius: 8px;
     padding: 0px;
 }
 
 QPushButton#ThemeToggleBtn:hover {
-    background-color: {{accent_soft}};
-    color: {{accent}};
-    border-color: {{accent_border}};
+    background-color: {{hover_bg}};
+    color: {{ink}};
+    border-color: {{ink_muted}};
 }
 
 QFrame#StudioPageHeader {
-    background-color: {{surface}};
+    background-color: transparent;
     border-bottom: 1px solid {{hairline}};
 }
 
 QFrame#Sidebar {
-    background-color: {{surface_alt}};
+    background-color: {{card}};
     border-right: 1px solid {{hairline}};
+    border-top-left-radius: 13px;
+    border-bottom-left-radius: 13px;
 }
 
 QWidget#SidebarInner, QWidget#AccordionBody {
@@ -261,22 +297,23 @@ QWidget#SidebarInner, QWidget#AccordionBody {
 }
 
 QFrame#SidebarFooter {
-    background-color: {{surface_alt}};
+    background-color: {{card}};
     border-top: 1px solid {{hairline}};
+    border-bottom-left-radius: 13px;
 }
 
-/* ===== Left App Navigation Sidebar (Unified Cloud Mist + Electric Indigo Pills) ===== */
+/* ===== Left App Navigation Sidebar (Frameless Kettu Sidebar) ===== */
 QFrame#AppNavSidebar {
-    background-color: {{surface_alt}};
-    border-right: 1px solid {{hairline}};
+    background-color: transparent;
+    border-right: none;
 }
 
 QPushButton#SideNavBtn {
     background-color: transparent;
     color: {{ink_sub}};
     border: 1px solid transparent;
-    border-radius: 18px;
-    padding: 7px 12px;
+    border-radius: 8px;
+    padding: 6px 10px;
     text-align: left;
     font-size: 13px;
     font-weight: 500;
@@ -288,57 +325,45 @@ QPushButton#SideNavBtn:hover {
 }
 
 QPushButton#SideNavBtn:checked {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent}}, stop:1 {{accent_end}});
-    color: {{accent_fg}};
-    border: 1px solid {{accent}};
+    background-color: {{selected_bg}};
+    color: {{ink}};
+    border: 1px solid {{hairline}};
     font-weight: 600;
 }
 
 QPushButton#SideNavBtn[compact="true"] {
     padding: 0;
-    border-radius: 14px;
+    border-radius: 8px;
     text-align: center;
     font-size: 14px;
 }
 
-/* Soft-SaaS Dual-Mode Pill Switcher */
+/* Kettu Tactile Dual-Mode Segmented Control */
 QFrame#ModeSegWrap {
     background-color: {{inset}};
     border: 1px solid {{hairline}};
-    border-radius: 15px;
+    border-radius: 9px;
 }
 
 QPushButton#ModeSegBtnPro, QPushButton#ModeSegBtnGuided {
     background-color: transparent;
     color: {{ink_sub}};
     border: 1px solid transparent;
-    border-radius: 12px;
-    padding: 0 7px;
+    border-radius: 7px;
+    padding: 0 5px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
 }
 
-QPushButton#ModeSegBtnPro:hover {
-    color: {{accent_pro}};
+QPushButton#ModeSegBtnPro:hover, QPushButton#ModeSegBtnGuided:hover {
+    color: {{ink}};
     background-color: {{hover_bg}};
 }
 
-QPushButton#ModeSegBtnGuided:hover {
-    color: {{accent_guided}};
-    background-color: {{hover_bg}};
-}
-
-QPushButton#ModeSegBtnPro:checked {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent}}, stop:1 {{accent_end}});
-    color: #FFFFFF;
-    border: 1px solid {{accent}};
-    font-weight: 600;
-}
-
-QPushButton#ModeSegBtnGuided:checked {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent_guided}}, stop:1 {{accent}});
-    color: #FFFFFF;
-    border: 1px solid {{accent_guided_border}};
+QPushButton#ModeSegBtnPro:checked, QPushButton#ModeSegBtnGuided:checked {
+    background-color: {{raised}};
+    color: {{ink}};
+    border: 1px solid {{hairline_strong}};
     font-weight: 600;
 }
 
@@ -389,10 +414,10 @@ QPushButton#StepPillBtn:hover {
 }
 
 QPushButton#StepPillBtn[stepState="active"] {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent}}, stop:1 {{accent_end}});
-    color: {{accent_fg}};
-    border-color: {{accent}};
-    border-radius: 14px;
+    background-color: {{primary_bg}};
+    color: {{primary_fg}};
+    border-color: {{primary_bg}};
+    border-radius: 10px;
 }
 
 QPushButton#StepPillBtn[stepState="done"] {
@@ -488,9 +513,9 @@ QFrame#StepListRow {
 }
 
 QLabel#StepBadgeActive {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {{accent}}, stop:1 {{accent_end}});
-    color: #FFFFFF;
-    border-radius: 12px;
+    background-color: {{primary_bg}};
+    color: {{primary_fg}};
+    border-radius: 10px;
     font-size: 12px;
     font-weight: 700;
 }
@@ -570,7 +595,8 @@ QFrame#TargetRefCard[dragActive="true"] {
 
 QFrame#PlayerBar {
     background-color: {{surface}};
-    border-top: 1px solid {{hairline}};
+    border: 1px solid {{hairline_strong}};
+    border-radius: 14px;
 }
 
 QPushButton#TransportIconBtn {
@@ -584,15 +610,15 @@ QPushButton#TransportIconBtn {
 }
 
 QPushButton#TransportIconBtn:hover {
-    background-color: {{accent_soft}};
-    color: {{accent}};
-    border-color: {{accent_border}};
+    background-color: {{hover_bg}};
+    color: {{ink}};
+    border-color: {{ink_muted}};
 }
 
 QPushButton#TransportIconBtn[playing="true"] {
-    background-color: {{accent}};
-    color: {{accent_fg}};
-    border-color: {{accent}};
+    background-color: {{primary_bg}};
+    color: {{primary_fg}};
+    border-color: {{primary_bg}};
 }
 
 QPushButton#TransportABBtn {
@@ -807,39 +833,39 @@ QPushButton:disabled {
 }
 
 QPushButton#PrimaryBtn {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {{accent}}, stop:1 {{accent_end}});
-    color: {{accent_fg}};
-    border: 1px solid {{accent}};
-    border-radius: 18px;
-    min-height: 36px;
-    padding: 0px 20px;
+    background-color: {{primary_bg}};
+    color: {{primary_fg}};
+    border: 1px solid {{primary_bg}};
+    border-radius: 10px;
+    min-height: 34px;
+    padding: 0px 18px;
     font-size: 13px;
     font-weight: 600;
 }
 
 QPushButton#PrimaryBtn:hover {
-    background: {{accent_hover}};
-    border-color: {{accent_hover}};
+    background-color: {{primary_hover}};
+    border-color: {{primary_hover}};
 }
 
 QPushButton#PrimaryBtn:disabled {
-    background: {{accent_disabled}};
+    background-color: {{accent_disabled}};
     border-color: {{accent_disabled}};
-    color: #FFFFFF;
+    color: {{ink_muted}};
 }
 
 QPushButton#TonalBtn {
-    background-color: {{accent_soft}};
-    color: {{accent}};
-    border: 1px solid {{accent_border}};
-    border-radius: 14px;
+    background-color: {{blue_soft}};
+    color: {{blue}};
+    border: 1px solid {{blue_border}};
+    border-radius: 8px;
     padding: 5px 14px;
     font-weight: 600;
 }
 
 QPushButton#TonalBtn:hover {
-    background-color: {{accent_soft_hover}};
-    border-color: {{accent}};
+    background-color: {{hover_bg}};
+    border-color: {{blue}};
 }
 
 QPushButton#TonalBtn:disabled {
@@ -912,8 +938,9 @@ QPushButton#ModeBtn {
 }
 
 QPushButton#ModeBtn:checked {
-    background-color: {{surface}};
-    color: {{accent}};
+    background-color: {{raised}};
+    color: {{ink}};
+    border: 1px solid {{hairline_strong}};
 }
 
 QPushButton#AccordionHeader {
@@ -1254,7 +1281,7 @@ QComboBox#PlayerDeviceCombo::drop-down {
 }
 
 QPushButton#BlindPlayActiveBtn {
-    background: {{accent}};
+    background-color: {{accent}};
     color: #FFFFFF;
     border: 1px solid {{accent_hover}};
     border-radius: 8px;
