@@ -25,6 +25,7 @@ DEFAULT_KEYWORD = "\U0001F449"  # 👉
 DEFAULT_REPO_SLUG = "hzqedison/voice-eval-lab"
 MAX_HIGHLIGHT_ITEMS = 5
 MAX_HIGHLIGHT_CHARS = 120
+SKIP_NOTIFY_TAGS = frozenset({"v0.72.3"})
 
 _FILE_LIST_PAREN_RE = re.compile(r"\s*\([^)]*`[^`]+`[^)]*\)")
 _HEADING_LINE_RE = re.compile(r"^\s*#{1,6}\s+")
@@ -298,6 +299,19 @@ def main(argv: list[str] | None = None) -> int:
 
     repo_root = Path.cwd()
     ctx = _resolve_release_context(repo_root)
+    tag_norm = str(ctx.get("tag") or "").strip()
+    if tag_norm in SKIP_NOTIFY_TAGS:
+        out = {
+            "ok": True,
+            "skipped": True,
+            "tag": tag_norm,
+            "reason": f"Tag {tag_norm} is explicitly suppressed from DingTalk notifications.",
+        }
+        if dry_run:
+            out["dryRun"] = True
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
+
     keyword = os.environ.get("DINGTALK_KEYWORD") or DEFAULT_KEYWORD
     payload = build_release_card(
         repo_slug=ctx["repo_slug"],

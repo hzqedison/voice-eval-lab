@@ -28,7 +28,9 @@ function drySummary(r) {
     active(r) ? badge("渲染队列", "quiet") : r.failed ? badge("需关注", "warn") : state(r),
     `<progress value="${r.finished}" max="${r.total}"></progress> ${r.finished} / ${r.total}`,
     r.failed ? badge(r.failed + " 项", "warn") : "—",
-    `<a href="${href}">进度、试听与报告 →</a> ${r.finished > 0 ? `<a href="#independent/${r.id}">独立评价</a>` : ""}`,
+    `<div class="row"><a href="${href}">进度、试听与报告 →</a>${
+      r.finished > 0 ? `<a href="#independent/${r.id}">独立评价</a>` : ""
+    }</div>`,
   ];
 }
 function dryCleanup() {
@@ -241,8 +243,10 @@ async function dryPage(id, current) {
     $("#dry-history").scrollIntoView();
   };
   $("#dry-scene").onchange = (e) => {
-    $("#dry-pitch").checked = e.target.value === "singing";
-    $("#dry-pitch").disabled = !$("#dry-pitch").checked;
+    const isSinging = e.target.value === "singing";
+    $("#dry-pitch").checked = isSinging;
+    $("#dry-pitch").disabled = !isSinging;
+    $("#dry-pitch").title = isSinging ? "" : "仅唱歌场景启用音准与破音检测";
   };
   main.onchange = () => {
     if ($("#dry-count")) dryCount();

@@ -48,6 +48,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         assets = {
             "/": ("index.html", "text/html"),
+            "/favicon.svg": ("favicon.svg", "image/svg+xml"),
             "/acoustic.js": ("acoustic.js", "text/javascript"),
             "/human.js": ("human.js", "text/javascript"),
             "/listening.js": ("listening.js", "text/javascript"),

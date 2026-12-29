@@ -47,9 +47,9 @@
 }
 #listen [aria-pressed="true"],
 #listen [aria-current="true"] {
-  background: #EFF6FF;
-  color: #1D4ED8;
-  border-color: #93C5FD;
+  background: #FEF1EB;
+  color: #C2410C;
+  border-color: rgba(242, 88, 27, 0.35);
 }
 #listen [data-l="dry"][aria-pressed="true"] {
   background: #e3f7f5;
@@ -131,7 +131,7 @@
   font: 600 15px Consolas, monospace;
 }
 #listen #here {
-  color: #304ac3;
+  color: #F2581B;
 }
 #segments {
   display: block;
@@ -217,17 +217,17 @@
 #listen .acoustic-toggle { margin-top: 10px; }
 #listen #a-note { margin-left: auto; }
 #listen .a-plot { position: relative; margin-top: 4px; }
-#listen .a-plot svg { width: 100%; height: 84px; display: block; background: #f7f9fc; border-radius: 5px; cursor: crosshair; }
+#listen .a-plot svg { width: 100%; height: 84px; display: block; background: #FAFAFB; border-radius: 5px; cursor: crosshair; }
 #listen .a-plot small { position: absolute; left: 4px; top: 0; font-size: 11px; background: #ffffffdc; padding: 0 4px; pointer-events: none; }
 #a-plots path { fill: none; vector-effect: non-scaling-stroke; }
 #a-plots .a-dry { stroke: #087e81; stroke-width: 1.8; }
-#a-plots .a-output { stroke: #4b62ed; stroke-width: 1.5; }
+#a-plots .a-output { stroke: #27272A; stroke-width: 1.5; }
 #a-plots .a-gaps { fill: #d4dce882; }
-#a-plots .a-selection { fill: #4b62ed20; }
-#a-plots .a-position { stroke: #152751; }
-#a-read { font-size: 13px; color: #233762; margin-top: 4px; }
-#a-more { border-top: 1px solid #e6ebf2; padding-top: 10px; margin-top: 10px; }
-#a-tasks summary { cursor: pointer; color: #3452be; }
+#a-plots .a-selection { fill: rgba(242, 88, 27, 0.14); }
+#a-plots .a-position { stroke: #18181B; }
+#a-read { font-size: 13px; color: #27272A; margin-top: 4px; }
+#a-more { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+#a-tasks summary { cursor: pointer; color: #B93D10; }
 #listen .queue-entry button[data-job] { flex: 1; text-align: left; min-width: 0; }
 
 
@@ -249,21 +249,21 @@
 #r-list .review-item small { grid-column: 1/-1; }
 #r-list [data-tier="0"] b { color: #b32b37; }
 #r-list [data-tier="1"] b { color: #995111; }
-#r-list [data-tier="2"] b { color: #3455bc; }
+#r-list [data-tier="2"] b { color: #52525B; }
 #r-list details button { margin-left: 4%; max-width: 96%; }
-#r-detail { padding: 10px; background: #f2f6fe; border-radius: 8px; color: #1e315a; }
+#r-detail { padding: 10px; background: #F4F4F5; border-radius: 8px; color: #1F1F22; }
 #r-detail strong { font-size: 14px; }
 #r-detail small, #r-suppressed small { display: block; }
 #r-detail, #r-coverage { overflow-wrap: anywhere; line-height: 1.55; }
 #r-suppressed { max-height: 255px; overflow-y: auto; font-size: 13px; }
-#r-suppressed p { margin: 0; padding: 7px 6px; border-top: 1px solid #dbe5ea; }
+#r-suppressed p { margin: 0; padding: 7px 6px; border-top: 1px solid var(--line); }
 #r-mode { margin-top: 8px; }
 
 #r-detail .review-high, #r-detail .review-back:not([hidden]) { display: block; margin-top: 6px; white-space: normal; text-align: left; }
 #r-detail .review-back { position: sticky; top: 0; background: white; }
 
 #a-params { margin-top: 8px; }
-#a-params[open] { padding-bottom: 8px; border-bottom: 1px solid #dbe5ea; }
+#a-params[open] { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 #a-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(128px,1fr)); gap: 6px 10px; margin: 9px 0; }
 #a-fields label { font-size: 12px; }
 #a-fields input { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; }
@@ -282,7 +282,7 @@
 #human textarea, #human input:not([type=checkbox]), #human .h-grid select {
   width: 100%;
   padding: 7px;
-  border: 1px solid #cad7e0;
+  border: 1px solid var(--line-strong);
   border-radius: 7px;
   font: inherit;
   background: white;
@@ -293,9 +293,9 @@
 #human .h-heading, #h-records, #h-marks > details {
   padding-top: 8px;
   margin-top: 8px;
-  border-top: 1px solid #dde6ef;
+  border-top: 1px solid var(--line);
 }
-#h-marks > details[open] { background: #f5f9fc; border-radius: 6px; padding: 8px; }
+#h-marks > details[open] { background: #FAFAFB; border-radius: 6px; padding: 8px; }
 #human .h-tags { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 8px 0; }
 #human .h-tags label { white-space: nowrap; }
 #listen #h-status { display: block; margin: 5px 0; }
@@ -321,7 +321,7 @@
   line-height: 1.4;
 }
 #listen aside > .side-section > summary::marker,
-#human .h-section > summary::marker { color: #5565c9; }
+#human .h-section > summary::marker { color: #F2581B; }
 #listen aside > .side-section > summary small,
 #human .h-section > summary small { font-size: 12px; font-weight: 400; margin-left: 5px; }
 #human .h-heading { padding-top: 10px; margin-top: 0; }

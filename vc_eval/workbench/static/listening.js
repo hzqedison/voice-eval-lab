@@ -308,7 +308,7 @@ const ListeningUI = (() => {
       canvas = $("#listen canvas");
     const at = (k) => root.querySelector('[data-l="' + k + '"]');
     const note = (s) => ($("#listen-alert").textContent = s);
-    const view = new Timeline.View(canvas, ["#087e81", "#4b62ed"], (track, start, end) => {
+    const view = new Timeline.View(canvas, ["#087e81", "#27272A"], (track, start, end) => {
       if (!ready) return;
       leaveReview(false);
       if (end !== null) {

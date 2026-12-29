@@ -71,7 +71,7 @@ class TestV0721UiInteractionLogic(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         import gui_app as ga
 
-        self.assertEqual(__version__, "0.72.2")
+        self.assertEqual(__version__, "0.72.3")
         _ = QApplication.instance() or QApplication([])
         cfg = _load_cfg()
         win = ga.VCEvalMainWindow(cfg, initial_page=0, ui_mode="pro", ui_theme="light")

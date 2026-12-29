@@ -256,7 +256,7 @@ progress {
   display: inline-block;
   background: var(--wash);
   color: var(--accent);
-  border: 1px solid #E5EEFF;
+  border: 1px solid rgba(242, 88, 27, 0.22);
   padding: 3px 9px;
   font-size: 13px;
   font-weight: 500;
@@ -267,8 +267,8 @@ progress {
   background: #fff0dc;
 }
 .quiet {
-  background: #edf1f6;
-  color: #53637b;
+  background: #F4F4F5;
+  color: #52525B;
 }
 [role="alert"] {
   position: sticky;
@@ -288,7 +288,7 @@ dialog {
   width: min(580px, 95vw);
 }
 dialog::backdrop {
-  background: #11293666;
+  background: rgba(24, 24, 27, 0.42);
 }
 section button {
   margin: 5px;

@@ -9,6 +9,22 @@
 
 ---
 
+## [v0.72.3] - 2026-12-29
+
+### Standalone Workbench Headless Audit Fixes & Kettu Visual Polish
+- **Same-Origin Favicon & Kettu Brand Mark (`vc_eval/workbench/static/favicon.svg`, `vc_eval/workbench/server.py`, `vc_eval/workbench/static/index.html`)**:
+  - Served same-origin `/favicon.svg` in the `server.py` static asset allowlist (compatible with strict `Content-Security-Policy: default-src 'self'`), eliminating `/favicon.ico` 404 console errors on every workbench load.
+  - Replaced the legacy `#4B6BFB -> #6A63FF` SVG header logo with the Kettu dark squircle (`#18181B`) + white side bars + Fox Orange (`#F2581B`) center bar.
+- **Duplicate Submit Race & Stateful Button Gating (`vc_eval/workbench/static/app.js`)**:
+  - Added `submittingDraft` plus `location.hash === "#draft"` route gating in `refreshGroups()` and `act("submit")`, closing both slow-create mid-flight refreshes and fast-create/delayed-detail transitions where the old submit button remains in the DOM; failed submits cleanly restore retryability.
+  - Updated `selection()` to accurately disable `all`, `none`, and both `draft` buttons (counting deduplicated `output` versions `1..32`, not raw asset count) with descriptive tooltips, and stopped the global click handler `finally` from unconditionally resetting stateful buttons (`#dry-start`, `submit`, `all`/`none`/`draft`) to `disabled = false`.
+- **Dry-Run UX & Legacy Indigo Cleanup (`vc_eval/workbench/static/dry.js`, `listening.js`, `style.css`, `listening.css`)**:
+  - Wrapped `drySummary()` links in `<div class="row">` and added a disabled-state `title` tooltip on `#dry-pitch` in `speech` mode.
+  - Switched the output waveform track (`listening.js`) from `#4b62ed` to crisp Kettu charcoal `#27272A` and replaced remaining legacy indigo/blue hexes across `style.css` and `listening.css`.
+- **Silent Release Gate & Continuity (`.github/scripts/notify_dingtalk_release.py`)**:
+  - Added `SKIP_NOTIFY_TAGS = frozenset({"v0.72.3"})` in the shared release notifier so both `release.yml` and `notify-dingtalk.yml` silently skip `v0.72.3` while keeping other tags unchanged.
+  - Kept `SCORING_VERSION = "0.71.1"` untouched.
+
 ## [v0.72.2] - 2026-12-29
 
 ### Live-Verified UI Interaction, Domain-Isolated Calibration & Tablet Responsive Fixes

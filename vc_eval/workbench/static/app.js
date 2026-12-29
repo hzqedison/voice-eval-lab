@@ -54,6 +54,7 @@ let catalog = [],
   draft,
   detail,
   timer,
+  submittingDraft = false,
   generation = 0;
 function notify(message = "") {
   const box = $("[role=alert]");
@@ -178,7 +179,30 @@ function filtered() {
   );
 }
 function selection() {
+  const filteredCount = filtered().length;
+  const selectedOutputs = catalog.filter((a) => chosen.has(a.id) && a.role === "output");
+  const versionCount = new Set(selectedOutputs.map((a) => a.version)).size;
+  const canDraft = versionCount >= 1 && versionCount <= 32;
   $("#selected").textContent = `已选 ${chosen.size} / ${catalog.length}`;
+  const allBtn = $('[data-act="all"]');
+  if (allBtn) {
+    allBtn.disabled = filteredCount === 0;
+    allBtn.title = filteredCount === 0 ? "当前筛选无可选素材" : "";
+  }
+  const noneBtn = $('[data-act="none"]');
+  if (noneBtn) {
+    noneBtn.disabled = chosen.size === 0;
+    noneBtn.title = chosen.size === 0 ? "当前未选择素材" : "";
+  }
+  for (const el of document.querySelectorAll('[data-act="draft"]')) {
+    el.disabled = !canDraft;
+    el.title =
+      versionCount === 0
+        ? "请先选择至少 1 个成品版本"
+        : versionCount > 32
+        ? "最多支持 32 个成品版本"
+        : "";
+  }
 }
 function renderItems() {
   selection();
@@ -363,9 +387,11 @@ function toolbar() {
     ${btn("applyLabels", "应用到选中行 (" + marked.size + ")")}<p>留空的列保持原值</p></div>`;
 }
 function refreshGroups() {
+  if (!$("#pair-title")) return;
   const bad = invalidKeys(),
     count = eligibleGroups(bad).length,
-    issue = pairingIssue(bad);
+    issue = pairingIssue(bad),
+    onDraft = location.hash === "#draft";
   const { versions, groups } = draft;
   $(
     "#pair-title"
@@ -383,7 +409,17 @@ function refreshGroups() {
           groups.length - count
         } 组</label>`
       : "";
-  $('[data-act="submit"]').disabled = !count;
+  const submitBtn = $('[data-act="submit"]');
+  if (submitBtn) {
+    submitBtn.disabled = !onDraft || submittingDraft || !count;
+    submitBtn.title = submittingDraft
+      ? "正在提交实验，请稍候"
+      : !onDraft
+      ? "正在跳转至实验详情"
+      : !count
+      ? issue
+      : "";
+  }
   $("#submit-note").textContent = count
     ? `${count * versions.length} 个候选 · 后台执行，关闭页面后可返回查看`
     : issue;
@@ -913,13 +949,21 @@ async function act(action, id) {
       break;
     }
     case "submit": {
+      if (location.hash !== "#draft" || submittingDraft) return;
       const groups = eligibleGroups();
       if (!groups.length || (!draft.skip && groups.length !== draft.groups.length))
         throw Error(pairingIssue());
       if (draft.mode === "custom") draft.pairs = selectedPairs();
-      const out = await api("create", { ...draft, groups });
-      location.hash = "detail/" + out.id;
-      return;
+      submittingDraft = true;
+      refreshGroups();
+      try {
+        const out = await api("create", { ...draft, groups });
+        location.hash = "detail/" + out.id;
+        return;
+      } finally {
+        submittingDraft = false;
+        if ($("#pair-title")) refreshGroups();
+      }
     }
     case "export": {
       const a = document.createElement("a");
@@ -953,6 +997,14 @@ document.addEventListener("click", async (event) => {
     notify(e.message);
   } finally {
     if (button.id === "dry-start" && button.isConnected) dryCount();
+    else if (button.dataset.act === "submit" && button.isConnected && $("#pair-title"))
+      refreshGroups();
+    else if (
+      ["all", "none", "draft"].includes(button.dataset.act) &&
+      button.isConnected &&
+      $("#selected")
+    )
+      selection();
     else button.disabled = false;
   }
 });
